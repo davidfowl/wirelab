@@ -1,0 +1,97 @@
+-- #375. One worker's next wait after any local promotions.
+-- Home and neighbor describe what is ready at selection. A wait
+-- reports guest only after the owner's seat and turn check.
+tick 1ms
+policy probe_limit = 1
+policy probe_timeout = 0ms
+
+mutant block "allow a probe to wait one millisecond"
+mutant repeat "retry an empty home probe without a new guest"
+mutant counted "declare a zero-time probe to be a spare worker"
+mutant remote "prefer a remote event even when home is ready"
+mutant bypass "skip the earned home probe"
+
+proc Turn(earned, home_only, home, other, result, want)
+  mark want_path(want)
+  probe = earned and not home_only and not broken bypass
+  if probe
+    duration = if broken block then 1ms else probe_timeout
+    mark checked(duration)
+    mark choose("probe")
+    if broken counted
+      mark spare(1)
+  else
+    if home_only
+      mark choose("wait")
+      mark spare(1)
+    else
+      if other and (not home or broken remote)
+        mark choose("neighbor")
+      else
+        mark choose("home")
+  if result == "guest"
+    mark earned_next(1)
+  else
+    if broken repeat and probe
+      mark checked(probe_timeout)
+      mark earned_next(1)
+    mark no_guest(1)
+
+always instant: count(checked) == 0 or seen(checked, 0ms)
+always bounded: count(checked) <= probe_limit
+always no_spare: count(checked) == 0 or count(spare) == 0
+finally single: count(choose) == 1
+finally no_retry: count(no_guest) == 0 or count(earned_next) == 0
+finally renew: count(no_guest) + count(earned_next) == 1
+finally direct: seen(want_path, "probe") == seen(choose, "probe")
+finally local: seen(want_path, "home") == seen(choose, "home")
+finally sibling: seen(want_path, "neighbor") == seen(choose, "neighbor")
+finally waiting: seen(want_path, "wait") == seen(choose, "wait") and seen(want_path, "wait") == seen(spare, 1)
+
+scenario "a probe can earn another check"
+  spawn Turn(true, false, true, true, "guest", "probe")
+  expect holds
+
+scenario "a miss consumes the chance"
+  spawn Turn(true, false, false, true, "empty", "probe")
+  expect holds
+
+scenario "a stale token cannot earn a probe"
+  spawn Turn(true, false, true, false, "stale", "probe")
+  expect holds
+
+scenario "a listener is not a guest"
+  spawn Turn(true, false, true, false, "listen", "probe")
+  expect holds
+
+scenario "an ordinary local wait still counts"
+  spawn Turn(true, true, true, false, "guest", "wait")
+  expect holds
+
+scenario "dual poll picks home when both ready"
+  spawn Turn(false, false, true, true, "guest", "home")
+  expect holds
+
+scenario "only the neighbor is ready after a miss"
+  spawn Turn(false, false, false, true, "guest", "neighbor")
+  expect holds
+
+scenario "a second direct check after an empty one is forbidden" with repeat
+  spawn Turn(true, false, false, true, "empty", "probe")
+  expect violates bounded, no_retry, renew
+
+scenario "a probe cannot stand by at home" with counted
+  spawn Turn(true, false, true, true, "guest", "probe")
+  expect violates no_spare, waiting
+
+scenario "home readiness has priority" with remote
+  spawn Turn(false, false, true, true, "guest", "home")
+  expect violates local, sibling
+
+scenario "do not waste an earned attempt" with bypass
+  spawn Turn(true, false, false, true, "empty", "probe")
+  expect violates direct, sibling
+
+scenario "a direct check never waits" with block
+  spawn Turn(true, false, false, true, "empty", "probe")
+  expect violates instant

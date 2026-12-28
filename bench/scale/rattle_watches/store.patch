@@ -1,0 +1,30 @@
+--- a/src/rattle/examples/store.rs
++++ b/src/rattle/examples/store.rs
+@@ -66,7 +66,26 @@
+     if let Some(limit) = std::env::args().nth(3) { options.max_connections = limit.parse().expect("connections"); }
++    let watches: usize = std::env::args().nth(4).expect("watches").parse().expect("watches");
++    assert!(matches!(watches, 1 | 2 | 4 | 8));
++    assert!(options.workers % watches == 0 && options.max_connections % watches == 0);
++    options.workers /= watches;
++    options.max_connections /= watches;
++    // One shared decoded budget, equal partitions of the unsent output ceiling.
++    options.body_budget = Some(http11::RequestBodyBudget::new(options.max_buffered_body_bytes));
++    options.max_buffered_body_bytes /= watches;
+     let server = Server::bind(&format!("127.0.0.1:{port}"), options)?;
+     let items = std::sync::Mutex::new(HashMap::new());
+-    server.serve(|request| match control(&request) {
++    let serve = || server.serve(|request| match control(&request) {
+         Some(response) => response,
+         None => stored(&mut items.lock().unwrap(), request),
++    });
++    std::thread::scope(|scope| {
++        for _ in 1..watches {
++            scope.spawn(|| {
++                if let Err(error) = serve() {
++                    eprintln!("watch stopped: {error}");
++                    std::process::exit(1);
++                }
++            });
++        }
++        serve()
+     })

@@ -9803,3 +9803,445 @@ still used 120 bytes per suspended JIT read against 104 in stock.
 Paired Native AOT CPU fell 12.34%, within the variation between identical
 builds. Open memory beat both controls in three of six rounds, empty
 memory in four. Keep the shipping reader and #296 open.
+
+## 747 · Why does Rattle spend more CPU than Blood on a small reply?
+
+We have [half an answer](../bench/scale/README.md#rattle-keeps-its-socket-timeouts).
+With many connections open, Rattle set two timeouts per request that the
+socket already had. Now they stay with the connection, and CPU fell 11%
+with 100 open and 6% with 1,000. With four connections nothing changed.
+There each worker sleeps and wakes once per request. Leaving the client
+sooner, as Blood does, doubled the CPU, because every request then woke
+another worker. #367.
+
+## 748 · How much memory goes away when the clients leave?
+
+Our earlier probe collected while clients were still connected. This
+changed what we could learn from the empty listener. We [moved the
+first forced collection](../bench/deployment/footprint/residency/)
+past the final sweep and at least seven seconds of silence. After
+seven groups of 1,000 clients, two Native AOT probes still held about
+40 MiB. Two full collections took them down to about 7 MiB with
+1.6 MiB of managed data. The ordinary hosts stayed at 39–41 MiB.
+
+[Changing only the GC budget](../bench/deployment/footprint/residency/limit/)
+on the same ordinary binary reduced paired end memory 67.35% under
+turnover and 9.11% with persistent clients. The median CPU checks
+passed. A different cost showed up in the scheduled p99. With persistent
+clients it rose 59.87% paired and was worse than both controls in five
+of six rounds. Seventeen late waves took at most 50 ms once released.
+A delay can carry into later waves. These clocks cannot tell us where
+the first one began.
+
+`admission_gap_reviewer` replayed both archives at 356e4f6f in a clean
+export and independently calculated the memory and latency changes.
+The paired latency calculation now runs in the report. This review
+used recorded traffic. Only the diagnostic hosts reported their
+effective GC configuration. The 32 MiB budget fits this 1 KiB GET
+experiment, far below [full capacity sizing](../spec/CONNECTIONS.md#how-much-memory-does-a-server-need).
+Keep the defaults and #296 open.
+
+## 749 · Why did 65 arrivals wait nearly four seconds?
+
+A Rattle room held one new client while an old connection drained.
+The next client paid that wait all over again. With four rooms and
+512 places full, [48 of 65 arrivals](../bench/scale/rattle_watches/balance-burst.jsonl)
+missed one second. The slowest took 3,784 ms. Let distinct waiters
+serve their own grace periods concurrently and overlap the drains.
+The [final trial](../bench/scale/rattle_watches/release-burst.jsonl)
+took 346 ms at worst. Exactly clients 0–64 left. All 512 remaining
+or new connections carried another checked reply.
+
+That buys time with extra sockets. Each room can stage up to 16
+waiting and 16 assigned to drains outside its occupied places.
+[The model](../bench/scale/rattle_watches/Leave.tla) still permits
+an extra retirement when a worker's claim expires before promotion.
+
+In [the two active orders](../bench/scale/rattle_watches/#reverse-and-combined-results)
+four rooms beat pinned Hyper in 8 of 12 pairs at 1,000 clients and
+5 of 12 at 100. At 100 they spent 36% more CPU per GET. The larger
+workload's paired rate advantage did not hold on standalone medians
+in reverse order. Keep #368 as a measurement of the 441d535b adapter.
+It predates entry 747. The shipping server is unchanged.
+
+## 750 · Did a GC suspension start the missed deadlines?
+
+The [diagnostic Native AOT runs](../bench/deployment/footprint/residency/pauses/)
+had 30 late waves. Fourteen would have passed if the driver had counted
+from release. In one case the last check came just 15 ms after release,
+84 ms after the scheduled start. The [Vigil rule](../vigil/models/pacing.vigil)
+catches a clock reset when the previous wave stalls.
+
+Only one of 16 first misses overlapped a recorded server GC suspension,
+even when counting the time before release. Seventy on-time waves also
+overlapped one. [Lean](../bench/deployment/footprint/residency/pauses/Overlap.lean)
+checks what follows from the clock bounds. The trace cannot attribute
+a delay to the server or rule out effects outside recorded suspensions.
+The ordinary persistent p99 regression from entry 748 stands.
+
+The independent reviewer `admission_gap_reviewer` replayed 2e4ec167
+and found a 25 ms target passed the 50 ms upper bound. An exact target
+check in the projection now rejects that change. This guard matters
+when reusing the benchmark. Vigil alone still permits an early target.
+On c786c994 the same reviewer reproduced the rejection, all 11 tests,
+1,140 Vigil judgments, 1,152 Lean wave decisions and 15,552 interval
+comparisons from a fresh export. The review reused the archived data.
+
+## 751 · Can a target be too early?
+
+Entry 750's standalone trace passed because an upper bound permits
+any earlier time. [Vigil now checks exact durations](../vigil/models/pacing.vigil)
+with `deadline fixed: from origin to target exactly period`. The scheduled
+target is fixed. A reply may still arrive early. We left the independent
+[grid check](../bench/deployment/footprint/residency/pauses/pacing.py)
+and the recorded times intact.
+
+The five scenarios catch both resetting the clock and halving the
+period. Replacing equality with an upper bound in the checker failed
+all four new tests. The span test also caught matching a reply for
+request 10 to request 1. Recorded scenarios now keep explicit policy
+overrides when rebuilt for judgment.
+
+On a fresh build of 58513f06, `admission_gap_reviewer` reproduced all
+1,140 judgments. Standalone Vigil accepted 50 ms and rejected 25 ms
+and 50 ms plus or minus one nanosecond. It still accepts an instantaneous
+reply. The [archive check](../bench/deployment/footprint/first_fill/paced/clocks.py)
+separately requires positive wave durations. No new server measurement
+or change to the latency verdict follows from this replay.
+
+## 752 · Who owes the next client a place when a worker is late?
+
+An expired timer cannot tell us whether a worker has finished giving
+up its place. In [the Rattle trial](../bench/scale/rattle_claim_expiry/)
+one volunteer announced its last reply, then paused before releasing
+the slot. After the 100 ms claim expired, the keeper closed another
+idle connection for the same arrival. The independent run reproduced
+both extra closures, with a 350 ms pause and with no return during
+observation.
+
+The keeper can promote that same waiter and count the finishing
+worker against the staging space it leaves behind. On return the
+worker refunds only that credit. Both runs with this change checked
+512 live connections each time. With 65 simultaneous arrivals the
+four-room variant took 296 and 343 ms at worst. A stalled worker still
+costs its room a worker, a staging credit and further voluntary
+handovers. The check assumes a responsive keeper and another worker.
+
+With eight rooms and 1,000 active clients, the median paired rate
+was 65% above stock and 1.7% below pinned Hyper. The same adapter
+won five of twelve pairs against Hyper at both 100 and 1,000 clients.
+The shipping server is unchanged. #370.
+
+## 753 · Where was the request at the deadline?
+
+Of [34,910 late GETs](../bench/deployment/footprint/residency/progress/),
+22,414 had yet to begin the write on the Go driver. In 15 of 38
+missed waves no client had started writing. In seven others every
+handler had entered. Keep the whole deadline. It tells us what a
+client experienced, even when the HTTP library has yet to see a byte.
+
+We added a handler timestamp to the comparison host. The Go driver
+and managed HTTP library hashes stayed the same. [Lean](../bench/deployment/footprint/residency/progress/Bounds.lean)
+shows why the tenth handler needs ten writes to have started, even
+when requests change order. This let us bound the clock offset with
+anonymous ranks. The argument assumes one entry per exchange and a
+constant offset. Neither identifies time spent sending the reply.
+
+On 689a7e75, `admission_gap_reviewer` reproduced 1,152 wave classifications,
+2,304 Vigil endpoint checks and the reset control from a separate export.
+Changing 999 checked replies to zero left the last reply late, so the
+wave verdicts still passed. We now check the published totals separately.
+The original events were discarded. This replay cannot independently
+recount them. Keep the earlier ordinary latency regression open. #296.
+
+## 754 · Can the client finish before the server records its send return?
+
+[Yes, in at least 42 GETs](../bench/deployment/footprint/residency/reply/).
+One client checked the last byte at 63.94 ms while the server recorded
+the successful return at 72.22 ms. Either thread can run first after
+the kernel makes data available. A deadline on the return timestamp
+alone would not tell us when the client got its reply.
+
+Of 58,500 late GETs, 42,776 had yet to begin writing at 50 ms. For
+13,544 others the send had returned and the client had yet to record
+a complete status line. Keep the deadline and separate the two clocks.
+The [Lean proof](../bench/deployment/footprint/residency/reply/Reply.lean)
+assumes a constant offset and a correct pairing. Five classifications
+changed within the offset bounds and remain uncertain.
+
+On 1e806223, `admission_gap_reviewer` replayed 2,554 Vigil judgments
+and independently recounted the 1,152,000 timed requests. A duplicated
+witness escaped the grouped replay. It now fails a separate check.
+The first limited pilot ran out of memory formatting the timing log
+after drain. Both configurations were measured again with bounded
+formatting. This changes the diagnostic tooling only. #296 stays open.
+
+## 755 · What happens when all the busy clients land in one room?
+
+With eight request workers, four independent poll sets leave only
+two workers eligible when one room holds all the busy clients. In
+[the native Rattle comparison](../bench/scale/rattle_active_skew/)
+we warmed 1,000 sockets and kept 100 active. We checked their poll
+sets before and after timing and reused all 1,000 at the end.
+
+Concentrating the requests on one room lost all 16 pairs against
+spreading them over four. The paired median rate fell 26% and
+exchange p99 rose 74%, with server CPU per reply almost unchanged.
+Two rooms helped compared with eight under concentrated demand,
+but reached only 78% of pinned Hyper's rate. With work spread over
+four rooms Rattle split the wins with Hyper, eight each.
+
+The next question is whether workers can share ready work while
+one poll set keeps responsibility for each connection. The measurements
+do not establish which workers actually ran or whether a socket moved
+between the two samples. The production code did not change. #373.
+
+## 756 · Can a smaller upload buffer still leave more memory behind?
+
+Yes. [The Rattle experiment](../bench/soak/rattle/worker_recovery/decoded_steps/)
+allowed growth only after enough decoded bytes arrived. It met the
+capacity bound in all 160 native comparisons, including every earlier
+miss. In the independent reverse rotation the chunked peak fell from
+43,432 to 33,232 KiB. CPU per completed request rose in both orders.
+
+After the same run, quiet resident memory grew from 2,564 to 4,612 KiB.
+Both short mixed runs exceeded their memory plan and the 10% growth
+limit. All 72 rotation waves returned their credit. The capacity of a
+live vector and the credit available for the next request tell us
+different things from the pages the process keeps. We did not measure
+which allocations held those pages. Keep the shipping policy and the
+recovery gate open. #257.
+
+## 757 · What does an eight-byte saving buy on a live server?
+
+[Four C# response factories](../bench/deployment/footprint/response_size/)
+each allocated eight fewer bytes in BenchmarkDotNet. The Native AOT
+store allocated about seven to eight fewer bytes per GET. After collection
+with 1,000 peers, both builds held about 3 MiB of managed data. A smaller
+short-lived response can reduce allocation per request while doing little
+for idle memory.
+
+All 2,156,000 GETs passed. The candidate missed both CPU and both memory
+targets. Its median scheduled p99 looked better in isolation. Comparing
+each launch with the two controls in its own round reversed that result
+to a 24.44% median increase. The independent recount by
+`admission_gap_reviewer` at 12252438 caught this. We now show both views.
+Keep the current library and target objects that survive a quiet period.
+The focused checks caught a deliberate error that confused an
+unknown length with zero. We did not run the full verification suite. #296.
+
+## 758 · Does the saving in Rattle show beside nginx?
+
+Yes, with many connections. In a new [run of all servers](../bench/scale/README.md#all-servers-at-3c4a16e3-with-the-timeouts-kept-in-rattle)
+Rattle used less CPU than one nginx process in every round with 100
+open, where it was level before. With 1,000 open it used 15% to 24%
+less. On small replies over four connections it still needs 17% more.
+C# with Native AOT was ahead with 1,000 open in every round last time
+and is level now, so that lead did not hold. #292, #367.
+
+## 759 · Can we catch stale listener controls before compiling them?
+
+The [simulation](../tests/server/simulation/listener.py) passed 1,000
+schedules, then stopped during its controls. Two source references had
+moved when #350 distinguished a peer that had received its share.
+A third substitution would have left the new condition attached to
+the wrong check. All 27 controls now have the expected result, including
+26 detected changes and one equivalent ordering.
+
+Run `python -B tests/server/simulation/listener.py --check-sources` to
+report every missing or ambiguous reference before rebuilding. The gate
+runs it early and still exercises the compiled controls. This checks
+the source text only. Found during [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 760 · How can a free slot still hold the last client?
+
+[Twenty .NET 11 processes](../bench/deployment/footprint/after_drain/)
+reached zero established connections. After 1,000 clients, the stock
+listener had all 1,024 accepts queued again. The suspended slot methods
+still directly referenced 1,001 disposed sockets including the setup PUT.
+Four peers at a time over 250 groups left the same count. Setting the
+local to null before waiting dropped that count to zero and reduced
+the collected heap by 472–481 kB. No live descriptor was needed for a
+managed object to stay referenced.
+
+All 16 loaded [Vigil traces](../vigil/traces/previous_peer.trace)
+distinguish rearming from releasing the reference. The independent
+reviewer `admission_gap_reviewer` reproduced the recount at 56282883,
+then moved stop before rearm. The original final counts still passed.
+The new sequence invariant catches that order across separate ticks.
+
+All 7,092,000 ordinary GETs passed. Fresh connections used 6.76% less
+paired PSS. With four persistent connections, paired CPU rose 5.86%
+amid wide variation. Keep the candidate experimental and #296 open.
+The Vigil suite and focused C# checks passed. Full verify.sh and
+Native AOT measurements were outside this run.
+
+## 761 · When is an idle worker really spare?
+
+A [Rattle helper](../bench/scale/rattle_ready_helper/) could take a
+neighbor's ready socket just when its own room counted it as free.
+With demand spread across four rooms, 23 of 320 waves had an exchange
+of at least 100 ms. Excluding workers polling two rooms from the
+spare count brought that to zero in another 320 waves. This supports
+the scheduling explanation. It does not identify the call that waited.
+
+Across two orders the revised helper reached 99.5% of pinned Hyper's
+rate with demand spread and 76% with demand concentrated. CPU per
+GET was higher in both. All 28 admission observations passed. The
+one-room delay control disables help. The independent reviewer rebuilt
+the first helper and used the supplied revised binary for the reverse.
+Keep the experiment off the shipping path. [#374](https://github.com/davidfowl/wirelab/issues/374)
+leaves the scaling work in #292 open.
+
+## 762 · Did we predict which sockets survived?
+
+[The JIT heap walk](../bench/deployment/footprint/after_drain/) showed
+that a free accept slot could still hold its previous socket. On Native
+AOT we could count weak targets, but eight surviving sockets after
+1,001 accepts could be any eight. We recorded the order of assignments
+and asked [Lean](../bench/deployment/footprint/after_drain/native/Slots.lean)
+for the last peer on each visited slot. A test swaps two peers without
+changing the count. The comparison catches both the missing peer and
+its replacement.
+
+At 8, 128 and 1,024 slots the prediction matched every surviving peer
+after drain on both stock builds. Clearing the local left zero on
+Native AOT and one on JIT in these runs. That JIT object survived
+graceful shutdown too. The weak targets tell us which objects survived.
+Only the earlier JIT frame walk supplies direct ownership marks for Vigil.
+
+[54 ordinary Native AOT launches](../bench/deployment/footprint/after_drain/native/)
+showed 17.47% lower median paired PSS after draining fresh connections,
+but CPU per GET rose 5.48%. The two persistent workloads also missed
+the CPU target. Stock repeats varied enough that the cost remains
+uncertain. An independent reviewer (`admission_gap_reviewer`) reproduced
+the calculations from the saved samples. Keep the shipping server
+unchanged and [#296](https://github.com/davidfowl/wirelab/issues/296)
+open. Next, measure how often ordinary collections actually reclaim
+these objects between bursts.
+
+## 763 · Should Rattle work more like Blood?
+
+With four connections Rattle spends 17% more CPU than nginx on a 3-byte
+reply. Each worker sleeps and wakes once per request. Blood and C# let one
+thread serve everything it finds, so we tried that in Rattle.
+
+It [saved 15% of the CPU](../bench/scale/README.md#should-one-rattle-worker-serve-everything-it-finds)
+and cost 11% of the throughput, in all five rounds. With more connections
+or larger replies nothing changed clearly. Blood against Rattle shows the
+same trade. We kept Rattle as it is.
+
+Two early measurements were wrong. In the first, workers fell back to the
+old way after the watch had changed hands once. In the second, the rule
+for large replies read a counter that had just been reset. A system call
+count and a 40% drop at 64 KiB showed them.
+
+#367 also has its last check now. It counts the timeout calls: two for six
+requests on one connection.
+
+## 764 · Where should a Rattle helper look next?
+
+After serving a local client, an immediate check of the same room
+found another ready guest in 646 of 656 attempts with concentrated
+demand. After serving a neighbor, checking home found none in 725
+attempts. These [diagnostic runs](../bench/rattle/ready_probe/) counted
+actual guest takes. An empty check cannot tell who else got there first.
+
+Without marks the extra check won 12 of 16 concentrated pairs over
+the previous helper, but the median gain disappeared in reverse.
+It won only five of 16 against pinned Hyper in each demand pattern.
+All 256,000 timed responses and 128,000 reuses passed. The independent
+reverse used the supplied native binaries. Keep the shipping scheduler
+unchanged. [#375](https://github.com/davidfowl/wirelab/issues/375)
+leaves #292 open.
+
+## 765 · Would normal traffic collect the closed sockets?
+
+The earlier [slot study](../bench/deployment/footprint/after_drain/native/)
+forced collections. This time we watched the same 741 closed socket
+objects through a one-second pause and 131,336 more GETs. At most eight
+connections were open. With 1,024 slots, all 741 objects survived on
+both stock builds even after a generation 2 collection. With eight
+slots, the server reused those slots and the entire first group
+disappeared. Clearing the local also removed the original group on
+both builds with 1,024 slots.
+
+The [32 launches](../bench/deployment/footprint/after_drain/native/natural/)
+checked 4,250,112 GETs. Repeating with fewer measurements changed total
+survivor counts in nine of 16 pairs. The exact first-group survivors
+agreed in every pair. Reviewer `admission_gap_reviewer` reproduced the
+result from a fresh extraction of a8c22720. Lean predicted the last
+assignment per slot. Only the direct JIT frame observations in the
+earlier Vigil traces identify an owner.
+
+We [predicted a partial result](https://github.com/davidfowl/wirelab/issues/296#issuecomment-8141757356)
+before trying 512 slots. The first 741 clients used every slot and
+260 later clients displaced 260 of them. All eight runs retained
+exactly the predicted 252 original objects after forced collection.
+Before the control, 256–476 were visible. Scan frequency affected
+the original set in three of four pairs at this budget.
+
+Leave [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+A smaller listener would admit fewer clients and the candidate missed
+the earlier CPU gate.
+
+## 766 · Do fewer empty checks mean less work?
+
+A Rattle worker that just helped its neighbor usually found nothing
+when it looked straight back at home. [Checking immediately only
+after local service](../bench/rattle/local_probe/) cut empty probes
+from 355 to 12 in the concentrated diagnostics. The worker then
+polled both sets more often. That path needs two calls. Across 4,000
+checked replies the calls represented by completed waits rose from
+4,652 to 4,721.
+
+In separate unmarked runs, with 100 active peers among 1,000, the
+new rule beat pinned Hyper in 12 of 16 spread pairs at 5% higher
+CPU per GET. Concentrated on one owner, it won four. It had no
+consistent advantage over the earlier probe. Keep the shipping
+worker unchanged and [#292](https://github.com/davidfowl/wirelab/issues/292)
+open.
+
+## 767 · Can a successful replacement request hide a wrong retry?
+
+A listener can see the same exception while accepting a client or
+while setting up its HTTP session. We simulated the second case
+after admission on a listener with one place. A [deliberate change](../bench/deployment/footprint/after_drain/handoff/check.py)
+let the listener retry it like a failed accept. The replacement client
+still got a complete 204. The host lost its error report and the
+listener requested an unnecessary timer. [Vigil](../vigil/models/accept_retry.vigil)
+caught the wrong decision from those two counters.
+
+The [experiment](../bench/deployment/footprint/after_drain/handoff/)
+narrowed the scope of the socket local and tracked the handoff explicitly.
+It removed 1,001 disposed socket references from waiting JIT frames
+after 1,000 clients left. That saved 460–473 kB on the collected heap.
+New allocations per connection did not consistently fall.
+
+All 7,092,000 GETs passed in ordinary processes. With fresh connections
+PSS fell 7.50% but CPU rose 2.89% and p99 rose 22.38%. Stock repeats
+varied widely. Reviewer `admission_gap_reviewer` independently reproduced
+the analysis from 6331bfed. Keep the shipping listener and the original
+CPU target. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open.
+
+## 768 · Why did half a megabyte of sockets look like twelve?
+
+Moving the client to its own CPU and running longer preserved the
+[scoped handoff's memory advantage](../bench/deployment/footprint/after_drain/handoff/split/).
+Across 1,080,000 fresh GETs, PSS with four peers waiting fell 15.19%
+on JIT and 33.16% on Native AOT. The new build used less memory than
+both controls in every round, even after drain.
+
+Eight separate probes saw more Gen 0 collections and 9–13 MiB less
+heap capacity at the last GC. After two forced collections the
+difference in process memory was under 1 MiB in every pair. We cannot
+attribute the full saving to disposed sockets. Allocations per GET
+moved in both directions.
+
+Vigil also caught the missing retry guard in a native consumer that
+still served the replacement GET. Server CPU per GET rose 0.53% on
+JIT and 0.64% on AOT. Both changes were smaller than the variation
+between identical builds. Keep the CPU target and shipping listener.
+[#296](https://github.com/davidfowl/wirelab/issues/296) remains open for a
+quieter repeat and the separate 1,000-connection comparison.

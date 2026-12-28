@@ -8,7 +8,7 @@
 //! closes what has waited too long and makes room when the listener is full.
 use super::phase::{Input, finish_output, AddressLease, AddressLimit, Budget, Phase, TimedRead, IDLE_MILLIS, ORDER, PROMPT_NANOS};
 use super::shutdown::{poll_read, unread};
-use super::{line_table, message, ExchangeOutcome};
+use super::{line_table, message, ExchangeOutcome, Timers};
 use std::cell::Cell;
 use std::io::{self, BufRead, BufReader};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -105,6 +105,8 @@ pub(super) struct Guest {
     kept: Vec<u8>,
     // An unfinished body, once its request has been admitted.
     upload: Option<Box<Upload>>,
+    // The timeouts its socket has now. See `Timers`.
+    timers: Timers,
     // Its time is up. A worker still has to end it.
     over: bool,
     // Whether a request has already been forgiven our own delay.
@@ -216,6 +218,8 @@ pub struct Slot<'a> {
     kept: Cell<Vec<u8>>,
     upload: Cell<Option<Box<Upload>>>,
     late: bool,
+    // The timeouts its socket has between two visits.
+    pub(super) timers: Cell<Timers>,
     leaving: Cell<bool>,
 }
 
@@ -592,7 +596,7 @@ impl Room {
         self.free.store(free, ORDER);
         Slot { room: self, index: 0, queue, began: self.now(), since: Cell::new(1), used: Cell::new(0),
                budget: Cell::new(budget), kept: Cell::new(Vec::new()), upload: Cell::new(None),
-               late: false, leaving: Cell::new(false) }
+               timers: Cell::default(), late: false, leaving: Cell::new(false) }
     }
 }
 
@@ -614,7 +618,7 @@ impl Guest {
             room, index, queue, began: self.began, since: Cell::new(self.since),
             used: Cell::new(self.used), budget: Cell::new(budget),
             kept: Cell::new(std::mem::take(&mut self.kept)), upload: Cell::new(self.upload.take()),
-            late, leaving: Cell::new(false),
+            timers: Cell::new(std::mem::take(&mut self.timers)), late, leaving: Cell::new(false),
         }
     }
 }
@@ -653,7 +657,7 @@ impl Record {
         let (since, late) = if begun { (NEVER, slot.late) } else { (slot.since.get(), false) };
         Guest {
             socket, second: self.second, lease: self.lease, budget: slot.budget.take(),
-            kept, upload, over: false, late, used: slot.used.get(), began: slot.began, since,
+            kept, upload, timers: slot.timers.take(), over: false, late, used: slot.used.get(), began: slot.began, since,
             deadline: NEVER, watched: self.watched, closing: false,
         }
     }
@@ -827,6 +831,8 @@ impl Room {
 
     // Returns the connection if the kernel cannot watch it.
     fn sit(&self, mut guest: Guest) -> Option<Guest> {
+        #[cfg(test)]
+        compare_timeouts(&guest);
         let now = self.now();
         let mut inside = self.inside.lock().unwrap();
         if inside.stopping && guest.upload.is_none() {
@@ -1085,7 +1091,7 @@ impl Room {
 
 fn fresh(socket: TcpStream, second: Option<TcpStream>, lease: AddressLease, now: u64) -> Guest {
     Guest {
-        socket: Link::Bare(socket), second, lease, budget: None, kept: Vec::new(), upload: None, over: false, late: false, used: 0, began: now, since: now,
+        socket: Link::Bare(socket), second, lease, budget: None, kept: Vec::new(), upload: None, timers: Timers::default(), over: false, late: false, used: 0, began: now, since: now,
         deadline: NEVER, watched: false, closing: false,
     }
 }
@@ -1376,4 +1382,64 @@ fn a_reply_nobody_reads_ends_on_time() {
         });
         assert_eq!(metrics.count(expected), if expected == ExchangeOutcome::Completed { 6 } else { 5 });
     }
+}
+
+// Ends a connection that starts to wait for its next request while its socket
+// has other timeouts than we believe. Its client sees that.
+#[cfg(test)]
+fn compare_timeouts(guest: &Guest) {
+    if guest.used == 0 || guest.upload.is_some() || !guest.kept.is_empty() { return; }
+    for (believed, real) in [(guest.timers.read, guest.socket.read_timeout()), (guest.timers.write, guest.socket.write_timeout())] {
+        let real = real.unwrap().map_or(0, nanos);
+        // The kernel rounds up to its own clock tick.
+        if believed != PROMPT_NANOS || !(believed..believed + 10 * MILLI).contains(&real) {
+            eprintln!("believed {believed}, but the timeout is {real}");
+            guest.socket.shutdown(Shutdown::Both).unwrap();
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_waiting_connection_keeps_the_timeouts_it_has() {
+    use std::io::{Read, Write};
+    let options = super::ServerOptions { workers: 3, ..super::ServerOptions::default() };
+    let server = super::Server::bind("127.0.0.1:0", options).unwrap();
+    let address = server.listener.local_addr().unwrap();
+    // Checked at the end. A failure in the scope would leave the server running.
+    let mut found = Vec::new();
+    std::thread::scope(|scope| {
+        let graceful = server.graceful(Duration::from_secs(1)).unwrap();
+        let control = graceful.shutdown_handle();
+        let run = scope.spawn(move || graceful.serve(|request| {
+            super::Response::text(200, &format!("{}.", request.body.len()))
+        }).unwrap());
+        let mut client = TcpStream::connect(address).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let get = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+        let post = "POST / HTTP/1.1\r\nHost: x\r\n";
+        let visits: [&[&str]; 6] = [
+            &[get],
+            &[get],
+            // An upload and a 100 set timeouts of their own.
+            &[&format!("{post}Content-Length: 4\r\n\r\nab"), "cd"],
+            &[&format!("{post}Content-Length: 4\r\nExpect: 100-continue\r\n\r\n"), "abcd"],
+            &[&format!("{post}Transfer-Encoding: chunked\r\n\r\n4\r\nab"), "cd\r\n0\r\n\r\n"],
+            &[get],
+        ];
+        for pieces in visits {
+            let mut sent = true;
+            for piece in pieces {
+                sent &= client.write_all(piece.as_bytes()).is_ok();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            found.push((pieces.concat(), sent && client.read(&mut [0; 1024]).is_ok_and(|size| size > 0)));
+            // A worker leaves after 100 ms.
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        drop(client);
+        control.stop().unwrap();
+        run.join().unwrap();
+    });
+    for (request, answered) in found { assert!(answered, "closed before {request:?}"); }
 }

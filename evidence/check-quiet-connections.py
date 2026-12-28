@@ -26,6 +26,23 @@ RATTLE = {
     "keep the worker": (
         "                slot.part(&self.budget);\n            }\n            break Err(error);",
         "                continue;\n            }\n            break Err(error);", quiet.many),
+    # The value is right, so only the number of calls shows it (#367).
+    "set a read timeout that the socket has": (
+        "src/phase.rs", "if self.armed != wait {", "{", quiet.timeout_calls),
+    "set a write timeout that the socket has": (
+        "src/lib.rs", "if *armed != nanos {", "{", quiet.timeout_calls),
+    "forget the timeouts with the connection": (
+        "timers: slot.timers.take(), over", "timers: Timers::default(), over", quiet.timeout_calls),
+}
+# These stay invisible until a client is slow, so a unit test compares what
+# the server believes with what the kernel says (#367).
+TIMEOUTS = {
+    "believe a timeout that an upload changed": (
+        "src/lib.rs", "armed = Timers::default(); }", "}"),
+    "forget the timeouts when a connection waits": (
+        ROOM, "timers: slot.timers.take(), over", "timers: Timers::default(), over"),
+    "do not note the timeout of the wait": (
+        "src/lib.rs", "armed.read = head.phase.armed;\n                        slot", "slot"),
 }
 RUSTC = ["rustc", "--edition=2024", "-A", "warnings", "-O"]
 PAUSE = ("    let now = std.sys.Clock.now()\n    let place = guest.place\n    let (again, call)",
@@ -67,13 +84,32 @@ def rattle(work, change):
     for part in ("src", "checks", "examples"):
         shutil.copytree(ROOT / "src/rattle" / part, work / part)
     if change:
-        old, new, _ = change
-        text = (work / ROOM).read_text()
+        *other, old, new, _ = change
+        file = work / (other[0] if other else ROOM)
+        text = file.read_text()
         assert text.count(old) == 1, f"the original text moved: {old}"
-        (work / ROOM).write_text(text.replace(old, new))
+        file.write_text(text.replace(old, new))
     subprocess.run([*RUSTC, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs", "-o", "libhttp11.rlib"], cwd=work, check=True)
     subprocess.run([*RUSTC, "--extern", "http11=libhttp11.rlib", "checks/handler.rs", "-o", "handler"], cwd=work, check=True)
     return lambda port, *limit: [str(work / "handler"), "--occupied", port, *limit]
+
+
+def timeouts(change):
+    """Run the unit test for the remembered timeouts. Returns its complaint."""
+    with tempfile.TemporaryDirectory() as folder:
+        work = Path(folder)
+        shutil.copytree(ROOT / "src/rattle/src", work / "src")
+        if change:
+            file, old, new = change
+            text = (work / file).read_text()
+            assert text.count(old) == 1, f"the original text moved: {old}"
+            (work / file).write_text(text.replace(old, new))
+        subprocess.run([*RUSTC, "--test", "src/lib.rs", "-o", "tests"], cwd=work, check=True)
+        run = subprocess.run([work / "tests", "a_waiting_connection_keeps_the_timeouts_it_has"],
+                             capture_output=True, text=True, timeout=60)
+        assert "running 1 test" in run.stdout, run.stdout
+        return None if run.returncode == 0 else next(
+            line for line in run.stdout.splitlines() if line.startswith("closed before"))
 
 
 def complaint(name, build, change):
@@ -100,3 +136,9 @@ for name in sys.argv[1:] or SUITES:
             continue
         assert error, f"missed: {title}"
         print(f"{name}: caught {title}: {error}", flush=True)
+    if name == "rattle":
+        assert (error := timeouts(None)) is None, error
+        for title, change in TIMEOUTS.items():
+            error = timeouts(change)
+            assert error, f"missed: {title}"
+            print(f"rattle: caught {title}: {error}", flush=True)

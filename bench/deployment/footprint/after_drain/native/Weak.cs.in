@@ -1,0 +1,33 @@
+using System;
+using System.Globalization;
+using System.Net.Sockets;
+
+// Diagnostic host only. One seed connection and at most 1,000 clients.
+public static class SocketCensus
+{
+    private static readonly WeakReference<Socket>?[] peers = new WeakReference<Socket>?[1001];
+    private static int total;
+
+    public static void Track(Socket peer)
+    {
+        ArgumentNullException.ThrowIfNull(peer);
+        lock (peers)
+        {
+            if (total == peers.Length) throw new InvalidOperationException("Socket census full");
+            peers[total] = new WeakReference<Socket>(peer);
+            total++;
+        }
+    }
+
+    // The host collects before sampling. A live target may already be disposed.
+    public static string Sample()
+    {
+        lock (peers)
+        {
+            int alive = 0;
+            for (int i = 0; i < total; i++)
+                if (peers[i]!.TryGetTarget(out _)) alive++;
+            return string.Create(CultureInfo.InvariantCulture, $"{total} {alive}");
+        }
+    }
+}

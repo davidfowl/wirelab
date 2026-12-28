@@ -267,7 +267,7 @@ Now `workers` limits the requests served at once, 8 by default. `max_connections
 **In Rattle** the workers share one epoll set.
 
 1. A worker that finishes a reply waits up to 100 ms for the next request. If no other worker is free, it does not wait at all.
-2. If nothing comes, the connection goes to [one epoll set](../src/rattle/src/room.rs). Its request count, its deadline and its place under the address limit go with it.
+2. If nothing comes, the connection goes to [one epoll set](../src/rattle/src/room.rs). Its request count, its deadline, its place under the address limit and the timeouts of its socket go with it.
 3. The first byte wakes one free worker, which takes the connection and reads.
 4. The thread that called `serve` closes connections whose time is up. It needs no worker for that.
 
@@ -277,8 +277,9 @@ Now `workers` limits the requests served at once, 8 by default. `max_connections
 | No request is lost | Reporting a connection before it is in its seat. Both happen under one lock. |
 | A request that has arrived is never closed as idle | Closing on the clock alone. We look for unread bytes first. |
 | Our delay is not the client's | A request that arrived in time and waited for a worker gets a new head budget. |
+| A remembered timeout is the real one | Keeping the old value after an upload or a 100 has set another. The worker would then stay with a quiet client for up to 30 seconds. |
 
-A [TLA+ model](../tla/Room.tla) runs these steps in every order for three connections and two workers. Run `python tla/check-room.py`. It accepts the rules above and rejects four altered versions. It has no clock, and it does not show that the compiled code follows the steps. [Socket tests](../tests/library/quiet_connections.py) check the same rules on the real server: 320 connections on 8 workers, the request limit across workers, both sides of the deadline, and a full listener. [Six altered builds](../evidence/check-quiet-connections.py) each fail one of them.
+A [TLA+ model](../tla/Room.tla) runs these steps in every order for three connections and two workers. Run `python tla/check-room.py`. It accepts the rules above and rejects four altered versions. It has no clock, and it does not show that the compiled code follows the steps. [Socket tests](../tests/library/quiet_connections.py) check the same rules on the real server: 320 connections on 8 workers, the request limit across workers, both sides of the deadline, a full listener, and no further `setsockopt` for a socket that has its timeouts. [Nine altered builds](../evidence/check-quiet-connections.py) each fail one of them. For the last rule a unit test asks the kernel for both timeouts whenever a connection starts to wait, and three more altered builds fail it. [timeouts.vigil](../vigil/models/timeouts.vigil) states the rule. It is a model and is not judged against a build.
 
 **In Blood** a poll set has one owner, so the workers cannot share it. They take turns at [the watch](../src/blood/room.blood).
 

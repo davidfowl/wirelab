@@ -19,6 +19,7 @@ test -x "$root/.tools/rattle/rattle/build/cargo/release/antt" || {
   exit 1
 }
 src/c/preflight.sh
+python -B tests/server/simulation/listener.py --check-sources
 scripts/ci/vigil.sh > /dev/null
 python -m unittest bench.scale.test_c17
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report

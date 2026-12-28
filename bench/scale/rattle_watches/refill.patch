@@ -1,0 +1,172 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -29,2 +29,3 @@
+ const GRACE_MILLIS: u64 = 50;
++const REFILL: usize = 16;
+ const MILLI: u64 = 1_000_000;
+@@ -118,2 +119,3 @@
+     closing: bool,
++    assigned: bool,
+ }
+@@ -128,3 +130,2 @@
+ struct Held {
+-    retired: bool,
+     socket: TcpStream,
+@@ -142,2 +143,6 @@
+     held: Option<Held>,
++    // Up to REFILL real waiters including held, plus REFILL awaiting
++    // separate drains. Every socket keeps its lease and admission time.
++    queue: std::collections::VecDeque<Held>,
++    draining: std::collections::VecDeque<Held>,
+     // New clients stay in the kernel's queue. See `stuck`.
+@@ -362,3 +367,4 @@
+         if claim_live(held, now) { return false; }
+-        let waiting = room.holding.load(ORDER) != 0
++        // A departure is already promised to every waiter in draining.
++        let waiting = (room.holding.load(ORDER) != 0 && room.inside.lock().unwrap().held.is_some())
+             || (!room.preparing.load(ORDER) && poll_read(self.queue.as_raw_fd(), 0) > 0);
+@@ -671,3 +677,3 @@
+             kept, upload, over: false, late, used: slot.used.get(), began: slot.began, since,
+-            deadline: NEVER, watched: self.watched, closing: false,
++            deadline: NEVER, watched: self.watched, closing: false, assigned: false,
+         }
+@@ -681,2 +687,3 @@
+         let inside = Inside {
++            queue: std::collections::VecDeque::new(), draining: std::collections::VecDeque::new(),
+             seats: Vec::new(), vacant: Vec::new(), seated: 0, held: None, deaf: false,
+@@ -802,8 +809,6 @@
+                     && !other.stopping && other.held.is_none() && target.accepting.load(ORDER) == 0 {
+-                    other.held = inside.held.take();
++                    other.held = inside.next_waiter();
+                     target.holding.store(1, ORDER);
+-                    self.holding.store(0, ORDER);
+                     target.tell(other);
+-                    self.expect(listener);
+-                    return Some(NEVER);
++                    return Some(self.advance(inside, listener, now));
+                 }
+@@ -822,8 +827,14 @@
+         if other.stopping || other.held.is_some() || target.accepting.load(ORDER) != 0 { return retry; }
+-        other.held = inside.held.take();
++        other.held = inside.next_waiter();
+         target.holding.store(1, ORDER);
+-        self.holding.store(0, ORDER);
+         target.tell(other);
+-        self.expect(listener);
+-        Some(NEVER)
++        Some(self.advance(inside, listener, now))
++    }
++
++    fn advance(&self, inside: &Inside, listener: &TcpListener, now: u64) -> u64 {
++        if inside.held.is_none() {
++            if inside.draining.is_empty() { self.holding.store(0, ORDER); }
++            self.expect(listener);
++        }
++        if inside.waiting() { now + MILLI } else { NEVER }
+     }
+@@ -877,3 +888,3 @@
+                 let mut inside = self.inside.lock().unwrap();
+-                if inside.held.is_some() { return last; }
++                if inside.queue.len() + 1 >= REFILL { return last; }
+                 // A sibling has room. Leave this peer in the common queue
+@@ -913,6 +924,9 @@
+                 if self.open.load(ORDER) >= self.rules.connections as u64 {
+-                    inside.held = Some(Held { retired: false, socket, second, lease, since: now });
++                    let held = Held { socket, second, lease, since: now };
++                    if inside.held.is_none() { inside.held = Some(held); }
++                    else { inside.queue.push_back(held); }
+                     self.holding.store(1, ORDER);
+                     self.tell(&mut inside);
+-                    return last;
++                    if inside.queue.len() + 1 >= REFILL { return last; }
++                    continue;
+                 }
+@@ -981,3 +995,3 @@
+         let mut inside = self.inside.lock().unwrap();
+-        let Some(held) = inside.held.take() else {
++        let Some(held) = inside.promote() else {
+             self.leave_slot();
+@@ -986,4 +1000,4 @@
+         };
+-        self.holding.store(0, ORDER);
+-        self.expect(listener);
++        self.advance(&inside, listener, self.now());
++        if inside.waiting() { self.tell(&mut inside); }
+         Some(fresh(held.socket, held.second, held.lease, self.now()))
+@@ -1007,2 +1021,4 @@
+         inside.held = None;
++        inside.queue.clear();
++        inside.draining.clear();
+         self.holding.store(0, ORDER);
+@@ -1066,2 +1082,4 @@
+         inside.held = None;
++        inside.queue.clear();
++        inside.draining.clear();
+         for index in 0..inside.seats.len() { drop(inside.evict(index)); }
+@@ -1159,3 +1177,3 @@
+         }
+-        if inside.held.is_some() { wake = wake.min(self.make_room(inside, listener, now)); }
++        if inside.waiting() { wake = wake.min(self.make_room(inside, listener, now)); }
+         // Deadlines this close together share one look.
+@@ -1167,6 +1185,5 @@
+         if self.open.load(ORDER) < self.rules.connections as u64 {
+-            let Some(held) = inside.held.take() else { return NEVER; };
++            let Some(held) = inside.promote() else { return NEVER; };
+             self.enter_slot();
+-            self.holding.store(0, ORDER);
+-            self.expect(listener);
++            let next = self.advance(inside, listener, now);
+             // No worker is at hand here. Its first byte will call one.
+@@ -1177,4 +1194,6 @@
+             if refused.is_some() { self.leave_slot(); }
+-            return soon;
+-        }
++            return next.min(soon);
++        }
++        if inside.held.is_none() || inside.draining.len() >= REFILL { return soon; }
++        if self.accepting.load(ORDER) != 0 { return now + MILLI; }
+         // A reply is already making room for this client.
+@@ -1184,5 +1203,2 @@
+         if now < grace { return grace; }
+-        // The guest may already have left its seat to finish output on a
+-        // worker. A promise of a vacancy travels with this particular wait.
+-        if inside.held.as_ref().is_some_and(|held| held.retired) { return soon; }
+         let need = patience(self.moved.load(ORDER), now) * MILLI;
+@@ -1193,3 +1209,5 @@
+                 let Some(guest) = &seat.guest else { continue; };
+-                // The connection already chosen for this client is still closing.
++                // Assigned drains have their own waiters. An unrelated
++                // closing connection will make space without a retirement.
++                if guest.assigned { continue; }
+                 if guest.closing { return soon; }
+@@ -1203,5 +1221,7 @@
+             if readable(&guest.socket, 0) { guest.since = NEVER; continue; }
+-            if let Some(held) = &mut inside.held { held.retired = true; }
++            guest.assigned = true;
+             self.close(guest, now);
+-            return soon.min(guest.deadline);
++            let deadline = guest.deadline;
++            if let Some(held) = inside.next_waiter() { inside.draining.push_back(held); }
++            return self.advance(inside, listener, now).min(deadline);
+         }
+@@ -1213,3 +1233,3 @@
+         socket: Link::Bare(socket), second, lease, budget: None, kept: Vec::new(), upload: None, over: false, late: false, used: 0, began: now, since: now,
+-        deadline: NEVER, watched: false, closing: false,
++        deadline: NEVER, watched: false, closing: false, assigned: false,
+     }
+@@ -1218,2 +1238,15 @@
+ impl Inside {
++    fn waiting(&self) -> bool { self.held.is_some() || !self.draining.is_empty() }
++
++    fn next_waiter(&mut self) -> Option<Held> {
++        let first = self.held.take();
++        self.held = self.queue.pop_front();
++        first
++    }
++
++    fn promote(&mut self) -> Option<Held> {
++        if let Some(held) = self.draining.pop_front() { return Some(held); }
++        self.next_waiter()
++    }
++
+     // Put the guest in its seat before the kernel may report it. Both under

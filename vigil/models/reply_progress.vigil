@@ -1,0 +1,93 @@
+-- #296. One successful GET on one monotonic clock. Delays are examples.
+-- A socket send can expose the reply before the server records its return.
+-- Neither that return nor the client's status read orders the other.
+tick 1ms
+policy period = 50ms
+policy dispatch_delay = 4ms
+policy server_delay = 5ms
+policy return_delay = 1ms
+policy read_delay = 3ms
+policy check_delay = 2ms
+policy guard = 1s
+chan reply
+
+mutant reset "start the budget at the server send instead of the scheduled GET"
+
+proc Client()
+  if not broken reset
+    mark due(1)
+  sleep dispatch_delay
+  mark start(1)
+  spawn Server()
+  wait response
+    owner client
+    holds nothing
+    on recv reply as id
+      sleep read_delay
+      mark status(id)
+      sleep check_delay
+      mark checked(id)
+    within guard
+      done
+
+proc Server()
+  sleep server_delay
+  if broken reset
+    mark due(1)
+  mark send(1)
+  send reply <- 1
+  sleep return_delay
+  mark returned(1)
+
+always ordering: count(due) >= count(start) and count(start) >= count(send) and count(send) >= count(returned) and count(send) >= count(status) and count(status) >= count(checked)
+finally one_get: count(due) == 1 and count(returned) == 1 and count(checked) == 1 and seen(due, 1) and seen(start, 1) and seen(send, 1) and seen(returned, 1) and seen(status, 1) and seen(checked, 1)
+deadline dispatch: from due to start within period
+deadline write: from due to send within period
+deadline returned_in_time: from due to returned within period
+deadline read: from due to status within period
+deadline complete: from due to checked within period
+
+scenario "all milestones fit the scheduled GET budget"
+  spawn Client()
+  expect holds
+
+scenario "the client checks the reply before the server records its return"
+  let return_delay = 10ms
+  spawn Client()
+  expect holds
+
+scenario "the send returns between status and validation at the deadline"
+  let return_delay = 4ms
+  let check_delay = 38ms
+  spawn Client()
+  expect holds
+
+scenario "only the return is late"
+  let return_delay = 42ms
+  spawn Client()
+  expect violates returned_in_time
+
+scenario "the server sends early but the client reads the status late"
+  let read_delay = 42ms
+  spawn Client()
+  expect violates read, complete
+
+scenario "the status fits but validation finishes late"
+  let read_delay = 41ms
+  spawn Client()
+  expect violates complete
+
+scenario "the client starts on time but the server reaches send late"
+  let server_delay = 47ms
+  spawn Client()
+  expect violates write, returned_in_time, read, complete
+
+scenario "the client starts late"
+  let dispatch_delay = 51ms
+  spawn Client()
+  expect violates dispatch, write, returned_in_time, read, complete
+
+scenario "moving the origin hides the late send" with reset
+  let server_delay = 47ms
+  spawn Client()
+  expect violates ordering, dispatch

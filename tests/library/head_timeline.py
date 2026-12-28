@@ -211,25 +211,30 @@ def checked_probes(server, case):
         event = server[i]
         events.append(event)
         i += 1
+        # A body wait arms the same socket.
+        if event.name == "armed":
+            installed = event.value
         fresh = event.name in ("accepted", "Completed")
         retry = case in RETRY and event.name == RETRY[case][0]
         if not fresh and not retry:
             continue
 
-        # #270. A handoff forgets Timers, even if the socket option itself
-        # survived. Keep the mandatory EAGAIN handoff in the event sequence.
+        # The socket keeps its timeout across a handoff, so the next worker
+        # may rely on it (#367). It may not rely on a wait that was shortened
+        # for an earlier request. Keep the mandatory EAGAIN handoff in the
+        # event sequence.
         previous = installed
         moved = i < len(server) and server[i].name == "parted"
         if moved:
             if not fresh:
                 events.append(server[i])
             i += 1
-            installed = None
         if event.name == "EAGAIN":
             check(moved, "expected handoff after probe")
         check(i < len(server), "missing receive after probe")
         next_call = server[i]
-        if next_call.name == "armed":
+        armed = next_call.name == "armed"
+        if armed:
             installed = next_call.value
             if event.name == "accepted":
                 events.append(next_call)
@@ -238,7 +243,7 @@ def checked_probes(server, case):
         if fresh:
             # A new GET has its own budget. A shortened wait on the last
             # request cannot stand in for a full probe on this one (#348).
-            check(installed == cap or moved and 0 < installed < cap, "wrong first-byte probe timeout")
+            check(installed == cap or moved and armed and 0 < installed < cap, "wrong first-byte probe timeout")
         else:
             check(previous is not None and 0 < installed <= previous, "wrong repeated probe timeout")
             # strace delays return after the kernel call. If the timeout is

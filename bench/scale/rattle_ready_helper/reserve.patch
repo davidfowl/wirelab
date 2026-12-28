@@ -1,0 +1,20 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -822,5 +822,9 @@
+                     let mut entry = event(0, 0);
+                     if enabled && neighbor.is_none() { neighbor = self.neighbor(); }
+-                    self.free.fetch_add(1, ORDER);
++                    // A worker polling two sets can leave at once. Never
++                    // promise it as a spare to a local idle read. Use one
++                    // decision for both sides of this registration.
++                    let local_wait = !(enabled && !local_turn && neighbor.is_some());
++                    if local_wait { self.free.fetch_add(1, ORDER); }
+                     let mut owner = self;
+                     let mut borrowed = false;
+@@ -839,5 +843,5 @@
+                     }
+                     let count = linux::epoll_wait(owner.set.as_raw_fd() as u32, &mut entry, 1, timeout);
+-                    self.free.fetch_sub(1, ORDER);
++                    if local_wait { self.free.fetch_sub(1, ORDER); }
+                     if count != 1 { continue; }
+                     let [_, _, _, _, a, b, c, d, e, f, g, h] = entry;

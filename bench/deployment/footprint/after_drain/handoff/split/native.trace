@@ -1,0 +1,25 @@
+-- Native consumer counters at drain. No timing or event order inferred.
+
+-- Control sha256 6776aac7cd6898ad37297656522b9842c0125f38c5da56e6ab672534e31f014d
+trace "stock"
+  from scenario 1 seed 0
+  expect holds
+  reported(1) 0
+  retried(0) 0
+  completed(1) 0
+
+-- Control sha256 c9d78b8a538bbceebe0bc4ea35e770421f0a11c26fa4e7343fed6dbe9b809dfe
+trace "scoped"
+  from scenario 1 seed 0
+  expect holds
+  reported(1) 0
+  retried(0) 0
+  completed(1) 0
+
+-- Control sha256 1d905c405a8c547e05bb872d074a41dca060408fca5c42fc614b99e07f185661
+trace "missing filter"
+  from scenario 1 seed 0
+  expect violates classified
+  reported(0) 0
+  retried(1) 0
+  completed(1) 0

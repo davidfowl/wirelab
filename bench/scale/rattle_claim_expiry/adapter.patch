@@ -1,0 +1,401 @@
+--- a/src/rattle/examples/store.rs
++++ b/src/rattle/examples/store.rs
+@@ -66,7 +66,26 @@
+     if let Some(limit) = std::env::args().nth(3) { options.max_connections = limit.parse().expect("connections"); }
+-    let server = Server::bind(&format!("127.0.0.1:{port}"), options)?;
++    let watches: usize = std::env::args().nth(4).expect("watches").parse().expect("watches");
++    assert!(matches!(watches, 1 | 2 | 4 | 8));
++    assert!(options.workers % watches == 0 && options.max_connections % watches == 0);
++    options.workers /= watches;
++    options.max_connections /= watches;
++    // One shared decoded budget, equal partitions of the unsent output ceiling.
++    options.body_budget = Some(http11::RequestBodyBudget::new(options.max_buffered_body_bytes));
++    options.max_buffered_body_bytes /= watches;
++    let server = Server::bind(&format!("127.0.0.1:{port}"), options)?.with_rooms(watches);
+     let items = std::sync::Mutex::new(HashMap::new());
+-    server.serve(|request| match control(&request) {
++    let serve = || server.serve(|request| match control(&request) {
+         Some(response) => response,
+         None => stored(&mut items.lock().unwrap(), request),
++    });
++    std::thread::scope(|scope| {
++        for _ in 1..watches {
++            scope.spawn(|| {
++                if let Err(error) = serve() {
++                    eprintln!("watch stopped: {error}");
++                    std::process::exit(1);
++                }
++            });
++        }
++        serve()
+     })
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1071,2 +1071,4 @@
+ pub struct Server {
++    group: Option<Arc<room::Group>>,
++    vacant: Option<Arc<std::sync::atomic::AtomicU64>>,
+     listener: TcpListener,
+@@ -1086,3 +1088,10 @@
+         let addresses = Arc::new(phase::AddressLimit::new(protocol.options.max_connections_per_address));
+-        Self { listener, addresses, protocol }
++        Self { listener, addresses, protocol, group: None, vacant: None }
++    }
++
++    pub fn with_rooms(mut self, count: usize) -> Self {
++        self.group = Some(Arc::new(room::Group::new()));
++        let slots = self.protocol.options.max_connections * count;
++        self.vacant = Some(Arc::new(std::sync::atomic::AtomicU64::new(slots as u64)));
++        self
+     }
+@@ -1118,3 +1127,5 @@
+         self.listener.set_nonblocking(true)?;
+-        let room = Room::new(self.rules(), false)?;
++        let mut room = Room::new(self.rules(), false)?;
++        room.vacant = self.vacant.clone();
++        let room = room.register(self.group.clone());
+         let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -29,2 +29,3 @@
+ const GRACE_MILLIS: u64 = 50;
++const REFILL: usize = 16;
+ const MILLI: u64 = 1_000_000;
+@@ -120,2 +121,3 @@
+     closing: bool,
++    assigned: bool,
+ }
+@@ -143,2 +145,6 @@
+     held: Option<Held>,
++    // Up to REFILL real waiters including held, plus REFILL awaiting
++    // separate drains. Every socket keeps its lease and admission time.
++    queue: std::collections::VecDeque<Held>,
++    draining: std::collections::VecDeque<Held>,
+     // New clients stay in the kernel's queue. See `stuck`.
+@@ -156,3 +162,15 @@
+
++pub(super) struct Group {
++    origin: Instant,
++    rooms: Mutex<Vec<std::sync::Weak<Room>>>,
++}
++
++impl Group {
++    pub(super) fn new() -> Self {
++        Self { origin: Instant::now(), rooms: Mutex::new(Vec::new()) }
++    }
++}
++
+ pub(super) struct Room {
++    group: Option<Arc<Group>>,
+     set: OwnedFd,
+@@ -165,2 +183,3 @@
+     open: AtomicU64,
++    pub(super) vacant: Option<Arc<AtomicU64>>,
+     holding: AtomicU64,
+@@ -169,4 +188,6 @@
+     preparable: bool,
++    yielded: AtomicBool,
+     preparing: AtomicBool,
+     accepting: AtomicU64,
++    admission: Mutex<()>,
+     // Who is making room with a last reply, when that last happened, and
+@@ -344,3 +365,3 @@
+         let room = self.room;
+-        if room.open.load(ORDER) < room.rules.connections as u64 { return false; }
++        if room.open.load(ORDER) < room.rules.connections as u64 || room.spare() { return false; }
+         let now = room.now();
+@@ -351,5 +372,12 @@
+         if claim_live(held, now) { return false; }
+-        let waiting = room.holding.load(ORDER) != 0
++        // A departure is already promised to every waiter in draining.
++        let waiting = (room.holding.load(ORDER) != 0 && room.inside.lock().unwrap().held.is_some())
+             || (!room.preparing.load(ORDER) && poll_read(self.queue.as_raw_fd(), 0) > 0);
+         if !waiting || !silent() { return false; }
++        // A keeper may have reassigned this waiter while silent ran.
++        // Require a real outstanding waiter and install the claim under
++        // the same lock that guards make_room's claim check and close.
++        let inside = room.inside.lock().unwrap();
++        if inside.held.is_none() || inside.stopping || room.spare() { return false; }
++        let now = room.now();
+         if room.claim.compare_exchange(held, claim_word(now, self.index), ORDER, ORDER).is_err() { return false; }
+@@ -660,3 +688,3 @@
+             kept, upload, timers: slot.timers.take(), over: false, late, used: slot.used.get(), began: slot.began, since,
+-            deadline: NEVER, watched: self.watched, closing: false,
++            deadline: NEVER, watched: self.watched, closing: false, assigned: false,
+         }
+@@ -670,2 +698,3 @@
+         let inside = Inside {
++            queue: std::collections::VecDeque::new(), draining: std::collections::VecDeque::new(),
+             seats: Vec::new(), vacant: Vec::new(), seated: 0, held: None, deaf: false,
+@@ -674,5 +703,7 @@
+         Ok(Self {
++            admission: Mutex::new(()),
++            yielded: AtomicBool::new(false),
+             preparable, preparing: AtomicBool::new(false), accepting: AtomicU64::new(0),
+-            set, bell, opened: Instant::now(), rules,
+-            free: AtomicU64::new(0), open: AtomicU64::new(0), holding: AtomicU64::new(0),
++            group: None, set, bell, opened: Instant::now(), rules,
++            free: AtomicU64::new(0), open: AtomicU64::new(0), vacant: None, holding: AtomicU64::new(0),
+             claim: AtomicU64::new(0), moved: AtomicU64::new(0), probed: AtomicU64::new(NEVER), unsent: AtomicU64::new(0),
+@@ -736,5 +767,5 @@
+                         // accept can still be between the syscall and open/held.
+-                        if self.preparable { self.accepting.fetch_add(1, ORDER); }
++                        if self.preparable || self.group.is_some() { self.accepting.fetch_add(1, ORDER); }
+                         let guest = self.admit(listener, addresses, second, accept);
+-                        if self.preparable {
++                        if self.preparable || self.group.is_some() {
+                             self.accepting.fetch_sub(1, ORDER);
+@@ -761,2 +792,98 @@
+
++    pub(super) fn register(mut self, group: Option<Arc<Group>>) -> Arc<Self> {
++        self.group = group.clone();
++        if let Some(shared) = &group { self.opened = shared.origin; }
++        let room = Arc::new(self);
++        if let Some(shared) = group {
++            shared.rooms.lock().unwrap().push(Arc::downgrade(&room));
++        }
++        room
++    }
++
++    // Only under pressure. Never wait on another room while holding this
++    // room. Recheck the local candidate for unread bytes in make_room.
++    fn route(&self, inside: &mut Inside, listener: &TcpListener, now: u64) -> Option<u64> {
++        let group = self.group.as_ref()?;
++        let retry = Some(now + MILLI);
++        let Ok(entries) = group.rooms.try_lock() else { return retry; };
++        let rooms: Vec<_> = entries.iter().filter_map(|entry| entry.upgrade())
++            .filter(|room| self.set.as_raw_fd() != room.set.as_raw_fd()).collect();
++        let mut locks = Vec::new();
++        for room in &rooms {
++            let Ok(other) = room.inside.try_lock() else { return retry; };
++            locks.push(other);
++        }
++        // A worker may free a sibling slot during grace. Prefer the
++        // vacancy over an eviction, reserving the target's held place.
++        if self.spare() {
++            for (target, other) in rooms.iter().zip(locks.iter_mut()) {
++                if target.open.load(ORDER) < target.rules.connections as u64
++                    && !other.stopping && other.held.is_none() && target.accepting.load(ORDER) == 0 {
++                    other.held = inside.next_waiter();
++                    target.holding.store(1, ORDER);
++                    target.tell(other);
++                    return Some(self.advance(inside, listener, now));
++                }
++            }
++            return retry;
++        }
++        let oldest = |table: &Inside| table.seats.iter().filter_map(|seat| seat.guest.as_ref())
++            .filter(|guest| !guest.closing)
++            .map(|guest| guest.since).min().unwrap_or(NEVER);
++        let local = oldest(inside);
++        let Some((index, first)) = locks.iter().enumerate().map(|(i, other)| (i, oldest(other)))
++            .min_by_key(|pair| pair.1) else { return None; };
++        if first >= local { return None; }
++        let target = &rooms[index];
++        let other = &mut locks[index];
++        if other.stopping || other.held.is_some() || target.accepting.load(ORDER) != 0 { return retry; }
++        other.held = inside.next_waiter();
++        target.holding.store(1, ORDER);
++        target.tell(other);
++        Some(self.advance(inside, listener, now))
++    }
++
++    fn advance(&self, inside: &Inside, listener: &TcpListener, now: u64) -> u64 {
++        if inside.held.is_none() {
++            if inside.draining.is_empty() { self.holding.store(0, ORDER); }
++            self.expect(listener);
++        }
++        if inside.waiting() { now + MILLI } else { NEVER }
++    }
++
++    // Hint only. A quiet sibling may have fewer connections. After a
++    // deferral let one accept through even if its count never changes.
++    fn yield_accept(&self) -> bool {
++        let Some(group) = &self.group else { return false; };
++        if self.yielded.swap(false, ORDER) { return false; }
++        let count = self.open.load(ORDER);
++        if count < 4 || count >= self.rules.connections as u64 || !self.spare() { return false; }
++        let Ok(entries) = group.rooms.try_lock() else { return false; };
++        let behind = entries.iter().filter_map(|entry| entry.upgrade())
++            .any(|room| room.open.load(ORDER) + 4 <= count);
++        drop(entries);
++        if behind {
++            let mut inside = self.inside.lock().unwrap();
++            self.yielded.store(true, ORDER);
++            inside.rearm = self.now().saturating_add(MILLI);
++            self.tell(&mut inside);
++            return true;
++        }
++        false
++    }
++
++    fn spare(&self) -> bool {
++        self.vacant.as_ref().is_some_and(|n| n.load(ORDER) != 0)
++    }
++
++    fn enter_slot(&self) {
++        self.open.fetch_add(1, ORDER);
++        if let Some(n) = &self.vacant { n.fetch_sub(1, ORDER); }
++    }
++
++    fn leave_slot(&self) {
++        if let Some(n) = &self.vacant { n.fetch_add(1, ORDER); }
++        self.open.fetch_sub(1, ORDER);
++    }
++
+     // Empty the accept queue. Serve the last client here, since nobody else
+@@ -765,6 +892,27 @@
+              accept: &impl Fn() -> Option<Accepted>) -> Option<Guest> {
++        // A rearm can arrive while the previous accept batch is still
++        // publishing. Only one producer spends this room's waiting limit.
++        let _turn = self.admission.lock().unwrap();
++        // After announcing the accept, synchronize with a possible
++        // transfer to this room. The keeper owns any reserved vacancy.
++        if self.group.is_some() && self.inside.lock().unwrap().held.is_some() { return None; }
+         let mut last: Option<Guest> = None;
+         for _ in 0..ACCEPT_BATCH {
++            if self.yield_accept() { return last; }
++            {
++                let inside = self.inside.lock().unwrap();
++                if inside.queue.len() + 1 >= REFILL { return last; }
++                if inside.waiting() && self.open.load(ORDER) < self.rules.connections as u64 {
++                    return last;
++                }
++            }
+             if self.open.load(ORDER) >= self.rules.connections as u64 {
+                 let mut inside = self.inside.lock().unwrap();
++                // A sibling has room. Leave this peer in the common queue
++                // and let the keeper rearm the one-shot event.
++                if self.spare() {
++                    inside.rearm = self.now().saturating_add(MILLI);
++                    self.tell(&mut inside);
++                    return last;
++                }
+                 if self.stuck(&inside) {
+@@ -796,9 +944,14 @@
+                 if inside.stopping { return last; }
+-                if self.open.load(ORDER) >= self.rules.connections as u64 {
+-                    inside.held = Some(Held { socket, second, lease, since: now });
++                // A vacancy can appear while accept is in flight. It
++                // belongs to the existing line before this new socket.
++                if inside.waiting() || self.open.load(ORDER) >= self.rules.connections as u64 {
++                    let held = Held { socket, second, lease, since: now };
++                    if inside.held.is_none() { inside.held = Some(held); }
++                    else { inside.queue.push_back(held); }
+                     self.holding.store(1, ORDER);
+                     self.tell(&mut inside);
+-                    return last;
++                    if inside.queue.len() + 1 >= REFILL { return last; }
++                    continue;
+                 }
+-                self.open.fetch_add(1, ORDER);
++                self.enter_slot();
+             }
+@@ -806,3 +959,3 @@
+                 earlier.budget = Some(Budget::start(self.rules.header_timeout));
+-                if self.sit(earlier).is_some() { self.open.fetch_sub(1, ORDER); }
++                if self.sit(earlier).is_some() { self.leave_slot(); }
+             }
+@@ -861,2 +1014,5 @@
+     fn leave(&self, index: usize, listener: &TcpListener) -> Option<Guest> {
++        // Keep the promise visible until this worker owns the room.
++        // A keeper cannot inspect the gap between release and promotion.
++        let mut inside = self.inside.lock().unwrap();
+         let claim = self.claim.load(ORDER);
+@@ -866,5 +1022,4 @@
+         }
+-        let mut inside = self.inside.lock().unwrap();
+-        let Some(held) = inside.held.take() else {
+-            self.open.fetch_sub(1, ORDER);
++        let Some(held) = inside.promote() else {
++            self.leave_slot();
+             if inside.stopping || inside.deaf || self.preparing.load(ORDER) { self.tell(&mut inside); }
+@@ -872,4 +1027,4 @@
+         };
+-        self.holding.store(0, ORDER);
+-        self.expect(listener);
++        self.advance(&inside, listener, self.now());
++        if inside.waiting() { self.tell(&mut inside); }
+         Some(fresh(held.socket, held.second, held.lease, self.now()))
+@@ -893,2 +1048,4 @@
+         inside.held = None;
++        inside.queue.clear();
++        inside.draining.clear();
+         self.holding.store(0, ORDER);
+@@ -952,2 +1109,4 @@
+         inside.held = None;
++        inside.queue.clear();
++        inside.draining.clear();
+         for index in 0..inside.seats.len() { drop(inside.evict(index)); }
+@@ -1006,3 +1165,3 @@
+                     drop(inside.evict(index));
+-                    self.open.fetch_sub(1, ORDER);
++                    self.leave_slot();
+                     continue;
+@@ -1045,3 +1204,3 @@
+         }
+-        if inside.held.is_some() { wake = wake.min(self.make_room(inside, listener, now)); }
++        if inside.waiting() { wake = wake.min(self.make_room(inside, listener, now)); }
+         // Deadlines this close together share one look.
+@@ -1053,6 +1212,5 @@
+         if self.open.load(ORDER) < self.rules.connections as u64 {
+-            let Some(held) = inside.held.take() else { return NEVER; };
+-            self.open.fetch_add(1, ORDER);
+-            self.holding.store(0, ORDER);
+-            self.expect(listener);
++            let Some(held) = inside.promote() else { return NEVER; };
++            self.enter_slot();
++            let next = self.advance(inside, listener, now);
+             // No worker is at hand here. Its first byte will call one.
+@@ -1062,5 +1220,7 @@
+             let refused = inside.seat(guest, |fd, data, known| self.watch(fd, data, EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, known));
+-            if refused.is_some() { self.open.fetch_sub(1, ORDER); }
+-            return soon;
+-        }
++            if refused.is_some() { self.leave_slot(); }
++            return next.min(soon);
++        }
++        if inside.held.is_none() || inside.draining.len() >= REFILL { return soon; }
++        if self.accepting.load(ORDER) != 0 { return now + MILLI; }
+         // A reply is already making room for this client.
+@@ -1072,2 +1232,3 @@
+         loop {
++            if let Some(next) = self.route(inside, listener, now) { return next; }
+             let mut longest: Option<(usize, u64)> = None;
+@@ -1075,3 +1236,5 @@
+                 let Some(guest) = &seat.guest else { continue; };
+-                // The connection already chosen for this client is still closing.
++                // Assigned drains have their own waiters. An unrelated
++                // closing connection will make space without a retirement.
++                if guest.assigned { continue; }
+                 if guest.closing { return soon; }
+@@ -1085,4 +1248,7 @@
+             if readable(&guest.socket, 0) { guest.since = NEVER; continue; }
++            guest.assigned = true;
+             self.close(guest, now);
+-            return soon.min(guest.deadline);
++            let deadline = guest.deadline;
++            if let Some(held) = inside.next_waiter() { inside.draining.push_back(held); }
++            return self.advance(inside, listener, now).min(deadline);
+         }
+@@ -1094,3 +1260,3 @@
+         socket: Link::Bare(socket), second, lease, budget: None, kept: Vec::new(), upload: None, timers: Timers::default(), over: false, late: false, used: 0, began: now, since: now,
+-        deadline: NEVER, watched: false, closing: false,
++        deadline: NEVER, watched: false, closing: false, assigned: false,
+     }
+@@ -1099,2 +1265,15 @@
+ impl Inside {
++    fn waiting(&self) -> bool { self.held.is_some() || !self.draining.is_empty() }
++
++    fn next_waiter(&mut self) -> Option<Held> {
++        let first = self.held.take();
++        self.held = self.queue.pop_front();
++        first
++    }
++
++    fn promote(&mut self) -> Option<Held> {
++        if let Some(held) = self.draining.pop_front() { return Some(held); }
++        self.next_waiter()
++    }
++
+     // Put the guest in its seat before the kernel may report it. Both under

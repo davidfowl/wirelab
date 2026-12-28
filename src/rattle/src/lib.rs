@@ -271,7 +271,7 @@ struct Pieces {
 // The socket timeouts in nanoseconds, so that setting the same one again is
 // skipped. Zero means unknown. An exchange takes them and gives them back only
 // after a whole reply, so any other end forgets them.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Timers {
     read: u64,
     write: u64,
@@ -1308,7 +1308,7 @@ impl ServerProtocol {
         // The first request here can be one whose body another worker began.
         // It was admitted then, so a stop no longer turns it away.
         let mut upload = idle.and_then(|(slot, _)| slot.upload());
-        let mut timers = Timers::default();
+        let mut timers = idle.map_or_else(Timers::default, |(slot, _)| slot.timers.take());
         for index in served..self.options.max_requests {
             let mut armed = std::mem::take(&mut timers);
             let mut upload = upload.take().map(|it| *it);
@@ -1321,8 +1321,14 @@ impl ServerProtocol {
             let mut first = match head.begin(upload.is_some()) {
                 Ok(true) => message::line(&mut head, &mut line, message::LINE_WIRE),
                 Ok(false) => return Some(()),
-                Err(_) if idle.is_some_and(|(slot, _)| slot.parted(index)) => return None,
-                Err(_) => None,
+                Err(_) => {
+                    if let Some((slot, _)) = idle && slot.parted(index) {
+                        armed.read = head.phase.armed;
+                        slot.timers.set(armed);
+                        return None;
+                    }
+                    None
+                }
             };
             // RFC 9112 §2.2. Ignore one empty line before a request line. Some clients
             // send a CRLF after a body. Exactly one, so the skip is bounded

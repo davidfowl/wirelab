@@ -580,7 +580,8 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
                 p.need("to")?
                 prop.b = p.ident()?
                 if head == "deadline" {
-                    p.need("within")?
+                    prop.exact = p.eat("exactly")
+                    if !prop.exact { p.need("within")? }
                     prop.limit = p.expr()?
                 } else if head == "fair" {
                     p.need("overtaken")?

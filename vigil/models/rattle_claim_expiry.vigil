@@ -1,0 +1,87 @@
+-- #370. One full room, one successful voluntary handover for a real
+-- waiter. Another worker is available. No unrelated frees or stop.
+-- Simulate a responsive keeper at expiry. Durations are assumptions.
+-- A worker that never comes back is represented by no Return process.
+tick 1ms
+policy expiry = 100ms
+policy before_claim = 50ms
+policy service = 20ms
+policy target = 1000ms
+chan finished
+
+mutant retire "on expiry also close an aged idle connection"
+mutant stale "on late return also free the slot now in use"
+
+proc Return(delay)
+  sleep delay
+  send finished <- true
+
+proc Serve()
+  mark promoted(1)
+  sleep service
+  mark replied(1)
+
+proc Room(delay)
+  mark queued(1)
+  sleep before_claim
+  mark volunteered(1)
+  if delay > 0ms
+    spawn Return(delay)
+  wait claim
+    owner keeper
+    holds nothing
+    on recv finished as _
+      mark returned(1)
+      spawn Serve()
+      done
+    within expiry
+      if broken retire
+        mark extra(2)
+      mark borrowed(1)
+      spawn Serve()
+  -- Observe the old worker. This horizon does not cancel it.
+  wait observe
+    owner keeper
+    holds nothing
+    on recv finished as _
+      mark returned(1)
+      mark repaid(1)
+      if broken stale
+        mark lost(1)
+    within 2s
+      mark outstanding(1)
+
+deadline prompt: from queued to replied within target - 1ms
+always preserve: count(extra) == 0
+always occupied: count(lost) == 0
+finally once: count(volunteered) == 1 and count(promoted) == 1 and count(replied) == 1
+finally credit: count(borrowed) == count(repaid) + count(outstanding) and count(returned) + count(outstanding) == 1
+
+scenario "worker finishes before expiry"
+  spawn Room(40ms)
+  expect holds
+
+scenario "worker and keeper at expiry"
+  spawn Room(100ms)
+  expect holds
+
+scenario "worker returns after the reply"
+  spawn Room(350ms)
+  expect holds
+
+scenario "worker never returns and remains charged"
+  spawn Room(0ms)
+  expect holds
+
+scenario "expiry without a transfer would sacrifice a second peer" with retire
+  spawn Room(350ms)
+  expect violates preserve
+
+scenario "late worker releases the occupied slot" with stale
+  spawn Room(350ms)
+  expect violates occupied
+
+scenario "at one second the reply is too late"
+  let service = 850ms
+  spawn Room(0ms)
+  expect violates prompt

@@ -1,0 +1,45 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -189,2 +189,3 @@
+     accepting: AtomicU64,
++    admission: Mutex<()>,
+     // Who is making room with a last reply, when that last happened, and
+@@ -371,2 +372,8 @@
+         if !waiting || !silent() { return false; }
++        // A keeper may have reassigned this waiter while silent ran.
++        // Require a real outstanding waiter and install the claim under
++        // the same lock that guards make_room's claim check and close.
++        let inside = room.inside.lock().unwrap();
++        if inside.held.is_none() || inside.stopping || room.spare() { return false; }
++        let now = room.now();
+         if room.claim.compare_exchange(held, claim_word(now, self.index), ORDER, ORDER).is_err() { return false; }
+@@ -692,2 +699,3 @@
+         Ok(Self {
++            admission: Mutex::new(()),
+             yielded: AtomicBool::new(false),
+@@ -880,2 +888,5 @@
+              accept: &impl Fn() -> Option<Accepted>) -> Option<Guest> {
++        // A rearm can arrive while the previous accept batch is still
++        // publishing. Only one producer spends this room's waiting limit.
++        let _turn = self.admission.lock().unwrap();
+         // After announcing the accept, synchronize with a possible
+@@ -886,5 +897,11 @@
+             if self.yield_accept() { return last; }
++            {
++                let inside = self.inside.lock().unwrap();
++                if inside.queue.len() + 1 >= REFILL { return last; }
++                if inside.waiting() && self.open.load(ORDER) < self.rules.connections as u64 {
++                    return last;
++                }
++            }
+             if self.open.load(ORDER) >= self.rules.connections as u64 {
+                 let mut inside = self.inside.lock().unwrap();
+-                if inside.queue.len() + 1 >= REFILL { return last; }
+                 // A sibling has room. Leave this peer in the common queue
+@@ -923,3 +940,5 @@
+                 if inside.stopping { return last; }
+-                if self.open.load(ORDER) >= self.rules.connections as u64 {
++                // A vacancy can appear while accept is in flight. It
++                // belongs to the existing line before this new socket.
++                if inside.waiting() || self.open.load(ORDER) >= self.rules.connections as u64 {
+                     let held = Held { socket, second, lease, since: now };

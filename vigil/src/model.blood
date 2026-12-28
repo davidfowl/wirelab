@@ -72,6 +72,7 @@ pub struct Model {
     name: str,
     broken: Vec<str>,
     consts: Vec<Val>,
+    overrides: Vec<Bind>,  // keep CLI policy overrides across recorded scenarios
     cap: Vec<i64>,
     fifo: Vec<bool>,
     lag: Vec<Vec<i64>>,
@@ -531,7 +532,7 @@ pub fn cv(m: Model, x: Vec<Bind>, e: Expr) -> Val fails { Bad } {
 pub fn Model.new(prog: Program, sc: u64, extra: Vec<str>, overrides: Vec<Bind>) -> Model fails { Bad } {
     let scenario = prog.scenarios[sc]
     let m = Model {
-        prog: prog.clone(), name: scenario.name.clone(), broken: scenario.broken.clone(), consts: [], cap: [], fifo: [],
+        prog: prog.clone(), name: scenario.name.clone(), broken: scenario.broken.clone(), consts: [], overrides: overrides.clone(), cap: [], fifo: [],
         lag: [], delay: [], room: [], horizon: 10000000 / prog.tick_us, expect: [], spawns: [], sample: 0, scale: 1, unit_ns: 0, reduce: true, index: sc,
     }
     for b in extra { if !m.broken.contains(b) { m.broken.push(b.clone()) } }

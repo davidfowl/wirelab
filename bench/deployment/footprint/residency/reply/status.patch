@@ -1,0 +1,37 @@
+--- a/main.go
++++ b/main.go
+@@ -27,0 +28,2 @@
++	Ports    []int     `json:"ports"`
++	Status   [][]int64 `json:"status_ns"`
+@@ -43 +45 @@
+-func reply(r *bufio.Reader) error {
++func readReply(r *bufio.Reader, origin time.Time, stamp *int64) error {
+@@ -44,0 +47,3 @@
++	if stamp != nil {
++		*stamp = time.Since(origin).Nanoseconds()
++	}
+@@ -94 +99 @@
+-func (p peer) exchange(request []byte, origin, deadline time.Time, t *timing) error {
++func (p peer) exchange(request []byte, origin, deadline time.Time, t *timing, stamp *int64) error {
+@@ -107 +112 @@
+-	if err := reply(p.reader); err != nil {
++	if err := readReply(p.reader, origin, stamp); err != nil {
+@@ -115,0 +121 @@
++	data.Status = make([][]int64, waves)
+@@ -119,0 +126 @@
++		data.Status[w] = make([]int64, len(peers))
+@@ -144 +151 @@
+-						errors[i] = peers[i].exchange(request, origin, deadline, &data.Waves[w][i])
++						errors[i] = peers[i].exchange(request, origin, deadline, &data.Waves[w][i], &data.Status[w][i])
+@@ -280 +287 @@
+-		if err := peers[i].exchange(request, start, dialer.Deadline, &sample); err != nil {
++		if err := peers[i].exchange(request, start, dialer.Deadline, &sample, nil); err != nil {
+@@ -307,0 +315,5 @@
++	// Read the addresses after timing, while the original sockets are open.
++	data.Ports = make([]int, len(peers))
++	for i, p := range peers {
++		data.Ports[i] = p.LocalAddr().(*net.TCPAddr).Port
++	}
+@@ -318 +330 @@
+-		return peers[i].exchange(request, last, last.Add(timeout), &sample)
++		return peers[i].exchange(request, last, last.Add(timeout), &sample, nil)

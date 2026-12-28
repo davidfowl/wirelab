@@ -96,7 +96,13 @@ pub struct Prop {
     a_args: Option<Vec<Expr>>,
     b: str,
     limit: Expr,
+    exact: bool = false,
     e: Expr,
+}
+
+// Completed pairs only. A pending pair can still meet an exact deadline.
+pub fn Prop.misses(pr: Prop, took: i64, limit: i64) -> bool {
+    took > limit || (pr.exact && took < limit)
 }
 
 pub struct Scenario { name: str, broken: Vec<str>, line: u64, body: Vec<Node> }

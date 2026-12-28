@@ -1,0 +1,18 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -66,3 +66,3 @@
+-/// A connection between two workers. It keeps the reader if that holds bytes,
+-/// such as a request sent behind one whose reply is still going out.
++/// Once a connection has served a request, park its small reader with
++/// the socket even if there are no queued bytes.
+ pub(super) enum Link {
+@@ -74,3 +74,3 @@
+     pub(super) fn reader(self) -> BufReader<TcpStream> {
+-        match self { Self::Bare(socket) => BufReader::new(socket), Self::Buffered(reader) => reader }
++        match self { Self::Bare(socket) => BufReader::with_capacity(512, socket), Self::Buffered(reader) => reader }
+     }
+@@ -78,3 +78,3 @@
+     pub(super) fn new(reader: BufReader<TcpStream>) -> Self {
+-        if reader.buffer().is_empty() { Self::Bare(reader.into_inner()) } else { Self::Buffered(reader) }
++        Self::Buffered(reader)
+     }

@@ -1,0 +1,43 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -181,2 +181,3 @@
+     preparable: bool,
++    yielded: AtomicBool,
+     preparing: AtomicBool,
+@@ -684,2 +685,3 @@
+         Ok(Self {
++            yielded: AtomicBool::new(false),
+             preparable, preparing: AtomicBool::new(false), accepting: AtomicU64::new(0),
+@@ -828,2 +830,23 @@
+
++    // Hint only. A quiet sibling may have fewer connections. After a
++    // deferral let one accept through even if its count never changes.
++    fn yield_accept(&self) -> bool {
++        let Some(group) = &self.group else { return false; };
++        if self.yielded.swap(false, ORDER) { return false; }
++        let count = self.open.load(ORDER);
++        if count < 4 || count >= self.rules.connections as u64 || !self.spare() { return false; }
++        let Ok(entries) = group.rooms.try_lock() else { return false; };
++        let behind = entries.iter().filter_map(|entry| entry.upgrade())
++            .any(|room| room.open.load(ORDER) + 4 <= count);
++        drop(entries);
++        if behind {
++            let mut inside = self.inside.lock().unwrap();
++            self.yielded.store(true, ORDER);
++            inside.rearm = self.now().saturating_add(MILLI);
++            self.tell(&mut inside);
++            return true;
++        }
++        false
++    }
++
+     fn spare(&self) -> bool {
+@@ -846,4 +869,8 @@
+              accept: &impl Fn() -> Option<Accepted>) -> Option<Guest> {
++        // After announcing the accept, synchronize with a possible
++        // transfer to this room. The keeper owns any reserved vacancy.
++        if self.group.is_some() && self.inside.lock().unwrap().held.is_some() { return None; }
+         let mut last: Option<Guest> = None;
+         for _ in 0..ACCEPT_BATCH {
++            if self.yield_accept() { return last; }
+             if self.open.load(ORDER) >= self.rules.connections as u64 {

@@ -1,0 +1,16 @@
+{
+  "stock": {
+    "Http11.dll": "2755828e3f80c8b57edb774dcb16e11b1feb40b60d51ec1f8f027701720631ef",
+    "Control": "6776aac7cd6898ad37297656522b9842c0125f38c5da56e6ab672534e31f014d",
+    "Store": "6410358f1f4ca961030412f2eef6f696db10ab2bb9549291c86548d556965d73"
+  },
+  "scoped": {
+    "Http11.dll": "9c9e87dc59e910505128ca31cafad597af68ba142572a985ddf5b1db0eaa7e08",
+    "Control": "c9d78b8a538bbceebe0bc4ea35e770421f0a11c26fa4e7343fed6dbe9b809dfe",
+    "Store": "9fb4d44a60dfb4a2c2872ea4776a5c5f513f9be74758dc7590e8f295a4144b1a"
+  },
+  "missing filter": {
+    "Http11.dll": "a0427dc09b369cb222dd15512ef7c981064506e0fc1da45e781ab850fdc20980",
+    "Control": "1d905c405a8c547e05bb872d074a41dca060408fca5c42fc614b99e07f185661"
+  }
+}

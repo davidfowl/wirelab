@@ -1,0 +1,69 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -188,2 +188,3 @@
+     preparable: bool,
++    delay: Option<u64>,
+     yielded: AtomicBool,
+@@ -383,2 +384,3 @@
+         if room.claim.compare_exchange(held, claim_word(now, self.index), ORDER, ORDER).is_err() { return false; }
++        room.mark("claim", &inside);
+         room.moved.store(now, ORDER);
+@@ -704,2 +706,3 @@
+             admission: Mutex::new(()),
++            delay: std::env::var("WIRELAB_CLAIM_MS").ok().and_then(|s| s.parse().ok()),
+             yielded: AtomicBool::new(false),
+@@ -711,2 +714,10 @@
+         })
++    }
++
++    fn mark(&self, event: &str, inside: &Inside) {
++        if self.delay.is_some() {
++            let line = inside.queue.len() + usize::from(inside.held.is_some());
++            eprintln!("room {} {} {} {} {} {}", self.set.as_raw_fd(), self.now(),
++                      event, line, inside.draining.len(), 0);
++        }
+     }
+@@ -822,3 +833,3 @@
+                     other.held = inside.next_waiter();
+-                    target.holding.store(1, ORDER);
++                    target.holding.store(1, ORDER); target.mark("receive", other);
+                     target.tell(other);
+@@ -840,3 +851,3 @@
+         other.held = inside.next_waiter();
+-        target.holding.store(1, ORDER);
++        target.holding.store(1, ORDER); target.mark("receive", other);
+         target.tell(other);
+@@ -951,2 +962,3 @@
+                     self.holding.store(1, ORDER);
++                    self.mark("held", &inside);
+                     self.tell(&mut inside);
+@@ -1014,2 +1026,9 @@
+     fn leave(&self, index: usize, listener: &TcpListener) -> Option<Guest> {
++        // Test schedule only. The response and socket have completed.
++        if let Some(delay) = self.delay {
++            if claimed_by(self.claim.load(ORDER), index) {
++                eprintln!("room {} {} pause - - -", self.set.as_raw_fd(), self.now());
++                if delay > 0 { std::thread::sleep(Duration::from_millis(delay)); }
++            }
++        }
+         // Keep the promise visible until this worker owns the room.
+@@ -1019,2 +1038,3 @@
+         if claimed_by(claim, index) {
++            self.mark("return", &inside);
+             self.moved.store(self.now(), ORDER);
+@@ -1027,2 +1047,3 @@
+         };
++        self.mark("worker", &inside);
+         self.advance(&inside, listener, self.now());
+@@ -1214,2 +1235,3 @@
+             self.enter_slot();
++            self.mark("keeper", inside);
+             let next = self.advance(inside, listener, now);
+@@ -1227,2 +1249,3 @@
+         if claim_live(self.claim.load(ORDER), now) { return soon; }
++        if self.claim.load(ORDER) != 0 { self.mark("expired", inside); }
+         let since = inside.held.as_ref().map_or(now, |held| held.since);
+@@ -1252,2 +1275,3 @@
+             if let Some(held) = inside.next_waiter() { inside.draining.push_back(held); }
++            self.mark("retire", inside);
+             return self.advance(inside, listener, now).min(deadline);

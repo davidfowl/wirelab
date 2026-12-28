@@ -1,0 +1,28 @@
+-- Native AOT diagnostic workload. Nanoseconds since the previous target.
+
+trace "1 stock waves 1 and 2"
+  from scenario 1 seed 0
+  expect holds
+  origin(1) 0
+  previous(1) 14311293
+  target(1) 50000000
+  release(1) 50680742
+  checked(1) 66032902
+
+trace "1 stock waves 45 and 46"
+  from scenario 4 seed 0
+  expect violates scheduled, after_release
+  origin(1) 0
+  previous(1) 20711334
+  target(1) 50000000
+  release(1) 56721252
+  checked(1) 127827923
+
+trace "2 limit waves 80 and 81"
+  from scenario 2 seed 0
+  expect violates previous_wave, scheduled
+  origin(1) 0
+  target(1) 50000000
+  previous(1) 119291951
+  release(1) 119317579
+  checked(1) 134351969
