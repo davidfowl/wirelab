@@ -2,11 +2,10 @@
 import argparse
 from hashlib import sha256
 from pathlib import Path
-import re
-import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
+from tests.server.admission.handover.window import preimage
 from ..build import ROOT, patch
 
 TARGETS = {"examples/blood": "hello", "comparison/boundary/blood": "store",
@@ -15,25 +14,14 @@ TARGETS = {"examples/blood": "hello", "comparison/boundary/blood": "store",
 
 def prepare(dest):
     dest.mkdir()
-    # Include all workspace members. Lint checks for exports that no program uses.
-    workspace = ROOT / "workspace.blood"
-    files = [workspace, ROOT / "tools/netns.py", ROOT / "bench/library.py"]
-    for member in re.findall(r'"([^"]+)"', workspace.read_text()):
-        files.extend((ROOT / member).glob("[!.]*.blood"))
-    for directory in ("tests", "comparison/boundary"):
-        files.extend((ROOT / directory).rglob("*.py"))
-    for source in files:
-        file = dest / source.relative_to(ROOT)
-        file.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, file)
-    shutil.copytree(ROOT / "conformance", dest / "conformance",
-                    ignore=shutil.ignore_patterns("__pycache__"))
+    preimage.archive(dest, "*.blood", "tools/netns.py", "bench/library.py",
+                     "tests/*.py", "comparison/boundary/*.py", "conformance")
     room = dest / "src/blood/room.blood"
     # Keep the unpatched source inside this disposable tree. The earlier
     # timing controls still have to run on the same baseline.
     baseline = dest / Path(__file__).relative_to(ROOT).with_name("room.original")
-    shutil.copyfile(room, baseline)
-    room.write_text(patch(room.read_text(), wide=True))
+    baseline.write_text(preimage.source(preimage.ROOM))
+    room.write_text(patch(baseline.read_text(), wide=True))
     print("refill room.blood", sha256(room.read_bytes()).hexdigest(), flush=True)
 
 

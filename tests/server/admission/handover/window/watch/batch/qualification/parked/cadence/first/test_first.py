@@ -1,6 +1,7 @@
 from hashlib import sha256
 import unittest
 
+from tests.server.admission.handover.window import preimage
 from tests.server.admission.handover.window.watch.boundary import function
 from ..build import ROOT
 from .build import decision
@@ -13,7 +14,7 @@ def changed(mode=2):
 
 class First(unittest.TestCase):
     def test_handover_source(self):
-        source = decision((ROOT / "src/blood/idle.blood").read_text())
+        source = decision(preimage.source(preimage.IDLE))
         self.assertEqual(sha256(function(source, "hand_over").encode()).hexdigest(),
                          "d80a63fc936a559bd2c3fe5c4d06477f4905bd7e2b989fcce8a08fe930bb1bfb")
 

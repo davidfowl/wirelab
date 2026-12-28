@@ -3,6 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
+from tests.server.admission.handover.window import preimage
 from ..build import ROOT, probe
 from ..watch.observe import with_output
 
@@ -56,7 +57,7 @@ def instrument(dest):
 
 
 def build(dest, traced):
-    probe.prepare(dest, ROOT)
+    preimage.prepare(dest)
     if traced:
         instrument(dest)
     binary = probe.compile_example(dest)

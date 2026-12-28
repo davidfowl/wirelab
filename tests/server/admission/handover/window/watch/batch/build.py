@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 from pathlib import Path
 
+from tests.server.admission.handover.window import preimage
 from ..build import ROOT, policy, probe
 
 BUDGET = """
@@ -87,7 +88,7 @@ def patch(source, *, wide=False):
 def build(work, wide):
     name = "wide" if wide else "refill"
     dest = work / name
-    probe.prepare(dest, ROOT)
+    preimage.prepare(dest)
     path = dest / "src/blood/room.blood"
     path.write_text(patch(path.read_text(), wide=wide))
     binary = probe.compile_example(dest)

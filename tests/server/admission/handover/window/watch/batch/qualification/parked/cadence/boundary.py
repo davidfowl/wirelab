@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from tests.server.admission.handover.window import preimage
 from .....boundary import function
 from ....build import patch, probe, ROOT
 from .build import candidate
@@ -10,10 +11,10 @@ from .build import candidate
 
 def compare():
     lib = ROOT / "src/blood"
-    original = patch((lib / "room.blood").read_text(), wide=True)
+    original = patch(preimage.source(preimage.ROOM), wide=True)
     rule = function(candidate(original), "following_scan")
     fixed = function(candidate(original, measured=True), "following_scan")
-    idle = (lib / "idle.blood").read_text()
+    idle = preimage.source(preimage.IDLE)
     constants = [line for line in idle.splitlines()
                  if line.startswith(("priv const CROWD_INTERVAL_NS:", "priv const GRACE_NS:"))]
     stamps = sorted({0, 1, *(n + delta for n in (50_000_000, 100_000_000, 1_000_000_000,

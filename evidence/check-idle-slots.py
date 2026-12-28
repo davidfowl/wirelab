@@ -33,9 +33,28 @@ CHANGES = {
     "blood": {
         "retire after 10 ms": (BLOOD, "CROWD_INTERVAL_NS: u64 = 100000000", "CROWD_INTERVAL_NS: u64 = 10000000", "idle connection retired early"),
         "never close an idle connection": (WATCH, "if full && now >= state.crowd {", "if false && full && now >= state.crowd {", WAITED),
-        "do not look for a waiting client": (WATCH, " || !has_queued_peer(listener) {", " {", EARLY),
-        "close the shortest idle first": (WATCH, "guest.since < since && now", "(found is .None || guest.since > since) && now", NEWEST),
-        "close them all": (WATCH, "let share = if seated / 8 > 1 { seated / 8 } else { 1 }", "let share = seated", "connections for one client"),
+        "do not look for a waiting client": (
+            WATCH, " || !has_queued_peer(listener) {", " {",
+            WATCH, "        if !has_queued_peer(listener) { return }", "", EARLY),
+        "close the shortest idle first": (
+            WATCH, "eligible_idle(guest, now, quiet) && guest.since < since",
+            "eligible_idle(guest, now, quiet) && (found is .None || guest.since > since)", NEWEST),
+        "reuse demand after a refill": (
+            WATCH, "        if !has_queued_peer(listener) { return }", "",
+            "extra retirement for one waiter"),
+        "forget the handover": (
+            WATCH, "now - since < 600000000", "now - since < CROWD_INTERVAL_NS", "lost returning GET"),
+        "protect for a whole second": (
+            WATCH, "now - since < 600000000", "now - since < QUIET_NS", "second waiter exceeded deadline"),
+        # Raising the budget alone no longer displaces extra peers. Recreate
+        # the old fault by spending the entire table on the first queue poll.
+        "close them all": (
+            WATCH, "0..retirement_budget(eligible)", "0..eligible",
+            WATCH, "if table.departures != observed + filled || !is_full(listener) ||",
+            "if table.departures != observed + filled ||",
+            WATCH, "(move job, table.vacant.len() == 1)", "(move job, table.vacant.len() != 0)",
+            WATCH, "        accept_some(listener, options, mut state, 1)\n        if !is_full(listener) { return }",
+            "", "connections for one client"),
         "keep an early client to the limit": (LIMITS, "FAIR_REQUESTS: u64 = 100\n", "FAIR_REQUESTS: u64 = 1000\n", KEPT),
         "give up an early client at once": (LIMITS, "FAIR_REQUESTS: u64 = 100\n", "FAIR_REQUESTS: u64 = 1\n", HASTY),
         "treat a partial request as idle": (BLOOD, "closed to make room.\n        visit.since = NEVER", "closed to make room.\n        visit.since = std.sys.Clock.now()", None),

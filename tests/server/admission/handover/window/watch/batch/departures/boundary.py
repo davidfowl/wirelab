@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from tests.server.admission.handover.window import preimage
 from ...boundary import LIB, function, samples, thresholds
 from ..build import patch, probe
 
@@ -22,8 +23,8 @@ def budgets(counts):
 
 def fixture(rows, counts):
     change = probe.change
-    idle = (LIB / "idle.blood").read_text()
-    room = patch((LIB / "room.blood").read_text(), wide=True)
+    idle = preimage.source(preimage.IDLE)
+    room = patch(preimage.source(preimage.ROOM), wide=True)
     print("wide room.blood", sha256(room.encode()).hexdigest(), flush=True)
     constants = [s for s in idle.splitlines() if s.startswith("priv const ")]
     [never] = [s for s in room.splitlines() if s.startswith("priv const NEVER:")]

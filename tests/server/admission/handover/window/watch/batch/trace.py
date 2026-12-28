@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from tests.server.admission.handover.window import preimage
 from ....clock.replay import require
 from ..observe import with_output
 from .build import ROOT, patch, probe
@@ -16,7 +17,7 @@ CASES = ((16, 1), (16, 3), (512, 1), (512, 32), (512, 33), (512, 65))
 
 
 def build(dest, wide):
-    probe.prepare(dest, ROOT)
+    preimage.prepare(dest)
     path = dest / "src/blood/shutdown.blood"
     path.write_text(with_output(path.read_text(), ["with_watch"]))
     path = dest / "src/blood/room.blood"

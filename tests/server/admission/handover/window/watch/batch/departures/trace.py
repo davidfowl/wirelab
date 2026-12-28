@@ -2,12 +2,13 @@
 from pathlib import Path
 import sys
 
+from tests.server.admission.handover.window import preimage
 from ..build import ROOT, patch, probe
 from ...observe import with_output
 
 
 def build(dest):
-    probe.prepare(dest, ROOT)
+    preimage.prepare(dest)
     # Carry the extra output capability from main through both call paths.
     for filename in ("listener", "shutdown"):
         path = dest / f"src/blood/{filename}.blood"

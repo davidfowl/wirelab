@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from tests.server.admission.handover.window import preimage
 from .build import checked, trial
 from ...production import function
 
@@ -11,7 +12,7 @@ HERE = Path(__file__).parent
 
 
 def check():
-    original = (trial.ROOT/"src/blood/room.blood").read_text()
+    original = preimage.source(preimage.ROOM)
     candidate = checked(trial.wakeup(trial.watcher(original)))
     rule = function(candidate, "pressure_hint")
     wrong = trial.probe.change(rule, "pressure_hint", "conflate")

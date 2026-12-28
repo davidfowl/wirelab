@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from tests.server.admission.handover.window import preimage
 from . import replay
 from .build import ROOT, extend
 from .boundary import function, lean, MS
@@ -20,7 +21,7 @@ class Retire(unittest.TestCase):
                 replay.review(Path(directory))
 
     def test_change(self):
-        source = (ROOT/"src/blood/room.blood").read_text()
+        source = preimage.source(preimage.ROOM)
         candidate = extend(source, False)
         self.assertEqual(sha256(candidate.encode()).hexdigest(),
                          "1111755db49b4e6e7039968dffec5163044e89eafb18aa4b762fa3b1e7bb4aa8")

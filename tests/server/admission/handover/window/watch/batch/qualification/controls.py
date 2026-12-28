@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 
+from tests.server.admission.handover.window import preimage
 from ...boundary import function
 from ..build import ROOT, patch, policy, probe
 
@@ -36,7 +37,7 @@ def adapt(checker, original, room):
 def install(dest):
     name = "src/blood/room.blood"
     script = Path("evidence/check-idle-slots.py")
-    text = adapt((ROOT / script).read_text(), (ROOT / name).read_text(), (dest / name).read_text())
+    text = adapt(preimage.source(preimage.CHECKER), preimage.source(preimage.ROOM), (dest / name).read_text())
     (dest / script).parent.mkdir(exist_ok=True)
     with (dest / script).open("x") as output:
         output.write(text)

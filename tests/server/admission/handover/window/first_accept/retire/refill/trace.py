@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from tests.server.admission.handover.window import preimage
 from ....watch.observe import with_output
 from ..bursts import burst, require
 from .build import combined, ROOT, probe
@@ -14,7 +15,7 @@ CASES = ((8, 8), (512, 1), (512, 65))
 
 
 def build(dest):
-    probe.prepare(dest, ROOT)
+    preimage.prepare(dest)
     for name in ("listener", "shutdown"):
         path = dest / f"src/blood/{name}.blood"
         source = path.read_text()

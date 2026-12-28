@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from tests.server.admission.handover.window import preimage
 from tests.server.admission.handover.window.watch.boundary import function
 from .build import materialize, probe
 
@@ -13,7 +14,7 @@ change = probe.change
 def fixture(work):
     materialize(work)
     lib = work / "src/blood"
-    source = (lib / "room.blood").read_text()
+    source = preimage.source(preimage.ROOM)
     offer = change(function(source, "offer_inline"), "offer_inline(listener: Acceptor, peer: std.os.Fd)",
                    "scripted(listener: Acceptor, signal: u64, drift: i64, fault: u64)")
     offer = change(offer, " needs { std.sys.Poll }", "")

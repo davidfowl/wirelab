@@ -4,14 +4,15 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from tests.server.admission.handover.window import preimage
 from .build import paired, checked, trial, change
 from .replay import HERE, MS, require
 from ...production import function
 
 
 def check():
-    source = paired(checked(trial.wakeup(trial.watcher((trial.ROOT/"src/blood/room.blood").read_text()))))
-    idle = (trial.ROOT/"src/blood/idle.blood").read_text()
+    source = paired(checked(trial.wakeup(trial.watcher(preimage.source(preimage.ROOM)))))
+    idle = preimage.source(preimage.IDLE)
     constants = [line for line in idle.splitlines() if line.startswith(("priv const CROWD_INTERVAL_NS:",
                                                                         "priv const GRACE_NS:"))]
     require(len(constants) == 2, "unexpected clock constants")

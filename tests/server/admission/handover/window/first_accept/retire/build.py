@@ -3,6 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
+from tests.server.admission.handover.window import preimage
 from ..build import instrument, probe, ROOT, with_output
 from ...watch.build import policy
 
@@ -59,7 +60,7 @@ def trace(source):
 
 
 def build(dest, traced):
-    probe.prepare(dest, ROOT)
+    preimage.prepare(dest)
     lib = dest / "src/blood"
     if traced:
         instrument(dest)

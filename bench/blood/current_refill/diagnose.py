@@ -15,7 +15,7 @@ CASES = [(arm, "return") for arm in ORDER] + [("bounded", case) for case in ("re
 
 
 def instrument(out, arm):
-    def source(dest, _):
+    def source(dest):
         dest.mkdir()
         prepare(dest, arm)
 
@@ -46,7 +46,7 @@ def instrument(out, arm):
         return seat.change(text, old, new)
 
     with TemporaryDirectory() as tmp, patch.object(build.probe, "change", qualify), \
-         patch.object(build.probe, "prepare", source), patch.object(build, "patch", adapt), \
+         patch.object(build.preimage, "prepare", source), patch.object(build, "patch", adapt), \
          patch.object(build, "with_output", output), patch.object(build.probe, "compile_example", compile_example):
         build.build(Path(tmp)/arm)
 

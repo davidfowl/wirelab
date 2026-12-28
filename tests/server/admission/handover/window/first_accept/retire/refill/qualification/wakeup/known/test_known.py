@@ -4,6 +4,7 @@ from io import StringIO
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests.server.admission.handover.window import preimage
 from . import build, compare, replay, returns
 from .replay import HERE, base
 
@@ -15,7 +16,7 @@ def observed(phase):
 
 class Known(TestCase):
     def test_source(self):
-        original = (build.trial.ROOT/"src/blood/room.blood").read_text()
+        original = preimage.source(preimage.ROOM)
         source = build.checked(build.trial.wakeup(build.trial.watcher(original)))
         self.assertEqual(sha256(source.encode()).hexdigest(),
                          "5be96ae563665e71aa72a51ff6a52248d7935fdafc9b3d20c7ebcd2414fce252")

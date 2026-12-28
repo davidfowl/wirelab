@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 from pathlib import Path
 
+from tests.server.admission.handover.window import preimage
 from ...clock import probe
 from ..build import ROOT
 
@@ -33,7 +34,7 @@ priv fn protected_wait(since: u64, moved: u64, now: u64) -> bool {{
 
 def build(work, name):
     dest = work / name
-    probe.prepare(dest, ROOT)
+    preimage.prepare(dest)
     path = dest / "src/blood/room.blood"
     path.write_text(policy(path.read_text(), name))
     binary = probe.compile_example(dest)

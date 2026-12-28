@@ -3,6 +3,7 @@ from hashlib import sha256
 from io import StringIO
 from unittest import TestCase
 
+from tests.server.admission.handover.window import preimage
 from . import build, replay
 from ..production import function
 
@@ -14,7 +15,7 @@ def traced(phase=20):
 
 class Arrival(TestCase):
     def test_program(self):
-        original = build.watcher((build.ROOT/"src/blood/room.blood").read_text())
+        original = build.watcher(preimage.source(preimage.ROOM))
         source = build.wakeup(original)
         self.assertEqual(sha256(source.encode()).hexdigest(),
                          "159ed45f1dc8c3f2b101982f74831cc966a5d584a65899337174381d67f4e0f4")

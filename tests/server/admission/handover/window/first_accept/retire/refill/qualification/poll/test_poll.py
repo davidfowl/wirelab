@@ -2,6 +2,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest import TestCase
 
+from tests.server.admission.handover.window import preimage
 from . import build, replay
 
 
@@ -11,7 +12,7 @@ def held():
 
 class PollClock(TestCase):
     def test_source(self):
-        source = build.watcher((build.ROOT / "src/blood/room.blood").read_text())
+        source = build.watcher(preimage.source(preimage.ROOM))
         self.assertEqual(build.adjust(source, "fresh"), source)
         for arm in ("early", "fresh"):
             plain = build.adjust(source, arm)
