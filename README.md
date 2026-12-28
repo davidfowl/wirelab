@@ -41,16 +41,16 @@ Skipped and missing checks provide no new evidence. The Rattle check uses rustc 
 
 ## Controls
 
-[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52278878793/attempts/1) · 2026-12-28T10:47:00Z · [`e64950c1`](https://github.com/davidfowl/wirelab/commit/e64950c1ea88b6b1666e5237c97bf6a262a0184f) · workflow **failure** · no pass recorded
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52287739491/attempts/1) · 2026-12-28T11:42:50Z · [`53904b14`](https://github.com/davidfowl/wirelab/commit/53904b14ed50c51b3364a3474d625c0241537247) · workflow **failure** · no pass recorded
 
 | Part | Result | Time |
 |---|---|---:|
-| Other commands 1 of 2 | **MISSING** | — |
-| Other commands 2 of 2 | **MISSING** | — |
-| [Part 1 of 4](https://github.com/davidfowl/wirelab/actions/runs/52278878793/job/161673891109) | **FAILURE** | 37 min |
-| [Part 2 of 4](https://github.com/davidfowl/wirelab/actions/runs/52278878793/job/161673890782) | **SUCCESS** | 44 min |
-| [Part 3 of 4](https://github.com/davidfowl/wirelab/actions/runs/52278878793/job/161673891355) | **FAILURE** | 52 min |
-| [Part 4 of 4](https://github.com/davidfowl/wirelab/actions/runs/52278878793/job/161673891172) | **FAILURE** | 50 min |
+| [Other commands 1 of 2](https://github.com/davidfowl/wirelab/actions/runs/52287739491/job/161703374074) | **FAILURE** | 15 min |
+| [Other commands 2 of 2](https://github.com/davidfowl/wirelab/actions/runs/52287739491/job/161703373991) | **FAILURE** | 37 min |
+| [Part 1 of 4](https://github.com/davidfowl/wirelab/actions/runs/52287739491/job/161703374601) | **SUCCESS** | 40 min |
+| [Part 2 of 4](https://github.com/davidfowl/wirelab/actions/runs/52287739491/job/161703374055) | **SUCCESS** | 36 min |
+| [Part 3 of 4](https://github.com/davidfowl/wirelab/actions/runs/52287739491/job/161703374207) | **FAILURE** | 43 min |
+| [Part 4 of 4](https://github.com/davidfowl/wirelab/actions/runs/52287739491/job/161703374119) | **SUCCESS** | 42 min |
 
 Each control breaks a server on purpose and expects a test to notice. The run page names what failed and what it left out. Controls of the native Rattle build are among those left out.
 
