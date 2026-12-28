@@ -9814,7 +9814,34 @@ There each worker sleeps and wakes once per request. Leaving the client
 sooner, as Blood does, doubled the CPU, because every request then woke
 another worker. #367.
 
-## 748 · Why did 65 arrivals wait nearly four seconds?
+## 748 · How much memory goes away when the clients leave?
+
+Our earlier probe collected while clients were still connected. This
+changed what we could learn from the empty listener. We [moved the
+first forced collection](../bench/deployment/footprint/residency/)
+past the final sweep and at least seven seconds of silence. After
+seven groups of 1,000 clients, two Native AOT probes still held about
+40 MiB. Two full collections took them down to about 7 MiB with
+1.6 MiB of managed data. The ordinary hosts stayed at 39–41 MiB.
+
+[Changing only the GC budget](../bench/deployment/footprint/residency/limit/)
+on the same ordinary binary reduced paired end memory 67.35% under
+turnover and 9.11% with persistent clients. The median CPU checks
+passed. A different cost showed up in the scheduled p99. With persistent
+clients it rose 59.87% paired and was worse than both controls in five
+of six rounds. Seventeen late waves took at most 50 ms once released.
+A delay can carry into later waves. These clocks cannot tell us where
+the first one began.
+
+`admission_gap_reviewer` replayed both archives at 356e4f6f in a clean
+export and independently calculated the memory and latency changes.
+The paired latency calculation now runs in the report. This review
+used recorded traffic. Only the diagnostic hosts reported their
+effective GC configuration. The 32 MiB budget fits this 1 KiB GET
+experiment, far below [full capacity sizing](../spec/CONNECTIONS.md#how-much-memory-does-a-server-need).
+Keep the defaults and #296 open.
+
+## 749 · Why did 65 arrivals wait nearly four seconds?
 
 A Rattle room held one new client while an old connection drained.
 The next client paid that wait all over again. With four rooms and
