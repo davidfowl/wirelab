@@ -9567,3 +9567,12 @@ the active guard changed four counters without changing any replies.
 Lean checked that distinction in the model. Two ordinary extraction
 checks still stop on the experimental build. A separate comparison of
 the compiled guard and its caller let us replay the existing head proofs.
+
+## 734 · Why did the single-stop check fail?
+
+The [shutdown driver](../tests/library/outcomes.py) now tests both fixed
+and chunked replies. The mock returned a fixed body for both and expected
+only two reports. The [test](../tests/server/shutdown/quiet/transfer/test_driver.py)
+now checks both paths, the two reads that finish, four stop reports and
+one command per stop. It failed at 5846192d and passed with the updated
+mock. The driver and server are unchanged. Found during [#333](https://github.com/davidfowl/wirelab/issues/333).
