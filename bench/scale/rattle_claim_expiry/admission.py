@@ -138,10 +138,18 @@ def check(row):
             [returned] = times["return"]
             require(returned - pause >= delay * 1_000_000, "delay")
         if delay:
-            require(times["expired"][0]//1_000_000 - claim//1_000_000 >= 99, "premature")
+            require(times["expired"][0]//1_000_000 - claim//1_000_000 >= 100, "premature")
             if row["arm"] == "guard":
                 require(len(times["expired"]) == len(times["keeper"]) == 1 and high[2] == 1, "credit")
+                expire, promote = times["expired"][0], times["keeper"][0]
+                require(claim <= expire <= promote, "transfer order")
+                credits = {name: (line, drains, charge)
+                           for _, _, name, line, drains, charge in marks}
+                require(credits["expired"] == credits["keeper"] == (0, 0, 1), "charged replacement")
                 require(len(times.get("refund", [])) == int(delay != STALL), "refund")
+                if delay != STALL:
+                    require(promote <= returned <= times["refund"][0], "late return")
+                    require(credits["return"] == (0, 0, 1) and credits["refund"] == (0, 0, 0), "refund")
         require(row["closed"] == [511] and row["reused"] == 512 and "retire" not in times,
                 "extra retirement")
     return high
