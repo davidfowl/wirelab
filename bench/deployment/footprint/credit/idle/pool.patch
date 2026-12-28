@@ -1,0 +1,7 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -13,0 +14 @@
++using var pool = new Pool();
+@@ -47 +48 @@
+-    Console.WriteLine($$"""{"free":{{free}},"allocated":{{allocated}},"heap":{{heap}},"gc":[{{GC.CollectionCount(0)}},{{GC.CollectionCount(1)}},{{GC.CollectionCount(2)}}],"handlers":{{Volatile.Read(ref handlers)}}}""");
++    Console.WriteLine($$"""{"free":{{free}},"allocated":{{allocated}},"heap":{{heap}},"gc":[{{GC.CollectionCount(0)}},{{GC.CollectionCount(1)}},{{GC.CollectionCount(2)}}],"handlers":{{Volatile.Read(ref handlers)}},"pool":{{pool.Snapshot()}}}""");

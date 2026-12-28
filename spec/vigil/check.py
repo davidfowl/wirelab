@@ -178,6 +178,41 @@ def park():
         assert not ok and f"violates {rule}" in text, text
 
 
+def upload_idle():
+    """Eight upload restarts waited for three full-credit observations."""
+    import json
+    import runpy
+
+    folder = HERE.parents[1] / "bench/deployment/footprint/credit/idle"
+    render = runpy.run_path(str(folder / "orders.py"))["render"]
+    model = HERE / "upload_idle.vigil"
+    for filename in ("trials.jsonl", "pool.jsonl"):
+        with (folder / filename).open() as source:
+            next(source)
+            rows = list(map(json.loads, source))
+        assert len(rows) == 4
+        ok, text = judge_text(model, render(rows))
+        assert ok and count(text, "every property holds") == 4, text
+
+    full = 128 << 20
+    names = ("drained", "first", "middle", "last", "resumed", "occupied", "recovered")
+    ticks = (0, 1, 5, 15, 15, 16, 17)
+    exact = [[name, 0 if name == "occupied" else full, t * 10**9] for name, t in zip(names, ticks)]
+    trace = render([dict(idle=exact)])
+    ok, text = judge_text(model, trace)
+    assert ok and "every property holds" in text, text
+    for mark, value, ns in exact[1:5]:
+        on_time = f"{mark}({value}) {ns}"
+        early = trace.replace(on_time, f"{mark}({value}) {ns - 1}")
+        ok, text = judge_text(model, early)
+        rule = "restart" if mark == "resumed" else "samples"
+        assert not ok and f"violates {rule}" in text, text
+    for mark, value, ns in exact:
+        altered = trace.replace(f"{mark}({value}) {ns}", f"{mark}({value + 1}) {ns}")
+        ok, text = judge_text(model, altered)
+        assert not ok and "violates" in text, text
+
+
 def body_credit():
     """Eight concurrent uploads exhaust the budget and return it in all 128 waves."""
     import json
@@ -300,7 +335,7 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit,
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, upload_idle,
                   dial_release, continue_order, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

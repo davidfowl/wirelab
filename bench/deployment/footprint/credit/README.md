@@ -16,6 +16,9 @@ the runtime can keep or reuse, including pages outside the managed
 heap. Subtracting managed heap bytes from PSS cannot tell us which
 component owns the difference.
 
+The [idle and restart experiment](idle/) measures the next wave after
+15 seconds without traffic and counts large array rentals separately.
+
 ## How much did the four waves cost?
 
 The [server library](../../../../src/csharp/Http11) came from

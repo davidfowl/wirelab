@@ -1,0 +1,59 @@
+using System.Buffers;
+using System.Diagnostics.Tracing;
+
+// ArrayPool reports buffer capacity. For the shared byte pool this is bytes.
+// Events include every user of that pool in this diagnostic process.
+sealed class Pool : EventListener
+{
+    const int Minimum = 64 * 1024;
+    static readonly Lock Sync = new();
+    static readonly int BytePool;
+    long rented, returned, allocated, dropped, trimmed;
+    int largest;
+    bool failed;
+
+    // EventListener can enable a source before its constructor returns.
+    // Initialize the filter and lock before any listener can be constructed.
+    static Pool() => BytePool = ArrayPool<byte>.Shared.GetHashCode();
+
+    protected override void OnEventSourceCreated(EventSource source)
+    {
+        if (source.Name == "System.Buffers.ArrayPoolEventSource")
+            EnableEvents(source, EventLevel.Verbose);
+    }
+
+    protected override void OnEventWritten(EventWrittenEventArgs e)
+    {
+        if (e.EventId != 0 && e.EventName is not ("BufferRented" or "BufferReturned" or
+            "BufferAllocated" or "BufferDropped" or "BufferTrimmed")) return;
+        if (e.EventId == 0 || e.Payload is not [_, int size, int pool, ..])
+        {
+            lock (Sync) failed = true;
+            return;
+        }
+        if (pool != BytePool || size < Minimum) return;
+        lock (Sync)
+        {
+            switch (e.EventName)
+            {
+                case "BufferRented": rented += size; largest = Math.Max(largest, size); break;
+                case "BufferReturned": returned += size; break;
+                case "BufferAllocated": allocated += size; break;
+                case "BufferDropped": dropped += size; break;
+                case "BufferTrimmed": trimmed += size; break;
+            }
+        }
+    }
+
+    public string Snapshot()
+    {
+        // Take a consistent copy before formatting, which can itself use a pool.
+        (long rented, long returned, long allocated, long dropped, long trimmed, int largest) s;
+        lock (Sync)
+        {
+            if (failed) throw new InvalidDataException("Invalid ArrayPool event");
+            s = (rented, returned, allocated, dropped, trimmed, largest);
+        }
+        return $$"""{"rented":{{s.rented}},"returned":{{s.returned}},"allocated":{{s.allocated}},"dropped":{{s.dropped}},"trimmed":{{s.trimmed}},"largest":{{s.largest}}}""";
+    }
+}
