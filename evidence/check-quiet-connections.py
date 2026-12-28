@@ -101,7 +101,7 @@ def timeouts(change):
                              capture_output=True, text=True, timeout=60)
         assert "running 1 test" in run.stdout, run.stdout
         return None if run.returncode == 0 else next(
-            line for line in run.stdout.splitlines() if " is not " in line or "assertion" in line)
+            line for line in run.stdout.splitlines() if line.startswith("closed before"))
 
 
 def complaint(name, build, change):
