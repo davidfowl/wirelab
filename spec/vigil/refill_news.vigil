@@ -1571,3 +1571,42 @@ scenario "a second startup creates a second watch" with two_watches
   spawn WatchLeaf(room_workers - 1)
   spawn WatchLeaf(0)
   expect violates one_watch
+
+-- The second reply repeats the first field section. The third changes
+-- one byte at the same length. Neither case licenses skipping the body.
+var memo_checked = 0
+var memo_hits = 0
+var memo_done = 0
+mutant skip_repeat_body "trust the body on a header hit"
+mutant match_size "match equal byte counts despite changed bytes"
+
+proc RepeatFields()
+  memo_checked = memo_checked + 1
+  memo_hits = memo_hits + 1
+  if not broken skip_repeat_body
+    memo_checked = memo_checked + 1
+  if broken match_size
+    memo_hits = memo_hits + 1
+  memo_checked = memo_checked + 1
+  memo_done = 1
+
+always every_body: memo_done == 0 or memo_checked == 3
+always exact_fields: memo_hits <= 1
+
+scenario "A A C with one exact repeat"
+  spawn Worker()
+  spawn Report()
+  spawn RepeatFields()
+  expect holds
+
+scenario "an identical field section still needs a body" with skip_repeat_body
+  spawn Worker()
+  spawn Report()
+  spawn RepeatFields()
+  expect violates every_body
+
+scenario "a tab replacing a space still misses" with match_size
+  spawn Worker()
+  spawn Report()
+  spawn RepeatFields()
+  expect violates exact_fields

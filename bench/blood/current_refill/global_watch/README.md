@@ -1,5 +1,9 @@
 # Which idle connection can leave a shared listener?
 
+[Client header conversion](header_memo.md) used 20 ms of CPU across
+eight overlapping clients. Even removing its entire wall time on each
+path leaves seven of eight instrumented misses too late.
+
 [Starting the watch on the caller](parent_watch.md) still left one
 long connect. All four long connects across the two builds followed
 129 pending connections and recorded a TCP retransmission.
