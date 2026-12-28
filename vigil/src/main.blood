@@ -474,9 +474,16 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         expect.sort()
         let good = if expected { names == expect } else { names.len() == 0 }
         if !good { ok = false }
-        let verdict = if names.len() > 0 { "violates ${std.text.join(names, ", ")}" } else { "every property holds" }
+        // A trace can match its expectation while leaving model state unobserved.
+        // Keep that scope on the verdict line, even for an expected failure.
+        let checked = prog.props.len() - unjudged.len()
+        let scope = if checked > 0 && unjudged.len() > 0 { " ($checked of ${prog.props.len()} properties judged)" } else { "" }
+        let verdict = if names.len() > 0 { "violates ${std.text.join(names, ", ")}" }
+            else if checked == 0 { "no properties judged" }
+            else if unjudged.len() > 0 { "no violations observed" }
+            else { "every property holds" }
         let recorded = if expected && good && names.len() > 0 { " (as recorded)" } else { "" }
-        out.push_str("${if good { "ok  " } else { "FAIL" }} $name: $verdict$recorded\n")
+        out.push_str("${if good { "ok  " } else { "FAIL" }} $name: $verdict$recorded$scope\n")
         if planned {
             // A whole workload: show the waits, beside the model's for the same seed.
             let sim = sampled(model, seed, false, false)?
