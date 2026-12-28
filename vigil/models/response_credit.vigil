@@ -19,6 +19,7 @@ chan tested
 
 mutant release_on_dispatch "return credit before the last write settles"
 mutant release_on_cancel "return credit when cancellation is requested but the write still waits"
+mutant release_before_settlement "return credit after refusal but just before the transport settles"
 mutant keep_after_write "keep credit through the next admission"
 mutant ignore_cancel "write the terminal chunk after observing cancellation"
 
@@ -61,11 +62,14 @@ proc Exchange()
     within guard
       give all
       done
+  if broken release_before_settlement
+    give credit upload
+  mark settling(free(credit))
   if cancel and not broken ignore_cancel
     mark terminal(0)
   else
     mark terminal(1)
-  if not broken release_on_dispatch and not broken keep_after_write and not (cancel and broken release_on_cancel)
+  if not broken release_on_dispatch and not broken release_before_settlement and not broken keep_after_write and not (cancel and broken release_on_cancel)
     give credit upload
   mark returned(free(credit))
   send again <- true
@@ -125,10 +129,10 @@ proc Peer()
       mark after(503)
   send tested <- true
 
-always in_order: count(reading) >= count(writing) and count(writing) >= count(during) and count(during) >= count(terminal) and count(terminal) >= count(returned) and count(returned) >= count(after)
-finally once: count(reading) == 1 and count(writing) == 1 and count(during) == 1 and count(terminal) == 1 and count(returned) == 1 and count(after) == 1
+always in_order: count(reading) >= count(writing) and count(writing) >= count(during) and count(during) >= count(settling) and count(settling) >= count(terminal) and count(terminal) >= count(returned) and count(returned) >= count(after)
+finally once: count(reading) == 1 and count(writing) == 1 and count(during) == 1 and count(settling) == 1 and count(terminal) == 1 and count(returned) == 1 and count(after) == 1
 finally held_for_read: seen(reading, capacity - upload)
-finally held_for_write: seen(writing, capacity - upload) and seen(during, 503)
+finally held_for_write: seen(writing, capacity - upload) and seen(during, 503) and seen(settling, capacity - upload)
 always cancel_order: count(writing) >= count(cancelled) and (count(during) == 0 or count(cancelled) == cancel_write)
 finally cancel_holds: count(cancelled) == cancel_write and (cancel_write == 0 or seen(cancelled, capacity - upload))
 finally write_outcome: seen(terminal, 1 - cancel_write)
@@ -166,3 +170,8 @@ scenario "cancellation is not write completion" with release_on_cancel
   spawn Exchange()
   spawn Peer()
   expect violates cancel_holds, held_for_write
+
+scenario "the first refusal alone misses a return just before settlement" with release_before_settlement
+  spawn Exchange()
+  spawn Peer()
+  expect violates held_for_write

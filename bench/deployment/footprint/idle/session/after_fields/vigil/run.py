@@ -27,7 +27,7 @@ def traces(name, lines):
         if next(lines) != label:
             raise ValueError("wrong schedule")
         marks = ["reading", "writing"] + (["cancelled"] if number == 2 else [])
-        marks += ["during", "terminal", "returned", "after"]
+        marks += ["during", "settling", "terminal", "returned", "after"]
         records += ["", f'trace "{name}, {label}"', f"  from scenario {number} seed 0"]
         if name == "early":
             records.append("  expect violates held_for_write" + (", cancel_holds" if number == 2 else ""))

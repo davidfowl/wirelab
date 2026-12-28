@@ -7,7 +7,6 @@ foreach (bool cancel in new[] { false, true })
 {
     var budget = new RequestBodyBudget(4);
     var options = new ServerOptions { BodyBudget = budget, MaxBodyBytes = 3 };
-    using var peer = new Held();
     using var stop = new CancellationTokenSource();
     int calls = 0;
     var start = Stopwatch.GetTimestamp();
@@ -16,6 +15,7 @@ foreach (bool cancel in new[] { false, true })
         long ns = Stopwatch.GetElapsedTime(start).Ticks * 100;
         Console.WriteLine($"  {name}({value}) {ns}");
     }
+    using var peer = new Held(() => Mark("settling", budget.Available));
     Console.WriteLine(cancel ? "cancel" : "complete");
     var serving = HttpServer.ServeConnectionAsync(peer, options, (request, _) =>
     {
@@ -27,6 +27,7 @@ foreach (bool cancel in new[] { false, true })
     Mark("reading", budget.Available);
     peer.Body.SetResult();
     await peer.Writing.Task.WaitAsync(limit);
+    var beforeWrite = peer.Reply;
     Mark("writing", budget.Available);
     if (cancel)
     {
@@ -36,8 +37,15 @@ foreach (bool cancel in new[] { false, true })
     async Task CheckAdmission(string phase)
     {
         using var probe = new Probe();
-        await HttpServer.ServeConnectionAsync(probe, options,
-            (_, _) => ValueTask.FromResult(new HttpResponse(200))).WaitAsync(limit);
+        int dispatched = 0;
+        await HttpServer.ServeConnectionAsync(probe, options, (request, _) =>
+        {
+            if (!request.Body.Span.SequenceEqual("de"u8)) throw new InvalidDataException("probe body");
+            dispatched++;
+            return ValueTask.FromResult(new HttpResponse(200));
+        }).WaitAsync(limit);
+        if (dispatched != (probe.Status == 200 ? 1 : 0))
+            throw new InvalidDataException("probe dispatch count");
         Mark(phase, probe.Status);
     }
     await CheckAdmission("during");
@@ -51,7 +59,9 @@ foreach (bool cancel in new[] { false, true })
     catch (OperationCanceledException) when (cancel) { }
     if (!peer.Reply.StartsWith("HTTP/1.1 200 ", StringComparison.Ordinal))
         throw new InvalidDataException("missing response");
-    Mark("terminal", peer.Reply.EndsWith("0\r\n\r\n", StringComparison.Ordinal) ? 1 : 0);
+    if (peer.Reply != beforeWrite && peer.Reply != beforeWrite + "0\r\n\r\n")
+        throw new InvalidDataException("partial or unexpected terminal write");
+    Mark("terminal", peer.Reply == beforeWrite ? 0 : 1);
     Mark("returned", budget.Available);
     await CheckAdmission("after");
     if (budget.Available != budget.Capacity) throw new InvalidDataException("unbalanced budget");
@@ -63,7 +73,7 @@ sealed class Probe() : TestConnection(
     public int Status => int.Parse(Encoding.ASCII.GetString(output.WrittenSpan).Split(' ')[1]);
 }
 
-sealed class Held() : TestConnection(
+sealed class Held(Action settling) : TestConnection(
     "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\nConnection: close\r\n\r\n"u8.ToArray())
 {
     public readonly TaskCompletionSource Reading = New(), Body = New(), Writing = New(), Release = New();
@@ -87,6 +97,7 @@ sealed class Held() : TestConnection(
         {
             Writing.SetResult();
             await Release.Task;
+            settling();
         }
         await base.WriteAsync(data, token);
     }

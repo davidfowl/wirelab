@@ -68,7 +68,7 @@ proofs have not been transferred to this experiment.
 
 [Vigil](vigil/) asks a different question. Can another upload use those
 reserved bytes while the response is still waiting, even after a
-cancellation request? The model checks both schedules and four
+cancellation request? The model checks both schedules and five
 deliberate mistakes. Observations from two hosted connections test
 the amount available and the HTTP result of a competing request.
 
@@ -108,3 +108,18 @@ for stock. Allocation overlapped at 410–412 B/paced GET. A smaller
 live frame alone did not predict lower process memory. A next design
 should try reducing the locals that survive an await inside Session
 and rerun both suspended reads and writes before measuring sockets.
+
+## Independent replay
+
+In a fresh export of [4674e1e4](https://github.com/davidfowl/wirelab/commit/4674e1e4),
+`admission_gap_reviewer` replayed the stored GET, POST, heap and socket
+measurements, including the failed idle and process memory targets.
+Using the existing Vigil binary, the reviewer reproduced the original
+four deliberate mistakes and six trace judgments. The measured library
+hashes matched the compiler input manifest. This replay did not rebuild
+the servers or repeat the traffic.
+
+The reviewer identified an unobserved interval after refusal. The
+[revised peer](vigil/) samples the budget again inside the transport,
+counts handler calls and checks the exact change to the response. A
+fifth deliberate mistake tests the extra observation.

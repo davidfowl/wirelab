@@ -24,18 +24,20 @@ are independently observable through the public API.
 | The last write has started | 1 | The producer has finished |
 | Cancellation requested, if selected | 1 | The transport still holds the write |
 | Second connection attempts a POST | 1 | It gets 503 |
+| Inside the transport just before completion | 1 | The second request has already been refused |
 | Transport released and exchange settled | 4 | The terminal chunk was written only on success |
 | A fresh POST retries | 4 after completion | It gets 200 |
 
 ## Which mistake would an ordinary write miss?
 
 The model separates asking for cancellation from allowing the write to
-complete. It records both. Four deliberate changes test the difference.
+complete. It records both. Five deliberate changes test the difference.
 
 | Changed rule | Normal completion catches it | Cancellation catches it |
 | --- | --- | --- |
 | Release at dispatch | Yes | Yes |
 | Release on cancellation | No | Yes |
+| Release just before settlement | Yes | Yes |
 | Keep the charge through the retry | Yes | Yes |
 | Ignore cancellation on the terminal chunk | No | Yes |
 
@@ -48,9 +50,17 @@ out a transient change between checkpoints. The trace records the
 response suffix and budget **after** the serving task ends, in that
 observation order. It cannot date an internal release precisely.
 
+The peer checks zero handler calls for a refusal and one for an
+accepted POST. It samples free bytes again inside the transport after
+the competing POST and before the write checks its cancellation token.
+The output must either stay unchanged or gain exactly the final chunk.
+The test transport honors the token. These results cover the server
+and that cooperating transport together. A transport that completes
+a write despite cancellation could behave differently.
+
 ## What did the builds do?
 
-Vigil explored 16 states in each of five scenarios and 17 in the
+Vigil explored 16 states in each of six scenarios and 17 in the
 delayed-return scenario with reduction off. Each had one final state.
 The [six traces](../../../../../../../vigil/traces/response_credit.trace)
 come from the hosted C# API. Both measured builds returned 503 during
