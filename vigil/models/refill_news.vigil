@@ -127,3 +127,28 @@ scenario "a quick batch offers its watch once"
   spawn LastJob()
   spawn LastJob()
   expect holds
+
+-- In the quick path, one more event than fits under one lock.
+policy table_group = 16
+policy run_group = 0
+mutant overrun "keep the table for a seventeenth quick event"
+
+proc EventGroup()
+  for i in 1..table_group
+    mark grouped(1)
+  if broken overrun
+    mark grouped(1)
+  yield
+  mark unlocked(1)
+  if not broken overrun
+    mark grouped(1)
+
+always release_by_limit: count(grouped) <= table_group or count(unlocked) == 1
+finally visit_all: run_group == 0 or count(grouped) == table_group + 1
+
+scenario "release the table between quick event groups"
+  let run_group = 1
+  spawn Worker()
+  spawn Report()
+  spawn EventGroup()
+  expect holds

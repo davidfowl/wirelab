@@ -817,3 +817,87 @@ python -B -m unittest "$m.test_decision" "$m.test_public"
 vigil/bin/vigil check vigil/models/refill_edge.vigil
 vigil/bin/vigil mutants vigil/models/refill_edge.vigil
 ```
+
+## Can ready events share one lock?
+
+Keep the current watch's reverse traversal and the original
+`call` on every peer event. On quick visits only, take the room table
+lock for up to 16 events at a time. Once the group ends, make the
+lock available to other workers. Never dispatch or transfer the watch
+under that lock. Preserve the slow path, registration, read deadlines,
+all admission checks and the final read. A returning worker must see
+a recorded readiness event or leave a seated socket for the event to
+take. Test either order at the boundary of two groups.
+
+Four watches [grouping events](batch.py) won **11 of 12** paired
+throughput comparisons against pinned Hyper. All 792,000 timed replies
+passed across [forward](batch-scale.jsonl) and [independent
+reverse](batch-scale-reverse.jsonl) launches. Each order used three
+rounds, four shared CPUs and eight Blood workers. Compare the same
+client counts and checked three-byte responses. Below are median
+within-round ratios, with the control as denominator. Only rate and
+rate wins favor large values. CPU is per checked GET, dispatch and
+exchange are separate p99s, and PSS is the final sample.
+
+| Clients | Control | Rate wins | Rate | CPU | Dispatch | Exchange | End PSS |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 100 | Hyper | 5/6 | 1.113 | 1.135 | 1.320 | 0.716 | 1.121 |
+| 1,000 | Hyper | 6/6 | 1.125 | 0.849 | 1.397 | 1.163 | 0.287 |
+| 100 | nginx x4 | 5/6 | 1.141 | 0.767 | 0.846 | 0.810 | 0.336 |
+| 1,000 | nginx x4 | 4/6 | 1.344 | 0.711 | 1.205 | 1.044 | 0.460 |
+
+The existing gate **failed**. With 100 clients in the first order,
+two of three pairs went to Blood but its median was 116,049 GET/s
+against 121,239. In reverse, CPU missed the one-watch and shipping
+checks at 100. Exchange p99 missed shipping at 1,000. In that run
+the four watches' dispatch and exchange p99 were 20.41 and 15.29 ms
+against Hyper's 8.67 and 13.02 ms. The clients shared the cores.
+This cannot isolate a lock saving or predict a dedicated deployment.
+
+With 1,000 warmed sockets and only 100 active, compare directly
+against the unchanged guard too. Across [first](batch-hot.jsonl)
+and [reverse](batch-hot-reverse.jsonl) orders 200,000 timed replies
+and 100,000 reuses passed. Four watches beat Hyper in 9/10 spread
+pairs and 2/10 concentrated pairs. Against the guard, spread won
+only 4/10 at 0.997× paired rate. Concentrated won 7/10 at 1.070×,
+still just 0.814× Hyper. Grouping events does not give a busy
+watch another worker. The spread lead over Hyper also occurs
+without grouping. Do not ship this based on the all-active wins.
+
+All 12 [full](batch-full.jsonl) and eight [uneven admission](batch-skew.jsonl)
+cases passed, along with 84 ordered pairs and EOF checks. These do
+not resolve the split waiter misses. Native [loop tests](test_group.py)
+replace the event action with an index assertion and use the directory
+gate as a stand-in lock. Traversal at 0 through 34 and 1,024 events
+passed. Forward indexing and allowing 17 events both failed.
+[Lean](Group.lean) proves strict progress, reverse index bounds and
+distinctness for natural counts. [TLC](Group.tla) checked 41 states
+for 17 events with one worker returning at a group boundary. Forgetting
+the last notification or extending the lock fails. The
+[Vigil model](../../../../vigil/models/refill_news.vigil) needs a
+yield before the unlock to observe the transient overrun. Without it
+the final count alone missed the mutant. These checks assume one
+watch and no index overflow. They give no time bound. The worker
+may wait through buffer growth and up to 16 closing sweeps of
+16 reads of 8,192 bytes each in one group.
+
+Use the pinned modules, tools and CPU placement above. The independent
+reviewer rebuilt from 9bdd073c with the same batch script and obtained
+the same digest. Reproduce both orders in fresh paths. The paired
+replays below should return 1 on the recorded misses.
+
+```bash
+pin=3366db2affda45d7547f41518fbaaf8805ef978beed3ef3a0cec9229d5d78b93
+python -B -m "$m.batch" "$out/batch"
+taskset -c 0,1 python -B -m "$m.full" "$out/batch-full.jsonl" --sha256 "$pin" --capture "$out/batch"
+taskset -c 0,1 python -B -m "$m.skew" "$out/batch-skew.jsonl" --sha256 "$pin" --capture "$out/batch"
+taskset -c 0,1 python -B -m "$m.heads" "$out/batch" --sha256 "$pin"
+taskset -c 0-3 python -B -m "$m.scale" "$out/batch-scale.jsonl" --sha256 "$pin" --capture "$out" "$nginx" "$hyper" "$out/batch"
+taskset -c 0-3 python -B -m "$m.offer" "$out/batch-hot.jsonl" --batch --capture "$out/guard" "$out/batch" "$driver" "$hyper"
+python -B -m "$m.scale" "$out/batch-scale.jsonl" --sha256 "$pin" --pair "$out/batch-scale-reverse.jsonl"
+python -B -m "$m.offer" "$out/batch-hot.jsonl" --batch --pair "$out/batch-hot-reverse.jsonl"
+python -B -m unittest "$m.test_group" "$m.test_demand"
+lean -DwarningAsError=true bench/blood/current_refill/global_watch/Group.lean
+vigil/bin/vigil check vigil/models/refill_news.vigil
+vigil/bin/vigil mutants vigil/models/refill_news.vigil
+```
