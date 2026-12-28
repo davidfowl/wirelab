@@ -2,7 +2,7 @@
 -- The positive receive finds no data (WouldBlock). Only after it parks
 -- again does a GET, peer EOF or graceful stop arrive.
 tick 1ms
-use "../std/connection.vigil"
+use "../../vigil/std/connection.vigil"
 
 policy window = 8192             -- Limits.ReadBufferBytes
 policy head_budget = 10s         -- ServerOptions.HeaderTimeout

@@ -1,7 +1,7 @@
 # What does an empty C# listener keep?
 
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) ·
-[60 heap snapshots](heap.jsonl) · [Vigil traces](../../../../vigil/traces/previous_peer.trace) ·
+[60 heap snapshots](heap.jsonl) · [Vigil traces](../../../../spec/vigil/traces/previous_peer.trace) ·
 [Native AOT and Lean follow-up](native/) · [Scoped handoff](handoff/) ·
 [Cleanup after EOF](eof/) · [Reproduce](#reproduce)
 
@@ -79,7 +79,7 @@ only. A borrowed listener has a different lifetime.
 
 ## What does Vigil establish?
 
-The [model](../../../../vigil/models/previous_peer.vigil) checks one
+The [model](../../../../spec/vigil/previous_peer.vigil) checks one
 slot, one disconnect, one rearm and graceful stop. The deliberate
 mistake restores admission while keeping the previous reference.
 It fails only the proposed `no_previous` memory target. The reference scenarios
@@ -162,7 +162,7 @@ m=bench.deployment.footprint.after_drain
 python -B -m "$m.report"
 python -B -m unittest "$m.test_report"
 bash scripts/ci/vigil.sh
-vigil/bin/vigil mutants vigil/models/previous_peer.vigil
+vigil/bin/vigil mutants spec/vigil/previous_peer.vigil
 
 # Fresh data outside the checkout.
 work=$(mktemp -d)
@@ -171,7 +171,7 @@ bash "$d/build.sh" "$work/clear" clear
 taskset -c 0-3 python -B -m "$m.capture" "$work"
 bash "$d/time.sh" "$work"
 python -B -m "$m.report" "$work" "$work/observed.trace"
-vigil/bin/vigil judge vigil/models/previous_peer.vigil "$work/observed.trace" --unit ms
+vigil/bin/vigil judge spec/vigil/previous_peer.vigil "$work/observed.trace" --unit ms
 
 mkdir -p "$work/consumers"/{stock,scratch}
 ln -s "$work/stock/ordinary" "$work/consumers/stock/jit"

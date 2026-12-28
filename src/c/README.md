@@ -665,7 +665,7 @@ The accept thread ends the window on its first check after expiry.
 Workers already in epoll can finish their waits. Stop wakes sleeping
 workers before joining them. No phase deadline or buffer limit changes.
 
-The [Vigil model](../../vigil/models/c17_watch.vigil) checks one queued
+The [Vigil model](../../spec/vigil/c17_watch.vigil) checks one queued
 event, a blocked worker and a spare under an ideal scheduler. Its 2 ms
 bound does not cover OS scheduling. The [socket test](tests/watch.py)
 opens eight connections, holds seven handlers and requires an answer on

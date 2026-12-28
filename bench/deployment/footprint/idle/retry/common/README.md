@@ -14,7 +14,7 @@ to keep that loop separate. Here the two paths branch after one await.
 | --- | --- | --- |
 | How large is the suspended read? | [Heap census](heap.md) | 120 B, the same as reload. Stock used 104 B. |
 | Did a quiet socket retain a destination? | [Ten launches](quiet/) | 0 of 30,000 pending receives. The control retained all 6,000. |
-| What if a report arrives with no bytes? | [Controlled waits](../../../../../../vigil/traces/idle_retry_common.trace) | Across reuse, EOF and graceful stop the shared wait held zero bytes. Stock held 8 KiB each time. |
+| What if a report arrives with no bytes? | [Controlled waits](../../../../../../spec/vigil/traces/idle_retry_common.trace) | Across reuse, EOF and graceful stop the shared wait held zero bytes. Stock held 8 KiB each time. |
 | Does a GET arriving during retry need another notification? | [Vigil replay](../model.md#can-a-successful-response-hide-a-missed-wakeup) | 0 of 8 runs. All 8 altered readers needed help, even though every GET eventually returned 200. |
 
 The [compiled check](../verification.md#what-changes-when-both-transports-share-a-wait)

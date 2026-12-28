@@ -1,0 +1,98 @@
+--- a/main.go
++++ b/main.go
+@@ -252,0 +253,4 @@
++	return runWithDial(args, in, out, (*net.Dialer).Dial)
++}
++
++func runWithDial(args []string, in io.Reader, out io.Writer, dial func(*net.Dialer, string, string) (net.Conn, error)) error {
+@@ -288,2 +292 @@
+-	start := time.Now()
+-	dialer := net.Dialer{Deadline: start.Add(timeout)}
++	dialer := net.Dialer{Deadline: time.Now().Add(timeout)}
+@@ -291 +294 @@
+-		conn, err := dialer.Dial("tcp4", address)
++		conn, err := dial(&dialer, "tcp4", address)
+@@ -295,0 +299,14 @@
++		return nil
++	})
++	if err != nil {
++		return err
++	}
++	input := bufio.NewReader(in)
++	if _, err := fmt.Fprintln(out, "connected"); err != nil {
++		return err
++	}
++	if err := control(input, "warm\n"); err != nil {
++		return err
++	}
++	start := time.Now()
++	err = warm(n, limit, func(i int) error {
+@@ -297 +314 @@
+-		if err := peers[i].exchange(request, start, dialer.Deadline, &sample); err != nil {
++		if err := peers[i].exchange(request, start, start.Add(timeout), &sample); err != nil {
+@@ -308 +324,0 @@
+-	input := bufio.NewReader(in)
+--- a/main_test.go
++++ b/main_test.go
+@@ -8,0 +9 @@
++	"sync/atomic"
+@@ -13,0 +15,59 @@
++func TestDialBarrier(t *testing.T) {
++	t.Setenv("WIRELAB_SENDERS", "1")
++	synctest.Test(t, func(t *testing.T) {
++		var dials, gets atomic.Int32
++		dial := func(_ *net.Dialer, _, address string) (net.Conn, error) {
++			time.Sleep(3 * timeout / 4)
++			client, server := net.Pipe()
++			dials.Add(1)
++			go func() {
++				defer server.Close()
++				request := make([]byte, len(boardRequest(address)))
++				for range 3 {
++					if _, err := io.ReadFull(server, request); err != nil {
++						return
++					}
++					gets.Add(1)
++					if _, err := io.WriteString(server, ok); err != nil {
++						return
++					}
++				}
++			}()
++			return client, nil
++		}
++		input, commands := io.Pipe()
++		output, replies := io.Pipe()
++		done := make(chan error, 1)
++		go func() {
++			done <- runWithDial([]string{"1", "4", "1", "4"}, input, replies, dial)
++			replies.Close()
++		}()
++		reader := bufio.NewReader(output)
++		expect := func(mark string, count int32) {
++			t.Helper()
++			line, err := reader.ReadString('\n')
++			synctest.Wait()
++			if err != nil || line != mark+"\n" || dials.Load() != 4 || gets.Load() != count {
++				t.Fatalf("expected %s, got %q, %v, %d dials, %d GETs", mark, line, err, dials.Load(), gets.Load())
++			}
++		}
++		expect("connected", 0)
++		// Warmup begins past the dial deadline, still inside the control timeout.
++		time.Sleep(timeout / 2)
++		io.WriteString(commands, "warm\n")
++		expect("ready", 4)
++		io.WriteString(commands, "go\n")
++		expect("done", 8)
++		line, err := reader.ReadBytes('\n')
++		if err != nil || !json.Valid(line) {
++			t.Fatal("missing measurement")
++		}
++		io.WriteString(commands, "reuse\n")
++		expect("reused", 12)
++		commands.Close()
++		if err := <-done; err != nil {
++			t.Fatal(err)
++		}
++	})
++}
++

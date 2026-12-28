@@ -1,6 +1,6 @@
 # What changes when we add a proxy?
 
-Several of these questions also have a [Vigil scenario](../vigil/docs/builds.md#how-do-we-use-it-in-wirelab). TLC checks temporal formulas under fairness assumptions and can show refinement. Vigil has time, counted resources and deliberate mistakes in the language, and no unbounded "eventually". [Who sends the next byte?](ContinuePipeline.md) is in both.
+Several of these questions also have a [Vigil scenario](../spec/vigil/README.md#how-do-we-use-it-in-wirelab). TLC checks temporal formulas under fairness assumptions and can show refinement. Vigil has time, counted resources and deliberate mistakes in the language, and no unbounded "eventually". [Who sends the next byte?](ContinuePipeline.md) is in both.
 
 [Upgrade after an upload](../spec/HANDOFF.md#what-can-a-proxy-observe) separates two flushes from proxy and client observation. [UploadUpgrade.tla](UploadUpgrade.tla) checks the 100 grant, the complete request boundary and publication after 101. Run `python tests/server/upgrade/check_model.py ../scratch/tla2tools.jar` for the baseline, three faulty servers and a weakened specification.
 

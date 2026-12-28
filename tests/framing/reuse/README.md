@@ -19,13 +19,13 @@
 dotnet build tests/framing/reuse/csharp -c Release
 (cd tests/framing/reuse/blood && blood build -o reuse)
 tests/framing/reuse/c17/build.sh
-python3 -m tests.framing.reuse.run vigil/traces/reuse.trace
-vigil/bin/vigil judge vigil/models/reuse.vigil vigil/traces/reuse.trace --unit ns
+python3 -m tests.framing.reuse.run spec/vigil/traces/reuse.trace
+vigil/bin/vigil judge vigil/models/reuse.vigil spec/vigil/traces/reuse.trace --unit ns
 ```
 
 ## What the recorded runs show
 
-[The trace](../../../vigil/traces/reuse.trace) was recorded at a35b05b6 on Linux 6.18, x86-64, with .NET SDK 11.0.101, Blood 0.0.19 and cc 13.3.0.
+[The trace](../../../spec/vigil/traces/reuse.trace) was recorded at a35b05b6 on Linux 6.18, x86-64, with .NET SDK 11.0.101, Blood 0.0.19 and cc 13.3.0.
 
 | | C# | Blood | C17 |
 | --- | --- | --- | --- |

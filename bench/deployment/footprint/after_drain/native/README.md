@@ -66,7 +66,7 @@ observed direct references in suspended JIT frames. Here the weak
 handles identify survivors without identifying their owners. The
 agreement with Lean leaves the compiler, runtime, instrumentation and
 all other roots outside the proof. For that reason, we have not
-treated these counts as direct frame marks for [Vigil](../../../../../vigil/models/previous_peer.vigil).
+treated these counts as direct frame marks for [Vigil](../../../../../spec/vigil/previous_peer.vigil).
 
 ### What if we omit the slot recording?
 

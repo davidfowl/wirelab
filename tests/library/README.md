@@ -425,7 +425,7 @@ src/rattle/bazel-bin/handler_checks --server-write-budget
 The [Rattle retry check](writer_retry/) follows a failed segment through
 two more writes and a successful callback return. It checks the bytes,
 transport calls, next request and outcome counters against the same
-[rule in Vigil](../../vigil/models/writer_retry.vigil).
+[rule in Vigil](../../spec/vigil/writer_retry.vigil).
 
 ## Retaining a C# request body
 

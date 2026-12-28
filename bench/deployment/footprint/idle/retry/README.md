@@ -45,7 +45,7 @@ half-close the client or stop the server.
 | Stock | 8,192 B | 200 | No further response | Drained |
 | Retry | 0 B | 200 | No further response | Drained |
 
-The [six traces](../../../../../vigil/traces/idle_retry.trace) use three
+The [six traces](../../../../../spec/vigil/traces/idle_retry.trace) use three
 fresh processes per build. The recorder checks the body and dispatch
 counts. Vigil checks the destination and outcome independently. The
 stock traces miss only the empty destination target. The report was

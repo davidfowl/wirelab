@@ -122,7 +122,7 @@ admission budgets. There is no new work queue or socket migration.
   Copy, stale, wrong-room and aliased-identity controls fail at 5,
   27, 4 and 4 states. It abstracts a visit to sit, leave or promote.
   It omits elapsed time, fairness, unrelated work and shutdown.
-* [Vigil](../../../vigil/models/rattle_helper.vigil) models a
+* [Vigil](../../../spec/vigil/rattle_helper.vigil) models a
   single poll, listener and bell choices and the terminal paths.
   The one-millisecond backoff is the requested poll timeout. Actual
   execution can resume later and a ready local event can wake it

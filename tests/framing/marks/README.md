@@ -14,10 +14,10 @@ dotnet build tests/framing/marks/csharp -c Release
 (cd tests/framing/marks/blood && blood build -o marks)
 (cd src/rattle && bazel build :framing_marks)
 tests/framing/marks/c17/build.sh
-python3 -m tests.framing.marks.run vigil/traces/framing.trace
-vigil/bin/vigil judge vigil/models/framing.vigil vigil/traces/framing.trace --unit ns
-python3 -m tests.framing.marks.run vigil/traces/framing_c17.trace c17
-vigil/bin/vigil judge vigil/models/framing.vigil vigil/traces/framing_c17.trace --unit ns
+python3 -m tests.framing.marks.run spec/vigil/traces/framing.trace
+vigil/bin/vigil judge vigil/models/framing.vigil spec/vigil/traces/framing.trace --unit ns
+python3 -m tests.framing.marks.run spec/vigil/traces/framing_c17.trace c17
+vigil/bin/vigil judge vigil/models/framing.vigil spec/vigil/traces/framing_c17.trace --unit ns
 python3 evidence/check-framing-marks.py
 ```
 
@@ -32,7 +32,7 @@ C#, Blood, native Rattle and C17 hold at all 112 cuts. In the 60 cuts that leave
 
 The altered Rattle server is built with rustc and has no native verdict.
 
-The [C17 server](c17/marks.c) was recorded separately, into [framing_c17.trace](../../../vigil/traces/framing_c17.trace), at 55cfc4a7 with cc 13.3.0. It holds at all 112 cuts and answered the first request between the pieces in all 60 cuts that leave it whole. [build.sh](c17/build.sh) compiles the library from its sources at `-O2`, without the release hardening flags of `src/c/build.sh`.
+The [C17 server](c17/marks.c) was recorded separately, into [framing_c17.trace](../../../spec/vigil/traces/framing_c17.trace), at 55cfc4a7 with cc 13.3.0. It holds at all 112 cuts and answered the first request between the pieces in all 60 cuts that leave it whole. [build.sh](c17/build.sh) compiles the library from its sources at `-O2`, without the release hardening flags of `src/c/build.sh`.
 
 **What it does not show.** This is one run of each cut on one machine, with two pieces and a `Content-Length` body. TCP may join two pieces that are sent 5 ms apart, though the 60 early replies show that it did not in those cuts. `judge` cannot ask the two properties that read the model's own variables. Comparing what each handler saw covers them here.
 

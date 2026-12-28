@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 from .report import HERE, paced, require
 
-TRACE = Path("vigil/traces/pacing.trace")
+TRACE = Path("spec/vigil/traces/pacing.trace")
 # Round, setting and zero-based second wave. CI keeps one ordinary
 # pair, one fresh overrun and one inherited miss with a short span.
 EXAMPLES = {(1, "stock", 2), (1, "stock", 46), (2, "limit", 81)}
@@ -59,7 +59,7 @@ def check(rows, write=False):
         check_grid(trace)
         check_grid(examples)
         path.write_text(trace)
-        output = subprocess.check_output(["vigil/bin/vigil", "judge", "vigil/models/pacing.vigil",
+        output = subprocess.check_output(["vigil/bin/vigil", "judge", "spec/vigil/pacing.vigil",
                                           path, "--unit", "ns"], text=True)
         count = sum(line.startswith("ok   ") for line in output.splitlines())
         require(count == sum(len(row["wave_ns"]) - 1 for row in rows)

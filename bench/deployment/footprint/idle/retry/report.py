@@ -7,7 +7,7 @@ from unittest.mock import patch
 from ...first_fill.writer.reconnect.frames.scratch.native import report as paced
 
 HERE = Path(__file__).parent
-TRACE = HERE.parents[4] / 'vigil/traces/idle_retry.trace'
+TRACE = HERE.parents[4] / 'spec/vigil/traces/idle_retry.trace'
 
 
 def check_inputs(root, trace):

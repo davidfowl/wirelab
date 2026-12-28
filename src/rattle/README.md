@@ -482,7 +482,7 @@ python3 -m src.rattle.checks.reuse_marks ../scratch/reuse_rattle.trace
 vigil/bin/vigil judge vigil/models/reuse.vigil ../scratch/reuse_rattle.trace --unit ns
 ```
 
-All 12 replies in the [recorded run](../../vigil/traces/reuse_rattle.trace)
+All 12 replies in the [recorded run](../../spec/vigil/traces/reuse_rattle.trace)
 matched in order. The run used 262a04a8 on Linux 6.18.64 x86-64. We ran
 the native actions from the Bazel 9.3.1 graph with a freshly built
 `http11` library, cached compiler, standard library and unchanged components.

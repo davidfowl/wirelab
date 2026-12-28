@@ -94,7 +94,7 @@ def recovery(root, pins):
             ["  from scenario 1 seed 0"] * 3, "recovery scenario")
     require([line for line in lines if line.startswith("  expect ")] ==
             ["  expect holds", "  expect holds", "  expect violates classified"], "recovery expectations")
-    subprocess.run(["vigil/bin/vigil", "judge", "vigil/models/accept_retry.vigil", trace, "--unit", "ms"],
+    subprocess.run(["vigil/bin/vigil", "judge", "spec/vigil/accept_retry.vigil", trace, "--unit", "ms"],
                    check=True, timeout=60)
 
 

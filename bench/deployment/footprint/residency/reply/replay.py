@@ -6,8 +6,8 @@ from tempfile import TemporaryDirectory
 from .reduce import FIELDS, PERIOD, previous, require, state, verdict
 from .report import ARCHIVE, check
 
-TRACE = Path("vigil/traces/reply_progress.trace")
-MODEL = Path("vigil/models/reply_progress.vigil")
+TRACE = Path("spec/vigil/traces/reply_progress.trace")
+MODEL = Path("spec/vigil/reply_progress.vigil")
 
 
 def cases(row):

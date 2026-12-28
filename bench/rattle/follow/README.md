@@ -148,7 +148,7 @@ Both builds removed exactly the oldest peers and reused all 512
 remaining connections within the tested protocol. One launch per
 case establishes no general timing bound.
 
-* [Vigil](../../../vigil/models/rattle_follow.vigil) checks five
+* [Vigil](../../../spec/vigil/rattle_follow.vigil) checks five
   one-turn examples and seven deliberate changes including
   blocking, chaining and taking an extra visit after stale readiness.
   The marks describe decisions without modeling service time.

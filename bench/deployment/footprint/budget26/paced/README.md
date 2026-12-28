@@ -141,7 +141,7 @@ and launch percentiles. It cannot reconstruct individual GET timings.
 
 [Replay](report.py) also compares every wave with the [Lean clock
 rules](../../first_fill/paced/Waves.lean) and every adjacent pair
-with the [Vigil model](../../../../../vigil/models/pacing.vigil).
+with the [Vigil model](../../../../../spec/vigil/pacing.vigil).
 Vigil checks the original target, barrier order and expected deadline
 misses. A successful replay preserves recorded misses. It does not
 certify the server's response time. Lean and the replay agreed on

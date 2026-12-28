@@ -12,7 +12,7 @@ from ...first_fill.writer.reconnect.frames.capture import digest
 from .edit import PIN
 
 HERE = Path(__file__).parent
-MODEL = 'vigil/models/idle_retry.vigil'
+MODEL = 'spec/vigil/idle_retry.vigil'
 MARK = re.compile(r'  ([a-z]+)\(([0-9]+)\) ([0-9]+)')
 
 

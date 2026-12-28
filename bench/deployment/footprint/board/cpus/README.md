@@ -56,7 +56,7 @@ start writing, two were writing and 3,612 were awaiting a checked reply.
 All 2,916,000 GETs passed the response checks, including 2,592,000 timed
 GETs. No group recorded quota throttling. Lean replayed 2,592 wave
 decisions, 162 miss counts and 18 paired CPU and memory decisions.
-[Vigil](../../../../../vigil/models/pacing.vigil) judged 2,430 pairs
+[Vigil](../../../../../spec/vigil/pacing.vigil) judged 2,430 pairs
 of consecutive waves. This checks that the driver retained its targets
 and waited for completion. The missed deadlines remain in the results.
 

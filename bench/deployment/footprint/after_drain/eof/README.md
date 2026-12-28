@@ -2,7 +2,7 @@
 
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) ·
 [Experimental patch](skip.patch) · [Observations](trials.jsonl) ·
-[Vigil scenario](../../../../../vigil/models/drain_eof.vigil)
+[Vigil scenario](../../../../../spec/vigil/drain_eof.vigil)
 
 **The listener can avoid setting up a second read after confirmed TCP
 EOF in these runs.** The patch leaves the send shutdown in place. In

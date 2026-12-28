@@ -73,9 +73,9 @@ python -B -m tests.library.writer_retry.check --server blood
 python -B -m tests.library.writer_retry.check --server csharp
 ```
 
-Vigil CI judges the archived [Rattle](../../../vigil/traces/writer_retry.trace),
-[Blood](../../../vigil/traces/writer_retry_blood.trace) and
-[C#](../../../vigil/traces/writer_retry_csharp.trace) traces without the
+Vigil CI judges the archived [Rattle](../../../spec/vigil/traces/writer_retry.trace),
+[Blood](../../../spec/vigil/traces/writer_retry_blood.trace) and
+[C#](../../../spec/vigil/traces/writer_retry_csharp.trace) traces without the
 server toolchains. The last three commands run the fixtures, print build
 hashes, judge all seven properties and compare fresh marks with the
 archive. Rattle also requires an exact match with its adjacent native
@@ -115,7 +115,7 @@ builds must report both retries accepted and extra transport activity
 before failing their specific assertions. A timeout or unrelated crash
 fails the experiment.
 
-The [model](../../../vigil/models/writer_retry.vigil) has one writer, one
+The [model](../../../spec/vigil/writer_retry.vigil) has one writer, one
 segment and one successor. Both failures in both retry orders are connected to
 each fixture. A success scenario and five deliberate changes test
 the rule in isolation. The first mark and the reported outcome use 1 for a

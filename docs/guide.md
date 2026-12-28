@@ -26,7 +26,8 @@ compiler bootstraps are part of this workflow.
    hides a leak. The admission profile exercises the actual handlers.
    These models do not prove that the builds implement every transition.
 3. [Vigil checks](../scripts/ci/vigil.sh) run when anything under
-   [vigil](../vigil) changes. They build the tool with Blood 0.0.19 and run
+   [vigil](../vigil) or [spec/vigil](../spec/vigil) changes. The first is
+   the tool, checked on its own. The second is our scenarios and recorded runs. They build the tool with Blood 0.0.19 and run
    its tests. Every scenario is then run against the outcome it states:
    small ones under every schedule, and those marked `sample` under a
    fixed set of seeds. The clock deadlines are judged against
@@ -51,7 +52,7 @@ changes. Missing or unreachable history in the 32-commit checkout selects
 everything. A shared observer change selects all servers. Changes to the
 listed budget implementations select both models as well as that server.
 A change to one proof or model selects its own check, and a change under
-`vigil` selects the Vigil checks. Keep the workflow
+`vigil` or `spec/vigil` selects the Vigil checks. Keep the workflow
 paths and the selector in sync when moving files. Changes outside this
 list still need the [full verification instructions](../CONTRIBUTING.md).
 

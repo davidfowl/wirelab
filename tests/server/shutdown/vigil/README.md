@@ -21,10 +21,10 @@ A Blood handler holds neither the clock nor standard output. A watcher task stam
 
 ```sh
 (cd src/rattle && bazel build :shutdown_marks)
-python3 tests/server/shutdown/vigil/run.py vigil/traces/shutdown_c17.trace c17 5
-python3 tests/server/shutdown/vigil/run.py vigil/traces/shutdown_blood.trace blood 5
-python3 tests/server/shutdown/vigil/run.py vigil/traces/shutdown_csharp.trace csharp 5
-python3 tests/server/shutdown/vigil/run.py vigil/traces/shutdown_rattle.trace rattle 5
+python3 tests/server/shutdown/vigil/run.py spec/vigil/traces/shutdown_c17.trace c17 5
+python3 tests/server/shutdown/vigil/run.py spec/vigil/traces/shutdown_blood.trace blood 5
+python3 tests/server/shutdown/vigil/run.py spec/vigil/traces/shutdown_csharp.trace csharp 5
+python3 tests/server/shutdown/vigil/run.py spec/vigil/traces/shutdown_rattle.trace rattle 5
 for s in c17 blood csharp rattle; do vigil/bin/vigil judge vigil/models/shutdown.vigil vigil/traces/shutdown_$s.trace --unit ns; done
 ```
 

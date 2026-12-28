@@ -1,0 +1,81 @@
+-- #296. One drain reader. Keep the read completion ending each lease.
+-- A positive first read causes a switch. Other positive reads on the
+-- final lease do not settle it. Ticks indicate order only.
+tick 1ms
+policy switch_buffer = false
+policy abort_read = false
+mutant overlap "rent the next array before returning the first"
+mutant early "return a buffer before the cancelled read settles"
+mutant other_reader "credit the return to a different reader"
+mutant leak "leave the last lease outstanding"
+
+proc Drain()
+  if switch_buffer
+    mark first(1)
+    sleep 1ms
+    mark positive(1)
+    sleep 1ms
+    if broken overlap
+      mark rent(1)
+      sleep 1ms
+    mark returned(1)
+    sleep 1ms
+  if not broken overlap
+    mark rent(1)
+    sleep 1ms
+  if broken early
+    mark freed(1)
+    sleep 1ms
+  if abort_read
+    mark cancelled(1)
+  else
+    mark eof(1)
+  sleep 1ms
+  if not broken early and not broken leak
+    mark freed(if broken other_reader then 2 else 1)
+
+always first_read: count(first) >= count(positive) and count(positive) >= count(returned)
+always separate: not switch_buffer or count(returned) >= count(rent)
+always ownership: count(rent) >= count(eof) + count(cancelled) and count(eof) + count(cancelled) >= count(freed)
+finally released: count(first) == (if switch_buffer then 1 else 0) and count(first) == count(returned) and count(rent) == 1 and count(freed) == 1
+-- The only reader in this model is 1. Counts alone accepted freed(2).
+finally reader: (count(first) == 0 or seen(first, 1)) and (count(positive) == 0 or seen(positive, 1)) and (count(returned) == 0 or seen(returned, 1)) and (count(rent) == 0 or seen(rent, 1)) and (count(eof) == 0 or seen(eof, 1)) and (count(cancelled) == 0 or seen(cancelled, 1)) and (count(freed) == 0 or seen(freed, 1))
+finally outcome: count(cancelled) == (if abort_read then 1 else 0) and count(eof) + count(cancelled) == 1
+
+scenario "one lease through EOF"
+  spawn Drain()
+  expect holds
+
+scenario "one lease through cancellation"
+  let abort_read = true
+  spawn Drain()
+  expect holds
+
+scenario "switch after a positive read and finish at EOF"
+  let switch_buffer = true
+  spawn Drain()
+  expect holds
+
+scenario "cancel on the new lease"
+  let switch_buffer = true
+  let abort_read = true
+  spawn Drain()
+  expect holds
+
+scenario "two leases at once" with overlap
+  let switch_buffer = true
+  spawn Drain()
+  expect violates separate
+
+scenario "release during cancellation" with early
+  let abort_read = true
+  spawn Drain()
+  expect violates ownership
+
+scenario "unreturned lease" with leak
+  spawn Drain()
+  expect violates released
+
+scenario "balanced return on the wrong reader" with other_reader
+  spawn Drain()
+  expect violates reader

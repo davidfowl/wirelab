@@ -69,7 +69,7 @@ def check(root):
     require(len({m["Http11.dll"] for m in manifest.values()}) == 3, "expected three distinct libraries")
     trace = root / "native.trace"
     trace.write_text("\n".join(lines) + "\n")
-    run("vigil/bin/vigil", "judge", "vigil/models/accept_retry.vigil", trace, "--unit", "ms")
+    run("vigil/bin/vigil", "judge", "spec/vigil/accept_retry.vigil", trace, "--unit", "ms")
     (root / "native.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 

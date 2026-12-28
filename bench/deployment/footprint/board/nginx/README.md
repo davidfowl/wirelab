@@ -89,7 +89,7 @@ thresholds. The identical controls themselves differed by up to 70.88%
 of their mean on scheduled p99. Keep the [earlier failures](../cpus/).
 
 Lean replayed 1,152 wave decisions, 72 group counts and six paired board
-CPU and memory decisions. [Vigil](../../../../../vigil/models/pacing.vigil)
+CPU and memory decisions. [Vigil](../../../../../spec/vigil/pacing.vigil)
 judged 1,080 adjacent wave pairs. The client observations cannot locate a
 server delay. [Separate diagnostic runs](../marks/) recorded both sides.
 
