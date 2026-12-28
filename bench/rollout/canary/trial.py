@@ -46,13 +46,13 @@ def stop(proc):
 
 
 @contextmanager
-def edge(nginx, origin, *, all_requests=False):
+def edge(nginx, origin, *, all_requests=False, template=None):
     with TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "logs").mkdir()
         flag = root / "enabled"
         port = free_port()
-        text = (HERE / "nginx.conf.in").read_text()
+        text = (HERE / "nginx.conf.in").read_text() if template is None else template
         if all_requests:
             text = text.replace("1%  1;\n        *   0;", "*   1;")
         config = root / "nginx.conf"
