@@ -58,7 +58,8 @@ class Replay(unittest.TestCase):
         summarize(rows("sendmsg"), 5, NAMES, CASES)
         for name, servers in [
             ("partial", SERVERS[:-1]), ("reuse", SERVERS[:-1]),
-            ("date", ("C17", *run.NGINX)), ("pools", (*run.C_POOLS, *run.NGINX)),
+            # Recorded before "nginx copy" joined run.NGINX.
+            ("date", ("C17", "nginx", "nginx x4")), ("pools", (*run.C_POOLS, "nginx", "nginx x4")),
         ]:
             with self.subTest(name=name):
                 summarize(rows(name), 3, servers)
