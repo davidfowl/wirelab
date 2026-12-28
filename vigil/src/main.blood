@@ -460,6 +460,12 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         // the marks the recorder could see; with none given, those it recorded.
         let replay = false
         let observed: Vec<str> = []
+        // The recording in the order written: its marks, and what it saw of the state.
+        // `stamped within D`: a stamp is written up to D after what it records, so
+        // two entries nearer than that may have happened in either order.
+        let seq: Vec<Mark> = []
+        let saw: Vec<Option<Expr>> = []
+        let tol: i64 = 0
         for n in t.kids {
             let q = P.of(n)
             let head = q.ident()?
@@ -476,6 +482,13 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
                 seed = int(cv(m, [], q.expr()?)?)?.to_u64()
                 if scenario == 0 || scenario > prog.scenarios.len() { fail q.bad("${prog.path} has no scenario $scenario") }
                 planned = true
+            } else if head == "stamped" {
+                q.need("within")?
+                tol = int(cv(m, [], q.expr()?)?)? * m.scale
+            } else if head == "saw" {
+                let e = q.expr()?
+                seq.push(Mark { name: "the observation ${unparse(e)}", args: [], t: int(cv(m, [], q.expr()?)?)? })
+                saw.push(.Some(move e))
             } else if head == "expect" {
                 expected = true
                 if !q.eat("holds") {
@@ -492,10 +505,13 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
                     }
                 }
                 marks.push(Mark { name: head, args: move args, t: int(cv(m, [], q.expr()?)?)? })
+                seq.push(marks[marks.len() - 1].clone())
+                saw.push(.None)
             }
             q.end()?
         }
         if marks.len() == 0 { fail Bad { msg: "trace \"$name\" has no marks" } }
+        if !replay && (tol != 0 || seq.len() > marks.len()) { fail Bad { msg: "trace \"$name\": `saw` and `stamped within` are for a replay, which needs an `observes` line" } }
         let first = marks[0].t
         let now: i64 = 0
         for mk in marks { if mk.t < first { first = mk.t } }
@@ -531,8 +547,9 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         // match it answer what the marks alone could not.
         let replayed = ""
         if replay {
-            for i in 1..marks.len() {
-                if marks[i].t < marks[i - 1].t { fail Bad { msg: "trace \"$name\": with `observes`, marks are listed in the order they happened" } }
+            for mk in mut seq { mk.t = mk.t - first }
+            for i in 1..seq.len() {
+                if seq[i].t < seq[i - 1].t { fail Bad { msg: "trace \"$name\": with `observes`, marks are listed in the order they happened" } }
             }
             if observed.len() == 0 { for mk in marks { if !observed.contains(mk.name) { observed.push(mk.name.clone()) } } }
             for mk in marks {
@@ -540,18 +557,21 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
             }
             let ask = unjudged.clone()
             for built in ["assert", "stuck", "unfinished", "leak", "holds", "error"] { ask.push(built.clone()) }
-            let c = conform(model, marks, observed, ask, REPLAY_STATES)?
+            let c = conform(model, seq, saw, tol, observed, ask, REPLAY_STATES)?
+            let entries = if seq.len() > marks.len() { "entries" } else { "marks" }
+            let sights = seq.len() - marks.len()
+            let and_saw = if sights == 0 { "" } else { ", and the model's state agrees with the $sights it saw" }
             if c.ok {
                 let settled: Vec<str> = []
                 let open: Vec<str> = []
                 for u in unjudged { if c.some.contains(u) { open.push(u.clone()) } else if !c.every.contains(u) { settled.push(u.clone()) } }
                 for v in c.every { bad.push(Viol { name: v.clone(), text: "on every run of the model that gives these marks", since: -1 }) }
-                replayed = "     a run of the scenario: ${c.runs} of its runs ${if c.runs == 1 { "gives" } else { "give" }} exactly these ${marks.len()} marks\n"
+                replayed = "     a run of the scenario: ${c.runs} of its runs ${if c.runs == 1 { "gives" } else { "give" }} exactly these ${marks.len()} marks$and_saw\n"
                 if settled.len() > 0 { replayed = "$replayed       holds on ${if c.runs == 1 { "it" } else { "each" }}: ${std.text.join(settled, ", ")}\n" }
                 if c.some.len() > 0 { replayed = "$replayed       not settled by these marks: ${std.text.join(c.some, ", ")}\n" }
                 unjudged = move open
             } else {
-                bad.push(Viol { name: "conformance", text: divergence(c, marks, REPLAY_STATES), since: -1 })
+                bad.push(Viol { name: "conformance", text: divergence(c, seq.len(), entries, REPLAY_STATES), since: -1 })
             }
         }
         let names: Vec<str> = []

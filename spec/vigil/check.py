@@ -61,9 +61,11 @@ def reuse():
     assert not ok and "no_reply_to_another_request" in text
 
 
-def observing(path, names):
-    """The text of a trace file, with each trace saying which marks its recorder could see."""
-    return re.sub(r"(?m)^(  from scenario \d+ seed \d+)$", r"\1\n  observes " + names, path.read_text())
+def observing(path, names, stamped=""):
+    """The text of a trace file, with each trace saying which marks its recorder could see,
+    and optionally how closely its stamps follow what they record."""
+    lines = r"\1\n  observes " + names + (r"\n  stamped within " + stamped if stamped else "")
+    return re.sub(r"(?m)^(  from scenario \d+ seed \d+)$", lines, path.read_text())
 
 
 def runs_of_the_scenario(model, text):
@@ -111,6 +113,15 @@ def replay():
         for title, is_run, why in found:
             if title.startswith("stop") and not is_run:
                 assert why == "After 8 of 11 marks the recording has told(2). The model can only give cut(2)", (server, why)
+
+    # The same, if a stamp may be written up to 1 ms after what it records. The
+    # two Rattle stops had the marks 196 and 653 µs apart and are then runs. In
+    # C# they are 3.7 to 5.1 ms apart, which no such tolerance explains. The
+    # 1 ms is a round figure, not a measured one, so the counts above stand.
+    for server, expected in {"c17": 5, "blood": 5, "rattle": 5, "csharp": 0}.items():
+        found = runs_of_the_scenario(CORE / "models/shutdown.vigil", observing(HERE / f"traces/shutdown_{server}.trace", sees, "1ms"))
+        assert sum(is_run for title, is_run, _ in found if title.startswith("stop")) == expected, server
+        assert not any(is_run for title, is_run, _ in found if title.startswith("control")), server
 
 
 def response_credit():

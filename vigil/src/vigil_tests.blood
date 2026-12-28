@@ -1174,10 +1174,10 @@ test "two marks at one instant are tried in both orders, and a search that does 
     assert (try judge(m, "trace \"backwards\"\n  observes\n  a 5\n  b 0\n", mut twice)) is .Err(_)
     // Past its limit the search stops and says so.
     let rec: Vec<Mark> = [Mark { name: "a", args: [], t: 0 }, Mark { name: "b", args: [], t: 0 }]
-    let c = conform(m, rec, ["a", "b"], [], 1)?
+    let c = conform(m, rec, [.None, .None], 0, ["a", "b"], [], 1)?
     assert !c.ok && !c.closed
-    assert divergence(c, rec, 1).starts_with("not decided: the search passed 1 states")
-    let whole = conform(m, rec, ["a", "b"], [], 1000)?
+    assert divergence(c, 2, "marks", 1).starts_with("not decided: the search passed 1 states")
+    let whole = conform(m, rec, [.None, .None], 0, ["a", "b"], [], 1000)?
     assert whole.ok && whole.closed && whole.runs == 1
 }
 
@@ -1274,5 +1274,68 @@ test "after stop no handler starts, as a property a recording can be asked" {
         let prog = load("models/shutdown.vigil")?
         assert explore(Model.new(prog, 0, ["starts_after_stop"], [])?, 400000)?.names() == ["assert", "nothing_starts_after_stop"]
     }
+}
+
+// ── stamps that cannot be ordered, and what a recorder saw of the state ──
+
+const UNTIL_EXPIRY: str = "  asked(1) 5\n  started(1) 5\n  asked(2) 8\n  started(2) 8\n  stop_began 10\n  asked(3) 15\n  told(3) 15\n  answered(1) 25\n"
+
+fn stop_replay(lines: str) -> str needs { std.sys.Fs } fails { Bad } {
+    let out = std.bytes.Bytes.new()
+    let ok = judge(first_stop()?, "trace \"t\"\n  from scenario 1 seed 0\n$SEES$lines", mut out)?
+    "${if ok { "ok" } else { "refused" }} ${out.to_str() ?? ""}"
+}
+
+test "two entries stamped closer than the recorder can order are tried in either order, and no further apart" {
+    provide { std.sys.Host } {
+        // The model ends the work and then tells its client. This recording has them the other way round.
+        let swapped = "$UNTIL_EXPIRY  told(2) 38\n  cut(2) 39\n  stopped 40\n"
+        assert stop_replay(swapped)?.contains("After 8 of 11 marks the recording has told(2). The model can only give cut(2)")
+        // A stamp is written up to 2 ms after what it records, so 1 ms apart is no order at all.
+        let near = stop_replay("  stamped within 2ms\n$swapped")?
+        assert near.starts_with("ok ")
+        assert near.contains("a run of the scenario")
+        // 2 ms apart is an order again, and so is 5.
+        assert stop_replay("  stamped within 2ms\n$UNTIL_EXPIRY  told(2) 37\n  cut(2) 39\n  stopped 40\n")?.starts_with("refused ")
+        let far = stop_replay("  stamped within 2ms\n$UNTIL_EXPIRY  told(2) 34\n  cut(2) 39\n  stopped 40\n")?
+        assert far.contains("After 8 of 11 marks the recording has told(2). The model can only give cut(2)")
+        // Closeness does not excuse a mark the model never gives.
+        assert stop_replay("  stamped within 2ms\n$UNTIL_EXPIRY  told(2) 38\n  cut(9) 39\n  stopped 40\n")?.starts_with("refused ")
+        // It is a setting of the replay, and means nothing without one.
+        let m = first_stop()?
+        let out = std.bytes.Bytes.new()
+        assert (try judge(m, "trace \"t\"\n  from scenario 1 seed 0\n  stamped within 2ms\n$OWN_RUN", mut out)) is .Err(_)
+    }
+}
+
+test "what the recorder saw of the state rules runs in or out, and can settle what marks could not" {
+    provide { std.sys.Host } {
+        // Both workers busy before stop, one after the first reply, none at the end.
+        let seen = "  asked(1) 5\n  started(1) 5\n  asked(2) 8\n  started(2) 8\n  saw free(worker) == 0 9\n  stop_began 10\n  asked(3) 15\n  told(3) 15\n  answered(1) 25\n  saw free(worker) == 1 30\n  cut(2) 40\n  told(2) 40\n  stopped 40\n  saw free(worker) == 2 41\n"
+        let fits = stop_replay(seen)?
+        assert fits.starts_with("ok ")
+        assert fits.contains("gives exactly these 11 marks, and the model's state agrees with the 3 it saw")
+        // A worker still busy once it has stopped is no run of this scenario.
+        let busy = stop_replay(seen.replace("saw free(worker) == 2 41", "saw free(worker) == 1 41"))?
+        assert busy.starts_with("refused ")
+        assert busy.contains("After 13 of 14 entries the recording has the observation free(worker) == 1. The model can only stop")
+        // Nor is a worker free before anything has finished.
+        assert stop_replay(seen.replace("saw free(worker) == 0 9", "saw free(worker) == 2 9"))?.starts_with("refused ")
+    }
+    // Two runs give this one mark. What the recorder saw of the state picks one, and the property is settled.
+    let hidden = "var kept = 0\nproc A\n  choose x in {0, 1}\n  kept = x\n  mark finished\nalways nothing_kept: kept == 0\nscenario \"s\"\n  spawn A\n"
+    let m = Model.new(parse("test", hidden)?, 0, [], [])?
+    m.unit_ns = 1000000
+    m.scale = 1
+    let open = std.bytes.Bytes.new()
+    assert judge(m, "trace \"marks only\"\n  observes\n  finished 0\n", mut open)?
+    assert open.to_str()?.contains("not settled by these marks: nothing_kept")
+    let clean = std.bytes.Bytes.new()
+    assert judge(m, "trace \"saw it clean\"\n  observes\n  finished 0\n  saw kept == 0 1\n", mut clean)?
+    assert clean.to_str()?.contains("1 of its runs gives exactly these 1 marks, and the model's state agrees with the 1 it saw\n       holds on it: nothing_kept")
+    let dirty = std.bytes.Bytes.new()
+    assert !judge(m, "trace \"saw it kept\"\n  observes\n  finished 0\n  saw kept == 1 1\n", mut dirty)?
+    assert dirty.to_str()?.contains("violates nothing_kept")
+    assert (try judge(m, "trace \"no replay\"\n  finished 0\n  saw kept == 0 1\n", mut dirty)) is .Err(_)
 }
 
