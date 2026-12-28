@@ -44,7 +44,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 cd vigil
 blood test src/vigil_tests.blood --release   # 62 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 122 scenarios
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 123 scenarios
 ```
 
 ## How do we use it in WireLab?

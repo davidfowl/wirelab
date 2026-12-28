@@ -1,0 +1,124 @@
+--- a/src/rattle/checks/soak.rs
++++ b/src/rattle/checks/soak.rs
+@@ -26,12 +26,17 @@
+     if path == "/free" {
+         return Response::text(200, &budget.available().to_string());
+     }
++    if path == "/owners" {
++        return Response::text(200, &budget.owners());
++    }
+     if path == "/sum" {
+         let mut sum = 0u32;
+         for &byte in &request.body {
+             sum = sum.wrapping_mul(31).wrapping_add(u32::from(byte));
+         }
+-        return Response::text(200, &format!("{} {sum}", request.body.len()));
++        let reply = Response::text(200, &format!("{} {sum}", request.body.len()));
++        if request.body.len() == 4 << 20 { budget.drop_full(request); }
++        return reply;
+     }
+     if let Some(size) = path.strip_prefix("/bytes/").and_then(|s| s.parse::<usize>().ok()) {
+         return download(size);
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -917,11 +917,64 @@
+ struct BodyBalance {
+     capacity: usize,
+     available: AtomicUsize,
++    live: AtomicUsize,
++    high: AtomicUsize,
++    promotions: AtomicUsize,
++    drops: AtomicUsize,
++    inside: AtomicUsize,
++    low_high: AtomicUsize,
+ }
+
+ impl RequestBodyBudget {
+     pub fn new(capacity: usize) -> Self {
+-        Self { shared: Arc::new(BodyBalance { capacity, available: AtomicUsize::new(capacity) }) }
++        Self { shared: Arc::new(BodyBalance {
++            capacity, available: AtomicUsize::new(capacity),
++            live: AtomicUsize::new(0), high: AtomicUsize::new(0),
++            promotions: AtomicUsize::new(0), drops: AtomicUsize::new(0),
++            inside: AtomicUsize::new(0), low_high: AtomicUsize::new(0),
++        }) }
++    }
++
++    // #257 diagnostic only. Bracket the last reserve and the actual drop.
++    // The outer interval contains ownership, the inner is contained by it.
++    fn entering(&self) {
++        let now = self.shared.live.fetch_add(1, Ordering::SeqCst) + 1;
++        self.shared.high.fetch_max(now, Ordering::SeqCst);
++    }
++
++    fn promoted(&self) {
++        let now = self.shared.inside.fetch_add(1, Ordering::SeqCst) + 1;
++        self.shared.low_high.fetch_max(now, Ordering::SeqCst);
++        self.shared.promotions.fetch_add(1, Ordering::SeqCst);
++    }
++
++    // The only 4 MiB requests in this process are successful fixed /sum.
++    // An interrupted body can leave the counts unequal. Reject that wave.
++    pub fn drop_full(&self, request: Request) {
++        assert_eq!(request.body.capacity(), 4 << 20);
++        self.shared.inside.fetch_sub(1, Ordering::SeqCst);
++        drop(request);
++        self.shared.drops.fetch_add(1, Ordering::SeqCst);
++        self.shared.live.fetch_sub(1, Ordering::SeqCst);
++    }
++
++    // One observer between waves, after every successor and full refund.
++    // No new promotions may start during this non-atomic snapshot and reset.
++    pub fn owners(&self) -> String {
++        let state = &self.shared;
++        let live = state.live.load(Ordering::SeqCst);
++        let high = state.high.load(Ordering::SeqCst);
++        let promotions = state.promotions.load(Ordering::SeqCst);
++        let drops = state.drops.load(Ordering::SeqCst);
++        let low_high = state.low_high.load(Ordering::SeqCst);
++        if live == 0 {
++            assert_eq!(state.inside.load(Ordering::SeqCst), 0);
++            state.high.store(0, Ordering::SeqCst);
++            state.promotions.store(0, Ordering::SeqCst);
++            state.drops.store(0, Ordering::SeqCst);
++            state.low_high.store(0, Ordering::SeqCst);
++        }
++        format!("{live} {high} {promotions} {drops} {low_high}")
+     }
+
+     pub fn capacity(&self) -> usize { self.shared.capacity }
+@@ -1482,7 +1535,7 @@
+             if buffer && !input.is_complete() {
+                 let (payload, mut cursor) = input.parts();
+                 let mut source = Intake::body(payload, idle, partial.take());
+-                if cursor.collect_into(&mut source, &mut body) {
++                if cursor.collect_into(&mut source, &mut body, self.options.body_budget.as_ref()) {
+                     cursor.swap_trailers(&mut trailers);
+                     input = RequestBody::new(source.done(), cursor);
+                 } else {
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -132,7 +132,8 @@
+
+     /// Read a whole body. Returns false on a fault, or if the worker must
+     /// leave a slow peer. The source knows which.
+-    pub(super) fn collect_into<S: Source>(&mut self, source: &mut S, body: &mut Vec<u8>) -> bool {
++    pub(super) fn collect_into<S: Source>(&mut self, source: &mut S, body: &mut Vec<u8>,
++                                         budget: Option<&crate::RequestBodyBudget>) -> bool {
+         // Ask for twice what came last. A slow peer costs no large clearing.
+         let mut window = DIRECT_BYTES;
+         while !self.is_complete() {
+@@ -155,7 +156,13 @@
+                 if total >= STAGE && total <= MAX_FIXED && len >= STAGE / FACTOR {
+                     let target = if len >= FINAL_AT { total } else { STAGE };
+                     if body.capacity() < target {
++                        if target == MAX_FIXED {
++                            if let Some(balance) = budget { balance.entering(); }
++                        }
+                         body.reserve_exact(target - len);
++                        if target == MAX_FIXED {
++                            if let Some(balance) = budget { balance.promoted(); }
++                        }
+                     }
+                 }
+             }

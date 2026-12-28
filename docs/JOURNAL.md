@@ -9576,3 +9576,108 @@ only two reports. The [test](../tests/server/shutdown/quiet/transfer/test_driver
 now checks both paths, the two reads that finish, four stop reports and
 one command per stop. It failed at 5846192d and passed with the updated
 mock. The driver and server are unchanged. Found during [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 735 · Did uploads in pieces slow anything down?
+
+No sign of it in a new [run of all servers](../bench/scale/README.md#all-servers-at-c4b7d29c-with-uploads-in-pieces).
+But it corrects the last run. There Rattle and C# seemed to serve more
+small replies than nginx in every round. nginx was unsteady then. This
+time it was steady, and all three are level with it on throughput.
+C# still spends less CPU in every round, and Rattle about a quarter more.
+A lead in five rounds out of five can still be a slow neighbour. #292.
+
+## 736 · Why did memory stay high after the last upload?
+
+In a [native Rattle repeat](../bench/soak/rattle/worker_recovery/stage_owners/),
+seven simultaneous 4 MiB reservations became eight, then seven again.
+Ordinary resident pages rose by 3,812 KiB and stayed there. Each wave
+ended with zero owners and the full 32 MiB credit. The measurements
+cannot identify the retained pages.
+
+[Guarded idle cleanup](../bench/soak/rattle/worker_recovery/stage_owners/guard/)
+cut final quiet RSS on fixed uploads from about 37 MiB to 2–4 MiB.
+Both independent repeats still exceeded 10% growth. Both guarded
+mixed peaks exceeded the plan. Keep the listener unchanged and #257
+open. Cleanup after an idle interval cannot control an earlier peak.
+
+## 737 · What changes when the first byte arrives?
+
+[Two C# reader experiments](../bench/deployment/footprint/first_fill/writer/reconnect/frames/)
+explain why a smaller wait can cost more. Moving the idle EOF decision
+to the caller saved eight bytes on the first suspension but added a
+64-byte wrapper on a required refill. The larger cost was the partial
+line. Saving the G of GET held two 8 KiB arrays per peer. Starting
+the second rental at 256 bytes saved 7.57 MiB across 1,000 peers until
+the line grew. The Lean prefix proof passed. The existing compiled
+reader check stopped, and the CPU result reversed with launch order.
+
+We also saw two idle peers holding input arrays in one snapshot per
+build in the rental comparison. The other eight idle snapshots across
+both experiments were empty. All 56,000 replies passed. The [idle
+gate](../bench/deployment/footprint/first_fill/writer/reconnect/frames/report.py)
+still fails. Keep the shipping reader and #296 open.
+
+## 738 · Why did byte 257 cost more than the whole saving?
+
+With 1,000 peers paused on the same X field, the [Native AOT
+experiment](../bench/deployment/footprint/first_fill/writer/reconnect/frames/scratch/native/)
+used 19.76% less process memory at 256 bytes and 22.26% more at 257.
+The direction reversed in all six rounds. The earlier heap walk counted
+equal direct array sizes at 257. It used a fresh process for each width.
+Here each connection had already held the shorter prefix. The counters
+cannot identify every resident page left by that history. Sending
+the same prefix in one write cut the paired difference to +1.02%.
+The final field size alone did not predict the cost.
+
+The [compiled comparison](../bench/deployment/footprint/first_fill/writer/reconnect/frames/scratch/)
+checked the growth helper and both append sites. Lean connected the
+saved prefix to the split reader's reversed list. Passing those checks
+still left a performance decision. On prompt GETs the candidate beat
+both stock launches on end memory in zero rounds. Keep the current
+reader and #296 open.
+
+## 739 · Can a partial line stay in the input buffer?
+
+[Keeping the prefix in the receive window](../bench/deployment/footprint/first_fill/writer/reconnect/frames/window/)
+avoided the jump at byte 257. Across six paired rounds with 1,000 peers
+paused there after shorter writes, median process memory fell 23.55%.
+In a separate lease check, only the full 8,192-byte prefix needed a
+second array to make room for CRLF. Lean checked the prefix and unread
+suffix across a refill. The compiled comparison checked the new paths
+in the managed input to Native AOT.
+
+That space comes out of the next read. With 32 prefix bytes and six
+more bytes of field and delimiters, the [echo](../bench/deployment/footprint/first_fill/writer/reconnect/frames/window/borrowed/)
+could still borrow 8,154 body bytes. One more byte forced a copy.
+On ordinary paced GETs paired median server CPU fell 1.74% but end
+memory rose 1.58%. Only one of six rounds beat both controls on memory.
+Keep the shipping reader and #296 open.
+
+## 740 · Were the idle buffers just passing through?
+
+Two of 30,000 stock [idle pauses](../bench/deployment/footprint/idle/duration/)
+showed the same pending operation and the same 8 KiB destination at
+three observations spanning at least three seconds. Both sockets then
+served two more GETs. The test checks the operation version as well
+as the array. A pool can lend a new operation the same array.
+
+With the zero-byte wait removed in a control, all 6,000 pauses had a
+nonempty destination. Keep the wait. The stock misses were one array
+each in two different processes. This bounds the observed cost at
+those samples, without explaining the rest of the footprint. The
+zero-retention check still fails and #296 stays open.
+
+## 741 · Can a decoded prefix predict the last chunk?
+
+[Two reservation thresholds](../bench/soak/rattle/worker_recovery/chunk_stage/)
+reduced peak resident memory on both eight-upload rotations. At the
+first threshold a 24 KiB body could finish with 384 KiB reserved.
+Across 126 paired completions the guard met every capacity bound and
+the candidate missed 17. Lean located both ranges where the explicit
+request alone is too large.
+
+All 72 waves restored credit. In the first order quiet memory still
+rose from 2,264 to 2,564 KiB before falling back. The independent
+reverse passed, and the CPU direction reversed. Both short mixed
+peaks broke their plans. Leave the native reader unchanged and keep
+#257 open.
