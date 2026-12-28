@@ -9454,7 +9454,21 @@ merge. Split busy admission left under 5 ms on a repeat. Keep the
 candidate experimental and [#303](https://github.com/davidfowl/wirelab/issues/303)
 open pending the shipping checks.
 
-## 726 · Did the C sanitizer runs include the shared observers?
+## 726 · Which C# change saved 104 allocated bytes per GET?
+
+The [four builds](../bench/deployment/footprint/first_fill/writer/split/)
+separated the effects. Both builds with the inlined first read allocated
+about 306 bytes per GET. The other two allocated about 410. Only the
+combined change met the CPU and memory requirements at both sender
+counts here. The prior memory miss remains unexplained. Keep
+[#296](https://github.com/davidfowl/wirelab/issues/296) open.
+
+Reducing the caller's write budget by one byte left the selector's
+compiled code identical. Its proof still passed. The new Lean check
+on the caller caught the change, and the stream observed two writes
+for a closing reply that should fit in one.
+
+## 727 · Did the C sanitizer runs include the shared observers?
 
 They did not. [The C gate](../src/c/README.md#what-did-the-shared-scenarios-add)
 now links the framing, reuse and shutdown observers to each build's own
