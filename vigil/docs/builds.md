@@ -26,6 +26,52 @@ ok   trial 3, held: server: violates observed_on_time, server_on_time (as record
 
 `judge` says how much a trace can establish. A property that reads only marks is judged. One that reads the model's own state is listed as not judged, and the first line of each verdict counts both.
 
+## Is a recording a run of the model at all?
+
+Properties over marks leave two things unasked. A build can meet every one of them and still do something the scenario forbids. And a property that reads the model's own state cannot be asked of marks.
+
+A trace with an `observes` line is replayed. The line names the marks its recorder could see.
+
+```
+trace "late start"
+  from scenario 1 seed 0
+  observes asked, started, stop_began, told, answered, cut, stopped
+  asked(1) 5
+  ...
+  stop_began 10
+  asked(3) 15
+  started(3) 15
+```
+
+The tool searches the runs of that scenario for those whose observed marks are exactly the recording's, in the recording's order. Marks of the model that the recorder could not see are passed over. Times are not compared: the deadlines judge those, on the recording's own clock.
+
+```
+$ bin/vigil judge models/shutdown.vigil late.trace --unit ms
+FAIL late start: violates conformance (3 of 4 properties judged)
+   ✗ conformance: 1 times; first: After 6 of 12 marks the recording has started(3). The model can only give told(3)
+```
+
+Here a handler started after stop. [shutdown.vigil](../models/shutdown.vigil) guards that with an assertion inside the model, which no mark shows, so without `observes` the same recording passes. With it, the answer says how far the model can follow and what it could have given next.
+
+When runs do match, each property the marks could not answer is asked of every one of them.
+
+```
+ok   stop 1: every property holds
+     a run of the scenario: 1 of its runs gives exactly these 11 marks
+       holds on it: workers_return
+```
+
+| The replay says | It means |
+| --- | --- |
+| `a run of the scenario` | Some whole run of the model gives exactly these marks in this order |
+| `holds on it`, `holds on each` | No run of the model that fits the marks breaks the property |
+| A property among the violations | Every run that fits breaks it |
+| `not settled by these marks` | Some runs that fit break it and some do not. A mark that shows the difference would settle it. |
+| `violates conformance` | No run fits. The build did something this scenario cannot, or a mark means something else in the build than in the model. |
+| `not decided` | The search passed its limit. That is a failure, never a match. |
+
+**What it does not show.** It compares what was observed. What the recorder could not see is taken to have gone as the model allows, so `holds on it` is a statement about the model's runs that fit, not an observation of the build's insides. Order and content are compared and time is not. One recording is one run. And the model may simply be wrong: the first real recordings replayed showed a model that reported it had stopped in the same step as ending the work, which no server does. The model was corrected.
+
 ## Where is it used?
 
 Its first use is [WireLab](https://github.com/davidfowl/wirelab/blob/main/spec/vigil/README.md), which holds four HTTP/1.1 servers in four languages to the same scenarios and keeps its recordings beside its own specifications.

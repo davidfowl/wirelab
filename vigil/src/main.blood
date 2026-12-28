@@ -33,7 +33,9 @@ const USAGE: str = "usage: vigil COMMAND FILE... [options]
                              --epoch SECONDS to place the run in real time for a viewer)
   explain FILE...            the five answers for every wait
   mutants FILE...            which scenario catches which broken build
-  judge   FILE TRACES        marks recorded from a real run against the same properties
+  judge   FILE TRACES        marks recorded from a real run against the same properties.
+                             A trace with an `observes` line is also replayed: is it a run
+                             of its scenario at all?
                              (--unit ns|us|ms|s|tick)
   vectors FILE --fn NAME     what a function returns for each input the file lists with
                              `vector NAME(...)`, one JSON object a line
@@ -404,6 +406,9 @@ fn cmd_judge(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } 
     judge(m, src, mut out)?
 }
 
+// How many states a replay may visit before it gives up and says so.
+const REPLAY_STATES: u64 = 400000
+
 fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
     let prog = m.prog
     let tree = read_tree(src)?
@@ -420,10 +425,20 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         let scenario: u64 = 0
         let seed: u64 = 0
         let planned = false
+        // `observes a, b`: replay the recording through the model. The names are
+        // the marks the recorder could see; with none given, those it recorded.
+        let replay = false
+        let observed: Vec<str> = []
         for n in t.kids {
             let q = P.of(n)
             let head = q.ident()?
-            if head == "from" {
+            if head == "observes" {
+                replay = true
+                while !q.done() {
+                    observed.push(q.ident()?)
+                    let _ = q.eat(",")
+                }
+            } else if head == "from" {
                 q.need("scenario")?
                 scenario = int(cv(m, [], q.expr()?)?)?.to_u64()
                 q.need("seed")?
@@ -481,6 +496,33 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
                 }
             }
         }
+        // Is the recording a run of the scenario at all? If it is, the runs that
+        // match it answer what the marks alone could not.
+        let replayed = ""
+        if replay {
+            for i in 1..marks.len() {
+                if marks[i].t < marks[i - 1].t { fail Bad { msg: "trace \"$name\": with `observes`, marks are listed in the order they happened" } }
+            }
+            if observed.len() == 0 { for mk in marks { if !observed.contains(mk.name) { observed.push(mk.name.clone()) } } }
+            for mk in marks {
+                if !observed.contains(mk.name) { fail Bad { msg: "trace \"$name\" records ${mk.name}, which its `observes` line leaves out" } }
+            }
+            let ask = unjudged.clone()
+            for built in ["assert", "stuck", "unfinished", "leak", "holds", "error"] { ask.push(built.clone()) }
+            let c = conform(model, marks, observed, ask, REPLAY_STATES)?
+            if c.ok {
+                let settled: Vec<str> = []
+                let open: Vec<str> = []
+                for u in unjudged { if c.some.contains(u) { open.push(u.clone()) } else if !c.every.contains(u) { settled.push(u.clone()) } }
+                for v in c.every { bad.push(Viol { name: v.clone(), text: "on every run of the model that gives these marks", since: -1 }) }
+                replayed = "     a run of the scenario: ${c.runs} of its runs ${if c.runs == 1 { "gives" } else { "give" }} exactly these ${marks.len()} marks\n"
+                if settled.len() > 0 { replayed = "$replayed       holds on ${if c.runs == 1 { "it" } else { "each" }}: ${std.text.join(settled, ", ")}\n" }
+                if c.some.len() > 0 { replayed = "$replayed       not settled by these marks: ${std.text.join(c.some, ", ")}\n" }
+                unjudged = move open
+            } else {
+                bad.push(Viol { name: "conformance", text: divergence(c, marks, REPLAY_STATES), since: -1 })
+            }
+        }
         let names: Vec<str> = []
         for v in bad { if !names.contains(v.name) { names.push(v.name.clone()) } }
         names.sort()
@@ -522,6 +564,7 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         } else {
             for v in bad { out.push_str("       ${v.name}: ${v.text}\n") }
         }
+        out.push_str(replayed)
         if unjudged.len() > 0 { out.push_str("     not judged, reads the model's own state: ${std.text.join(unjudged, ", ")}\n") }
     }
     ok
