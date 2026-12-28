@@ -1,0 +1,28 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -142,7 +142,24 @@
+                 self.step(source, usize::MAX, |part| body.extend_from_slice(part))
+             };
+             let Ok(count) = taken else { return false; };
+-            window = (count * 2).clamp(DIRECT_BYTES, 8 * DIRECT_BYTES);
++            // #257. RFC 9112 §6.3 gives a final size for fixed bodies only.
++            // After actual input, skip the medium worker-local classes. The
++            // stage covers one maximum direct read across the next threshold.
++            const MAX_WINDOW: usize = 8 * DIRECT_BYTES;
++            const MAX_FIXED: usize = 4 << 20;
++            const FACTOR: usize = 16;
++            const FINAL_AT: usize = MAX_FIXED / FACTOR;
++            const STAGE: usize = FINAL_AT + MAX_WINDOW;
++            if let Some(total) = self.length {
++                let len = body.len();
++                if total >= STAGE && total <= MAX_FIXED && len >= STAGE / FACTOR {
++                    let target = if len >= FINAL_AT { total } else { STAGE };
++                    if body.capacity() < target {
++                        body.reserve_exact(target - len);
++                    }
++                }
++            }
++            window = (count * 2).clamp(DIRECT_BYTES, MAX_WINDOW);
+         }
+         true
+     }
