@@ -10655,3 +10655,18 @@ tool, with the same counts and the same wrong recordings that must not
 pass. `vigil/check.sh` passes with `spec/vigil` moved away. Every
 scenario, proof and recorded run that was checked before is still
 checked. #388.
+
+## 793 · How much CPU goes to a connection before its first GET?
+
+We held the driver until the server owned all 1,000 sockets. In the
+[task board experiment](../bench/deployment/footprint/board/nginx/phases/)
+both .NET 11 Native AOT builds spent more CPU than nginx during
+setup and close in every round. The cached board saved 21.71 µs
+per connection in the 16 paced reads but spent an extra 32.18 µs in
+setup and 15.33 µs in close. The new pause changes the workload.
+
+This narrows what to measure next. It cannot say which operation
+caused the gap. Lean checks how the CPU charges add up and Vigil
+checks the recorded deadlines. Neither can tell us why two runs of
+the same build differed. The cached board also missed the memory
+target in round four. Keep the original and leave #296 open.
