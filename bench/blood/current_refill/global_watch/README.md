@@ -1,5 +1,8 @@
 # Which idle connection can leave a shared listener?
 
+[Reusing receive buffers](receive_spare.md) cut growth from 40 visits
+to one. Both orders still missed the one-second admission deadline.
+
 [Reserving four queue places per room](room_credit.md) let all four
 rooms transfer work in both orders. With 16 unreserved places one
 room could still take every entry in the controlled schedule.

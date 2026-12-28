@@ -9,12 +9,13 @@ from time import process_time_ns
 from bench.library import memory, process_clock
 from tests.library import slow_bodies as slow
 from ..queue_full import hosted, require
-from .vacancy_gate import HEAD
+from .vacancy_gate import HEAD, RECEIVE
 
 
-def run(binary, count):
+def run(binary, count, *, receive_spare=False):
+    digest = RECEIVE if receive_spare else HEAD
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "CPUs")
-    require(sha256(binary.read_bytes()).hexdigest() == HEAD, "binary")
+    require(sha256(binary.read_bytes()).hexdigest() == digest, "binary")
     with hosted(binary, count, 512) as (proc, port):
         clock = process_clock(proc.pid)
         client, server = process_time_ns(), clock()
@@ -32,14 +33,15 @@ def run(binary, count):
         server, client = clock()-server, process_time_ns()-client
         peak = memory(proc.pid, "status", "VmHWM")
         require(proc.poll() is None and slow.WORKERS == 8, "process")
-    require(sha256(binary.read_bytes()).hexdigest() == HEAD, "binary changed")
-    return dict(watches=count, sha256=HEAD, half=half, large=large, splits=48,
+    require(sha256(binary.read_bytes()).hexdigest() == digest, "binary changed")
+    return dict(watches=count, sha256=digest, half=half, large=large, splits=48,
                 server_cpu_ns=server, client_cpu_ns=client, peak_kib=peak)
 
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--receive-spare", action="store_true")
     args = parser.parse_args()
     for n in (1, 2, 4):
-        print(json.dumps(run(args.binary.resolve(), n)), flush=True)
+        print(json.dumps(run(args.binary.resolve(), n, receive_spare=args.receive_spare)), flush=True)

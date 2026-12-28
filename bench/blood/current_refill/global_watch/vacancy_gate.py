@@ -15,6 +15,7 @@ REPLY = "e6d6b0952168ccf5ca88473efa1964754e05cbc0cc3421b128d1f0aab18b8ef6"
 ARMED = "03e09f27225bc145336e50403a428f1493d61f7a4b2f382fc81b98ecce81fe43"
 HEAD = "935a9d15a43a36344ace2b5c1a5c919339114419832fcba8b256cbe8e70bed03"
 PARENT = "877ac6fb1b48d381d1feeba6b3cdabc7f25786b66894a0332bcd0e245a1f66e3"
+RECEIVE = "3a8d9fffb9de8e9cfb8b81d157cf6403ff0906009d2345057dfc15c1f473190d"
 
 
 if __name__ == "__main__":
@@ -32,6 +33,7 @@ if __name__ == "__main__":
     variant.add_argument("--armed-idle", dest="pin", action="store_const", const=ARMED)
     variant.add_argument("--head-spare", dest="pin", action="store_const", const=HEAD)
     variant.add_argument("--parent-watch", dest="pin", action="store_const", const=PARENT)
+    variant.add_argument("--receive-spare", dest="pin", action="store_const", const=RECEIVE)
     args = parser.parse_args()
     pin = args.pin or PIN
     if args.binary:

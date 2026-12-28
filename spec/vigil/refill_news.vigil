@@ -1760,3 +1760,64 @@ scenario "an extra guest can consume a pending reservation" with extra_guest
   spawn Report()
   spawn CreditSender()
   expect violates reserved_space
+
+-- A partial next request travels with its guest across workers.
+-- The next client of the old worker must see a cleared receive buffer.
+policy receive_limit = 16384
+var receive_saved = 0
+var receive_worker = 0
+var receive_retained = 0
+mutant retain_input "leave the unread prefix on the previous worker"
+mutant retain_growth "retain more than two I/O blocks after a visit"
+mutant carry_input "resume the first guest from a different worker's bytes"
+
+proc ReceiveVisit(capacity)
+  receive_worker = 1
+  receive_saved = receive_worker
+  if not broken retain_input
+    receive_worker = 0
+  if capacity <= receive_limit or broken retain_growth
+    receive_retained = capacity
+  mark prefix_ready(1)
+  yield
+  mark next_input(receive_worker)
+  receive_worker = 2
+  yield
+  if broken carry_input
+    mark resumed_input(receive_worker)
+  else
+    mark resumed_input(receive_saved)
+
+always clean_receive: not seen(next_input, 1)
+always receive_bound: receive_retained <= receive_limit
+finally saved_prefix: count(prefix_ready) == 0 or seen(resumed_input, 1)
+
+scenario "a moved prefix resumes after another guest used the old worker"
+  spawn Worker()
+  spawn Report()
+  spawn ReceiveVisit(receive_limit)
+  expect holds
+
+scenario "a large receive buffer is dropped"
+  spawn Worker()
+  spawn Report()
+  spawn ReceiveVisit(receive_limit + 1)
+  expect holds
+
+scenario "clear the receive buffer before the next client" with retain_input
+  spawn Worker()
+  spawn Report()
+  spawn ReceiveVisit(receive_limit)
+  expect violates clean_receive
+
+scenario "bound the allocation after a large receive" with retain_growth
+  spawn Worker()
+  spawn Report()
+  spawn ReceiveVisit(receive_limit + 1)
+  expect violates receive_bound
+
+scenario "the old worker cannot supply the guest's prefix" with carry_input
+  spawn Worker()
+  spawn Report()
+  spawn ReceiveVisit(receive_limit)
+  expect violates saved_prefix
