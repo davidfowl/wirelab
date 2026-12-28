@@ -9410,3 +9410,18 @@ call after the header varied. These traces count work and cannot
 price it or show that memory returned to the OS. Reapplying the
 setting can flush queued output. The listener is unchanged and
 [#257](https://github.com/davidfowl/wirelab/issues/257) remains open.
+
+## 723 · When does a smaller C# response buffer rent more memory?
+
+With a 78-byte head, one extra body byte took the writer from 4,352
+bytes rented at 4,018 to 8,448 at 4,019. At 8,115 the body stayed in
+its own slice and the writer needed just 256 bytes. Lean predicted
+the range under the measured pool sizes. All 112 observations matched
+on the two socket paths. These counts include reused arrays.
+
+In the [1 KiB comparison](../bench/deployment/footprint/first_fill/writer/growth/),
+the combined build used 9.52% less CPU per GET and 7.22% less end PSS
+in the median paired comparison with 1,000 senders. In the first
+round it used 10.56% more end PSS than the mean of the two controls.
+We required lower PSS than both controls every time. Keep the library
+unchanged and [#296](https://github.com/davidfowl/wirelab/issues/296) open.
