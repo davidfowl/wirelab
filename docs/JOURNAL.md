@@ -10451,3 +10451,18 @@ workers and two peers. Neither measures allocator cost. Keep this
 [experiment](https://github.com/davidfowl/wirelab/issues/383) off the
 shipping path. Both reader builds predate the large-block change in
 #257. A fresh comparison is needed for that revision.
+
+## 781 · Which zero lets us stop reading?
+
+Both an empty readiness wait and a receive into a nonempty window can
+return zero. Only the latter, with a successful socket status, confirmed
+EOF for the [C# cleanup experiment](../bench/deployment/footprint/after_drain/eof/).
+Stock set up another drain after all 3,000 client disconnects. Setup
+alone allocated a mean 144 bytes per close.
+
+A disposable build kept send shutdown and skipped those 3,000 drains.
+When the server sent FIN first, it still read all ten late bytes.
+Vigil caught a version that treated readiness as EOF. The wrong build
+had returned the same HTTP replies. We still need ordinary process
+measurements before changing the library for
+[#296](https://github.com/davidfowl/wirelab/issues/296).
