@@ -10466,3 +10466,18 @@ Vigil caught a version that treated readiness as EOF. The wrong build
 had returned the same HTTP replies. We still need ordinary process
 measurements before changing the library for
 [#296](https://github.com/davidfowl/wirelab/issues/296).
+
+## 782 · Does doing less work at close shrink the process?
+
+The timed GET clock stops at the last reply, before any socket
+closes. A [second client barrier](../bench/deployment/footprint/after_drain/eof/native/)
+separates the last 1,000 reuse GETs from the cost of releasing the
+connections. In Native AOT the patch used less CPU during release than
+the mean of two stock runs in 11 of 12 pairs. It beat both in five.
+
+The probes recorded 134–150 fewer bytes allocated per socket during
+release. At the fourth Gen 0 collection, the GC reported more committed
+memory in every pair. In ordinary runs the patch increased final open
+PSS by 1.51% with four senders and 2.07% with 1,000. Both workloads
+failed the original gate. Keep the current library and
+[#296](https://github.com/davidfowl/wirelab/issues/296) open.
