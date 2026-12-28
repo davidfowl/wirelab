@@ -1,4 +1,7 @@
 # Which idle connection can leave a shared listener?
+[Relaying a request for help](relay.md) reached a helper, but one
+worker consumed all the recorded follow-up work in a staged burst.
+
 [Reusing the formatted Date on each worker](calendar_cache.md) preserved
 the tested headers. The CPU savings failed to repeat across orders.
 

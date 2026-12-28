@@ -635,3 +635,78 @@ scenario "a cached Date survives a wall clock correction" with only_forward
   spawn Report()
   spawn ParkDate()
   expect violates rollback
+
+-- One relay with a budget of two. Eligibility is based on the stack
+-- while locked. A local pop can intervene before the send. Even if
+-- the channel fills, the first helper must still serve its own guest.
+var relay_ready = 9
+var relay_held = 0
+var relay_room = 3
+mutant relay_lost "forget a helper's guest on a refused send"
+mutant relay_early "calculate remaining work before the pop"
+mutant relay_repeat "issue another offer from the same received hint"
+mutant relay_wrong "send a successor to a different room"
+
+proc DrainRelay()
+  relay_ready = relay_ready - 1
+
+proc RelayFirst(occupied)
+  relay_held = relay_ready
+  relay_ready = relay_ready - 1
+  leftover = relay_ready
+  if broken relay_early
+    leftover = leftover + 1
+  yield
+  if leftover >= threshold
+    if occupied >= hint_limit
+      if broken relay_lost
+        done
+    else
+      mark successor(if broken relay_wrong then 0 else relay_room)
+      if broken relay_repeat
+        mark successor(relay_room)
+  yield
+  mark served_relay(relay_held)
+
+always relay_once: count(successor) <= 1
+always relay_route: count(successor) == 0 or not seen(successor, 0)
+always relay_minimum: count(successor) == 0 or relay_held > threshold
+finally relay_kept: relay_held == 0 or seen(served_relay, relay_held)
+
+scenario "the local worker can drain a ready guest during a relay"
+  spawn Worker()
+  spawn Report()
+  spawn RelayFirst(0)
+  spawn DrainRelay()
+  expect holds
+
+scenario "a refused relay still serves its own guest"
+  spawn Worker()
+  spawn Report()
+  spawn RelayFirst(4)
+  expect holds
+
+scenario "the full hint queue cannot take the guest" with relay_lost
+  spawn Worker()
+  spawn Report()
+  spawn RelayFirst(4)
+  expect violates relay_kept
+
+scenario "seven left after a pop cannot pay for another offer" with relay_early
+  spawn Worker()
+  spawn Report()
+  spawn RelayFirst(0)
+  spawn DrainRelay()
+  expect violates relay_minimum
+
+scenario "two successors spend the same hint" with relay_repeat
+  spawn Worker()
+  spawn Report()
+  spawn RelayFirst(0)
+  expect violates relay_once
+
+scenario "a successor must use its donor's room" with relay_wrong
+  spawn Worker()
+  spawn Report()
+  spawn RelayFirst(0)
+  expect violates relay_route
