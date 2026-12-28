@@ -1,5 +1,9 @@
 # Which idle connection can leave a shared listener?
 
+[Reserving four queue places per room](room_credit.md) let all four
+rooms transfer work in both orders. With 16 unreserved places one
+room could still take every entry in the controlled schedule.
+
 [Sharing four queue places](shared_guest.md) let a free worker
 serve three guests behind a stalled visit. One room could still
 take all four places in the socket fixture.

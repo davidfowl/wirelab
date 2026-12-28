@@ -1712,3 +1712,51 @@ scenario "restore a refused guest before returning" with forget_full
   spawn Report()
   spawn SharedStall()
   expect violates shared_return
+
+-- Hold the last reservation of one room. Fill the other rooms
+-- while that sender is descheduled, then attempt its send.
+policy credit_per_room = 4
+policy credit_rooms = 4
+policy credit_capacity = 16
+var credit_queued = 0
+var credit_reserved = 0
+var credit_limit = 0
+mutant shrink_channel "allocate one fewer place than promised"
+mutant extra_guest "allow another room to take the reserved place"
+
+proc CreditSender()
+  credit_limit = credit_capacity
+  if broken shrink_channel
+    credit_limit = credit_capacity - 1
+  credit_queued = credit_per_room - 1
+  credit_reserved = 1
+  for i in 1..credit_rooms
+    if i > 1
+      credit_queued = credit_queued + credit_per_room
+      yield
+  if broken extra_guest
+    credit_queued = credit_queued + 1
+    yield
+  if credit_queued < credit_limit
+    credit_queued = credit_queued + 1
+    credit_reserved = 0
+
+always reserved_space: credit_queued + credit_reserved <= credit_limit
+
+scenario "three full rooms must leave space for the last permit"
+  spawn Worker()
+  spawn Report()
+  spawn CreditSender()
+  expect holds
+
+scenario "fifteen places cannot honor all permits" with shrink_channel
+  spawn Worker()
+  spawn Report()
+  spawn CreditSender()
+  expect violates reserved_space
+
+scenario "an extra guest can consume a pending reservation" with extra_guest
+  spawn Worker()
+  spawn Report()
+  spawn CreditSender()
+  expect violates reserved_space
