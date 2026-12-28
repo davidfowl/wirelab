@@ -25,7 +25,9 @@ TRACE = {
 def predicates():
     # Compare the actual helper in each archive with the one extracted
     # by watch.boundary for native comparisons against Wait.lean.
-    stock = (boundary.LIB/"room.blood").read_text()
+    with TemporaryDirectory() as tmp:
+        build.prepare(Path(tmp), "stock")
+        stock = (Path(tmp)/"src/blood/room.blood").read_text()
     for name in build.WINDOWS:
         with TemporaryDirectory() as d:
             build.prepare(Path(d), name)

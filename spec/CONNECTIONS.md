@@ -181,7 +181,13 @@ In Blood and Rattle a silent connection [needs no worker](#who-waits-for-a-quiet
 
 Before [#270](https://github.com/davidfowl/wirelab/issues/270) every Rattle connection held a thread, and one thread more than the limit looked for new clients.
 
-In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [the worker with the watch](../src/blood/room.blood) does the same and looks again 50 ms later. It closes the longest waiting first, and checks each for unread bytes. Until December 2026 each Blood worker decided for its own connection, which took more care to avoid closing two for one client.
+In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [the worker with the watch](../src/blood/room.blood) also looks every 100 ms and confirms demand 50 ms later. It counts idle peers, limits a turn to 64 attempts and checks the longest waiting peer for unread bytes. A partial head, upload, pending reply or closing connection is ineligible.
+
+**Blood checks for a waiter before each retirement.** After giving up one connection, try one accept. Stop if a place stays free, another owner leaves or promises a place, or demand disappears. A worker promising a place on its last reply checks under the table lock that the table is still full and no owner has left since its observation. A refill can restore fullness but cannot undo a departure.
+
+**An owner already idle when a place changes hands gets at least 600 ms of idle time.** Measure from the start of that idle interval. If the oldest peer is protected, defer the turn without skipping ahead. Apply the same test on both scans and before retirement. The existing longer wait immediately after a handover still applies. The [second waiter experiment](../bench/blood/current_refill/#the-waiter-can-be-fast-because-the-wrong-client-paid) checks this against a returning owner and a quiet owner.
+
+These checks cannot guarantee that the queued client stays until accept or that a byte does not arrive after the final poll.
 
 ### How many requests may a connection carry?
 
