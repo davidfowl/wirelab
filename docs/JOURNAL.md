@@ -10599,3 +10599,21 @@ the schedule across waves. Neither tells us when the server received a
 given write. The memory saving repeated in every pair. The latency result
 still depends on the driver, so [#296](https://github.com/davidfowl/wirelab/issues/296)
 stays open and the example stays unchanged.
+
+## 790 · Why did memory come back in the test and not in the soak?
+
+This morning's rule returned Rattle's large blocks once uploads had
+stopped for half a second. The test did exactly that: a burst, then small
+requests. The first full [mixed soak](../bench/soak/rattle/worker_recovery/ceiling#what-did-ten-minutes-of-mixed-traffic-show)
+never stopped uploading. All 4.6 million replies were right, and memory
+peaked at 113 MB against a limit of 67. New uploads kept moving the time.
+
+We changed the rule and wrote a test for steady uploads. The old build
+passed it. A trace of the calls that return memory showed why: a worker
+stays with its client while others are free, and it only noted a large
+message when it left. So the time never moved, and for the same reason
+one client could hold the memory by going on with small requests. Both
+are fixed, and the test now fails on the old build for each.
+
+A test that passes on the broken build was worth more here than the fix.
+The peak is down by a quarter and still over its limit. #4.
