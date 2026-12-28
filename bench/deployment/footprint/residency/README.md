@@ -28,6 +28,8 @@ In the [paired GC budget experiment](limit/) the same ordinary binary
 used 67.35% less paired end PSS under heavy turnover. The scheduled
 p99 cost on persistent clients and the scope of the small GET workload
 matter before choosing a budget.
+A [separate diagnostic run](pauses/) checks when GC suspensions
+coincide with missed deadlines.
 
 ## Ordinary processes
 
