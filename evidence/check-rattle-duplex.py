@@ -69,7 +69,7 @@ CHANGES = [
      "if !buffer && !head_only && !tunnel {", "if !head_only && !tunnel {",
      "duplex from a buffered handler " + REFUSAL),
     ("accept a duplex reply after a hint", LIBRARY,
-     "\n            if response.is_duplex() {", "\n            if response.is_duplex() && hinted.is_none() {", "duplex after a hint " + REFUSAL),
+     "\n            if response.needs_upload() {", "\n            if response.needs_upload() && hinted.is_none() {", "duplex after a hint " + REFUSAL),
     ("send chunks to HTTP/1.0", LIBRARY,
      "self.duplex(&mut input, produce, &envelope, !h.legacy, worker)",
      "self.duplex(&mut input, produce, &envelope, true, worker)",
