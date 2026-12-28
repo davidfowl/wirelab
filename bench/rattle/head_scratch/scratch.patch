@@ -1,0 +1,189 @@
+--- a/src/rattle/src/date.rs
++++ b/src/rattle/src/date.rs
+@@ -35,16 +35,34 @@
+ }
+
+ pub fn imf(seconds: u64) -> Option<String> {
++    let mut value = Vec::new();
++    append(&mut value, seconds)?;
++    String::from_utf8(value).ok()
++}
++
++fn append(out: &mut Vec<u8>, seconds: u64) -> Option<()> {
+     let days = seconds / 86400;
+     let (year, month, day) = calendar(days)?;
+     let weekdays = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+     let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+-    Some(format!(
++    write!(out,
+         "{}, {:02} {} {} {:02}:{:02}:{:02} GMT",
+         weekdays[(days % 7) as usize], day, months[month], year,
+         seconds / 3600 % 24, seconds / 60 % 60, seconds % 60
+-    ))
++    ).ok()
++}
++
++pub fn prefix(out: &mut Vec<u8>, status: usize) -> Option<()> {
++    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
++    if status == 200 {
++        out.extend_from_slice(b"HTTP/1.1 200 OK\r\nDate: ");
++    } else {
++        write!(out, "HTTP/1.1 {} \r\nDate: ", status).ok()?;
++    }
++    append(out, seconds)?;
++    out.extend_from_slice(b"\r\n");
++    Some(())
+ }
+
+ pub fn start(status: &str) -> Option<String> {
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -215,6 +215,7 @@
+
+ /// The connection a worker is serving, as its session sees it.
+ pub struct Slot<'a> {
++    pub(super) scratch: Option<&'a Cell<Vec<u8>>>,
+     room: &'a Room,
+     index: usize,
+     queue: &'a TcpListener,
+@@ -614,7 +615,7 @@
+     /// A slot for a scripted transport, with `free` other workers.
+     pub(super) fn script<'a>(&'a self, queue: &'a TcpListener, free: u64, budget: Option<Budget>) -> Slot<'a> {
+         self.free.store(free, ORDER);
+-        Slot { room: self, index: 0, queue, began: self.now(), since: Cell::new(1), used: Cell::new(0),
++        Slot { scratch: None, room: self, index: 0, queue, began: self.now(), since: Cell::new(1), used: Cell::new(0),
+                budget: Cell::new(budget), kept: Cell::new(Vec::new()), upload: Cell::new(None),
+                timers: Cell::default(), late: false, leaving: Cell::new(false), large: Cell::new(false) }
+     }
+@@ -635,7 +636,7 @@
+             late = true;
+         }
+         Slot {
+-            room, index, queue, began: self.began, since: Cell::new(self.since),
++            scratch: None, room, index, queue, began: self.began, since: Cell::new(self.since),
+             used: Cell::new(self.used), budget: Cell::new(budget),
+             kept: Cell::new(std::mem::take(&mut self.kept)), upload: Cell::new(self.upload.take()),
+             timers: Cell::new(std::mem::take(&mut self.timers)), late, leaving: Cell::new(false), large: Cell::new(false),
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -333,7 +333,19 @@
+     failed: bool,
+ }
+
++const RETAIN_HEAD: usize = 512;
++
+ impl Reply {
++    // Only a completed write can give the vector to its current worker.
++    // Parked replies move the original envelope and offset together.
++    fn complete(self, slot: &room::Slot<'_>) {
++        let Some(storage) = slot.scratch else { return; };
++        let mut head = self.envelope.head;
++        if head.capacity() > RETAIN_HEAD { return; }
++        head.clear();
++        storage.set(head);
++    }
++
+     // Whether there is more to send once these parts are gone.
+     fn turn(&mut self) -> io::Result<bool> {
+         self.sent = 0;
+@@ -815,7 +827,7 @@
+     }
+
+     fn envelope(&self, close: bool, head_only: bool, nominated: bool, willing: bool, legacy: bool,
+-                protocol: Option<&str>) -> Option<Envelope> {
++                protocol: Option<&str>, storage: Option<&std::cell::Cell<Vec<u8>>>) -> Option<Envelope> {
+         if self.stream.is_some() && !self.body.is_empty() { return None; }
+         let length = match &self.stream {
+             Some(Content::Stream(length, _)) => *length,
+@@ -839,11 +851,8 @@
+         if self.headers.len() + static_text as usize + chunked as usize + required.is_some() as usize > slots || self.trailers.len() > message::MAX_FIELDS {
+             return None;
+         }
+-        let mut head = if self.status == 200 {
+-            date::start("200 OK")
+-        } else {
+-            date::start(&format!("{} ", self.status))
+-        }?.into_bytes();
++        let mut head = storage.map_or_else(Vec::new, |cell| cell.take());
++        date::prefix(&mut head, self.status)?;
+         if static_text {
+             // The immutable line counts toward the same slot and final
+             // section limits. No application bytes can enter this literal.
+@@ -1118,14 +1127,18 @@
+     fn listen(&self, serve: &(impl Fn(Visit<'_>) -> (Option<()>, Option<room::Link>) + Sync)) -> io::Result<()> {
+         self.listener.set_nonblocking(true)?;
+         let room = Room::new(self.rules(), false)?;
+-        let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
+-            &|| Some(self.listener.accept()),
+-            &|mut guest| {
+-                let slot = guest.slot(&room, index, &self.listener);
+-                let (socket, record) = guest.split();
+-                let socket = serve(Visit { socket, slot: Some(&slot) }).1?;
+-                Some(record.join(socket, &slot))
+-            });
++        let run = |index: usize| {
++            let scratch = std::cell::Cell::new(Vec::new());
++            room.work(index, &self.listener, &self.addresses, false,
++                &|| Some(self.listener.accept()),
++                &|mut guest| {
++                    let mut slot = guest.slot(&room, index, &self.listener);
++                    slot.scratch = Some(&scratch);
++                    let (socket, record) = guest.split();
++                    let socket = serve(Visit { socket, slot: Some(&slot) }).1?;
++                    Some(record.join(socket, &slot))
++                });
++        };
+         phase::start_workers(self.protocol.options.workers, || Ok(std::thread::Builder::new()), run, || {
+             if let Err(error) = room.open(&self.listener) { room.ring(); return Err(error); }
+             let report = |outcome| self.protocol.report(outcome);
+@@ -1478,7 +1491,9 @@
+                         }
+                     }
+                     exchange.outcome = ExchangeOutcome::Completed;
+-                    if reply.close { break; }
++                    let close = reply.close;
++                    reply.complete(slot);
++                    if close { break; }
+                     slot.recycle(whole);
+                     continue;
+                 }
+@@ -1574,7 +1589,7 @@
+                     let close = close || worker.is_some_and(|slot| slot.stopping());
+                     // Check the whole head before any byte of it is sent.
+                     let Some(envelope) = response.envelope(close, false, nominated, h.willing, h.legacy,
+-                                                            self.options.upgrade_protocol.as_deref()) else {
++                                                            self.options.upgrade_protocol.as_deref(), None) else {
+                         return self.reject(reader.get_mut(), "500 Internal Server Error");
+                     };
+                     let Some(Content::Duplex(produce)) = response.stream else { return None; };
+@@ -1662,8 +1677,11 @@
+                 slot.hand_over(|| index + 1 >= FAIR_REQUESTS
+                     || reader.buffer().is_empty() && !ready(reader.get_ref(), 0))
+             });
++            // Producers and non-worker paths do not use worker storage.
++            let producer = matches!(response.stream, Some(Content::Stream(..)));
++            let scratch = if producer { None } else { idle.and_then(|(slot, _)| slot.scratch) };
+             let mut envelope = response.envelope(close, head_only, nominated, h.willing, h.legacy,
+-                                                 self.options.upgrade_protocol.as_deref());
++                                                 self.options.upgrade_protocol.as_deref(), scratch);
+             // Nothing has been sent yet, so a failure can still be a 500.
+             if envelope.as_mut().is_some_and(|it| response.turn(it).is_err()) { envelope = None; }
+             let Some(envelope) = envelope else {
+@@ -1673,7 +1691,7 @@
+             if hinted.is_some() || h.mode == policy::Mode::Chunks || h.size > 0 { armed = Timers::default(); }
+             let mut output = self.output(reader.get_mut(), hinted);
+             // A producer writes as it goes and keeps its worker.
+-            if let (Some((slot, _)), false) = (idle, matches!(response.stream, Some(Content::Stream(..)))) {
++            if let (Some((slot, _)), false) = (idle, producer) {
+                 let mut reply = Reply { response, envelope, sent: 0, close, failed: false };
+                 match output.deliver(&mut reply, slot, false, &mut armed.write) {
+                     Ok(true) => timers = armed,
+@@ -1688,6 +1706,7 @@
+                     }
+                 }
+                 exchange.outcome = ExchangeOutcome::Completed;
++                reply.complete(slot);
+                 if close { break; }
+                 slot.recycle(whole);
+                 continue;

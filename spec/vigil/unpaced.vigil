@@ -1,0 +1,42 @@
+-- #296. One Go driver clock. Each checked mark is the last validated
+-- reply in a wave. The barrier constrains order, never elapsed time.
+-- Sleep one tick between model marks so each prefix is observable.
+tick 1ms
+policy waves = 96
+
+mutant overlap "release the next wave before the previous check"
+mutant truncate "stop before checking the final wave"
+mutant duplicate "attribute the final check to the previous wave"
+
+proc Driver()
+  for id in 1..waves
+    if not broken overlap or id != 2
+      mark release(id)
+      sleep 1ms
+    if broken overlap and id == 1
+      mark release(2)
+      sleep 1ms
+    if not broken truncate or id < waves
+      mark checked(if broken duplicate and id == waves then id - 1 else id)
+      sleep 1ms
+
+always barrier: count(checked) <= count(release) and count(release) <= count(checked) + 1
+always releases: count(release) == 0 or seen(release, count(release))
+always checks: count(checked) == 0 or seen(checked, count(checked))
+finally complete: count(release) == waves and count(checked) == waves
+
+scenario "all waves finish before the next release"
+  spawn Driver()
+  expect holds
+
+scenario "overlapping waves" with overlap
+  spawn Driver()
+  expect violates barrier
+
+scenario "missing last check" with truncate
+  spawn Driver()
+  expect violates complete
+
+scenario "duplicate last check" with duplicate
+  spawn Driver()
+  expect violates checks

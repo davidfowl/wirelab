@@ -34,9 +34,9 @@ def builds(folder):
     return {name: base.digest(folder / name) for name in ("Credit.dll", "Http11.dll", "Credit.runtimeconfig.json")}
 
 
-def head(i, size, encoding):
+def head(i, size, encoding, prefix="/"):
     framing = f"Content-Length: {size}" if encoding == "fixed" else "Transfer-Encoding: chunked"
-    return (f"POST /{i} HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n"
+    return (f"POST {prefix}{i} HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n"
             f"Expect: 100-continue\r\n{framing}\r\n\r\n").encode("ascii")
 
 
@@ -60,7 +60,7 @@ def command(proc, name):
     return json.loads(base.run.line(proc))
 
 
-def wave(proc, ids, clock, size, encoding, *, observe=None):
+def wave(proc, ids, clock, size, encoding, *, observe=None, prefix="/"):
     def sample(name="sample"):
         point = command(proc, name)
         point.update(cpu_ns=clock(), pss=base.pss(ids), wall_ns=time.monotonic_ns() - origin)
@@ -82,7 +82,7 @@ def wave(proc, ids, clock, size, encoding, *, observe=None):
     with ExitStack() as stack:
         clients = []
         for i in range(1, PEERS + 1):
-            peer, reader = stack.enter_context(connect(head(i, size, encoding)))
+            peer, reader = stack.enter_context(connect(head(i, size, encoding, prefix)))
             reply(reader, {"status": 100})
             clients.append((peer, reader))
             marks.append(["admitted", i, command(proc, "sample")["free"]])
@@ -100,7 +100,7 @@ def wave(proc, ids, clock, size, encoding, *, observe=None):
         # RFC 9110 §10.1.1. Expect a final refusal without sending the
         # additional byte. A request without content can still make progress.
         before = time.monotonic_ns()
-        with connect(head(9, 1, "fixed")) as extra:
+        with connect(head(9, 1, "fixed", prefix)) as extra:
             status = finish(*extra, 503)
         refusal_ns = time.monotonic_ns() - before
         marks.append(["refused", status, command(proc, "sample")["free"]])
@@ -130,8 +130,8 @@ def wave(proc, ids, clock, size, encoding, *, observe=None):
 
 
 @contextmanager
-def session(size, folder):
-    args = ["taskset", "-c", "0,1", "dotnet", folder / "Credit.dll", str(base.PORT), str(size)]
+def session(size, folder, *options):
+    args = ["taskset", "-c", "0,1", "dotnet", folder / "Credit.dll", str(base.PORT), str(size), *options]
     with base.port_lock(base.PORT), base.run.child(args) as proc:
         equal(base.run.line(proc), "ready", "listener")
         ids = base.identity(proc.pid)

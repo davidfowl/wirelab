@@ -16,6 +16,7 @@ The difference matters when choosing what to optimize next.
 
 | Question | Check | What it measures |
 | --- | --- | --- |
+| What does returning buffers cost on the next GET? | [Native AOT against two direct-read controls and nginx](idle/prompt/) | Paired CPU, open and drained memory, dispatch and exchange p99 |
 | Is an idle connection still holding its byte arrays? | [Zero-byte read and lease audit](../heap/sustained/) | Direct rentals and returns at a suspended wait |
 | How long can a pending idle read hold an array? | [Three seconds on the same socket](idle/duration/) | Repeated checks of the operation and array, followed by connection reuse |
 | Can a readiness report leave a full buffer pending? | [Retrying an idle read](idle/retry/) | Three [reader designs](idle/retry/common/) and a [Vigil replay](idle/retry/model.md#can-a-successful-response-hide-a-missed-wakeup) where a 200 can hide a second wakeup |

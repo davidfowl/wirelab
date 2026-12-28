@@ -1,0 +1,18 @@
+{
+  "direct": {
+    "active": "2147f991f533052fd90e0a643251c04e64356aa1d8a43a84b62df8527c4d2462",
+    "jit/Http11.dll": "1415f7e95aeab81f875d4f73a322e998065c1e810af7f4fce442f693aae8ca1e",
+    "jit/Store": "5bb938ec5816e6c44c1d13322cd1dffaf391a2a9a20d54428958ba314fc0f815",
+    "jit/Store.deps.json": "fbfcec30b3bd28507d4c86bb139169ee723ae264e756e0e3c4266328dc7b6579",
+    "jit/Store.dll": "6cdeee9f00af22e2e19f87e36227a9f8e0bf7fabdc959a68cb1405c7026ed77c",
+    "jit/Store.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+  },
+  "shipping": {
+    "active": "2147f991f533052fd90e0a643251c04e64356aa1d8a43a84b62df8527c4d2462",
+    "jit/Http11.dll": "af06b53401f867c9a19ae50ebbb1ca1d318bff86eccc27b9e93d3f2c385bcb62",
+    "jit/Store": "5bb938ec5816e6c44c1d13322cd1dffaf391a2a9a20d54428958ba314fc0f815",
+    "jit/Store.deps.json": "fbfcec30b3bd28507d4c86bb139169ee723ae264e756e0e3c4266328dc7b6579",
+    "jit/Store.dll": "6cdeee9f00af22e2e19f87e36227a9f8e0bf7fabdc959a68cb1405c7026ed77c",
+    "jit/Store.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+  }
+}

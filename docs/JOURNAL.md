@@ -10793,7 +10793,7 @@ A process can keep pages even when the pool gives up the arrays.
 The counts tell us how much volume was reused. They cannot establish
 which objects or pages survived between waves. #296 remains open.
 
-## 801 · When do the controls run?
+## 808 · What else can run at night?
 
 Only when somebody had four hours. [A control breaks a server on
 purpose](../evidence/altered.py) and expects a test to notice, and entry
@@ -10813,7 +10813,98 @@ Twenty lines need the native Rattle compiler and stay out, and so does
 the Rattle half of two more. Each run lists them. The parts of `verify.sh`
 outside `evidence/*.py` do not run at night yet. #371.
 
-## 999 · What else can run at night?
+## 802 · When can a worker reuse a response buffer?
+
+After 13 bytes of a 73-byte response head, the worker became free
+to serve other connections. The unfinished reply still owned its buffer.
+In a [native Rattle experiment](../bench/rattle/head_scratch/) a
+scripted short write took the ordinary parking path. Delivery resumed
+at byte 13 and finished before the worker reclaimed the cleared
+vector. A second connection could use the 288-byte capacity left by
+the first. A 2,176-byte allocation was discarded.
+
+Keeping one spare of at most 512 bytes per worker bounds idle scratch
+at 4 KiB for eight workers. Parked replies still cost memory. Sixteen
+slow readers kept the original bytes through three replacements on
+the uninstrumented candidate. That check cannot identify which worker
+resumed each reply. #390 establishes the ownership rule for the cases
+tested. The effect on throughput remains open.
+
+## 803 · Which limit stopped the ninth upload?
+
+All eight buffered uploads had a slot and a share of the byte budget.
+Allowing a ninth slot in a [separate application build](../bench/deployment/footprint/consume/)
+still produced 503. The byte budget alone could explain the result.
+Streaming left the budget untouched. The same change turned 503 into
+100 Continue, exposing the difference predicted by Vigil.
+
+The validator could forget each slice immediately. With eight 16 MiB
+chunked uploads, streaming used 43 MiB of peak RSS versus 323–325 MiB
+for two buffered controls. Streaming never beat both controls on
+throughput in the three 1 MiB chunked batches. The Lean argument covers
+validation across arbitrary slices. Applications that retain the entire
+body still need their own storage. #296 remains open.
+
+## 804 · Does the zero-byte wait still cost CPU?
+
+With 1,000 original sockets and 1 KiB replies, the [Native AOT reader](../bench/deployment/footprint/idle/prompt/)
+used 16.8% less paced CPU than the paired control mean in the median
+round. Total paced CPU fell 18.35%. The earlier JIT result of +2.7%
+still stands for that workload. In separate probes the two readers
+allocated about 410 bytes per GET, yet managed memory after collection
+with clients open was about 3 MiB with buffer return and 18.6 MiB without.
+
+Before traffic the C# process occupied less memory than nginx in every
+round. With clients open it occupied more in every round. Releasing the
+leases helped even though process PSS barely moved after drain. The
+same direct-read executable twice gave very different p99 results.
+#296 remains open.
+
+## 805 · Would another three batches change the answer?
+
+Yes. In the [JIT reader repeat](../bench/deployment/footprint/idle/prompt/jit/)
+the first three batches put total server CPU 4.20% above direct reads.
+The next three put it 5.73% below. Each half already put shipping in
+each launch position once. Even the two control labels run the same
+binary. We cannot attribute the swing to launch order.
+
+Together they pass both CPU checks, but omitting one batch can flip
+the result. The first group of 1,000 connections still cost more in
+both halves. Memory after the third group was lower than both controls
+in all six batches. Keep the zero-byte wait and the separate first-group
+results. #296 stays open.
+
+## 806 · Does the first group cost more when the driver has its own CPUs?
+
+[Separate CPU pairs](../bench/deployment/footprint/idle/prompt/jit/separate/)
+reversed the first-group JIT result from +1.58% to −18.36% server CPU
+with the same binaries. This also changed how many CPUs the runtimes
+saw. We cannot assign the change to contention alone. The overall
+saving survived every single batch omission on separate pairs. It did
+not on shared CPUs. Lean checks the arithmetic on the recorded batches.
+
+[Native AOT page accounting](../bench/deployment/footprint/budget26/#what-fills-the-smallest-measured-footprint)
+also changed where we would look next. The experimental store had
+less anonymous memory than nginx in all 12 paced pairs, but its
+file-backed pages erased that advantage. Shipping still had more
+anonymous memory. Keep the latency misses and the open memory target.
+
+## 807 · How much of a lead survives a second run?
+
+A new [run of all servers](../bench/scale/README.md#all-servers-at-ac763390-with-large-blocks-given-back-during-uploads)
+after Rattle's second memory change shows no cost from it. It also shows
+how much one run can say. nginx served 18% less on small replies than a
+few hours before, on the same machine with the same binary.
+
+Three leads held in both runs, in every round: C# on CPU for small
+replies, Rattle and Blood on throughput at 64 KiB, and both with 1,000
+connections open. Others moved. Rattle lost its lead with 100 open and
+its deficit on CPU for small replies, where Blood went from level to
+ahead. Blood had not changed at all, and Rattle does one more test of a
+flag per request. So a lead that one run shows is a guess until the next
+one repeats it. #292.
+
+## 808 · What else can run at night?
 
 Almost everything. The nightly jobs began with the scripts in `evidence/`.
 Two more [run the other commands](guide.md#controls-every-night) of
