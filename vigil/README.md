@@ -1,8 +1,8 @@
 # Vigil
 
-A small language for specifying what a system does **while something waits**, and for checking it: under every order of events, for every input, in simulation, and against a real build.
+**A language for specifications that run.** You state how a system must behave: what it decides, what it does while it waits, what survives a failure. Vigil checks that against every case it can cover, simulates what it cannot, and holds real builds to the same file.
 
-The only way to block is a `wait`, and the compiler refuses one that leaves out any of five answers.
+It is strictest about waiting. The only way to block is a `wait`, and the compiler refuses one that leaves out any of five answers.
 
 ```
 wait rest_of_head
