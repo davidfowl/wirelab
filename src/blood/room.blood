@@ -78,9 +78,10 @@ priv struct Table {
     // The same for room to send more.
     space: Vec<bool>,
     vacant: Vec<u64>,
+    // A worker can observe a full table on both sides of a refill.
+    departures: u64 = 0,
     // Connections that must join the poll set again before they wait.
     strays: Vec<Guest>,
-    seated: u64,
     // When the watch looks at the clock next.
     next: u64,
     // The listener is stopping, so nobody may start to wait.
@@ -99,7 +100,8 @@ priv linear struct Watch {
     rearm: u64 = 0,
     // When a full listener looks for waiting clients again.
     crowd: u64 = 0,
-    noticed: bool = false,
+    // A vacancy cancels the first observation even if the table filled again.
+    noticed: u64 = NEVER,
 }
 
 priv enum Job {
@@ -142,7 +144,7 @@ priv fn new_room(count: u64) -> Room {
         seats.push_linear(.None)
         vacant.push(count - 1 - i)
     }
-    let table = Table { seats: move seats, news: Vec.filled<bool>(count, false), space: Vec.filled<bool>(count, false), vacant: move vacant, strays: Vec.new_linear<Guest>(), seated: 0, next: NEVER, ending: false }
+    let table = Table { seats: move seats, news: Vec.filled<bool>(count, false), space: Vec.filled<bool>(count, false), vacant: move vacant, strays: Vec.new_linear<Guest>(), next: NEVER, ending: false }
     Room {
         ready: std.sync.Channel.new<Job>(0),
         aside: std.sync.Mutex.new<Option<Watch>>(.None), since: std.sync.Atomic.new<u64>(0),
@@ -173,16 +175,13 @@ priv fn clear_table(move table: Table) needs { std.sys.Net } {
 priv fn sit(mut table: Table, move guest: Guest) needs { std.sys.Net } {
     let place = guest.place
     if guest.until < table.next { table.next = guest.until }
-    table.seated += 1
     // A place has one connection, so nobody can be sitting here.
     let earlier = std.mem.replace(mut table.seats[place], .Some(move guest))
     if move earlier is .Some(other) { drop_guest(move other) }
 }
 
 priv fn stand(mut table: Table, place: u64) -> Option<Guest> {
-    let taken = std.mem.replace(mut table.seats[place], .None)
-    if taken is .Some(_) { table.seated -= 1 }
-    move taken
+    std.mem.replace(mut table.seats[place], .None)
 }
 
 // Closing the descriptor takes it out of the poll set.
@@ -190,6 +189,7 @@ priv fn vacate(listener: Acceptor, mut table: Table, move guest: Guest) needs { 
     let place = guest.place
     drop_guest(move guest)
     table.vacant.push(place)
+    table.departures += 1
     leave_place(listener, place)
 }
 
@@ -343,7 +343,12 @@ priv fn keep_watch(listener: Acceptor, options: ServerOptions, control: view Shu
     gather_strays(listener, options, mut state)
     let now = std.sys.Clock.now()
     let (next, full) = check_clock(listener, options, control.is_stopping(), now)
-    if full && now >= state.crowd { make_room(listener, mut state, now) }
+    if full && now >= state.crowd {
+        make_room(listener, options, control, mut state, now)
+        // An inline refill can install an earlier deadline.
+        next = listener.room.table.with { table => table.next }
+        now = std.sys.Clock.now()
+    }
     // Closing the last connection wakes nobody, so ask after the clock.
     let handed = listener.room.handed.is_set()
     if handed && listener.open.load(.SeqCst) == 0 { return false }
@@ -653,33 +658,86 @@ priv fn oldest_reply(mut table: Table, held: std.sync.Atomic<u64>) -> Option<Gue
     stand(mut table, place)
 }
 
-// Up to an eighth of the waiting connections go at once, as in nginx's
-// ngx_drain_connections, so a long queue does not wait one interval each.
-// The longest waiting go first (#55, #264).
-priv fn make_room(listener: Acceptor, mut state: Watch, now: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
-    let quiet = patience(listener.moved.load(.SeqCst), now)
-    let (oldest, seated) = listener.room.table.with { table => (longest(table, now, quiet), table.seated) }
-    if oldest is .None || claim_live(listener.claim.load(.SeqCst), now) || !has_queued_peer(listener) {
-        state.noticed = false
+// Use the oldest eligible peers first. A turn is limited to an eighth
+// of them (at least one) and to one normal accept batch. Each retirement
+// needs its own queued client, even if the turn has budget left (#303).
+priv fn make_room(listener: Acceptor, options: ServerOptions, control: view Shutdown, mut state: Watch, now: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, PeerAddress } {
+    let moved = listener.moved.load(.SeqCst)
+    let quiet = patience(moved, now)
+    let (eligible, observed) = listener.room.table.with { table =>
+        (idle_count(table, now, quiet, moved), table.departures)
+    }
+    if eligible == 0 || !is_full(listener) || claim_live(listener.claim.load(.SeqCst), now) || !has_queued_peer(listener) {
+        state.noticed = NEVER
         state.crowd = now + CROWD_INTERVAL_NS
         return
     }
     // A finished reply may make room first.
-    if !state.noticed {
-        state.noticed = true
+    if state.noticed != observed {
+        state.noticed = observed
         state.crowd = now + GRACE_NS
         return
     }
-    state.noticed = false
+    state.noticed = NEVER
     state.crowd = now + CROWD_INTERVAL_NS
-    let share = if seated / 8 > 1 { seated / 8 } else { 1 }
-    for _ in 0..share {
-        let called = listener.room.table.with { table =>
-            let found = longest(table, now, quiet)
-            if found is .Some(place) { give_up(listener, mut table, place) } else { Option<Guest>.None }
+    let filled: u64 = 0
+    let budget = retirement_budget(eligible)
+    for _ in 0..budget {
+        if control.retire.is_set() || control.is_stopping() || now < state.rearm { return }
+        if !has_queued_peer(listener) { return }
+        let (called, freed) = listener.room.table.with { table =>
+            // Count only refills completed by this watch. A worker leaving
+            // or promising its place invalidates the observation.
+            if table.departures != observed + filled || !is_full(listener) ||
+                listener.moved.load(.SeqCst) != moved ||
+                claim_live(listener.claim.load(.SeqCst), std.sys.Clock.now()) {
+                return (Option<Guest>.None, false)
+            }
+            let found = longest(table, now, quiet, moved)
+            let job = if found is .Some(place) { give_up(listener, mut table, place) } else { Option<Guest>.None }
+            (move job, table.vacant.len() == 1)
         }
-        if move called is .Some(guest) { send_job(listener, .Serve(move guest)) }
+        if move called is .Some(guest) {
+            send_job(listener, .Serve(move guest))
+            continue
+        }
+        if !freed || control.retire.is_set() || control.is_stopping() { return }
+        accept_some(listener, options, mut state, 1)
+        if !is_full(listener) { return }
+        filled += 1
     }
+    // Under steady demand the next confirmation counts toward the scan
+    // interval. Eight single-place turns would otherwise need 1,100 ms.
+    if filled != budget || control.retire.is_set() || control.is_stopping() { return }
+    if listener.moved.load(.SeqCst) != moved || claim_live(listener.claim.load(.SeqCst), std.sys.Clock.now()) { return }
+    let stable = listener.room.table.with { table => table.departures == observed + filled && table.vacant.len() == 0 }
+    if stable && has_queued_peer(listener) {
+        let pause = if CROWD_INTERVAL_NS > GRACE_NS { CROWD_INTERVAL_NS - GRACE_NS } else { 0 }
+        state.crowd = std.sys.Clock.now() + pause
+    }
+}
+
+priv fn retirement_budget(eligible: u64) -> u64 {
+    if eligible == 0 { return 0 }
+    let share = eligible / 8
+    if share == 0 { 1 } else if share > ACCEPT_BATCH { ACCEPT_BATCH } else { share }
+}
+
+priv fn eligible_idle(guest: Guest, now: u64, quiet: u64) -> bool {
+    !guest.closing && guest.upload is .None && guest.since < NEVER && now >= guest.since + quiet
+}
+
+priv fn idle_count(table: view Table, now: u64, quiet: u64, moved: u64) -> u64 {
+    let count: u64 = 0
+    let since = NEVER
+    for i in 0..table.seats.len() {
+        if table.seats[i] is .Some(guest) && eligible_idle(guest, now, quiet) {
+            count += 1
+            if guest.since < since { since = guest.since }
+        }
+    }
+    if count != 0 && protected_wait(since, moved, now) { return 0 }
+    count
 }
 
 // Bytes that came while we looked protect the connection.
@@ -690,16 +748,21 @@ priv fn give_up(listener: Acceptor, mut table: Table, place: u64) -> Option<Gues
     .None
 }
 
-priv fn longest(table: view Table, now: u64, quiet: u64) -> Option<u64> {
+priv fn longest(table: view Table, now: u64, quiet: u64, moved: u64) -> Option<u64> {
     let found: Option<u64> = .None
     let since = NEVER
     for i in 0..table.seats.len() {
-        if table.seats[i] is .Some(guest) && !guest.closing && guest.since < since && now >= guest.since + quiet {
+        if table.seats[i] is .Some(guest) && eligible_idle(guest, now, quiet) && guest.since < since {
             since = guest.since
             found = .Some(i)
         }
     }
+    if found is .Some(_) && protected_wait(since, moved, now) { return .None }
     found
+}
+
+priv fn protected_wait(since: u64, moved: u64, now: u64) -> bool {
+    moved != 0 && moved >= since && now - since < 600000000
 }
 
 priv fn ready_now(peer: std.os.Fd) -> bool needs { std.sys.Poll } { sample(peer) ?? true }
@@ -714,7 +777,11 @@ priv fn sample(peer: std.os.Fd) -> bool needs { std.sys.Poll } fails { std.sys.I
 
 // Only the watch fills places, so the last vacant one stays vacant.
 priv fn accept_clients(listener: Acceptor, options: ServerOptions, mut state: Watch) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, PeerAddress } {
-    for _ in 0..ACCEPT_BATCH {
+    accept_some(listener, options, mut state, ACCEPT_BATCH)
+}
+
+priv fn accept_some(listener: Acceptor, options: ServerOptions, mut state: Watch, count: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, PeerAddress } {
+    for _ in 0..count {
         let free: Option<u64> = listener.room.table.with { table => try table.vacant.pop() }
         let .Some(place) = free else { return }
         let accepted = listener.socket.with { current => try accept_one(current) }

@@ -1,0 +1,46 @@
+-- #303. A worker frees a slot and the watch refills it between two
+-- positive queue observations. A new waiter needs its own confirmation.
+-- All other owners are eligible and remain quiet.
+tick 1ms
+policy grace = 50ms
+policy interval = 100ms
+policy target = 1000ms
+var departures = 0
+
+mutant inherit "carry the old queue observation across a refill"
+mutant extra "add the grace period to every full scan interval"
+
+proc Change()
+  sleep 25ms
+  departures = departures + 1
+
+proc Watch()
+  seen = departures
+  sleep grace
+  if seen != departures and not broken inherit
+    sleep grace
+  mark retired(1)
+
+proc Burst()
+  mark start(1)
+  sleep interval
+  sleep grace
+  for i in 1..7
+    if broken extra
+      sleep interval
+    else
+      sleep interval - grace
+    sleep grace
+  mark served(1)
+
+always fresh: count(retired) == 0 or departures == 0 or now >= grace + grace
+deadline prompt: from start to served within target - 1ms
+
+scenario "a vacancy and immediate refill replace the first waiter"
+  spawn Watch()
+  spawn Change()
+  expect holds
+
+scenario "eight arrivals each need one turn with no other delays"
+  spawn Burst()
+  expect holds

@@ -421,6 +421,8 @@ priv fn hand_over(listener: Acceptor, index: u64, began: u64, served: bool, peer
     // At most one worker looks at the listener in each millisecond.
     if listener.probed.swap(now / 1000000, .SeqCst) == now / 1000000 { return false }
     let held = listener.claim.load(.SeqCst)
+    let observed = listener.room.table.with { table => table.departures }
+    if !is_full(listener) { return false }
     if claim_live(held, now) || !has_queued_peer(listener) { return false }
     // The peer may have sent its next request already. Serve it here.
     if !served {
@@ -429,10 +431,14 @@ priv fn hand_over(listener: Acceptor, index: u64, began: u64, served: bool, peer
             _ => return false,
         }
     }
-    let (_, won) = listener.claim.compare_exchange(held, claim_word(now, index), .SeqCst, .SeqCst)
-    if !won { return false }
-    listener.moved.store(now, .SeqCst)
-    true
+    listener.room.table.with { table =>
+        if !allow_claim(observed, table.departures, is_full(listener)) { return false }
+        let stamp = std.sys.Clock.now()
+        let (_, won) = listener.claim.compare_exchange(held, claim_word(stamp, index), .SeqCst, .SeqCst)
+        if !won { return false }
+        listener.moved.store(stamp, .SeqCst)
+        true
+    }
 }
 
 // A readable listener has a client in its queue. Without one, waiting
@@ -452,4 +458,8 @@ priv fn queued(current: Option<std.os.Fd>) -> bool needs { std.sys.Poll } fails 
     std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
     let events: Vec<std.sys.PollEvent> = []
     std.sys.Poll.wait(mut poll, mut events, .Some(0))? > 0
+}
+
+priv fn allow_claim(observed: u64, departures: u64, full: bool) -> bool {
+    full && observed == departures
 }
