@@ -3,6 +3,7 @@ import csv
 from hashlib import sha256
 import json
 from pathlib import Path
+from statistics import median
 import sys
 from unittest.mock import patch
 
@@ -39,5 +40,15 @@ if __name__ == "__main__":
     elif len(sys.argv) == 1:
         with patch.object(paced, "HERE", HERE):
             paced.report()
+        # Pair the tail measurements by round just as for the CPU decision.
+        _, rows = paced.turnover.base.read(HERE / "trials.jsonl")
+        measures = {(row["batch"], row["server"]): paced.paired.metrics(row)
+                    for row in rows if row["server"] in paced.ARMS}
+        for key in ("client", "dispatch", "exchange", "scheduled"):
+            changes = []
+            for batch in range(1, 7):
+                stock, candidate, repeat = [measures[batch, arm][key] for arm in paced.ARMS]
+                changes.append(100 * (2 * candidate / (stock + repeat) - 1))
+            print(key, "paired %", [round(v, 2) for v in changes], "median", round(median(changes), 2))
     else:
         sys.exit("expected no arguments for replay or pair and factory output directories")

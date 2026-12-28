@@ -17,8 +17,11 @@ public class Responses
     };
     static readonly AsyncResponseBodyWriter Produce = static (writer, token) => writer.WriteAsync(Body, token);
 
-    [Benchmark] public HttpResponse Memory() => new(200, Body);
-    [Benchmark] public HttpResponse Write() => HttpResponse.Write(Body.Length, Fill);
-    [Benchmark] public HttpResponse Stream() => HttpResponse.Stream(Produce, Body.Length);
-    [Benchmark] public HttpResponse Text() => HttpResponse.Text("abc");
+    // The generated runner can consume an object without needing the
+    // private DLL reference in its own method signatures. HttpResponse
+    // is a class, so this upcast does not box.
+    [Benchmark] public object Memory() => new HttpResponse(200, Body);
+    [Benchmark] public object Write() => HttpResponse.Write(Body.Length, Fill);
+    [Benchmark] public object Stream() => HttpResponse.Stream(Produce, Body.Length);
+    [Benchmark] public object Text() => HttpResponse.Text("abc");
 }

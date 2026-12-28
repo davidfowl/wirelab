@@ -4,6 +4,13 @@
 [Private layout change](compact.patch) ·
 [Factory benchmarks](bench/)
 
+**Eight bytes saved per response, no consistent reduction in resident
+memory.** [BenchmarkDotNet](bench/samples.csv) measured 72 → 64 bytes
+for a response over memory, a synchronous writer or a fixed stream.
+A text response with its default header went from 192 to 184 bytes.
+The [Native AOT tests](#did-the-server-benefit) missed both CPU and
+both memory targets. The shipping library is unchanged.
+
 The [store handler](../../../../comparison/boundary/csharp/Program.cs#L52-L77)
 returns a new response over existing bytes for every successful GET.
 Even that response carries a tag for the type of writer and a nullable
@@ -13,7 +20,6 @@ the record by one alignment unit.
 
 ## Did the server benefit?
 
-**Keep the current record.** None of the four decisions passed.
 [All six launch orders](trials.jsonl) used the ordinary Native AOT
 store, the compact build (`scratch`) and a second process started from
 the same stock executable (`repeat`). Each served 1,000 persistent
@@ -51,6 +57,15 @@ The p99s need not belong to the same request. The [send timing study](../residen
 explains why these clocks cannot tell us when the server recorded the
 return of its send. This run has no per-send marks. The throughput is
 paced and the p99s do not establish a speedup.
+
+The median scheduled p99 looks lower in the table. Pair the launches
+within each round and the result reverses. Scheduled p99 rose in four
+rounds, with a median change of **+24.44%** across the six. Changes
+ranged from −87.24% to +145.82%. Client CPU rose 5.43% on the same
+paired comparison. The independent reviewer `admission_gap_reviewer`
+found this reversal while recounting the [archived data at 12252438](https://github.com/davidfowl/wirelab/tree/12252438/bench/deployment/footprint/response_size).
+They reproduced the request totals and all four decisions without
+rerunning the load.
 
 The 576 ordinary waves per build included 25 late waves on stock,
 28 on compact and 28 on repeat. Of compact's 28 misses, 19 took at
@@ -90,6 +105,25 @@ has an inline nullable length. Its [tests for clearing that value](https://githu
 expect null. That distinction prompted the unknown versus zero control
 here. Reusing a WireLab public record would require changing who can
 keep it. We read the Kestrel sources and tests without executing them.
+
+## Which checks passed?
+
+The [consumer](checks/Program.cs) compiled once against the stock API
+and passed on both measured DLLs. A control that encoded unknown as
+zero failed on the open stream. The [20 existing consumer groups](../idle/session/check.py)
+and parked and concurrent progress checks passed on both libraries.
+The four-slot control timed out as expected. Each ordinary native store
+passed 535 EOF cases and 45 field and reuse GETs. These are selected
+checks. They do not prove all callback or connection schedules.
+
+The [body lifetime check](../../../../tests/library/csharp/BodyLifetime.cs#L42-L80)
+sends two POSTs at a time, retains the first request body and checks
+both 204 responses. [Current-thread allocation](checks/body.csv) fell
+by exactly eight bytes per request in 15 of 18 cases. For a 131,073-byte
+chunked POST it fell by 958 bytes. At 524,307 bytes it **rose** by 874
+bytes for fixed length and 193 for chunked. These last three samples
+each cover eight requests, include the request path and cannot isolate
+the source of the difference.
 
 ## Reproduce
 
