@@ -11508,3 +11508,11 @@ The shared test found one mistake in the new Rattle code. It passed content on
 only when more arrived. The first version of the test let six altered pools
 through, among them a late cancel, a lost length and a whole reply in memory. It
 fails all of them now.
+
+## 846 · Who shares this connection?
+
+Our client was built for one caller. Inside a proxy, users who do not trust
+each other share its connections, and one leftover byte reaches the wrong
+person. The owner put [a secure proxy client](https://github.com/davidfowl/wirelab/issues/412)
+in scope. Our RFC matrix already listed the rules that bind a proxy, more than
+40 of them, all marked out of scope. They are the starting list now.

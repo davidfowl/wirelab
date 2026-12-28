@@ -266,6 +266,8 @@ For every publicly documented bug, record a separate result for C#, Blood, nativ
 
 **HTTPS is in scope for the clients, after research.** The servers are researched with them. Until those ship HTTPS, a proxy in front terminates TLS. See [the epic](https://github.com/davidfowl/wirelab/issues/407). The owner decided this on 28 December.
 
+**A secure proxy client is in scope.** It forwards requests from inside a server, so many users share its connections. It does not exist yet. See [the epic](https://github.com/davidfowl/wirelab/issues/412). The owner decided this on 28 December.
+
 **The deployment targets are still unset.** Before the [sustained run](https://github.com/davidfowl/wirelab/issues/9), record hardware, traffic mix, concurrency, duration, limits and pass thresholds. Until then, the numbers below describe experiments. Track open work in [#1](https://github.com/davidfowl/wirelab/issues/1). Closing an individual issue supplies evidence for a row. It cannot qualify a build by itself.
 
 ### What has passed so far?
