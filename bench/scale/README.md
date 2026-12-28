@@ -865,6 +865,19 @@ One local round had pointed the other way, with nginx cheaper without `sendfile`
 
 **Native Rattle is slow on one processor** at 1 MiB, and [where the content lies in memory](#why-is-native-rattle-slow-on-one-processor) is why.
 
+### What does one packet for head and file save?
+
+**7% to 20% less server CPU for files up to 64 KiB.** `sendfile` cannot send the head, so it went out alone and the client woke up for it before the content came. C# and Rattle now send it with `MSG_MORE`, which tells the kernel that more follows. The builds before and after ran in turn, six times each, with four connections on a shared 4-core Intel Xeon at 2.1 GHz. Rattle was built with rustc. Medians:
+
+| File | C# CPU µs, before → after | C# replies/s | Rattle CPU µs | Rattle replies/s |
+|---|---:|---:|---:|---:|
+| 1 KiB | 19.3 → 16.3 | 50,319 → 56,868 | 20.1 → 16.9 | 64,459 → 69,738 |
+| 16 KiB | 16.6 → 15.4 | 55,198 → 57,973 | 19.0 → 17.3 | 66,091 → 66,947 |
+| 64 KiB | 18.4 → 16.6 | 42,033 → 40,743 | 19.7 → 15.9 | 64,396 → 75,545 |
+| 1 MiB | 318 → 324 | 4,468 → 4,466 | 293 → 304 | 5,725 → 5,719 |
+
+CPU was lower in 35 of the 36 pairs up to 64 KiB, and in 3 of 6 at 1 MiB for each server. C# replies per second at 64 KiB fell by 3%, which we cannot explain. The table above is from before this change. Whether it closes the gap on the EPYC 7763 is not measured yet.
+
 ### Why is native Rattle slow on one processor?
 
 On an AMD EPYC 7763 native Rattle needs about 620 µs of system time for a 1 MiB reply, and the same source built with rustc about 230. Two builds differ in many ways, so we took the rustc build and changed one thing at a time, on 16 hosted machines and in two rounds each ([trials](page_offset/trials.csv)). A small [preloaded library](page_offset/shim.c) placed the content at a chosen offset in its page, or sent with `sendmsg` instead of `writev`.

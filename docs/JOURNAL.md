@@ -11624,3 +11624,16 @@ names one, and the server opens it.
 The native Rattle prover refused the change twice. A trait method that takes a
 file or lends out the socket is more than it can follow yet. Handing over the
 socket's number is not.
+
+## 856 · Why did a small file cost more than sending it from memory?
+
+`sendfile` cannot send the head, so our servers sent it first and alone. The
+client woke up, found no content and slept again. Linux has a flag that says
+more follows, and with it both share a packet. [Files up to 64 KiB now cost 7%
+to 20% less CPU](../bench/scale/README.md#what-does-one-packet-for-head-and-file-save)
+in C# and Rattle. A preloaded library that adds the flag showed that in a few
+minutes, before we touched a server.
+
+The new test read the system calls and found the first Rattle version still
+sending the head the old way. Every byte had been right, so nothing else could
+have told us.

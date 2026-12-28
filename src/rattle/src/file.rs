@@ -17,6 +17,9 @@ use std::os::linux;
 const STEP: usize = 256 * 1024;
 const BLOCK: usize = 64 * 1024;
 
+// MSG_NOSIGNAL and MSG_MORE of send(2).
+const MORE_FOLLOWS: u32 = 0x4000 | 0x8000;
+
 const EINVAL: i32 = 22;
 const ENOSYS: i32 = 38;
 
@@ -101,7 +104,19 @@ impl FilePart {
 }
 
 impl Output<'_> {
-    pub(super) fn send_file(&mut self, part: &mut FilePart) -> Result<(), ExchangeOutcome> {
+    pub(super) fn send_file(&mut self, head: &[u8], part: &mut FilePart) -> Result<(), ExchangeOutcome> {
+        let mut sent = 0;
+        while sent < head.len() {
+            let result = self.budget.wait()
+                .and_then(|left| self.socket.write_timeout(left))
+                .and_then(|_| send_head(self.socket, &head[sent..]))
+                .and_then(|count| self.budget.wait().map(|_| count));
+            match result {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Ok(0) | Err(_) => return Err(self.failure()),
+                Ok(count) => sent += count,
+            }
+        }
         while part.left > 0 {
             let result = self.budget.wait()
                 .and_then(|left| self.socket.write_timeout(left))
@@ -116,6 +131,14 @@ impl Output<'_> {
         }
         Ok(())
     }
+}
+
+/// Send the head and say that the file follows. Otherwise the head leaves in a
+/// packet of its own, and the client wakes up once for it and once for the file.
+pub(super) fn send_head(socket: &mut dyn ServerTransport, head: &[u8]) -> io::Result<usize> {
+    let Some(direct) = socket.direct() else { return socket.write(head); };
+    let result = linux::sendto(direct as u32, head, MORE_FOLLOWS, None, 0);
+    if result >= 0 { Ok(result as usize) } else { Err(os_error(result)) }
 }
 
 /// `Unsupported` if the kernel cannot send this file to a socket.

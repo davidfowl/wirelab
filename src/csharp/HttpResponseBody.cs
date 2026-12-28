@@ -52,6 +52,13 @@ internal readonly struct ResponseDeadline
         Check();
     }
 
+    internal async ValueTask WriteBeforeFileAsync(WatchedStream destination, ReadOnlyMemory<byte> head)
+    {
+        Check();
+        await destination.WriteBeforeFileAsync(head, Token);
+        Check();
+    }
+
     internal async ValueTask WriteAsync(WatchedStream destination, ReadOnlyMemory<byte> head, ReadOnlyMemory<byte> body)
     {
         Check();
