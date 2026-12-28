@@ -1,4 +1,6 @@
 """Eight Native AOT configurations. Reconnect every client twice per process."""
+from functools import partial
+from itertools import permutations
 import json
 import os
 from pathlib import Path
@@ -34,6 +36,17 @@ def schedule(probe):
         yield from ((batch, arm) for arm in order)
 
 
+def jobs(mode):
+    if mode == "confirm":
+        for batch, order in enumerate(permutations(("stock", "library2", "repeat")), 1):
+            for lanes in ((4, PEERS) if batch % 2 else (PEERS, 4)):
+                for arm in order:
+                    yield batch, arm, lanes
+    else:
+        for batch, arm in schedule(mode == "probe"):
+            yield batch, arm, PEERS
+
+
 def settings(arm):
     return {"DOTNET_GCGen0MaxBudget": hex(2 * budget.MIB)} if arm.endswith("2") else {}
 
@@ -43,11 +56,11 @@ def key(arm, probe):
     return variant + ("/Probe" if probe else "/Store")
 
 
-def deadlines(trace, size, count):
-    return dict(progress=parent.progress(trace, PEERS), **timing(trace, size, count))
+def deadlines(trace, size, count, *, lanes):
+    return dict(progress=parent.progress(trace, lanes), **timing(trace, size, count))
 
 
-def measure(root, arm, probe, pins):
+def measure(root, arm, probe, pins, lanes):
     name = key(arm, probe)
     kind = "probe" if probe else "ordinary"
     exe = root / f"{name.split('/')[0]}-{kind}/app/Store"
@@ -75,10 +88,10 @@ def measure(root, arm, probe, pins):
             before = pace.throttling()
             # The final GET and the drain check run on every group. Leave
             # the optional forced collection and long idle control disabled.
-            group = retained.cycle(root, proc, ids, sample, PEERS, False, probe)
+            group = retained.cycle(root, proc, ids, sample, lanes, False, probe)
             delta = pace.throttling()
             delta.subtract(before)
-            cycles.append(dict(group, cgroup=dict(delta), senders=PEERS,
+            cycles.append(dict(group, cgroup=dict(delta), senders=lanes,
                                interval_ns=pace.clocks.INTERVAL_NS,
                                server_cpus=sorted(pace.SERVER), driver_cpus=sorted(pace.DRIVER)))
         total = clock() - start
@@ -92,20 +105,22 @@ def measure(root, arm, probe, pins):
 
 
 def capture(root, mode):
-    require(__debug__ and mode in ("probe", "trials") and os.sched_getaffinity(0) == pace.SERVER
+    require(mode in ("probe", "trials", "confirm"), "unknown capture mode")
+    require(__debug__ and os.sched_getaffinity(0) == pace.SERVER
             and os.getenv("DOTNET_PROCESSOR_COUNT") == "4", "four server CPUs and assertions")
     require(not any(k.upper().startswith(("DOTNET_GC", "COMPLUS_", "MALLOC_", "LD_PRELOAD"))
                     for k in os.environ), "runtime overrides")
     pins = artifacts(root)
     probe = mode == "probe"
     with ((root / f"{mode}.jsonl").open("x") as out, patch.object(retained, "WAVES", WAVES),
-          patch.object(pace.clocks, "WAVES", WAVES), patch.object(pace.clocks, "summarize", deadlines)):
+          patch.object(pace.clocks, "WAVES", WAVES)):
         print(json.dumps(pins), file=out, flush=True)
-        for batch, arm in schedule(probe):
-            print(batch, arm, flush=True)
+        for batch, arm, lanes in jobs(mode):
+            print(batch, arm, lanes, flush=True)
             row = dict(batch=batch, arm=arm)
             try:
-                row.update(measure(root, arm, probe, pins))
+                with patch.object(pace.clocks, "summarize", partial(deadlines, lanes=lanes)):
+                    row.update(measure(root, arm, probe, pins, lanes))
             except Exception as error:
                 print(json.dumps(dict(row, failed=type(error).__name__)), file=out, flush=True)
                 raise

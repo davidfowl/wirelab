@@ -95,3 +95,16 @@ class Evidence(TestCase):
         probes[1]["config"]["GCGen0MaxBudget"] = 200 * 2**20
         with self.assertRaisesRegex(ValueError, "Gen0 budget"):
             report.validate(self.pins, probes, True, set())
+
+    def test_confirmation(self):
+        pins, rows = report.read(report.HERE / "confirm.jsonl")
+        self.assertEqual(pins, self.pins)
+        windows = report.validate(pins, rows, False, set(), confirm=True)
+        self.assertEqual(sum(g["checked"] for g in windows), 1_728_000)
+        for lanes in (4, 1000):
+            orders = {tuple(r["arm"] for r in rows if r["batch"] == n and r["cycles"][0]["senders"] == lanes)
+                      for n in range(1, 7)}
+            self.assertEqual(len(orders), 6)
+        rows[0]["cycles"][0]["senders"] = 1000
+        with self.assertRaisesRegex(ValueError, "workload"):
+            report.validate(pins, rows, False, set(), confirm=True)

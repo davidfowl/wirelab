@@ -16,12 +16,13 @@ TIMED = run.WAVES * run.PEERS
 ALL = (run.WAVES + 2) * run.PEERS * run.GROUPS
 
 
-def validate(pins, rows, probe, seen):
+def validate(pins, rows, probe, seen, *, confirm=False):
     inputs.validate(pins)
     windows = []
-    for row, job in zip(rows, run.schedule(probe), strict=True):
+    mode = "confirm" if confirm else "probe" if probe else "trials"
+    for row, (batch, expected, lanes) in zip(rows, run.jobs(mode), strict=True):
         arm = row["arm"]
-        require((row["batch"], arm) == job and "failed" not in row, "order")
+        require((row["batch"], arm) == (batch, expected) and "failed" not in row, "order")
         require(row["binary"] == pins[run.key(arm, probe)], "wrong executable")
         capped = arm.endswith("2")
         require(row["settings"] == ({"DOTNET_GCGen0MaxBudget": "0x200000"} if capped else {}),
@@ -30,7 +31,8 @@ def validate(pins, rows, probe, seen):
         idle = snapshot(row["idle"], 0, 1, probe)
         previous = idle
         for i, g in enumerate(row["cycles"], 1):
-            require(g["final_checked"] == g["senders"] == run.PEERS and g["checked"] == TIMED
+            require(g["final_checked"] == run.PEERS and g["senders"] == lanes and g["checked"] == TIMED
+                    and max(g["peak_waiters"]) <= lanes
                     and type(g["client_cpu_ns"]) is int and g["client_cpu_ns"] > 0, "workload")
             require(not {"quiet", "collected", "quiet_ns"} & g.keys(), "unexpected group pause")
             warm = snapshot(g["warm"], run.PEERS, 1, probe, previous)
@@ -46,7 +48,7 @@ def validate(pins, rows, probe, seen):
             times = tuple(g["wave_ns"])
             require(times not in seen, "duplicate wave series")
             seen.add(times)
-            windows.append(dict(g, batch=row["batch"], server=f"{arm} group {i}"))
+            windows.append(dict(g, batch=row["batch"], server=f"{mode} {arm} group {i}"))
         require(type(row["total_cpu_ns"]) is int and row["total_cpu_ns"] >=
                 sum(g["cpu_ns"] for g in row["cycles"]), "whole run CPU")
         empty = snapshot(row["empty"], 0, 1, probe, previous)
@@ -72,8 +74,8 @@ def load(root):
     return {(r["batch"], r["arm"]): r for r in trials + probes}, windows
 
 
-def costs(row):
-    g = row["cycles"][-1]
+def costs(row, index=-1):
+    g = row["cycles"][index]
     return dict(end=g["end"]["pss"]["Pss"], empty=row["empty"]["pss"]["Pss"],
                 total=row["total_cpu_ns"], cpu=g["cpu_ns"], rate=Fraction(TIMED * 10**9, g["wall_ns"]),
                 p50=round(g["release_us"][0] * 100), p99=round(g["release_us"][1] * 100),
@@ -133,24 +135,29 @@ def contrast(rows):
     print(len(cases), "contrasts matched Lean")
 
 
+def samples(launches):
+    cycles = [r["cycles"] for r in launches]
+    cols = list(zip(*cycles, strict=True))
+    values = [median(g["end"]["pss"]["Pss"] for g in col) / 1024 for col in cols]
+    values.extend([median(costs(r)["empty"] for r in launches) / 1024,
+                   median(r["total_cpu_ns"] for r in launches) / ALL / 1000,
+                   *(median(g[key] for g in cols[-1]) / TIMED / 1000 for key in ("cpu_ns", "client_cpu_ns")),
+                   median(g["scheduled_us"][1] for g in cols[-1]) / 1000])
+    misses = [sum(v[4] < run.PEERS for g in col for v in g["progress"]) for col in cols]
+    throttled = sum(g["cgroup"]["nr_throttled"] for seq in cycles for g in seq)
+    return [round(x, 3) for x in values], misses, throttled
+
+
 def summarize(rows):
     print("arm, 3 end MiB, empty MiB, whole CPU us/GET, last server/client us/GET, last scheduled p99 ms,",
           "late waves by group, throttled periods, probe B/GET by group")
     for arm in (*run.ARMS, "repeat"):
         launches = [rows[n, arm] for n in range(1, 5)]
-        cycles = [r["cycles"] for r in launches]
-        cols = list(zip(*cycles, strict=True))
-        values = [median(g["end"]["pss"]["Pss"] for g in col) / 1024 for col in cols]
-        values.extend([median(costs(r)["empty"] for r in launches) / 1024,
-                       median(r["total_cpu_ns"] for r in launches) / ALL / 1000,
-                       *(median(g[key] for g in cols[-1]) / TIMED / 1000 for key in ("cpu_ns", "client_cpu_ns")),
-                       median(g["scheduled_us"][1] for g in cols[-1]) / 1000])
-        misses = [sum(v[4] < run.PEERS for g in col for v in g["progress"]) for col in cols]
-        throttled = sum(g["cgroup"]["nr_throttled"] for seq in cycles for g in seq)
+        values, misses, throttled = samples(launches)
         allocation = [] if arm == "repeat" else [
             round((g["end"]["gc"]["allocated"] - g["warm"]["gc"]["allocated"]) / TIMED, 1)
             for g in rows[0, arm]["cycles"]]
-        print(arm, *(round(x, 3) for x in values), misses, throttled, allocation)
+        print(arm, *values, misses, throttled, allocation)
     print("Stock spread % (largest difference divided by mean)")
     for name in ("cpu", "total", "scheduled"):
         pairs = [[costs(rows[n, arm])[name] for arm in ("stock", "repeat")] for n in range(1, 5)]
@@ -162,10 +169,46 @@ def summarize(rows):
                      for k, (change, ok) in compare(groups).items()))
 
 
-if __name__ == "__main__":
-    rows, windows = load(Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE)
+def replay(windows):
     with patch.object(run.pace.clocks, "WAVES", run.WAVES), patch.object(parent.first, "WAVES", run.WAVES):
         parent.paced.verify(windows)
         parent.vigil(windows)
+
+
+def confirm(root):
+    pins, original = read(root / "trials.jsonl")
+    other, trials = read(root / "confirm.jsonl")
+    require(pins == other, "confirmation builds")
+    seen = {tuple(g["wave_ns"]) for row in original for g in row["cycles"]}
+    windows = validate(pins, trials, False, seen, confirm=True)
+    replay(windows)
+    rows = {(r["cycles"][0]["senders"], r["batch"], r["arm"]): r for r in trials}
+    groups = []
+    for lanes in (4, run.PEERS):
+        arms = ("stock", "library2", "repeat")
+        pairs = [[rows[lanes, n, arm] for arm in arms] for n in range(1, 7)]
+        print("confirm", lanes, "senders. End MiB by group, empty MiB, whole CPU us/GET, final",
+              "server/client us/GET, scheduled p99 ms, late waves by group, throttled periods")
+        for arm, launches in zip(arms, zip(*pairs, strict=True)):
+            values, misses, throttled = samples(launches)
+            print(arm, *values, misses, throttled)
+        for i in range(run.GROUPS):
+            data = [[costs(row, i) for row in triple] for triple in pairs]
+            print("group", i + 1, *(f"{k} {float(v)*100:+.3f}{'' if passed else '*'}"
+                                    for k, (v, passed) in compare(data).items()))
+            for clock, memory in (("cpu", "end"), ("total", "empty")):
+                groups.append([[r[clock] for r in triple] + [r[memory] for r in triple] for triple in data])
+        for metric in ("cpu", "total", "scheduled"):
+            print(metric, "max control gap %", round(max(
+                200 * abs(a[metric]-b[metric])/(a[metric]+b[metric]) for a, _, b in data), 2))
+        print("final decision", all(passed for _, passed in compare(data).values()))
+    parent.first.verify(groups)
+
+
+if __name__ == "__main__":
+    root = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE
+    rows, windows = load(root)
+    replay(windows)
     summarize(rows)
     contrast(rows)
+    confirm(root)
