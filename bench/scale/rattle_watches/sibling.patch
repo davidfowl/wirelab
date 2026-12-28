@@ -1,0 +1,102 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1071,2 +1071,3 @@
+ pub struct Server {
++    vacant: Option<Arc<std::sync::atomic::AtomicU64>>,
+     listener: TcpListener,
+@@ -1086,3 +1087,9 @@
+         let addresses = Arc::new(phase::AddressLimit::new(protocol.options.max_connections_per_address));
+-        Self { listener, addresses, protocol }
++        Self { listener, addresses, protocol, vacant: None }
++    }
++
++    pub fn with_rooms(mut self, count: usize) -> Self {
++        let slots = self.protocol.options.max_connections * count;
++        self.vacant = Some(Arc::new(std::sync::atomic::AtomicU64::new(slots as u64)));
++        self
+     }
+@@ -1118,3 +1125,4 @@
+         self.listener.set_nonblocking(true)?;
+-        let room = Room::new(self.rules(), false)?;
++        let mut room = Room::new(self.rules(), false)?;
++        room.vacant = self.vacant.clone();
+         let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -163,2 +163,3 @@
+     open: AtomicU64,
++    pub(super) vacant: Option<Arc<AtomicU64>>,
+     holding: AtomicU64,
+@@ -340,3 +341,3 @@
+         let room = self.room;
+-        if room.open.load(ORDER) < room.rules.connections as u64 { return false; }
++        if room.open.load(ORDER) < room.rules.connections as u64 || room.spare() { return false; }
+         let now = room.now();
+@@ -672,3 +673,3 @@
+             set, bell, opened: Instant::now(), rules,
+-            free: AtomicU64::new(0), open: AtomicU64::new(0), holding: AtomicU64::new(0),
++            free: AtomicU64::new(0), open: AtomicU64::new(0), vacant: None, holding: AtomicU64::new(0),
+             claim: AtomicU64::new(0), moved: AtomicU64::new(0), probed: AtomicU64::new(NEVER), unsent: AtomicU64::new(0),
+@@ -758,1 +759,15 @@
++    fn spare(&self) -> bool {
++        self.vacant.as_ref().is_some_and(|n| n.load(ORDER) != 0)
++    }
++
++    fn enter_slot(&self) {
++        self.open.fetch_add(1, ORDER);
++        if let Some(n) = &self.vacant { n.fetch_sub(1, ORDER); }
++    }
++
++    fn leave_slot(&self) {
++        if let Some(n) = &self.vacant { n.fetch_add(1, ORDER); }
++        self.open.fetch_sub(1, ORDER);
++    }
++
+     // Empty the accept queue. Serve the last client here, since nobody else
+@@ -765,2 +780,9 @@
+                 let mut inside = self.inside.lock().unwrap();
++                // A sibling has room. Leave this peer in the common queue
++                // and let the keeper rearm the one-shot event.
++                if self.spare() {
++                    inside.rearm = self.now().saturating_add(MILLI);
++                    self.tell(&mut inside);
++                    return last;
++                }
+                 if self.stuck(&inside) {
+@@ -798,3 +820,3 @@
+                 }
+-                self.open.fetch_add(1, ORDER);
++                self.enter_slot();
+             }
+@@ -802,3 +824,3 @@
+                 earlier.budget = Some(Budget::start(self.rules.header_timeout));
+-                if self.sit(earlier).is_some() { self.open.fetch_sub(1, ORDER); }
++                if self.sit(earlier).is_some() { self.leave_slot(); }
+             }
+@@ -862,3 +884,3 @@
+         let Some(held) = inside.held.take() else {
+-            self.open.fetch_sub(1, ORDER);
++            self.leave_slot();
+             if inside.stopping || inside.deaf || self.preparing.load(ORDER) { self.tell(&mut inside); }
+@@ -1000,3 +1022,3 @@
+                     drop(inside.evict(index));
+-                    self.open.fetch_sub(1, ORDER);
++                    self.leave_slot();
+                     continue;
+@@ -1048,3 +1070,3 @@
+             let Some(held) = inside.held.take() else { return NEVER; };
+-            self.open.fetch_add(1, ORDER);
++            self.enter_slot();
+             self.holding.store(0, ORDER);
+@@ -1056,3 +1078,3 @@
+             let refused = inside.seat(guest, |fd, data, known| self.watch(fd, data, EPOLLIN | EPOLLRDHUP | EPOLLONESHOT, known));
+-            if refused.is_some() { self.open.fetch_sub(1, ORDER); }
++            if refused.is_some() { self.leave_slot(); }
+             return soon;
+--- a/src/rattle/examples/store.rs
++++ b/src/rattle/examples/store.rs
+@@ -74,3 +74,3 @@
+     options.max_buffered_body_bytes /= watches;
+-    let server = Server::bind(&format!("127.0.0.1:{port}"), options)?;
++    let server = Server::bind(&format!("127.0.0.1:{port}"), options)?.with_rooms(watches);
+     let items = std::sync::Mutex::new(HashMap::new());

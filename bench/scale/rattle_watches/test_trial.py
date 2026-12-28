@@ -1,0 +1,61 @@
+"""Preserve missing replies, measurement boundaries and identity failures."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+import unittest
+
+from . import full, trial
+
+HERE = Path(__file__).parent
+
+
+class Replay(unittest.TestCase):
+    def setUp(self):
+        self.lines = (HERE / "guarded.jsonl").read_text().splitlines()
+
+    def test_independent_order(self):
+        self.assertEqual(list(trial.schedule(True)), list(reversed(list(trial.schedule()))))
+
+    def test_direct_only_by_request(self):
+        rows = (HERE / "first.jsonl").read_text().splitlines()
+        groups = trial.read(rows, direct=True)
+        self.assertEqual(sum(r["status"] != "ok" for seq in groups.values() for r in seq), 4)
+        with self.assertRaises(ValueError):
+            trial.read(rows)
+
+    def test_incomplete_launch(self):
+        with self.assertRaises(ValueError):
+            trial.read(self.lines[:-1])
+
+    def test_binary_change(self):
+        row = json.loads(self.lines[1])
+        row["sha256"] = trial.PINS["watches"]
+        self.lines[1] = json.dumps(row)
+        with self.assertRaisesRegex(ValueError, "binary"):
+            trial.read(self.lines)
+
+    def test_reply_count(self):
+        row = json.loads(self.lines[0])
+        row["result"]["checked"] -= 1
+        self.lines[0] = json.dumps(row)
+        with self.assertRaisesRegex(ValueError, "missing replies"):
+            trial.read(self.lines)
+
+    def test_registration_limit(self):
+        row = json.loads(self.lines[1])
+        self.assertEqual(row["arm"], "four")
+        row["registrations"] = [0, 0, 0, 129]
+        self.lines[1] = json.dumps(row)
+        with self.assertRaisesRegex(ValueError, "room capacity"):
+            trial.read(self.lines)
+
+    def test_aggregate_count_can_hide_a_wrong_peer(self):
+        lines = (HERE / "full.jsonl").read_text().splitlines()
+        row = next(x for x in map(json.loads, lines) if x["arm"] == "four" and x["waiting"] == 1)
+        self.assertEqual((row["closed"], row["reused"]), ([1], 512))
+        with self.assertRaisesRegex(ValueError, "wrong set"):
+            full.sockets(row, 512, 1)
+        full.sockets(dict(row, closed=[0]), 512, 1)
+        with redirect_stdout(StringIO()):
+            self.assertEqual(full.replay(lines), 1)
