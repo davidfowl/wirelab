@@ -9567,3 +9567,12 @@ the active guard changed four counters without changing any replies.
 Lean checked that distinction in the model. Two ordinary extraction
 checks still stop on the experimental build. A separate comparison of
 the compiled guard and its caller let us replay the existing head proofs.
+
+## 734 · Did uploads in pieces slow anything down?
+
+No sign of it in a new [run of all servers](../bench/scale/README.md#all-servers-at-c4b7d29c-with-uploads-in-pieces).
+But it corrects the last run. There Rattle and C# seemed to serve more
+small replies than nginx in every round. nginx was unsteady then. This
+time it was steady, and all three are level with it on throughput.
+C# still spends less CPU in every round, and Rattle about a quarter more.
+A lead in five rounds out of five can still be a slow neighbour. #292.
