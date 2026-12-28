@@ -1,0 +1,105 @@
+-- #296. A Linux watch reports readiness on a quiet persistent connection.
+-- The positive receive finds no data (WouldBlock). Only after it parks
+-- again does a GET, peer EOF or graceful stop arrive.
+tick 1ms
+use "../std/connection.vigil"
+
+policy window = 8192             -- Limits.ReadBufferBytes
+policy head_budget = 10s         -- ServerOptions.HeaderTimeout
+policy next_event = "GET"
+pool destination = window
+chan readable
+chan cancel
+
+mutant keep_window "leave a positive receive pending after WouldBlock"
+mutant drop_get "mistake the next GET for EOF on retry"
+mutant phantom_get "serve a request on peer EOF"
+mutant dispatch_on_stop "dispatch again after cancellation"
+
+proc Watch()
+  send readable <- 1
+
+proc Peer()
+  send up[1] <- next_event
+
+proc Shutdown()
+  send cancel <- true
+
+proc Reader()
+  started = now
+  mark parked(held(destination))
+  spawn Watch()
+  wait empty_read
+    owner transport
+    holds nothing
+    on recv readable as signal
+      mark report(signal)
+    within head_budget since started
+      done
+
+  -- One immediate positive receive attempt. It would block.
+  wait try_receive
+    owner transport
+    holds nothing
+    on take destination window
+    within 0ms
+      done
+  if not broken keep_window
+    give destination window
+  mark pending(held(destination))
+  if next_event == "stop"
+    spawn Shutdown()
+  else
+    spawn Peer()
+  wait retry
+    owner transport
+    holds destination * (if broken keep_window then window else 0)
+    on recv cancel as _
+      give all
+      mark outcome(if broken dispatch_on_stop then 200 else 1)
+    on recv up[1] as event
+      give all
+      if (event == "GET" and not broken drop_get) or broken phantom_get
+        mark outcome(200)
+      else
+        mark outcome(0)
+    within head_budget since started
+      give all
+      done
+
+always sequence: count(parked) >= count(report) and count(report) >= count(pending) and count(pending) >= count(outcome)
+finally one_retry: count(parked) == 1 and seen(parked, 0) and count(report) == 1 and seen(report, 1) and count(pending) == 1
+finally empty_wait: seen(pending, 0)
+finally peer_result: count(outcome) == 1 and seen(outcome, if next_event == "stop" then 1 else if next_event == "GET" then 200 else 0)
+
+scenario "GET on the same connection after retry"
+  spawn Reader()
+  expect holds
+
+scenario "peer EOF after retry"
+  let next_event = "EOF"
+  spawn Reader()
+  expect holds
+
+scenario "graceful stop cancels the pending read and drains without a second dispatch"
+  let next_event = "stop"
+  spawn Reader()
+  expect holds
+
+scenario "a retained destination can still serve the GET" with keep_window
+  spawn Reader()
+  expect violates empty_wait
+
+scenario "the next GET is lost on retry" with drop_get
+  spawn Reader()
+  expect violates peer_result
+
+scenario "a reply appears after peer EOF" with phantom_get
+  let next_event = "EOF"
+  spawn Reader()
+  expect violates peer_result
+
+scenario "cancellation dispatches a second request" with dispatch_on_stop
+  let next_event = "stop"
+  spawn Reader()
+  expect violates peer_result

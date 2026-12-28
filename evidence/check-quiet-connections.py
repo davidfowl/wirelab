@@ -27,6 +27,16 @@ RATTLE = {
         "                slot.part(&self.budget);\n            }\n            break Err(error);",
         "                continue;\n            }\n            break Err(error);", quiet.many),
 }
+# These stay invisible until a client is slow, so a unit test compares what
+# the server believes with what the kernel says (#367).
+TIMEOUTS = {
+    "believe a timeout that an upload changed": (
+        "src/lib.rs", "armed = Timers::default(); }", "}"),
+    "forget the timeouts when a connection waits": (
+        ROOM, "timers: slot.timers.take(), over", "timers: Timers::default(), over"),
+    "do not note the timeout of the wait": (
+        "src/lib.rs", "armed.read = head.phase.armed;\n                        slot", "slot"),
+}
 RUSTC = ["rustc", "--edition=2024", "-A", "warnings", "-O"]
 PAUSE = ("    let now = std.sys.Clock.now()\n    let place = guest.place\n    let (again, call)",
          "    let from = std.sys.Clock.now()\n    while std.sys.Clock.now() - from < 20000000 {}\n"
@@ -76,6 +86,24 @@ def rattle(work, change):
     return lambda port, *limit: [str(work / "handler"), "--occupied", port, *limit]
 
 
+def timeouts(change):
+    """Run the unit test for the remembered timeouts. Returns its complaint."""
+    with tempfile.TemporaryDirectory() as folder:
+        work = Path(folder)
+        shutil.copytree(ROOT / "src/rattle/src", work / "src")
+        if change:
+            file, old, new = change
+            text = (work / file).read_text()
+            assert text.count(old) == 1, f"the original text moved: {old}"
+            (work / file).write_text(text.replace(old, new))
+        subprocess.run([*RUSTC, "--test", "src/lib.rs", "-o", "tests"], cwd=work, check=True)
+        run = subprocess.run([work / "tests", "a_waiting_connection_keeps_the_timeouts_it_has"],
+                             capture_output=True, text=True, timeout=60)
+        assert "running 1 test" in run.stdout, run.stdout
+        return None if run.returncode == 0 else next(
+            line for line in run.stdout.splitlines() if line.startswith("closed before"))
+
+
 def complaint(name, build, change):
     with tempfile.TemporaryDirectory() as folder:
         original, quiet.COMMANDS[name] = quiet.COMMANDS[name], build(Path(folder), change)
@@ -100,3 +128,9 @@ for name in sys.argv[1:] or SUITES:
             continue
         assert error, f"missed: {title}"
         print(f"{name}: caught {title}: {error}", flush=True)
+    if name == "rattle":
+        assert (error := timeouts(None)) is None, error
+        for title, change in TIMEOUTS.items():
+            error = timeouts(change)
+            assert error, f"missed: {title}"
+            print(f"rattle: caught {title}: {error}", flush=True)

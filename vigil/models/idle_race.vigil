@@ -1,0 +1,100 @@
+-- #296. Replay IdleRetry.tla's clearLate schedule. The test barrier
+-- sees one entire GET and one fresh watch report after WouldBlock.
+-- Only the control needs help. Both eventually send a correct 200.
+tick 1ms
+policy request_bytes = 27
+policy guard = 5s                  -- Report.cs harness deadline
+chan edge
+chan observed
+
+mutant slow_reply "complete after the observation budget"
+mutant clear_late "consume the new notification before rearming"
+
+proc Peer()
+  send edge <- true
+  send observed <- request_bytes
+
+proc Reader()
+  started = now
+  mark parked(0)
+  mark report(1)
+  -- The stale wake led to WouldBlock. Hold the retry at the barrier.
+  spawn Peer()
+  wait barrier
+    owner harness
+    holds nothing
+    on recv observed as n
+      mark queued(n)
+    within guard since started
+      done
+  if broken clear_late
+    wait discard
+      owner transport
+      holds nothing
+      on recv edge as _
+      within 0ms
+        done
+  -- Observe the bit at rearm, without letting the client send again.
+  wait rearm
+    owner transport
+    holds nothing
+    on recv edge as _
+    within 0ms
+      mark stranded(request_bytes)
+      mark rescue(1)
+  if broken slow_reply
+    sleep guard + 1ms
+  mark outcome(200)
+  mark answered(1)
+
+deadline observed: from report to answered within guard
+always completion: count(outcome) >= count(answered) and (count(outcome) == 0 or count(stranded) == count(rescue))
+always order: count(parked) >= count(report) and count(report) >= count(queued) and count(queued) >= count(outcome)
+always intervention: count(queued) >= count(stranded) and count(stranded) >= count(rescue)
+finally schedule: count(parked) == 1 and seen(parked, 0) and count(report) == 1 and seen(report, 1) and count(queued) == 1 and seen(queued, request_bytes)
+finally reply: count(outcome) == 1 and seen(outcome, 200) and count(answered) == 1 and seen(answered, 1)
+finally unaided: count(stranded) == 0 and count(rescue) == 0
+
+scenario "GET reported between the receive and rearm"
+  spawn Reader()
+  expect holds
+
+scenario "the control needs a second notification" with clear_late
+  spawn Reader()
+  expect violates unaided
+
+scenario "an unaided reply can still arrive too late" with slow_reply
+  spawn Reader()
+  expect violates observed
+
+-- Before the first successful receive, project unread bytes to
+-- empty/nonempty. One reader. Multiple arrivals and reports coalesce.
+-- State is (phase, data waiting, kernel edge, remembered report, buffer).
+mutant retain "keep the receive window on a pending wait"
+
+fn phase(s) = item(s, 0)
+fn data(s) = item(s, 1)
+fn pending(s) = item(s, 2)
+fn ready(s) = item(s, 3)
+fn buffer(s) = item(s, 4)
+
+fn arrival(s) = (phase(s), true, true, ready(s), buffer(s))
+fn notify(s) = if phase(s) == "park" then ("try", data(s), false, false, true) else (phase(s), data(s), false, true, buffer(s))
+fn consume(s) = if phase(s) == "try" then ("try", data(s), pending(s), false, true) else s
+fn miss(s) = if phase(s) == "try" and not data(s) then ("rearm", false, pending(s), ready(s), false) else s
+fn rearm(s) = if phase(s) != "rearm" then s else if ready(s) and not broken clear_late then ("try", data(s), pending(s), false, true) else ("park", data(s), pending(s), false, broken retain)
+
+-- Inapplicable operations leave the state unchanged. Reports can be stale.
+fn advance(s, e) = if e == "arrive" then arrival(s) else if e == "report" then notify(s) else if e == "consume" then consume(s) else if e == "miss" then miss(s) else rearm(s)
+
+prove parked_data_has_an_edge by induction
+  start ("park", false, false, false, false)
+  input e in ("arrive", "report", "consume", "miss", "rearm")
+  step advance(state, e)
+  keeps phase(state) != "park" or not data(state) or pending(state)
+
+prove parked_destination_is_empty by induction
+  start ("park", false, false, false, false)
+  input e in ("arrive", "report", "consume", "miss", "rearm")
+  step advance(state, e)
+  keeps phase(state) != "park" or not buffer(state)

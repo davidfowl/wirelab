@@ -42,7 +42,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood --release   # 63 tests
+blood test src/vigil_tests.blood --release   # 70 tests
 blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil
 ```
@@ -59,10 +59,13 @@ Alongside the others. [Lean](../lean) and [Rattle's contracts](../evidence/NATIV
 | Can one arrival close two idle connections? Can an owner return after a handover? | [CONNECTIONS.md](../spec/CONNECTIONS.md) | [refill.vigil](models/refill.vigil), [return_window.vigil](models/return_window.vigil) | Yes, [12 counts and 16 client timelines from native Blood builds](../bench/blood/current_refill/). |
 | How much body may a listener admit, and does the memory come back? | [CONNECTIONS.md](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) | [credit.vigil](models/credit.vigil) | No |
 | May another upload use the credit while a final write is pending? | [C# shared budget](../tests/library/csharp/BodyBudgetChecks.cs) | [response_credit.vigil](models/response_credit.vigil) | [C# completion and cancellation](../bench/deployment/footprint/idle/session/after_fields/vigil/) on stock, a split loop and an early-release control. |
+| Does a readiness report require an idle buffer? | [C# idle waits](../bench/deployment/footprint/idle/retry/) | [idle_retry.vigil](models/idle_retry.vigil) | [Linux watch traces](traces/idle_retry.trace), [reload](traces/idle_retry_reload.trace) and [shared wait](traces/idle_retry_common.trace) for reuse, EOF and graceful stop. Stock misses the empty destination target in all three. |
+| Did the reader need help to answer the next GET? | [TLC schedule on loopback](../bench/deployment/footprint/idle/retry/race.py) | [idle_race.vigil](models/idle_race.vigil) | [Sixteen runs](traces/idle_race.trace) returned 200. Only the eight altered readers needed a second notification. [Two inductive checks](../bench/deployment/footprint/idle/retry/model.md#what-about-repeated-notifications) cover any number of notifications in the model. |
 | Who sends the next byte? | [ContinuePipeline.md](../tla/ContinuePipeline.md) | [continue.vigil](models/continue.vigil) | No |
 | Where does a request end, and whose reply is this? | [FRAMING.md](../spec/FRAMING.md), [PIPELINING.md](../spec/PIPELINING.md), [REQUEST-END.md](../spec/REQUEST-END.md) | [framing.vigil](models/framing.vigil), [reuse.vigil](models/reuse.vigil) | Framing: [every cut, in C#, Blood, Rattle and C17](../tests/framing/marks/README.md). Reuse: [four schedules in C#, Blood and C17](../tests/framing/reuse/README.md) and [native Rattle](../src/rattle/README.md#checking-connection-reuse). |
 | Who holds a worker while a client is slow to take a large reply? | [CONNECTIONS.md](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) | [pieces.vigil](models/pieces.vigil) | No |
 | Who holds a worker while a handler takes a slow upload? | [CONNECTIONS.md](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives) | [uploads.vigil](models/uploads.vigil) | No |
+| Is a remembered socket timeout the real one? | [CONNECTIONS.md](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) | [timeouts.vigil](models/timeouts.vigil) | No |
 | Is the last worker available again? | [WORKER-RECOVERY.md](../spec/WORKER-RECOVERY.md) | [crash.vigil](models/crash.vigil), [restart.vigil](models/restart.vigil) | No |
 | When can a client send again? | [CLIENT-EOF.md](../spec/CLIENT-EOF.md), [CLIENT-POOL.md](../spec/CLIENT-POOL.md) | [retry.vigil](models/retry.vigil) | No |
 
@@ -325,6 +328,59 @@ What the language has for this:
 | `order NAME: from a to b` | For each first argument, the `b` marks come in the order of the `a` marks |
 
 If a run reaches something that cannot be computed, such as a slice past the end of its text, that is a violation named `error` with its timeline, and the other runs go on.
+
+## Can it prove a fact for every input?
+
+For two kinds of fact, yes, and it says `proved` only for those.
+
+A scenario covers the schedules it lists. A `prove` covers a whole domain. [lines.vigil](models/lines.vigil) is about where a line ends: one byte at a time, deciding from the byte and whether a CR came before it. Nothing waits, so the file has no scenario.
+
+**Every case.** A fact under `forall`s over finite domains is evaluated for each combination. Here the rule is written twice, once as the reader's decision and once as what any action must satisfy, and the two are shown to agree for each of 256 bytes, in both states, for each of four actions.
+
+```
+prove one_action_for_every_byte: forall b in 0..255: forall after in (false, true): forall action in 0..3: permitted(b, after, action) == (action == decide(b, after))
+```
+
+**By induction.** A machine has a start state and a step. The tool runs it from the start under every input until no new state appears. Every state that input of any length can reach has then been seen, so what they all keep holds for input of every length. Here the reader and a recogniser written from the grammar are fed the same bytes:
+
+```
+prove reader_matches_the_grammar by induction
+  start  (("scan", 0), ("content", 0))
+  input  b in 0..255
+  step   (read(item(state, 0), b, line_limit), parse(item(state, 1), b, line_limit))
+  keeps  same_place(item(state, 0), item(state, 1)) and held(item(state, 0)) == held(item(state, 1)) and held(item(state, 0)) <= line_limit
+```
+
+```
+$ vigil check models/lines.vigil
+ok   one_action_for_every_byte
+     proved: every one of 2048 cases
+ok   reader_matches_the_grammar
+     proved by induction, for input of every length: 196 states, each under 256 inputs
+ok   an_empty_line_is_cr_lf
+     proved by induction, for input of every length: 4 states, each under 256 inputs
+```
+
+A mistake is a `mutant`, as in a scenario, and a proof that fails gives the input. For induction it is the shortest one:
+
+```
+$ vigil mutants models/lines.vigil
+  one_too_many: a line may hold one byte more than its limit
+    PASSES      proof one_action_for_every_byte
+    caught by   proof reader_matches_the_grammar: after input 9 ×65 the state is (("scan", 65), ("no", 0)), and `keeps` is false
+```
+
+No test of a few short lines finds that one. It takes 65 bytes of content against a limit of 64, and the search reaches it because it does not stop until the states run out.
+
+**What `proved` means, and what it does not.**
+
+| It says | It does not say |
+| --- | --- |
+| The fact holds for every value of the domains written in the file | Anything for a value outside them. `line_limit` is 64 here. Another limit is another proof. |
+| By induction: for input of every length, because the search closed | Anything when the states do not run out. Past its limit the result is `FAIL … not proved`, with how far it checked. |
+| The functions in this file behave so | That a server's code does. A build is tied to a function by [its vectors](#can-an-implementations-tests-ask-the-spec), which for a finite domain can list every case. |
+
+This covers a decision over a finite domain and a finite machine over unbounded input. It does not cover a fact about unbounded data, such as a sum over any history or a length of any size. A proof assistant does that with symbols where this tool counts. It also has a kernel that checks each step of a proof, and this tool's only check on itself is its tests.
 
 ## How do I state a fact once and reuse it?
 
@@ -810,8 +866,9 @@ Each line is one JSON object, and the same file always gives the same bytes. A f
 
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
+- **Proved.** Each `prove` holds for every value of the domains its file writes, and by induction for input of every length when the search closed. [What that means](#can-it-prove-a-fact-for-every-input).
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 1,745 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 63 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 70 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** See the [build comparison table](#how-do-we-use-it-in-wirelab) for each model’s scope. The recorded response-credit traces exercise the two C# loop shapes and a control through the hosted API. They cover the listed schedules only. A model without a build comparison describes the design.
 
@@ -857,6 +914,13 @@ proc NAME(params) [daemon]                 -- a daemon may still be waiting when
     within D [since expr]                  -- or: forever "reason"
 
 fn NAME(params) = expr                     -- a function: reads, computes, changes nothing
+
+prove NAME: forall x in D: expr            -- a fact, tried for every value of every leading forall
+prove NAME by induction                    -- a fact for input of every length
+  start  EXPR                              --   the first state
+  input  x in D                            --   what can arrive
+  step   EXPR                              --   the next state, from `state` and x
+  keeps  EXPR                              --   what every reachable `state` satisfies
 vector NAME(args)                          -- an input for `vigil vectors --fn NAME`
 
 deadline NAME: from MARK[(args)] to MARK within D

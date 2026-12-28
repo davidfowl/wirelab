@@ -617,6 +617,22 @@ Just after launch, requests per second:
 - **100 connections open:** Blood and C#, with or without AOT, are ahead on both in every round. Rattle is level.
 - **Just after launch:** C# with Native AOT beat nginx in all three rounds on small replies and with connections open.
 
+### Rattle keeps its socket timeouts
+
+A Rattle worker sets a read and a write timeout on the socket and remembers them, so that it need not set the same ones again. It forgot them whenever it left a connection. With many open that was nearly every request, so 20,000 GETs with 100 open made about 38,000 `setsockopt` calls. Now they [go with the connection](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) ([#367](https://github.com/davidfowl/wirelab/issues/367)). Medians of ten rounds in random order beside the build before, `rustc` builds of Rattle ([trials](rattle-timeouts.csv)):
+
+| | Before, requests/s | After | Before, CPU µs | After | CPU ratio in each round |
+|---|---:|---:|---:|---:|---:|
+| 3 B | 74,828 | 72,792 | 14.6 | 14.9 | 0.97 to 1.07 |
+| 64 KiB | 65,594 | 64,630 | 17.8 | 18.1 | 0.87 to 1.14 |
+| 1 MiB | 7,224 | 7,022 | 200.4 | 207.7 | 0.89 to 1.07 |
+| 100 open | 58,134 | 62,248 | 15.2 | 13.6 | 0.84 to 0.95 |
+| 1000 open | 60,476 | 64,350 | 14.2 | 12.9 | 0.82 to 1.01 |
+
+With 100 open it used less CPU in all ten rounds. The first three cases stay with their worker, so nothing changes there, and what they show is noise.
+
+**An idea that failed.** Blood uses less CPU than Rattle on small replies, and after one its worker leaves the client at once. A Rattle that does the same used twice the CPU per request in all seven rounds, with 4, 100 and 1,000 open. Its free workers all sleep on one epoll set, so nearly every request wakes one. In Blood and C# one thread serves what it finds and rarely sleeps.
+
 ## Measure the C17 port
 
 [Issue 333](https://github.com/davidfowl/wirelab/issues/333) adds C17 as

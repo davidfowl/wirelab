@@ -1,0 +1,77 @@
+-- What timeout does a waiting connection's socket really have?
+--
+-- A Rattle worker reads with a timeout on the socket. After a reply it waits
+-- briefly for the next request and then leaves the connection to the listener
+-- (spec/CONNECTIONS.md, #367). Setting a timeout costs a system call, so the
+-- server remembers the last one it set and passes that on with the connection.
+-- An upload sets others. If the server then believes the old value, the worker
+-- stays with a quiet client for as long as an upload may take.
+
+tick 1ms
+
+policy workers  = 1             -- 8 by default
+policy patience = 100ms         -- how long a worker stays after a reply
+policy body     = 30s           -- the timeout that reading an upload leaves behind
+policy rest     = 200ms         -- the client's pause between two requests
+policy carry    = 1             -- 0: every worker sets the timeout again
+
+pool worker = workers
+map real                        -- the timeout in the kernel
+map known                       -- what the server believes. 0 is unknown.
+map calls                       -- how often it set one before a wait
+map uploads
+
+mutant believes_too_long "an upload changes the timeout and the server keeps its old belief"
+
+-- `upload` is the number of the request that carries one, or 0.
+proc Connection(id, count, upload)
+  real[id] = 0
+  known[id] = 0
+  calls[id] = 0
+  uploads[id] = 0
+  for n in 1..count
+    wait a_worker
+      owner listener
+      holds nothing
+      on take worker
+      forever "a request waits its turn for a worker"
+    if n == upload
+      real[id] = body
+      uploads[id] = uploads[id] + 1
+      if not broken believes_too_long
+        known[id] = 0
+    mark replied(id)
+    if known[id] != patience
+      real[id] = patience
+      known[id] = patience
+      calls[id] = calls[id] + 1
+    wait next_request
+      owner worker
+      holds worker
+      within real[id]
+    mark left(id)
+    give worker
+    if carry == 0
+      known[id] = 0
+    sleep rest
+
+deadline worker_leaves: from replied to left within patience
+always   belief_is_true: forall id in known: known[id] == 0 or known[id] == real[id]
+finally  few_calls:      forall id in calls: calls[id] <= uploads[id] + 1
+
+scenario "ten small requests cost one call"
+  horizon 10s
+  spawn Connection(1, 10, 0)
+  expect holds
+
+scenario "an upload in between, and another client"
+  horizon 60s
+  spawn Connection(1, 4, 2)
+  spawn Connection(2, 3, 0)
+  expect holds
+
+scenario "nothing is remembered between two workers"
+  horizon 10s
+  let carry = 0
+  spawn Connection(1, 3, 0)
+  expect violates few_calls

@@ -1,0 +1,52 @@
+-- Linux .NET 11. Injected readiness on loopback. Monotonic ns per process.
+-- stock Http11.dll sha256 efe27101c3a3d4249b464ef1934edd3f19efe6b919ce95186cc81892ee3ffda0
+
+trace "stock, reuse"
+  from scenario 1 seed 0
+  expect violates empty_wait
+  parked(0) 1955900
+  report(1) 4205400
+  pending(8192) 4693100
+  outcome(200) 5416700
+
+trace "stock, eof"
+  from scenario 2 seed 0
+  expect violates empty_wait
+  parked(0) 2616700
+  report(1) 9739000
+  pending(8192) 10298600
+  outcome(0) 19423000
+
+trace "stock, stop"
+  from scenario 3 seed 0
+  expect violates empty_wait
+  parked(0) 6235200
+  report(1) 9532000
+  pending(8192) 10387700
+  outcome(1) 25217800
+
+-- retry Http11.dll sha256 965536e147999e573752db64a9d50f1d7ca6715a88a688ac0cc9367638a71eb2
+
+trace "retry, reuse"
+  from scenario 1 seed 0
+  expect holds
+  parked(0) 2952900
+  report(1) 5997200
+  pending(0) 6118400
+  outcome(200) 6544100
+
+trace "retry, eof"
+  from scenario 2 seed 0
+  expect holds
+  parked(0) 6974100
+  report(1) 18346100
+  pending(0) 19072000
+  outcome(0) 25438600
+
+trace "retry, stop"
+  from scenario 3 seed 0
+  expect holds
+  parked(0) 2892400
+  report(1) 10408600
+  pending(0) 15417700
+  outcome(1) 29862800
