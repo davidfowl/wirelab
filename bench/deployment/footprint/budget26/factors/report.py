@@ -24,9 +24,9 @@ def validate(pins, rows, probe, seen, *, confirm=False):
         arm = row["arm"]
         require((row["batch"], arm) == (batch, expected) and "failed" not in row, "order")
         require(row["binary"] == pins[run.key(arm, probe)], "wrong executable")
-        capped = arm.endswith("2")
-        require(row["settings"] == ({"DOTNET_GCGen0MaxBudget": "0x200000"} if capped else {}),
-                "collector setting")
+        budget = "0x300000" if arm == "stock3" else "0x200000" if arm.endswith("2") else None
+        expected_setting = {"DOTNET_GCGen0MaxBudget": budget} if budget else {}
+        require(row["settings"] == expected_setting, "collector setting")
         require(len(row["cycles"]) == run.GROUPS and row["quiet_ns"] >= 250_000_000, "group count or drain")
         idle = snapshot(row["idle"], 0, 1, probe)
         previous = idle
@@ -53,7 +53,9 @@ def validate(pins, rows, probe, seen, *, confirm=False):
                 sum(g["cpu_ns"] for g in row["cycles"]), "whole run CPU")
         empty = snapshot(row["empty"], 0, 1, probe, previous)
         if probe:
-            parent.budget.validate_probe(dict(config=row["config"], arm="two" if capped else "stock",
+            # The probe validator uses this key only to select the GC settings.
+            policy = {"0x300000": "combined3", "0x200000": "two", None: "stock"}[budget]
+            parent.budget.validate_probe(dict(config=row["config"], arm=policy,
                                               before=idle, after=empty))
         else:
             require(row["config"] is None, "instrumented timing")

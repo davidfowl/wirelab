@@ -20,18 +20,19 @@ LIBRARIES = {
 }
 
 
-def validate(pins, probe=False):
-    files = {run.key(a, probe) for a in ARMS}
-    require(pins.keys() == LIBRARIES.keys() | files | {"client"}
+def validate(pins, probe=False, *, builds=ARMS[:2]):
+    files = {run.key(a, probe) for a in builds}
+    libraries = {f"{a}/Http11.dll": LIBRARIES[f"{a}/Http11.dll"] for a in builds}
+    require(pins.keys() == libraries.keys() | files | {"client"}
             and len(set(pins.values())) == len(pins)
             and all(re.fullmatch("[0-9a-f]{64}", v) for v in pins.values())
-            and LIBRARIES.items() <= pins.items(), "build inputs")
+            and libraries.items() <= pins.items(), "build inputs")
 
 
-def artifacts(root, probe=False):
+def artifacts(root, probe=False, *, builds=ARMS[:2]):
     kind = "probe" if probe else "ordinary"
     pins = {"client": base.digest(root / "client")}
-    for arm in ARMS[:2]:
+    for arm in builds:
         folder = root / f"{arm}-{kind}"
         tree = folder / "tree"
         project = tree / STORE
@@ -42,30 +43,30 @@ def artifacts(root, probe=False):
         require(binary == base.digest(project / "bin/Release/net11.0/linux-x64/native/Store"),
                 "native copy")
         pins[run.key(arm, probe)] = binary
-    validate(pins, probe)
+    validate(pins, probe, builds=builds)
     return pins
 
 
-def jobs(mode):
+def jobs(mode, *, arms=ARMS):
     if mode == "probe":
-        for batch, order in enumerate((ARMS[:2], ARMS[:2][::-1]), 1):
+        for batch, order in enumerate((arms[:2], arms[:2][::-1]), 1):
             for lanes in ((4, PEERS) if batch == 1 else (PEERS, 4)):
                 for arm in order:
                     yield batch, arm, lanes
         return
     require(mode == "confirm", "unknown schedule")
-    for batch, order in enumerate(permutations(ARMS), 1):
+    for batch, order in enumerate(permutations(arms), 1):
         for lanes in ((4, PEERS) if batch % 2 else (PEERS, 4)):
             for arm in order:
                 yield batch, arm, lanes
 
 
-def cycle(root, proc, ids, sample, lanes, last, probe):
+def cycle(root, proc, ids, sample, lanes, last, probe, *, waves=WAVES):
     # Same cadence as first_fill/paced/retained. Hold all connections
     # after the last checked response to time release separately.
     require(not last, "unexpected collection")
     command = pace.command(["env", f"WIRELAB_SENDERS={lanes}", root / "client",
-                            str(base.PORT), str(PEERS), str(WAVES), "4"])
+                            str(base.PORT), str(PEERS), str(waves), "4"])
     with base.run.child(command) as driver:
         require(base.run.line(driver) == "ready", "warmup")
         pace.check_affinity(ids, driver.pid, root / "client")
@@ -93,15 +94,16 @@ def cycle(root, proc, ids, sample, lanes, last, probe):
         require(proc.poll() is None and base.identity(proc.pid) == ids, "process identity")
     for wave in trace["waves"]:
         require(all(a[2] <= b[0] for a, b in zip(wave, wave[lanes:])), "overlapping sender")
-    result.update(base.active.summarize(trace, PEERS, WAVES))
-    result.update(pace.clocks.summarize(trace, PEERS, WAVES))
-    pace.clocks.check(result)
+    result.update(base.active.summarize(trace, PEERS, waves))
+    result.update(pace.clocks.summarize(trace, PEERS, waves))
+    with patch.object(pace.clocks, "WAVES", waves):
+        pace.clocks.check(result)
     return result
 
 
-def check(root):
-    pins = artifacts(root)
-    for arm in ARMS[:2]:
+def check(root, *, builds=ARMS[:2]):
+    pins = artifacts(root, builds=builds)
+    for arm in builds:
         binary = root / f"{arm}-ordinary/app/Store"
         with base.port_lock(base.PORT), base.run.child([binary, str(base.PORT), "16"]) as proc:
             base.run.ready(proc)
@@ -113,7 +115,7 @@ def check(root):
             retained.drained(ids)
             require(proc.poll() is None and base.identity(proc.pid) == ids, "listener identity")
         print(arm, "64 GETs, reuse and both FIN orders", flush=True)
-    require(pins == artifacts(root), "changed binaries")
+    require(pins == artifacts(root, builds=builds), "changed binaries")
 
 
 if __name__ == "__main__":

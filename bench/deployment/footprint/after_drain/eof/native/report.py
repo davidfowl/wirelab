@@ -14,9 +14,9 @@ from .capture import ARMS, PEERS, require, run
 HERE = Path(__file__).parent
 
 
-def validate(pins, rows, *, probe=False, seen=None):
-    with (patch.object(factors.inputs, "validate", partial(capture.validate, probe=probe)),
-          patch.object(run, "jobs", capture.jobs)):
+def validate(pins, rows, *, probe=False, seen=None, arms=ARMS, builds=ARMS[:2]):
+    with (patch.object(factors.inputs, "validate", partial(capture.validate, probe=probe, builds=builds)),
+          patch.object(run, "jobs", partial(capture.jobs, arms=arms))):
         windows = factors.validate(pins, rows, probe, set() if seen is None else seen, confirm=not probe)
     for row in rows:
         measured = 0
@@ -39,14 +39,14 @@ def close(row):
     return sum(g["close_cpu_ns"] for g in row["cycles"])
 
 
-def summarize(trials):
+def summarize(trials, arms=ARMS):
     rows = {(r["cycles"][0]["senders"], r["batch"], r["arm"]): r for r in trials}
     gates = []
     for lanes in (4, PEERS):
-        pairs = [[rows[lanes, n, arm] for arm in ARMS] for n in capacity.BATCHES]
+        pairs = [[rows[lanes, n, arm] for arm in arms] for n in capacity.BATCHES]
         print(lanes, "senders. Median open MiB by group, empty MiB, whole CPU us/GET,",
               "last server and driver us/GET, scheduled p99 ms, late waves by group, throttles")
-        for arm, launches in zip(ARMS, zip(*pairs, strict=True), strict=True):
+        for arm, launches in zip(arms, zip(*pairs, strict=True), strict=True):
             values, misses, throttles = factors.samples(launches)
             print(arm, *values, misses, throttles)
             counts = sum((capacity.counts(g) for r in launches for g in r["cycles"]), Counter())
@@ -59,7 +59,7 @@ def summarize(trials):
             for cpu, pss in (("cpu", "end"), ("total", "empty")):
                 gates.append([[r[cpu] for r in triple] + [r[pss] for r in triple] for triple in data])
         print("final gate", all(ok for _, ok in verdict.values()))
-        print("medians stock / patch / repeat, paired %, largest stock gap %, six round changes %")
+        print("medians stock / candidate / repeat, paired %, largest stock gap %, six round changes %")
         for label, scale, get in (
             ("close us/socket", PEERS * run.GROUPS * 1000, close),
             ("timed us/GET", factors.TIMED * run.GROUPS * 1000,

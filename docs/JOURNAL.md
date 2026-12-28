@@ -10481,3 +10481,22 @@ memory in every pair. In ordinary runs the patch increased final open
 PSS by 1.51% with four senders and 2.07% with 1,000. Both workloads
 failed the original gate. Keep the current library and
 [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+
+## 783 · Does the memory result depend on where we stop?
+
+The [EOF sweep](../bench/deployment/footprint/after_drain/eof/native/turnover/)
+allocated less in every matched pair. Yet final open PSS fell at two
+waves, rose at eight and sixteen, and went both ways at thirty-two.
+At two waves the patch had one fewer collection by the empty sample.
+A managed heap estimate over 10 MB higher shrank to a difference under
+76 kB after two forced full collections. Only the diagnostic processes
+ran those collections, after all natural samples.
+
+The [3 MiB Gen 0 trial](../bench/deployment/footprint/budget26/factors/stock3/)
+kept the server binary fixed. It reduced open PSS by about 29% and
+empty PSS by about 28% in a six-round comparison at each sender width.
+The probes reached eleven young collections instead of four. Both
+widths missed whole-run CPU. At 1,000 senders scheduled p99 rose 11.64%.
+The controls varied too widely to estimate a precise penalty. Keep the
+shipping library and runtime defaults unchanged for
+[#296](https://github.com/davidfowl/wirelab/issues/296).

@@ -48,11 +48,13 @@ def jobs(mode):
 
 
 def settings(arm):
+    if arm == "stock3":
+        return {"DOTNET_GCGen0MaxBudget": hex(3 * budget.MIB)}
     return {"DOTNET_GCGen0MaxBudget": hex(2 * budget.MIB)} if arm.endswith("2") else {}
 
 
 def key(arm, probe):
-    variant = "stock" if arm == "repeat" else arm.removesuffix("2")
+    variant = "stock" if arm in ("repeat", "stock3") else arm.removesuffix("2")
     return variant + ("/Probe" if probe else "/Store")
 
 
@@ -104,7 +106,7 @@ def measure(root, arm, probe, pins, lanes):
                 total_cpu_ns=total, cycles=cycles, quiet_ns=quiet, empty=empty)
 
 
-def capture(root, mode):
+def capture(root, mode, *, output=None):
     require(mode in ("probe", "trials", "confirm"), "unknown capture mode")
     require(__debug__ and os.sched_getaffinity(0) == pace.SERVER
             and os.getenv("DOTNET_PROCESSOR_COUNT") == "4", "four server CPUs and assertions")
@@ -112,7 +114,7 @@ def capture(root, mode):
                     for k in os.environ), "runtime overrides")
     pins = artifacts(root)
     probe = mode == "probe"
-    with ((root / f"{mode}.jsonl").open("x") as out, patch.object(retained, "WAVES", WAVES),
+    with ((output or root / f"{mode}.jsonl").open("x") as out, patch.object(retained, "WAVES", WAVES),
           patch.object(pace.clocks, "WAVES", WAVES)):
         print(json.dumps(pins), file=out, flush=True)
         for batch, arm, lanes in jobs(mode):

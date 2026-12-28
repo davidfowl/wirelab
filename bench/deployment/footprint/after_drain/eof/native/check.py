@@ -7,13 +7,13 @@ from ....budget26.factors.check import PAYLOAD, eof, fields, server, store_check
 from .capture import ARMS, artifacts, check, require
 
 
-def verify(root):
+def verify(root, *, builds=ARMS[:2]):
     require(__debug__, "enable response checks")
-    pins = artifacts(root)
-    check(root)
+    pins = artifacts(root, builds=builds)
+    check(root, builds=builds)
     cases = list(eof.cuts())
     port = eof.baseline.PORT
-    for arm in ARMS[:2]:
+    for arm in builds:
         binary = root / f"{arm}-ordinary/app/Store"
         store_check(binary)
         with server([binary, str(port), "1024"], port), patch.object(eof, "BODY", PAYLOAD):
@@ -21,7 +21,7 @@ def verify(root):
             for case in cases:
                 eof.probe(port, *case)
             print(arm, len(cases), "EOF cases,", fields(port), "field and reuse GETs")
-    require(pins == artifacts(root), "changed binaries")
+    require(pins == artifacts(root, builds=builds), "changed binaries")
 
 
 if __name__ == "__main__":

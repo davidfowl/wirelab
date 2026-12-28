@@ -1,7 +1,8 @@
 # What does skipping a redundant drain save on Native AOT?
 
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) ·
-[Experiment](../skip.patch) · [Measurements](confirm.jsonl) · [Replay](report.py)
+[Experiment](../skip.patch) · [Measurements](confirm.jsonl) · [Replay](report.py) ·
+[3 MiB budget on stock](../../../budget26/factors/stock3/)
 
 **Keep the current C# library.** Skipping the second drain after confirmed
 EOF reduced server CPU during disconnect in 11 of 12 comparisons against
@@ -57,8 +58,8 @@ close. At that collection the patch reported 0.56–0.88 MiB more
 committed memory. Its final `GC.GetTotalMemory(false)` estimate was lower
 in all four pairs. That estimate includes uncollected garbage. Neither
 counter establishes the live object set or explains the PSS difference.
-A useful next check is to vary turnover around that fourth collection
-and sample committed bytes and PSS together.
+The [turnover sweep](turnover/) found lower open PSS before that
+collection and higher open PSS just after it. Longer runs went both ways.
 
 ### How much latency came before the write?
 
