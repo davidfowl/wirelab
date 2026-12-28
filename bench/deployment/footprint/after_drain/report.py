@@ -1,4 +1,5 @@
 """Check matched zero-peer captures and compare shallow sizes."""
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -114,9 +115,19 @@ def heaps(rows):
               s["census"]["callbackNodes"]["count"])
 
 
-def timing(root):
+def timing(root, pins):
     data = [json.loads(line) for line in (root / "timing.jsonl").read_text().splitlines()]
     costs.trials(data)
+    if root != HERE:
+        for path, digest in pins.items():
+            require(sha256((root / path).read_bytes()).hexdigest() == digest, "changed diagnostic inputs")
+        for label, arm in (("base", "stock"), ("four", "clear")):
+            folder = root / arm / "ordinary"
+            files = ("Store.dll", "Http11.dll", "Store.runtimeconfig.json")
+            digest = sha256(b"".join((folder / f).read_bytes() for f in files)).hexdigest()
+            require(digest == next(r["build"] for r in data if r["policy"] == label), "changed timing inputs")
+            require(sha256((folder / "Http11.dll").read_bytes()).hexdigest() == pins[arm + "/host/Http11.dll"],
+                    "different measured and diagnosed library")
     print("all GETs", sum(r["load"]["checked"] + r["load"]["warmup"] for r in data))
     for case in costs.timing.CASES:
         samples = [[costs.measures(r) for r in data if r["case"] == case and r["policy"] == arm]
@@ -140,5 +151,5 @@ if __name__ == "__main__":
         Path(sys.argv[2]).write_text(rendered)
     else:
         require(TRACE.read_text() == rendered, "trace differs from heap capture")
-        heaps(rows)
-        timing(root)
+    heaps(rows)
+    timing(root, pins)

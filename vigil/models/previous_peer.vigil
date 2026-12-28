@@ -7,6 +7,8 @@ policy capacity = 1
 policy retained_target = 0
 mutant keep_previous "the next accept suspends with the disposed socket still in its frame"
 
+mutant early_join "record the final join before observing the next accept"
+
 proc Slot()
   frames = 1
   waiting = true
@@ -22,12 +24,18 @@ proc Slot()
     local_socket = 0
   waiting = true
   sleep 1ms
+  if broken early_join
+    mark stopped(0)
+    sleep 1ms
   mark queued(if waiting and not peer then 1 else 0)
   mark previous(local_socket)
 
   sleep 1ms
   frames = frames - 1
-  mark stopped(frames)
+  if not broken early_join
+    mark stopped(frames)
+
+always sequence: count(started) >= count(queued) and count(queued) >= count(previous) and count(previous) >= count(stopped)
 
 finally ready: count(started) == 1 and seen(started, 1)
 finally rearmed: count(queued) == 1 and seen(queued, 1)
@@ -41,3 +49,7 @@ scenario "disconnect, wait for another peer, then stop"
 scenario "admission recovers while the frame still names its last peer" with keep_previous
   spawn Slot()
   expect violates no_previous
+
+scenario "an early join report has the right final counts in the wrong order" with early_join
+  spawn Slot()
+  expect violates sequence

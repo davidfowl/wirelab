@@ -10052,3 +10052,26 @@ Run `python -B tests/server/simulation/listener.py --check-sources` to
 report every missing or ambiguous reference before rebuilding. The gate
 runs it early and still exercises the compiled controls. This checks
 the source text only. Found during [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 760 · How can a free slot still hold the last client?
+
+[Twenty .NET 11 processes](../bench/deployment/footprint/after_drain/)
+reached zero established connections. After 1,000 clients, the stock
+listener had all 1,024 accepts queued again. The suspended slot methods
+still directly referenced 1,001 disposed sockets including the setup PUT.
+Four peers at a time over 250 groups left the same count. Setting the
+local to null before waiting dropped that count to zero and reduced
+the collected heap by 472–481 kB. No live descriptor was needed for a
+managed object to stay referenced.
+
+All 16 loaded [Vigil traces](../vigil/traces/previous_peer.trace)
+distinguish rearming from releasing the reference. The independent
+reviewer `admission_gap_reviewer` reproduced the recount at 56282883,
+then moved stop before rearm. The original final counts still passed.
+The new sequence invariant catches that order across separate ticks.
+
+All 7,092,000 ordinary GETs passed. Fresh connections used 6.76% less
+paired PSS. With four persistent connections, paired CPU rose 5.86%
+amid wide variation. Keep the candidate experimental and #296 open.
+The Vigil suite and focused C# checks passed. Full verify.sh and
+Native AOT measurements were outside this run.
