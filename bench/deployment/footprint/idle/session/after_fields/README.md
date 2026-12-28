@@ -123,3 +123,8 @@ The reviewer identified an unobserved interval after refusal. The
 [revised peer](vigil/) samples the budget again inside the transport,
 counts handler calls and checks the exact change to the response. A
 fifth deliberate mistake tests the extra observation.
+
+On [e72e3d5e](https://github.com/davidfowl/wirelab/commit/e72e3d5e)
+the same reviewer replayed all seven scenarios, five mutations and
+six recorded traces. Both schedules caught a return just before
+settlement even though the second client still got 503.

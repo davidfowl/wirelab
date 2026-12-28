@@ -9700,3 +9700,27 @@ The first response looked fine. The second never came, on either
 pipelined GETs or consecutive POSTs. The existing request-line check
 also had to follow the parser call into the helper. The broader caller
 proofs remain tied to the shipping method.
+
+## 743 · Does cancellation end a reservation?
+
+The producer has finished. Its last chunk is still waiting on the
+transport. With three of four bytes reserved, can another connection
+upload two bytes? [Vigil](../vigil/models/response_credit.vigil)
+expects 503 until the write settles, then 200 on retry. Asking the
+transport to cancel changes the expected final chunk. It does not
+return the reservation. Ordinary completion missed two of the five
+deliberate mistakes. Adding cancellation caught both.
+
+[Recorded C# traces](../bench/deployment/footprint/idle/session/after_fields/vigil/)
+matched on both loop shapes. An altered build that returned credit
+before dispatch admitted the second upload early. All three builds
+ended with four bytes free. Checking just that final count would miss
+the difference. Even the 503 could hide a return just before the write
+settled. We added a checkpoint inside the transport to catch that case.
+
+[Moving the split past the fields](../bench/deployment/footprint/idle/session/after_fields/)
+removed the GET allocation penalty in entry 742. Suspending on the
+body or write now cost 207.125 extra bytes per POST. The JIT saved
+88 bytes per idle session but two idle reads still held arrays in
+one snapshot. Native AOT process memory beat both controls in only
+three of six rounds. Keep the current server and #296 open.
