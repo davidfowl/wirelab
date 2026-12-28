@@ -28,7 +28,7 @@ HTTP leaves these to the server. Each has a [Vigil scenario](../vigil/README.md#
 | Rule | Scenario | Checked against a build |
 | --- | --- | --- |
 | A reader stops by its deadline, on the server's clock | [clocks](../vigil/models/clocks.vigil) | [27 recorded .NET trials](../tests/server/shutdown/reader_clock/README.md) |
-| At shutdown, work in hand finishes or its client is told | [shutdown](../vigil/models/shutdown.vigil) | [Five recorded stops each of C17, Blood and C#, and five controls each](../tests/server/shutdown/vigil/README.md). Rattle is open. |
+| At shutdown, work in hand finishes or its client is told | [shutdown](../vigil/models/shutdown.vigil) | [Five recorded stops each of C17, Blood, C# and Rattle, and five controls each](../tests/server/shutdown/vigil/README.md) |
 | A newcomer is admitted when a place can be freed | [ninth](../vigil/models/ninth.vigil), [slow](../vigil/models/slow.vigil), [workload](../vigil/models/workload.vigil) | Compared with [two traced Blood runs](../tests/server/admission/handover/window/first_accept/README.md) |
 | A client that is slow to take a large reply holds no worker | [pieces](../vigil/models/pieces.vigil) | [Socket tests and altered builds](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) in Blood and Rattle, not `vigil judge` |
 | Body credit returns once, and memory with it | [credit](../vigil/models/credit.vigil) | Open |

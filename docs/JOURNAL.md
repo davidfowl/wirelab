@@ -9273,3 +9273,16 @@ The search now keeps both. No scenario here changed its verdict.
 [credit.vigil](../vigil/models/credit.vigil) starts its uploads from one
 process now, which took its unreduced search from 21 s to under a second.
 #354.
+
+## 713 · Does Rattle stop the way the scenario says?
+
+Yes, in five recorded stops of the native build. The request that could
+finish got its 200. The one that could not was cut when the 1,000 ms
+grace ended and its client was told. The late client was refused within
+0.9 ms, and the listener returned within 1.4 ms of the grace period.
+
+Five controls whose handler sleeps through the stop hold the listener
+for 2.9 s and [miss the budget](../tests/server/shutdown/vigil/README.md).
+A Rattle handler has a thread of its own and has to look at the shutdown
+handle. All four servers now have this trace, on one machine and one
+schedule. #357.

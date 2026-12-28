@@ -1,14 +1,15 @@
 """Run the shutdown scenario against one server and write its marks as a Vigil trace.
 
-Usage, from the repository root (for c17, after `src/c/build.sh core`):
-    python3 tests/server/shutdown/vigil/run.py OUT.trace c17|blood|csharp [runs]
+Usage, from the repository root (for c17, after `src/c/build.sh core`; for rattle,
+after `bazel build :shutdown_marks` in src/rattle):
+    python3 tests/server/shutdown/vigil/run.py OUT.trace c17|blood|csharp|rattle [runs]
 
 The schedule is vigil/models/shutdown.vigil at a hundred times its scale: a
 1,000 ms grace, stop at 300 ms, one request that can finish, one that cannot
 and one that comes late. Each run is followed by a control whose handler
 ignores cancellation, which must miss the stop budget.
 """
-import os, socket, subprocess, sys, tempfile, threading, time
+import filecmp, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 GRACE_MS = 1000
@@ -41,8 +42,19 @@ def build_csharp(directory):
     return ["dotnet", os.path.join(directory, "Host.dll"), "GRACE", "PORT"]
 
 
-BUILD = {"c17": build_c17, "blood": build_blood, "csharp": build_csharp}
-TITLE = {"c17": "the C17 listener", "blood": "the Blood library", "csharp": "the C# library on .NET 11"}
+def build_rattle(directory):
+    # The native build, contracts included. Bazel builds it, not this script.
+    built = os.path.join(ROOT, "src", "rattle", "bazel-bin", "shutdown_marks")
+    exe = os.path.join(directory, "host")
+    shutil.copy(built, exe)
+    if not filecmp.cmp(built, built + ".verdict", shallow=False):
+        sys.exit("shutdown_marks is not the binary that passed its checks")
+    return [exe, "GRACE", "PORT"]
+
+
+BUILD = {"c17": build_c17, "blood": build_blood, "csharp": build_csharp, "rattle": build_rattle}
+TITLE = {"c17": "the C17 listener", "blood": "the Blood library", "csharp": "the C# library on .NET 11",
+         "rattle": "the Rattle library, native Bazel build,"}
 
 
 def client(port, start, ident, at, work, marks):

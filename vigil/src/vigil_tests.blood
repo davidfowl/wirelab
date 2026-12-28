@@ -859,9 +859,9 @@ test "judge asks a recorded run the properties that read only marks, and lists t
     }
 }
 
-test "five recorded stops of each of three servers meet the shutdown scenario, and five controls of each miss its budget" {
+test "five recorded stops of each of four servers meet the shutdown scenario, and five controls of each miss its budget" {
     provide { std.sys.Host } {
-        for server in ["c17", "blood", "csharp"] {
+        for server in ["c17", "blood", "csharp", "rattle"] {
             let traces = std.sys.Fs.read_text("traces/shutdown_$server.trace")?
             let ns = shutdown_model()?
             ns.unit_ns = 1

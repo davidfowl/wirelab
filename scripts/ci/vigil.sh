@@ -9,7 +9,7 @@ blood test src/vigil_tests.blood --release
 blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil
 bin/vigil judge models/clocks.vigil traces/reader_clock.trace --unit ns
-for server in c17 blood csharp; do
+for server in c17 blood csharp rattle; do
   bin/vigil judge models/shutdown.vigil traces/shutdown_$server.trace --unit ns
 done
 bin/vigil judge models/framing.vigil traces/framing.trace --unit ns
