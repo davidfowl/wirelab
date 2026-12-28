@@ -52,3 +52,10 @@ class Counter(unittest.TestCase):
         source["targets"] = [step.rows[151]["start"]]
         with self.assertRaisesRegex(ValueError, "repeated debit"):
             check(self.loop, step)
+
+    def test_bypass_result_store(self):
+        step = deepcopy(self.step)
+        source = next(r for r in step.rows[:50] if r["flow"] == "Cond_Branch")
+        source["targets"] = [step.rows[998]["start"]]
+        with self.assertRaisesRegex(ValueError, "unchecked result path"):
+            check(self.loop, step)

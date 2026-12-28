@@ -140,3 +140,13 @@ and blocked handlers. Both passed the parked schedules and the
 16-handler progress check. A four-slot control timed out at four
 handlers as expected. The pinned tests built with 20 CS8632 nullable
 annotation warnings.
+
+### Independent replay
+
+In a fresh export of [c14f5b15](https://github.com/davidfowl/wirelab/commit/c14f5b15),
+`admission_gap_reviewer` reproduced the three reports, heap checks,
+decoded controls and quota proofs against the measured compiler inputs.
+The reviewer also pointed out that an extra branch straight to the return
+load could evade the debit check. The follow-up checks all entries to
+that load and rejects a deliberately added bypass. The reviewer did
+not rebuild the servers or repeat the load.

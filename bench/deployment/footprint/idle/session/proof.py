@@ -114,6 +114,11 @@ def check(loop, step):
         step.match(i-1, value + "\nstloc " + out + ("\nleave.s" if i == 984 else "\nleave"))
         require(targets(step, i+1) == [998], "return target")
     step.match(998, "ldloc " + out + "\nret")
+    # Every normal return must use one of the checked stores. Each
+    # three-instruction block above rejects entry past its value load.
+    entries = [i for i in range(len(step.rows)) if 998 in targets(step, i)]
+    require(entries == [i + 1 for i in stores] and step.rows[998]["start"] not in step.roots and
+            step.rows[997]["flow"] == "Throw", "unchecked result path")
     # Follow ordinary branches with all conditions nondeterministic. Treat
     # leave as reaching its target if cleanup succeeds. Check handlers as
     # independent roots too. Never infer equivalence of exception behavior.

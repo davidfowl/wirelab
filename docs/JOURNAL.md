@@ -9681,3 +9681,22 @@ rose from 2,264 to 2,564 KiB before falling back. The independent
 reverse passed, and the CPU direction reversed. Both short mixed
 peaks broke their plans. Leave the native reader unchanged and keep
 #257 open.
+
+## 742 · Can a smaller idle frame cost more on every GET?
+
+[Splitting Session](../bench/deployment/footprint/idle/session/) saved
+304 bytes per idle connection on the .NET 11 JIT. The split also passed
+both ordinary Native AOT gates. End process memory fell 17.08% and
+paired median server CPU fell 2.88%. Then we made a field read suspend.
+Both methods now needed continuations. Allocation rose by 419.375 bytes
+per GET in all six rounds. Keep the shipping loop. The next experiment
+should keep a partial head in one frame through the end of the fields.
+
+The split introduced a return value. Zero meant stop and the updated
+request count meant continue. [Lean](../bench/deployment/footprint/idle/session/Step.lean)
+checked that the compiled quota increment avoids a collision on every
+admitted counter. We compiled the mistake of returning the old count.
+The first response looked fine. The second never came, on either
+pipelined GETs or consecutive POSTs. The existing request-line check
+also had to follow the parser call into the helper. The broader caller
+proofs remain tied to the shipping method.
