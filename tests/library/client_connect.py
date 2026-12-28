@@ -246,6 +246,14 @@ def listed(command):
         assert bench.visitors(4) == 0, "a connection reached a refused address"
 
 
+def places(command):
+    """A connection that never opened gives its place back. The pools have eight."""
+    with Bench(command, listening=(2,)) as bench:
+        for _ in range(9):
+            bench.expect("127.0.0.3", ASKED, "try 127.0.0.3", "failed")
+        bench.expect("127.0.0.2", ASKED, "try 127.0.0.2", "connected 127.0.0.2")
+
+
 def beside(command):
     """While one request waits for a lookup, another one ends."""
     with Bench(command, listening=(2,)) as bench:
@@ -286,7 +294,7 @@ CASES = [("the first address that answers", first), ("an IP address instead of a
          ("a name without an address", nowhere), ("a name whose address changes", again), ("both families in turn", families),
          ("a very long answer", many), ("a name that points inside", rebound), ("a caller's own rule", listed),
          ("public addresses", public)]
-POOLED = [*CASES, ("a lookup beside another request", beside)]
+POOLED = [*CASES, ("a lookup beside another request", beside), ("places after failures", places)]
 
 
 def failures(command, cases=None):
