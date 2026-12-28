@@ -707,3 +707,113 @@ python -B -m "$m.allocation" "$out/demand.jsonl" "$out/demand-reverse.jsonl"
 python -B -m "$m.demand" "$out/demand.jsonl" --pair "$out/demand-reverse.jsonl"
 python -B -m "$m.offer" "$out/offer.jsonl" --pair "$out/offer-reverse.jsonl"
 ```
+
+## How much of the second wait belongs to the election?
+
+For #303 require the same oldest socket, both observations at least
+50 ms apart, the final socket check, and a strictly subsecond verified
+reply. Reuse at 950 ms after the oldest reply should land during the
+50 ms confirmation window starting at idle age 925 ms. Count a late
+wake separately and still require the returning reply. A quiet owner
+should yield only its own slot. Exercise both paths with one, two and
+four watches and a partial ninth client. Compare marks after releasing
+the admission locks with the unchanged public adapter, in both orders.
+
+Try sleeping until the earlier of the protected age boundary and
+the 100 ms pressure tick, then until the end of a live 50 ms notice.
+Only a new scan can confirm a retirement. If there is no eligible
+owner or an observed epoch changes, retain the fast 2 ms check.
+Neither a timer nor a stale notice grants permission to retire.
+Require the same gates, including all ordinary split-request waits.
+
+[Forward](decision.jsonl) and [independent reverse](decision-reverse.jsonl)
+used the original ten [clients](../../../../tests/server/admission/handover/window/gap/identity/capture.py).
+All 12 returning peers got their announced last reply. Their worst
+send lag was 3.581 ms. The ninth partial and six other sockets each
+completed a request in all 24 launches. One quiet waiter missed.
+
+| Guard | Oldest | Max wait ms | Median server CPU ms | Peak RSS KiB |
+|---|---|---:|---:|---:|
+| Ordinary | Quiet | 990.857 | 56.24 | 3,092 |
+| Ordinary | Return | 983.836 | 47.14 | 3,024 |
+| Marked | Quiet | 1,009.249 | 65.24 | 3,080 |
+| Marked | Return | 961.009 | 62.99 | 3,020 |
+
+Each row pools six launches. CPU covers the wave, RSS the process.
+The [marks](marks.py) record the clock at the start of the watch turn
+and again after releasing the table. They include the remembered idle
+stamp, global slot, epoch, last move and whether a vacancy appeared.
+Event 1 means the notice deadline equals the scan time plus grace.
+Event 2 means a retirement was reserved. Check the remembered stamp
+only for a first retirement, never for later seats in a batch. With
+one waiter the marked quiet trials all showed one matching pair and
+a vacancy. A returning owner could trigger another notice on a
+different seat. No returning trial showed a retirement.
+
+At four watches the marked miss had 15.404 ms already earned when
+the waiter started. First notice ran 18.452 ms past the protection
+edge. Confirmation took 50.732 ms, followed by 0.745 ms to the
+post-lock mark and 29.725 ms from there through the verified reply.
+That last interval includes the write of the mark, refill, processing
+and client scheduling. A scan timestamp precedes lock acquisition.
+The marks cannot isolate kernel receive time or explain the earlier
+unmarked 1,012.44 ms miss. Logging may itself change timing.
+
+[Lean](Decision.lean) checks the six quiet pairs and proves the exact
+budget identity for integer timestamps on one monotonic clock. We
+assume Linux's native Blood clock and Python monotonic clock share an
+origin. The argument bounds neither descheduling nor I/O.
+[Recheck.tla](Recheck.tla) starts at the first notice and interleaves
+one change of oldest with a 50 ms timer in 25 ms ticks. It checks
+identity and grace, with no liveness or fairness claim. Shortening
+the interval or inheriting a notice fails. The
+[Vigil scenario](../../../../vigil/models/refill_edge.vigil) checks
+a change halfway through the wait. The native extracted rule checks
+busy, protected, early, changed and due observations, including
+a deliberately broken zero grace. The models are separate checks.
+
+### Does timing the next scan help?
+
+The [aligned variant](pace.py) passed all six [ordinary and handover
+checks](aligned-gates.txt). Its quiet waits were 967.4, 961.7 and
+962.7 ms. Still reject it. The strict split-request gate missed
+[3/12](aligned-split.jsonl.gz) forward and
+[8/12](aligned-split-reverse.jsonl.gz) in an independent reverse.
+Seven misses were untraced. Median server process CPU was 58.95 and
+139.77 ms. Client CPU was 58.58 and 175.52 ms. Median peak RSS was
+2,828 and 2,840 KiB. Run order alone cannot explain those differences.
+
+Of four traced misses, two already exceeded the deadline on the
+minimum client sleep budget across all eight sockets. The other two
+had theoretical slack. At the worst 1,260.158 ms wait, the client
+attempting the first final suffix started 201.096 ms ahead, spent
+1,170 ms in requested sleeps, 61.248 ms longer asleep, 42.382 ms
+sending, 180.466 ms awaiting and verifying replies, and 4.005 ms
+in other client work. The remaining 3.151 ms ran from that attempt
+to the waiter's verified reply. This is an accounting identity for
+one observed path. Changing scheduling can change every term.
+In the two-watch near miss the first suffix attempt came at
+998.693 ms. The waiter needed 5.896 ms more, reaching 1,004.589 ms.
+Preserve all eleven misses and the existing share and partial-request
+rules. No throughput claim follows from the eight-slot example.
+
+Use the existing Blood environment and CPUs 0 and 1, with no other
+benchmark running. Use a new output path for each capture. Add
+`--reverse` to capture and replay for the independent order.
+Both split replays and the forward decision replay should return 1
+for the preserved misses.
+
+```bash
+m=bench.blood.current_refill.global_watch
+python -B -m "$m.build" "$out/blood-example" --example
+python -B -m "$m.build" "$out/blood-marked" --marked
+python -B -m "$m.build" "$out/blood-aligned" --aligned
+taskset -c 0,1 python -B -m "$m.decision" "$out/decision.jsonl" --capture "$out/blood-example" "$out/blood-marked"
+python -B -m "$m.decision" "$out/decision.jsonl"
+taskset -c 0,1 python -B -m "$m.public" --aligned --binary "$out/blood-aligned"
+taskset -c 0,1 python -B -m "$m.public" --aligned --binary "$out/blood-aligned" --split "$out/split.jsonl.gz"
+python -B -m "$m.public" --aligned --split "$out/split.jsonl.gz"
+python -B -m unittest "$m.test_decision" "$m.test_public"
+vigil/bin/vigil check vigil/models/refill_edge.vigil
+vigil/bin/vigil mutants vigil/models/refill_edge.vigil
+```

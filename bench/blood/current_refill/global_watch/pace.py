@@ -34,3 +34,15 @@ def pace(src):
     end = change(end, "    if move called is", """    if wake > now { state.crowd = wake }
     if move called is""")
     return start + "priv fn coordinated(" + coord + "priv fn grouped_room(" + end
+
+
+def align(src):
+    """Leave busy scans alone. Sleep only across protected or confirmed waits."""
+    src = change(pace(src), """        if pick.eligible == 0 {
+            turn.wake = now + CROWD_INTERVAL_NS
+        } else if protected_wait(pick.oldest, turn.moved, now) {""",
+                 """        if pick.eligible != 0 && protected_wait(pick.oldest, turn.moved, now) {""")
+    return change(src, "        (place, turn.wake)", """        if turn.slot != NEVER && turn.until > now && turn.until - now <= GRACE_NS {
+            turn.wake = turn.until
+        }
+        (place, turn.wake)""")

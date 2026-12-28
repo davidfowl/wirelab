@@ -172,3 +172,28 @@ scenario "a vacancy opens while another watch owns the decision"
   spawn NaturalVacancy()
   spawn OwnerPoll()
   expect holds
+
+-- Sleeping until confirmation is only a hint. The owner changes
+-- halfway through. Require another full grace before retirement.
+policy midpoint = 25ms
+mutant wake_permit "let the timer authorize a different owner"
+
+proc Timer()
+  mark armed(1)
+  sleep grace
+  if not broken wake_permit
+    sleep grace
+  mark release_second(1)
+
+proc NewOldest()
+  sleep midpoint
+  mark changed_seat(1)
+  sleep grace
+  mark enough_time(1)
+
+always own_grace: count(release_second) <= count(enough_time)
+
+scenario "an aligned wake cannot retire a different owner on the first check"
+  spawn Timer()
+  spawn NewOldest()
+  expect holds
