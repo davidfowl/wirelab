@@ -9995,3 +9995,19 @@ The next question is whether workers can share ready work while
 one poll set keeps responsibility for each connection. The measurements
 do not establish which workers actually ran or whether a socket moved
 between the two samples. The production code did not change. #373.
+
+## 756 · Can a smaller upload buffer still leave more memory behind?
+
+Yes. [The Rattle experiment](../bench/soak/rattle/worker_recovery/decoded_steps/)
+allowed growth only after enough decoded bytes arrived. It met the
+capacity bound in all 160 native comparisons, including every earlier
+miss. In the independent reverse rotation the chunked peak fell from
+43,432 to 33,232 KiB. CPU per completed request rose in both orders.
+
+After the same run, quiet resident memory grew from 2,564 to 4,612 KiB.
+Both short mixed runs exceeded their memory plan and the 10% growth
+limit. All 72 rotation waves returned their credit. The capacity of a
+live vector and the credit available for the next request tell us
+different things from the pages the process keeps. We did not measure
+which allocations held those pages. Keep the shipping policy and the
+recovery gate open. #257.
