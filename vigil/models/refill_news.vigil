@@ -60,3 +60,28 @@ scenario "a protected seat needs an earlier wake than the ordinary cadence"
   spawn Report()
   spawn Pressure()
   expect holds
+
+-- Scratch belongs to one leaf worker. A single byte keeps the head
+-- with its connection. An oversized empty buffer is discarded.
+policy block = 8192
+policy workers = 8
+policy spare_budget = 65536
+mutant oversize "keep an empty buffer one byte above the scratch limit"
+mutant partial "take an unfinished head into worker scratch"
+var retained = 0
+var pending = 0
+
+proc ReturnBuffer(length, capacity)
+  if (length == 0 or broken partial) and (capacity <= block or broken oversize)
+    retained = capacity
+    pending = length
+
+always limited: retained * workers <= spare_budget
+always empty_buffer: pending == 0
+
+scenario "only bounded empty buffers may follow a worker to another peer"
+  spawn Worker()
+  spawn Report()
+  spawn ReturnBuffer(0, block + 1)
+  spawn ReturnBuffer(1, block)
+  expect holds

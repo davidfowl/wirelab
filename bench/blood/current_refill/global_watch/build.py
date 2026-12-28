@@ -60,8 +60,9 @@ def candidate(src, first=False):
 
 
 def build(out, *, check=False, first=False, balanced=False, delayed=False,
-          small=False, native_read=False, guarded=False, public=False, news=False, paced=False):
-    if (public or news or paced) and not guarded:
+          small=False, native_read=False, guarded=False, public=False, news=False, paced=False,
+          incoming=False, scratch=False):
+    if (public or news or paced or incoming or scratch) and not guarded:
         raise ValueError("variant requires guarded listener")
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -96,7 +97,16 @@ def build(out, *, check=False, first=False, balanced=False, delayed=False,
         if native_read:
             from .direct import direct
             text = direct(text)
+        if scratch:
+            from .scratch import idle as save_empty, workers
+            text = save_empty(text)
+            shutdown = root / "src/blood/shutdown.blood"
+            shutdown.write_text(workers(shutdown.read_text()))
         idle.write_text(text)
+        if incoming:
+            from .incoming import defer_request
+            application = root / "src/blood/application.blood"
+            application.write_text(defer_request(application.read_text()))
         app = root / ("examples/blood" if public else "comparison/boundary/blood")
         main = app / "main.blood"
         prefix, _ = main.read_text().split("pub fn main()")
@@ -125,6 +135,8 @@ if __name__ == "__main__":
     variant.add_argument("--delayed", action="store_true")
     variant.add_argument("--small", action="store_true")
     variant.add_argument("--paced", action="store_true", help="guarded example with fewer idle scans")
+    variant.add_argument("--scratch", action="store_true", help="worker-owned empty receive buffer")
+    variant.add_argument("--incoming", action="store_true", help="construct only after await_head")
     variant.add_argument("--news", action="store_true", help="guarded with one read retry")
     variant.add_argument("--example", action="store_true", help="guarded listener with public handler")
     variant.add_argument("--guarded", action="store_true")
@@ -132,5 +144,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     build(args.out.resolve(), check=args.check or args.probe_libc, first=args.first,
           balanced=args.balanced, delayed=args.delayed, small=args.small,
-          native_read=args.probe_libc, guarded=args.guarded or args.example or args.news or args.paced,
-          public=args.example or args.paced, news=args.news, paced=args.paced)
+          native_read=args.probe_libc, guarded=args.guarded or args.example or args.news or args.paced or args.incoming or args.scratch,
+          public=args.example or args.paced, news=args.news, paced=args.paced,
+          incoming=args.incoming, scratch=args.scratch)

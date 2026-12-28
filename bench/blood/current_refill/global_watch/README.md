@@ -526,3 +526,64 @@ python -B -m unittest "$m.test_public"
 vigil/bin/vigil check vigil/models/refill_news.vigil
 vigil/bin/vigil mutants vigil/models/refill_news.vigil
 ```
+
+### What is built for a request that has not arrived?
+
+In the guarded store, try constructing `Incoming` only after the worker
+knows it has a request to process. The head deadline must start before
+the same read and the worker must retain the same partial head at park.
+Do not skip a read, a parser step or an exchange. Preserve all fields
+and the path for a resumed upload or write. Check ordered pairs, EOF,
+the full and uneven cases and both active orders. A compiler may
+already remove unused initialization.
+
+### How many buffers must survive an idle period?
+
+In a separate guarded store, keep at most one empty head buffer per
+request worker. A partial request or pending upload keeps all its bytes
+with the connection. Preserve the first and subsequent read sizes,
+including the final read to WouldBlock. Skip buffers above 8,192 bytes
+of capacity. At eight workers the retained scratch capacity alone must
+not exceed 64 KiB across any number of slots. This does not bound
+allocator metadata, socket memory or the buffers for live requests.
+Compare fragmented, ordered and interleaved requests, checked bursts
+and the same paired active traffic. Do not combine with deferred setup.
+
+[Deferred setup](incoming.py) built with `--incoming` as
+`78e8ca515d580a0c6f277149e78f4a1516bfa6d388fdce024a10fa2e3c0556ed`.
+[Worker scratch](scratch.py) built with `--scratch` as
+`8a365de7741addc08eaf4e96509b4b70a1189451fed5768023f29baeac5db3ea`.
+Each passed 12 full-listener cases and eight uneven cases. Both
+passed the 84 ordered pairs and three half-closes. Including the
+original guard, [interleaved](interleave.py) writes checked 1,152
+replies across three builds and three watch counts. Thirty-two clients
+split PUTs across the head or body, finish in reverse order and
+pipeline different GETs for exact body checks. Sleep allows parking
+but does not establish a particular worker schedule.
+
+| Four watches | Clients | GET/s | Hyper GET/s | Wins | Server µs/GET | Dispatch p99 ms | Exchange p99 ms | Peak PSS KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Deferred | 100 | 119,355 / 125,727 | 148,355 / 129,941 | 0/6 | 10.33 / 10.28 | 0.54 / 1.01 | 0.95 / 1.33 | 2,894 / 2,788 |
+| Deferred | 1,000 | 87,454 / 126,257 | 105,689 / 90,000 | 3/6 | 15.37 / 10.58 | 12.03 / 8.46 | 26.85 / 9.72 | 4,756 / 4,188 |
+| Scratch | 100 | 141,542 / 157,857 | 127,882 / 152,892 | 3/6 | 8.26 / 8.58 | 0.72 / 0.55 | 0.99 / 1.05 | 2,826 / 2,815 |
+| Scratch | 1,000 | 123,810 / 131,864 | 154,973 / 120,615 | 3/6 | 10.34 / 9.44 | 14.38 / 9.35 | 12.60 / 10.52 | 4,430 / 4,307 |
+
+Separate orders in the [deferred](incoming-scale.jsonl) and
+[reverse](incoming-scale-reverse.jsonl) trials disagree at 1,000.
+For [scratch](scratch-scale.jsonl) and its [reverse](scratch-scale-reverse.jsonl)
+the 100-client medians beat Hyper in both orders but only one
+of three pairs won in reverse. Both overall comparisons fail. These
+measurements do not directly count allocations or cache hits.
+
+[Lean](Scratch.lean) bounds the sum of retained capacities given one
+entry for each of at most eight leaf workers. This assumes the linear
+transfer in the generated code and that Bytes reports its actual capacity.
+[The native check](test_storage.py) compares 14 decisions with Lean,
+including 8,192 and 8,193 bytes. Neither the proof nor the socket test
+establishes an RSS bound. Use the existing paired runner in [SCALE.md](SCALE.md)
+and the full, skew and heads commands above with each build. Also run
+
+```bash
+python -B -m unittest "$m.test_storage"
+taskset -c 0,1 python -B -m "$m.interleave" "$candidate" --sha256 "$pin"
+```
