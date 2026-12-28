@@ -51,7 +51,7 @@ class LoneHead(unittest.TestCase):
             # Same-millisecond marks hide the violation on this recording.
             result = judge(coarse, "ms")
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            self.assertIn("FAIL lone late: no violations observed", result.stdout)
+            self.assertIn("FAIL lone late: every property holds", result.stdout.splitlines())
 
     def test_choices(self):
         for suffix, passes in (("", [2]), ("-reverse", [1])):
