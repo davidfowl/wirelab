@@ -9536,3 +9536,43 @@ the 10% ceiling. In both runs most of the increase came between periods
 one and two. A stalled upload can also reserve the full 4 MiB after
 delivering just 256 KiB. Keep the patch experimental and
 [#257](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 732 · Which flag did the Blood Early Hints proof read?
+
+The [103 host](../tests/server/hints/) passed its socket tests while
+the admission proof stopped before Lean. The compiler put the flag
+at byte 226 of Response. The check still expected 130. We now match
+the setter and the reader against one pinned layout in every exported
+copy. Reviewer `memory_direction` reproduced the Lean check and rejected
+a stale offset in the secondary setter alone. A later write outside
+the checked prefix still escapes this comparison. [#366](https://github.com/davidfowl/wirelab/issues/366)
+changes only the verification of the host.
+
+## 733 · What does an idle disconnect cost?
+
+[Keep GETs fixed](../bench/deployment/footprint/first_fill/writer/reconnect/)
+and replace 1,000 peers once. Stock Native AOT held 32.18–32.59 MiB
+after drain, up from 16.42–16.55 MiB. The collected empty heap on
+separate probes stayed near 1.6 MiB. Turnover, pauses and the mix of
+warmup and paced GETs all changed.
+
+[Returning on idle EOF](../bench/deployment/footprint/first_fill/writer/reconnect/idle/)
+saved 215–230 allocated bytes between groups per replaced peer but
+added 6–10 bytes per paced GET. With seven groups the candidate beat
+both stock processes on end memory in zero of six rounds. Keep the
+shipping code and [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+
+Moving the ordinary exit to the retry after a blank line and removing
+the active guard changed four counters without changing any replies.
+Lean checked that distinction in the model. Two ordinary extraction
+checks still stop on the experimental build. A separate comparison of
+the compiled guard and its caller let us replay the existing head proofs.
+
+## 734 · Why did the single-stop check fail?
+
+The [shutdown driver](../tests/library/outcomes.py) now tests both fixed
+and chunked replies. The mock returned a fixed body for both and expected
+only two reports. The [test](../tests/server/shutdown/quiet/transfer/test_driver.py)
+now checks both paths, the two reads that finish, four stop reports and
+one command per stop. It failed at 5846192d and passed with the updated
+mock. The driver and server are unchanged. Found during [#333](https://github.com/davidfowl/wirelab/issues/333).
