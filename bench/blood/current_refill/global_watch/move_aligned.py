@@ -5,6 +5,7 @@ from pathlib import Path
 from . import held_prefix, move_capture as capture, move_replay as check, vacancy_gate as gate
 
 PINS = dict(release=gate.RELEASE_MOVE, aligned=gate.MOVE_ALIGNED)
+BUFFERS = dict(armed=gate.ARMED_MOVE, buffers=gate.WORKER_BUFFERS)
 
 
 if __name__ == "__main__":
@@ -14,9 +15,11 @@ if __name__ == "__main__":
     parser.add_argument("--reverse", action="store_true")
     parser.add_argument("--trace", type=Path)
     parser.add_argument("--pause", action="store_true")
-    parser.add_argument("--armed-move", action="store_true")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--armed-move", dest="pins", action="store_const", const=held_prefix.MOVE)
+    variant.add_argument("--worker-buffers", dest="pins", action="store_const", const=BUFFERS)
     args = parser.parse_args()
-    pins = held_prefix.MOVE if args.armed_move else PINS
+    pins = args.pins or PINS
     if args.capture:
         capture.capture(args.path, args.capture, args.reverse, pins, args.pause)
     raise SystemExit(check.replay(args.path, args.reverse, args.trace, pins, args.pause))

@@ -1895,3 +1895,40 @@ scenario "a later publication cannot match the original offer" with credit_newer
   spawn SlowLook(quick_ns + 1, 0)
   spawn NextTurn()
   expect violates credited_turn
+
+-- #303. A leaf completes all three cleanups in visit_guest before the
+-- same worker can start another guest. A parked request is separate.
+var leaf_input = 1
+var leaf_reply = 1
+var leaf_backup = 1
+var leaf_available = 0
+mutant early_reuse "start the next guest after cleaning only input and reply"
+
+proc FinishBuffers()
+  leaf_input = 0
+  leaf_reply = 0
+  if broken early_reuse
+    leaf_available = 1
+  yield
+  leaf_backup = 0
+  leaf_available = 1
+
+proc StartGuest()
+  if leaf_available == 1
+    mark leftover_bytes(leaf_input + leaf_reply + leaf_backup)
+
+always clean_leaf: count(leftover_bytes) == 0 or seen(leftover_bytes, 0)
+
+scenario "a new guest gets three empty buffers"
+  spawn Worker()
+  spawn Report()
+  spawn FinishBuffers()
+  spawn StartGuest()
+  expect holds
+
+scenario "a clean reply alone does not make the worker reusable" with early_reuse
+  spawn Worker()
+  spawn Report()
+  spawn FinishBuffers()
+  spawn StartGuest()
+  expect violates clean_leaf

@@ -9,11 +9,11 @@ from time import process_time_ns
 from bench.library import memory, process_clock
 from tests.library import slow_bodies as slow
 from ..queue_full import hosted, require
-from .vacancy_gate import HEAD, RECEIVE
+from .vacancy_gate import HEAD, RECEIVE, WORKER_BUFFERS
 
 
-def run(binary, count, *, receive_spare=False):
-    digest = RECEIVE if receive_spare else HEAD
+def run(binary, count, *, receive_spare=False, worker_buffers=False):
+    digest = WORKER_BUFFERS if worker_buffers else RECEIVE if receive_spare else HEAD
     require(__debug__ and os.sched_getaffinity(0) == {0, 1}, "CPUs")
     require(sha256(binary.read_bytes()).hexdigest() == digest, "binary")
     with hosted(binary, count, 512) as (proc, port):
@@ -41,7 +41,10 @@ def run(binary, count, *, receive_spare=False):
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--receive-spare", action="store_true")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--worker-buffers", action="store_true")
+    variant.add_argument("--receive-spare", action="store_true")
     args = parser.parse_args()
     for n in (1, 2, 4):
-        print(json.dumps(run(args.binary.resolve(), n, receive_spare=args.receive_spare)), flush=True)
+        print(json.dumps(run(args.binary.resolve(), n, receive_spare=args.receive_spare,
+                             worker_buffers=args.worker_buffers)), flush=True)

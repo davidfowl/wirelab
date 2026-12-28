@@ -1,0 +1,3 @@
+{"watches": 1, "sha256": "22d7cac0e0149b0e553eceb0f86b26e0a6b363198ad2fd50a6d9409c5e77af20", "result": "16 replies through three replacements", "peak_kib": 120076, "client_cpu_ns": 471042599, "server_cpu_ns": 1577086759}
+{"watches": 2, "sha256": "22d7cac0e0149b0e553eceb0f86b26e0a6b363198ad2fd50a6d9409c5e77af20", "result": "16 replies through three replacements", "peak_kib": 120128, "client_cpu_ns": 733048353, "server_cpu_ns": 883481080}
+{"watches": 4, "sha256": "22d7cac0e0149b0e553eceb0f86b26e0a6b363198ad2fd50a6d9409c5e77af20", "result": "16 replies through three replacements", "peak_kib": 120344, "client_cpu_ns": 317360381, "server_cpu_ns": 872160287}

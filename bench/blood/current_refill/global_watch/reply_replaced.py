@@ -11,6 +11,7 @@ from tests.library import slow_replies as slow
 from ..queue_full import hosted, require
 
 PIN = "0476e735e24da5d088a2f425a4ff857da34409a45031808f0db81597469b2fc6"
+WORKER_BUFFERS = "22d7cac0e0149b0e553eceb0f86b26e0a6b363198ad2fd50a6d9409c5e77af20"
 HEAD = "18790dfd991c725a68a71a044bd87f5d5f06d9bd43271cd43c5a78b9272ff270"
 
 
@@ -35,7 +36,9 @@ def run(binary, watches, pin=PIN):
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--head-spare", action="store_true")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--head-spare", dest="pin", action="store_const", const=HEAD)
+    variant.add_argument("--worker-buffers", dest="pin", action="store_const", const=WORKER_BUFFERS)
     args = parser.parse_args()
     for n in (1, 2, 4):
-        print(json.dumps(run(args.binary.resolve(), n, HEAD if args.head_spare else PIN)), flush=True)
+        print(json.dumps(run(args.binary.resolve(), n, args.pin or PIN)), flush=True)
