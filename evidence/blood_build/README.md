@@ -31,9 +31,19 @@ With `--contrast`, the second hints build sets aside the store after checking an
 | Build | Marker under `.blood/store-main/k2-cache/` |
 |---|---|
 | Direct build from an empty store | `build/cursor/HEAD` |
-| Build with checked workspace | `selected-build/HEAD` |
+| Build with checked workspace | `selected-build/HEAD`, or the one above |
 
 The comparison between histories is diagnostic. Matching digests across histories would be welcome. A mismatch **within** the prescribed sequence fails the run. The markers are internal to 0.0.19 and require review when upgrading Blood.
+
+### Since 28 December 2026
+
+At `aac2beea` the compiler no longer borrows the checked history for these two
+programs. A build after `check` and `lint` uses its private store and gives the
+same `hello` executable as a first build from an empty one. The change came
+with the library source, not the compiler or the workspace file. We did not
+find out which part of the source causes it.
+The runner therefore accepts either store, but both clean trees must use the
+same one ([#363](https://github.com/davidfowl/wirelab/issues/363)).
 
 ## Recorded run
 

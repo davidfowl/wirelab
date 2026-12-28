@@ -10,6 +10,10 @@ socket eliminated 1,001 direct references from suspended slots after
 fresh connections the server used less resident memory in every round
 but missed the CPU target. This experiment uses .NET 11 JIT only.
 
+The [follow-up with a dedicated client CPU](split/) repeats the fresh
+connection comparison on JIT and Native AOT, connects the recovery
+rule to a native consumer and examines GC behavior after drain.
+
 ## Which failures should retry?
 
 Consider a listener with one slot. A transient allocation failure can

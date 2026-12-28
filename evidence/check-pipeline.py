@@ -16,7 +16,7 @@ from verification.outbound import csharp, translate_clauses
 
 
 PIPELINE = re.compile(
-    r"^define \w+ fastcc void @blood\$wire_wire\.ClientConnection\.pipeline_[a-f0-9]+\$[a-f0-9]+\(.*?^}",
+    r"^define \w+ fastcc void @blood\$wire_wire\.pipeline_run_[a-f0-9]+\$[a-f0-9]+\(.*?^}",
     re.M | re.S)
 
 

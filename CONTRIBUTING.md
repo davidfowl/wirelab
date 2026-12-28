@@ -189,6 +189,8 @@ Build first, since the namespace has no outside network. If the host denies name
 
 **Run what `verify.sh` runs.** A private gate script that skips some of its lines lets a broken test sit on `main`. `tests.direct_checks` failed for most of a day that way. Before you push a change to a server, run every `python -u -m tests.*` line of `verify.sh`, and say in your issue comment which ones you could not run.
 
+**Repair the controls you move.** A control edits a server by its exact text. When you rewrite that text, the control breaks, and running them all takes hours. `python3 -B -m scripts.ci.control_text origin/main` names them in a second from your commits. Point each at the new text and run it, so that it still fails for the rule it removes.
+
 For the [listener checks](tests/library#independent-connections), rebuild the [public adapters](tests/library) and all three stores. The following checks complement the portable server suite even when you skip client profiles. The first two exercise our default slot counts, idle replacement and a deliberately higher-limit build. Other servers can choose different limits.
 
 ```sh

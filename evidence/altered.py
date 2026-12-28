@@ -65,8 +65,17 @@ EDITS = {
     "skip any two bytes after chunk data": {
         "csharp": (CS_SERVER, "if (afterChunk) await ReadLineBytes(0);",
                    "if (afterChunk) for (int skip = 0; skip < 2; skip++) { if (pos == end) await Fill(); pos++; }"),
-        "blood": (BLOOD + "server.blood", "        if bounded_line(peer, mut rx, mut scratch, until, 0, .None)? != 0 { return 400 }\n",
+        "blood": [
+            (BLOOD + "server.blood", "        if bounded_line(peer, mut rx, mut scratch, until, 0, .None)? != 0 { return 400 }\n",
                   "        while rx.len() < 2 { if receive(peer, mut rx, until)? == 0 { return 400 } }\n        rx.consume(2)\n"),
+            (BLOOD + "idle.blood",
+                  "        let ended = held_line(peer, mut rx, mut upload.cursor.scratch, 0)?\n        if ended is .None { return .None }\n"
+                  "        if ended != .Some(0) { return .Some(400) }\n",
+                  "        if rx.len() < 2 { return .None }\n        rx.consume(2)\n"),
+            (BLOOD + "request_body.blood",
+                  "            if cursor.after_data && bounded_line(peer, mut rx, mut cursor.scratch, until, 0, .None)? != 0 { return .Failed }\n",
+                  "            if cursor.after_data {\n                while rx.len() < 2 { if receive(peer, mut rx, until)? == 0 { return .Failed } }\n"
+                  "                rx.consume(2)\n            }\n")],
         "rattle": (RATTLE + "message.rs", "        if self.after_data && !line(reader, &mut self.raw, 2)? { return None; }\n",
                    "        if self.after_data { for _ in 0..2 { if reader.fill_buf().ok()?.is_empty() { return None; } reader.consume(1); } }\n"),
     },
@@ -92,8 +101,14 @@ EDITS = {
     # CVE-2023-46589. A chunked body ends at the empty line after the trailers, not at the last chunk size.
     "finish a body at the last chunk size": {
         "csharp": (CS_SERVER, "payloadEnd = await ReadTrailers();", "payloadEnd = [];"),
-        "blood": (BLOOD + "server.blood", "            if n == 0 { return fields(Buffered { protocol: \"\" }, peer, mut rx, mut req, true, until, .None)? }\n",
+        "blood": [
+            (BLOOD + "server.blood", "            if n == 0 { return fields(Buffered { protocol: \"\" }, peer, mut rx, mut req, true, until, .None)? }\n",
                   "            if n == 0 { req.ready = true; return 0 }\n"),
+            (BLOOD + "idle.blood", "        upload.cursor.complete = true\n        judged = 0\n",
+                  "        req.ready = true\n        return .Some(0)\n"),
+            (BLOOD + "request_body.blood",
+                  "                cursor.error = fields(Buffered { protocol: \"\" }, peer, mut rx, mut tail, true, until, .None)?\n",
+                  "                cursor.error = 0\n")],
         "rattle": (RATTLE + "request_body.rs",
                    "                let fields = message::read_trailers(source, &mut self.chunks.over_fields).ok_or(io::ErrorKind::InvalidData)?;\n",
                    "                let fields: Fields = Vec::new();\n"),
@@ -240,12 +255,19 @@ EDITS = {
         "csharp": (CS_SERVER, "            if (servingRequest)\n",
                    "            if (servingRequest && line.Length > 9999)\n            { }\n"
                    "            if (line.Span.IndexOf((byte)';') is var cut and >= 0) line = line[..cut];\n            if (servingRequest && line.Length > 9999)\n"),
-        "blood": (BLOOD + "request_body.blood",
-                  "    chunk_size(scratch.view_of())\n",
+        "blood": [
+            (BLOOD + "idle.blood",
+                  "        let .Some(size) = charge_chunk(upload.cursor.scratch,",
+                  "        let cut: u64 = 0\n"
+                  "        while cut < upload.cursor.scratch.len() && upload.cursor.scratch.view_of()[cut] != 59 { cut += 1 }\n"
+                  "        upload.cursor.scratch.truncate(cut)\n"
+                  "        let .Some(size) = charge_chunk(upload.cursor.scratch,"),
+            (BLOOD + "request_body.blood",
+                  "    charge_chunk(scratch, mut overhead)\n",
                   "    let cut: u64 = 0\n"
                   "    while cut < scratch.len() && scratch.view_of()[cut] != 59 { cut += 1 }\n"
                   "    scratch.truncate(cut)\n"
-                  "    chunk_size(scratch.view_of())\n"),
+                  "    charge_chunk(scratch, mut overhead)\n")],
         "rattle": (RATTLE + "message.rs",
                    "        if self.plain && !self.raw.iter()",
                    "        if let Some(cut) = self.raw.iter().position(|&c| c == b';') { self.raw.truncate(cut); }\n"
@@ -280,9 +302,14 @@ EDITS = {
         "csharp": (CS_SERVER, "catch (EndOfStreamException ex) when (!committed)\n",
                    "catch (EndOfStreamException) when (handling == BodyHandling.Buffer) { trailers = []; }\n"
                    "                catch (EndOfStreamException ex) when (!committed)\n"),
-        "blood": (BLOOD + "server.blood",
+        "blood": [
+            (BLOOD + "server.blood",
                   "            if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return 400 }\n",
                   "            if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return 0 }\n"),
+            (BLOOD + "idle.blood", "            .Some(.End) => return .Some(400),\n", "            .Some(.End) => return .Some(0),\n"),
+            (BLOOD + "request_body.blood",
+                  "        if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { return .Failed }\n",
+                  "        if rx.len() == 0 && receive(peer, mut rx, until)? == 0 { cursor.error = 0; cursor.complete = true; return .End([]) }\n")],
         "rattle": (RATTLE + "request_body.rs",
                    "        if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }\n        accept(",
                    "        if n == 0 { self.trailers = Some(Vec::new()); self.failed = false; return Ok(0); }\n        accept("),

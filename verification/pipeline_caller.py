@@ -61,13 +61,19 @@ def blood_caller(body, symbol):
     # from the decision and the field load, then require all the others to agree.
     result, = re.findall(rf"  %r_(\d+) = call fastcc i8 @blood\$wire_wire\.pipeline_action\${symbol}\(", body)
     moved = int(result) - 146
-    index, = re.findall(rf"  %r_{116 + moved} = load i64, ptr (%slot_\d+), align 8\n", body)
+    # The request is selected one register nearer than the rest since the
+    # closure for interim replies was added (#342).
+    index, = re.findall(rf"  %r_{115 + moved} = load i64, ptr (%slot_\d+), align 8\n", body)
     state, = re.findall(r"  call fastcc void @blood\$wire_wire.client_reply_.*?"
                         rf"i64 %r_{124 + moved}, ptr (%slot_\d+), i1 false,", body)
     field, = re.findall(rf"  %r_{145 + moved}\.b8 = load i8, ptr %gep_f_(\d+), align 1", body)
     template = (Path(__file__).with_name("ir") / "pipeline_caller.template").read_text()
     template = re.sub(r"%(a?r(?:eg)?)_(\d+)", lambda name: f"%{name[1]}_{int(name[2]) + moved}", template)
     template = template.replace("%gep_f_92", "%gep_f_" + field)
+    # i + 1 stops the program on overflow. Bind its labels and its source site.
+    total, site = re.search(rf"%ovp_(\d+) = call .*?\(i64 %r_{136 + moved}, i64 1\)\n.*?"
+                            r"@__blood_trap_integer_overflow\(ptr @([\w.]+)\)", body, re.S).groups()
+    template = template.replace("@SUM@", total).replace("@SITE@", site)
     expected = template.replace("@STATE@", state).replace("@INDEX@", index).replace("@ACTION@", symbol)
     if body.count(expected) != 1:
         raise ValueError("unexpected Blood pipeline call")

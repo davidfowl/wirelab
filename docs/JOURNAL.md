@@ -10225,7 +10225,142 @@ the analysis from 6331bfed. Keep the shipping listener and the original
 CPU target. [#296](https://github.com/davidfowl/wirelab/issues/296)
 remains open.
 
-## 768 · Why did Rattle stay large after uploads?
+## 768 · Why did half a megabyte of sockets look like twelve?
+
+Moving the client to its own CPU and running longer preserved the
+[scoped handoff's memory advantage](../bench/deployment/footprint/after_drain/handoff/split/).
+Across 1,080,000 fresh GETs, PSS with four peers waiting fell 15.19%
+on JIT and 33.16% on Native AOT. The new build used less memory than
+both controls in every round, even after drain.
+
+Eight separate probes saw more Gen 0 collections and 9–13 MiB less
+heap capacity at the last GC. After two forced collections the
+difference in process memory was under 1 MiB in every pair. We cannot
+attribute the full saving to disposed sockets. Allocations per GET
+moved in both directions.
+
+Vigil also caught the missing retry guard in a native consumer that
+still served the replacement GET. Server CPU per GET rose 0.53% on
+JIT and 0.64% on AOT. Both changes were smaller than the variation
+between identical builds. Keep the CPU target and shipping listener.
+[#296](https://github.com/davidfowl/wirelab/issues/296) remains open for a
+quieter repeat and the separate 1,000-connection comparison.
+
+## 769 · What did one more Rattle helper buy?
+
+A helper watching both neighbors reached the busy room more often.
+On concentrated demand the number of borrowed guest visits rose
+from 731 to 1,063 in [separate diagnostic runs](../bench/rattle/two_neighbors/).
+The completed waits represented 315 more calls per 4,000 replies.
+
+With tracing off and the same eight workers, the median paired
+rate fell 5.7% against the single-neighbor version under concentration
+and 13.9% with demand spread. The additional helper won four of
+16 concentrated pairs and five of 16 spread pairs against pinned
+Hyper. All 256,000 timed replies and 128,000 reuses passed. Leave
+the shipping worker unchanged. [#292](https://github.com/davidfowl/wirelab/issues/292)
+still needs a cheaper way to share the work.
+
+## 770 · Who checks the checks?
+
+The first [clean rebuild](../evidence/CLEAN-REBUILD.md) ran all of
+`verify.sh`, which takes hours, and found checks that had been failing on
+`main` unseen. Repairing those showed more behind them
+([#363](https://github.com/davidfowl/wirelab/issues/363)). None was a fault
+in a server. The tests had fallen behind the code.
+
+Most were controls. A control edits one line of a server by its exact text
+and expects a test to fail. When a change rewrote the line, the control
+stopped, and so did every control after it. Some still ran, but edited a
+reader that the example server no longer used. One was caught only when a
+read happened to leave bytes behind, so it depended on load. It now gives
+the pool turns of 8 KiB, and the pool without the fault has to pass with
+them too. The Blood pipeline check was reading a wrapper, because its loop
+had moved.
+
+[A new step in the fast checks](guide.md#fast-checks-on-main) names the
+controls whose text a push moved. Over 477 earlier merges it reports 13,
+among them two of the breakages repaired here. It cannot see a control on
+compiled code, such as the pipeline check, and it does not show that a
+control still catches its mistake. That needs a scheduled run
+([#371](https://github.com/davidfowl/wirelab/issues/371)). A whole pass of
+`verify.sh` on one commit is still to come.
+
+## 771 · How many late requests were waiting their turn?
+
+The [paced 1 KiB experiment](../bench/deployment/footprint/budget26/paced/)
+reused the earlier Native AOT binaries. At one deadline four client
+writes had returned and their responses were still unchecked. Another
+372 requests were waiting behind them on the same four senders.
+With one sender per socket, a different wave had 723 replies unchecked
+after all writes returned. Counting both as server delays would hide
+what the driver was doing.
+
+Lean checked the five client states and the bound for serial senders.
+Vigil replayed the original 50 ms targets, including missed deadlines.
+All 4,608,000 timed replies passed. The experimental store ended near
+8.95 MiB with 1,000 open connections, 136–243 KiB above four-worker
+nginx. It saved 41–44% of end PSS against paired stock processes.
+Server CPU passed the paired rule, but latency missed at both sender
+counts. Keep the shipping settings. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open. The result covers one value read repeatedly.
+
+## 772 · What happened to the 9 MiB server when clients reconnected?
+
+We replaced all 1,000 clients twice. The experimental C# store grew
+from 8.82 to 15.05 MiB and held 15.13 MiB a quarter second after
+the last clients left. Changing the application and library roughly
+halved allocation per read. The Gen 0 budget accounted for most of
+the difference in resident memory after turnover.
+
+The [eight settings](../bench/deployment/footprint/budget26/factors/)
+let us change one factor at a time in six orders. Lean checked that
+the three contributions add up to the measured difference. The orders
+share observations and cannot substitute for another measurement.
+
+Only the library edits with a 2 MiB Gen 0 budget passed initially.
+In 36 fresh processes that setting saved about 34% of end memory.
+Scheduled p99 rose 9.12% with four senders and 22.33% with 1,000.
+All 3,456,000 timed replies across the two series passed. Keep the
+shipping configuration. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open.
+
+## 773 · Can Rattle finish a second visit on a busy neighbor?
+
+A helper that just finished a borrowed visit can try that room
+once more before polling both rooms. On [one busy room](../bench/rattle/follow/)
+283 of 287 extra checks found work. With eight workers and 1,024
+slots the median paired rate rose 23% over the earlier local probe.
+CPU per reply fell 13% and exchange p99 fell 31%. Client dispatch
+p99 rose 25%. Spreading work across four rooms erased the rate gain.
+
+The independent native rebuild matched the timed executable and
+verdict after the first attempt ran out of scratch space. Both orders
+checked 256,000 replies and 128,000 reuses in total. Rattle reached
+89% of pinned Hyper's rate in both demand patterns while holding
+about a fifth of its end PSS. One extra visit can delay a new home
+arrival. Its duration has no bound in this model. Keep the shipping
+worker unchanged and [#292](https://github.com/davidfowl/wirelab/issues/292)
+open.
+
+## 774 · Can a pause explain a deadline already missed?
+
+A C# wave that finished late overlapped a GC suspension. Stopping the
+comparison at the 50 ms deadline changed the answer. The suspension
+began at least 35.548 ms too late to explain the miss. Across six
+pairs, none of the 12 initial misses had a recorded suspension during
+its budget. The barrier then carried delays into 27 more waves.
+
+[The diagnostic replay](../bench/deployment/footprint/budget26/factors/progress/)
+separates requests waiting to write, waiting for handler entry and
+waiting for reply checks. Lean explains why the last two ranges must
+use opposite endpoints. Vigil matched both possible entry extremes,
+including missed deadlines. Keep the ordinary CPU and latency failures
+on [#296](https://github.com/davidfowl/wirelab/issues/296). Next
+measure when sender and server threads actually run during the first
+stall. A timestamp alone cannot distinguish work from waiting.
+
+## 775 · Why did Rattle stay large after uploads?
 
 Some forty experiments on #257 looked for the cause in workers, buffers
 and connections. Most of them failed one check: resting memory may grow
@@ -10243,7 +10378,7 @@ second after the last large message. Eight uploads of 4 MiB at once leave
 4.3 ms instead of 2.4. We replaced the 10% check for this issue with an
 absolute one, and say so where the results are.
 
-## 769 · Does the same rule work in Blood?
+## 776 · Does the same rule work in Blood?
 
 No. Blood rests at 55 MB after the same uploads, so we let its watchdog
 [trim the heap](../bench/blood/large_blocks/) after half a second of rest.

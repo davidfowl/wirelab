@@ -24,7 +24,7 @@ The untimed driver also asks the listener to send an 8 MiB chunk and drain an 8 
 * A peer supplies a two-byte request and holds the response window closed. A second client must finish while the write is pending. After one second the writer expires. The application checks that the failed read/write pair left its destination prefix intact.
 * A peer reads one output byte and ends its upload early. The host must report rejection before the peer drains the partial response. In both cases the peer sees only a prefix of the declared chunk followed by EOF.
 
-On Linux the driver also reduces the child process limit to 64. Blood then exposes 14 carriers. The listener leaves four for the host, serves five simultaneous duplex clients and refuses a sixth configured worker. This checks admission on one listener. It does not reserve capacity across independently started listeners.
+On Linux the driver also reduces the child process limit to 64. Blood then exposes 14 carriers. The listener leaves four for the host and uses one to watch quiet connections. It serves four simultaneous duplex clients and refuses a fifth configured worker. This checks admission on one listener. It does not reserve capacity across independently started listeners.
 
 ## Four paired trials
 
