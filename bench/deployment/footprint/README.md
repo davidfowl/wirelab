@@ -17,6 +17,7 @@ The difference matters when choosing what to optimize next.
 | Question | Check | What it measures |
 | --- | --- | --- |
 | Is an idle connection still holding its byte arrays? | [Zero-byte read and lease audit](../heap/sustained/) | Direct rentals and returns at a suspended wait |
+| How long can a pending idle read hold an array? | [Three seconds on the same socket](idle/duration/) | Repeated checks of the operation and array, followed by connection reuse |
 | What changes when just the first byte arrives? | [Suspended readers and partial lines](first_fill/writer/reconnect/frames/) | Continuations, direct rentals, and idle reads that retained an input array |
 | Does a smaller partial-line rental reduce process memory? | [The 256 → 257 byte transition](first_fill/writer/reconnect/frames/scratch/native/) | Paired Native AOT launches, including prompt GETs and late waves |
 | Can the input array hold the partial line too? | [Receive-window measurements and proof](first_fill/writer/reconnect/frames/window/) | Saved rentals, whole-process costs and an extra body copy |
