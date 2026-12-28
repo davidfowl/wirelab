@@ -20,7 +20,6 @@ Each host uses its library's public API only. Its handler holds a request for th
 A Blood handler holds neither the clock nor standard output. A watcher task stamps its marks, up to 200 microseconds late.
 
 ```sh
-src/c/build.sh core
 (cd src/rattle && bazel build :shutdown_marks)
 python3 tests/server/shutdown/vigil/run.py vigil/traces/shutdown_c17.trace c17 5
 python3 tests/server/shutdown/vigil/run.py vigil/traces/shutdown_blood.trace blood 5

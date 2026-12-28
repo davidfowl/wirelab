@@ -1,0 +1,29 @@
+diff --git a/src/c/core/listener.c b/src/c/core/listener.c
+index 88c85dc5..e950be17 100644
+--- a/src/c/core/listener.c
++++ b/src/c/core/listener.c
+@@ -370,3 +370,12 @@ static unsigned pump(struct wl_listener *l, struct session *s, int fd)
+-            int flags = MSG_NOSIGNAL;
+-            if (c->stage == WL_REPLY_HEAD && c->pending.len) flags |= MSG_MORE;
+-            ssize_t n = send(fd, c->output.data, c->output.len, flags);
++            size_t first = c->output.len;
++            ssize_t n;
++            if (c->stage == WL_REPLY_HEAD && c->pending.len) {
++                struct iovec parts[] = {
++                    {(void *)c->output.data, first},
++                    {(void *)c->pending.data, c->pending.len}
++                };
++                struct msghdr msg = {.msg_iov = parts, .msg_iovlen = 2};
++                n = sendmsg(fd, &msg, MSG_NOSIGNAL);
++            } else {
++                n = send(fd, c->output.data, first, MSG_NOSIGNAL);
++            }
+@@ -376 +385,7 @@ static unsigned pump(struct wl_listener *l, struct session *s, int fd)
+-            if (n <= 0 || !wl_written(c, (size_t)n, written_at)) return 0;
++            if (n <= 0) return 0;
++            size_t sent = (size_t)n;
++            if (sent > first) {
++                if (!wl_written(c, first, written_at)) return 0;
++                sent -= first;
++            }
++            if (!wl_written(c, sent, written_at)) return 0;

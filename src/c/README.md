@@ -58,7 +58,8 @@ pending [independent review and release checks](../../docs/READINESS.md).
 The [reader](https://github.com/davidfowl/wirelab/commit/0da1d448),
 [buffered connection](https://github.com/davidfowl/wirelab/commit/29d11316)
 and [epoll listener](https://github.com/davidfowl/wirelab/commit/7b13e476)
-landed separately on main. The fourth stage adds shutdown, per-address
+landed separately on main. The [fourth stage](https://github.com/davidfowl/wirelab/commit/5cda2f44)
+adds shutdown, per-address
 limits, protocol handoff and streaming. The table records the first
 development checkpoints. Release approval requires the full gate.
 
@@ -68,6 +69,25 @@ development checkpoints. Release approval requires the full gate.
 | Connection | [e9ceb0f2](https://github.com/davidfowl/wirelab/commit/e9ceb0f2) | The serial adapter passed 297 server and 28 storage schedules in release and each sanitizer mode. |
 | Listener | [1ad28a97](https://github.com/davidfowl/wirelab/commit/1ad28a97) | The epoll adapter passed the same schedules, pressure and socket checks in all four modes. |
 | Lifecycle | [acafedef](https://github.com/davidfowl/wirelab/commit/acafedef) | The release adapters passed all six portable server profiles plus request body and handoff probes. |
+
+### What did the shared scenarios add?
+
+The C sources in [efea8610](https://github.com/davidfowl/wirelab/commit/efea8610)
+passed `src/c/check.sh --vigil`, `src/c/suite.sh` and
+`python3 evidence/check-c17.py` on Linux with GCC 14.2 and shared
+loopback. In each of the four modes, Vigil judged the 112 framing cuts,
+four reuse schedules, one shutdown trial and their controls. The framing
+host also matched 12 body length vectors and detected all 12 changed
+expectations. The portable suite passed all 3,908 schedules.
+
+Two gaps came from the test setup. The shared hosts could use different
+flags or an old archive, so the original sanitizer runs missed the empty
+body case in the framing host. The [updated fixture](https://github.com/davidfowl/wirelab/commit/866c78f4)
+passed UBSan with the same inputs. Also, registering C as a consumer made
+the shared quota check expect 1,000 requests. The [C adapter](https://github.com/davidfowl/wirelab/commit/96d0c4e7)
+now passes 100 explicitly. Neither correction changed the server.
+
+### Earlier checks by revision
 
 We repeated the first three stages in separate checkouts after bringing
 in main at [e3377cbf](https://github.com/davidfowl/wirelab/commit/e3377cbf).
@@ -113,8 +133,23 @@ replayed the mixed-clock pressure and Rattle handover observations.
 The handover replay reads saved observations. A live run still needs
 the native compiler.
 
-The complete native repository gate, remaining altered builds, independent
-reproduction and measurements including native Rattle are still open.
+The [scale run at 63c49838](../../bench/scale/README.md#all-servers-at-63c49838-with-c17)
+now includes native Rattle and C17. For warm 3-byte replies, C17 served
+62,025 requests/s against 67,411 for one nginx worker and used 26.9 µs
+of CPU per request against 12.2 µs. For 1 MiB replies C17 served 7,283
+requests/s against 3,288 and used 182.7 µs against 299.2 µs. Rattle
+served 7,373 requests/s in that row. Compare only within that run.
+It predates the [quota changes](https://github.com/davidfowl/wirelab/issues/350).
+
+In the [later five rounds at 33f09d0b](../../bench/scale/README.md#all-servers-at-33f09d0b-with-replies-in-pieces),
+C17 still closed after 100 requests. At 1,000 open connections the
+medians were 60,841 requests/s for C17 and 59,322 for one nginx process.
+The lead changed hands. CPU per request was 28.2 µs against 14.2 µs.
+At 1 MiB C17 served 7,752 requests/s against 3,231 and used 165.9 µs
+against 303.7 µs. These short loopback runs do not measure sustained load.
+
+The complete native repository gate, remaining altered builds and
+independent reproduction are still open.
 
 At [b7500c12](https://github.com/davidfowl/wirelab/commit/b7500c12),
 the portable server suite passed all 3,908 schedules again. The updated
@@ -342,6 +377,21 @@ At every stage run warnings as errors and the tests under ASan, UBSan and
 TSan. Track applicable public regression cases and C altered builds alongside
 the unchanged suites. For release, include the full gate, the architecture
 comparison and scale results beside nginx and the other servers.
+
+To repeat the C part of the gate with the shared Vigil models, run
+
+```sh
+scripts/ci/vigil.sh
+src/c/check.sh --vigil
+```
+
+In each mode the framing, reuse and shutdown hosts link the same temporary
+archive as the socket tests. Vigil judges the observed traces and their
+controls. The framing host also runs the generated body length vectors.
+These checks cover the sampled schedules. They add no instrumentation to
+the shipped library. Plain `src/c/check.sh` skips these shared scenarios.
+For a standalone release host, [build-host.sh](build-host.sh) rebuilds
+the archive from source so a previous fixture build cannot affect the run.
 
 Copy this into each stage report alongside the [claim update](../../CONTRIBUTING.md#keep-it-visible).
 Apply the [publication rule](../../AGENTS.md#protect-unpublished-findings) first.

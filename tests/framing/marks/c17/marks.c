@@ -22,7 +22,7 @@ static struct wl_reply handle(void *context, const struct wl_head *head,
                      (int)method.len, (const char *)head->section.bytes + method.start,
                      (int)path.len, (const char *)head->section.bytes + path.start);
     if (n < 0 || (size_t)n + content.len > sizeof text) return (struct wl_reply){.status = 500};
-    memcpy(text + n, content.data, content.len);
+    if (content.len) memcpy(text + n, content.data, content.len);
     return (struct wl_reply){.status = 200, .content = {text, (size_t)n + content.len}};
 }
 
