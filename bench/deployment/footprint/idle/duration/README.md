@@ -85,3 +85,24 @@ bash bench/deployment/footprint/idle/duration/build.sh "$work"
 taskset -c 0-3 python -B -m "$m.capture" "$work"
 python -B -m "$m.report" "$work"
 ```
+
+The [socket watch suite](../../../../../tests/library/csharp/WatchChecks.cs)
+also passed with the same stock DLL in both watch and portable modes.
+Only the Linux watch was used for the idle counts. The suite exercises connection
+progress, large transfers and graceful stop. The test project built
+with 20 CS8632 nullable annotation warnings.
+
+```bash
+tree="$work/tree-stock"
+git archive 90329ad4a6529c8af811299b0943bd151653144e tests/library/csharp tests/server/simulation | tar -xC "$tree"
+dotnet build "$tree/tests/library/csharp" -c Release --disable-build-servers -p:TreatWarningsAsErrors=false
+tests="$tree/tests/library/csharp/bin/Release/net11.0"
+cmp "$tests/Http11.dll" "$work/stock/Http11.dll" && dotnet "$tests/Checks.dll" watch
+dotnet "$tests/Checks.dll" watch portable
+```
+
+In a fresh archive of [64063b96](https://github.com/davidfowl/wirelab/commit/64063b96),
+`async_inspect_review` reproduced all nine test passes and the failing
+retention check. An independent recount confirmed both lower bounds
+and the counts in all three sweeps. The reviewer replayed the stored
+observations without rerunning the hosts.

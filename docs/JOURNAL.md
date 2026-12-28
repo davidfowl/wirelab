@@ -9652,3 +9652,17 @@ could still borrow 8,154 body bytes. One more byte forced a copy.
 On ordinary paced GETs paired median server CPU fell 1.74% but end
 memory rose 1.58%. Only one of six rounds beat both controls on memory.
 Keep the shipping reader and #296 open.
+
+## 740 · Were the idle buffers just passing through?
+
+Two of 30,000 stock [idle pauses](../bench/deployment/footprint/idle/duration/)
+showed the same pending operation and the same 8 KiB destination at
+three observations spanning at least three seconds. Both sockets then
+served two more GETs. The test checks the operation version as well
+as the array. A pool can lend a new operation the same array.
+
+With the zero-byte wait removed in a control, all 6,000 pauses had a
+nonempty destination. Keep the wait. The stock misses were one array
+each in two different processes. This bounds the observed cost at
+those samples, without explaining the rest of the footprint. The
+zero-retention check still fails and #296 stays open.
