@@ -9399,3 +9399,14 @@ client had begun its next request. We need both sizes.
 Both guarded repeats at 512 places passed. They cannot explain the
 earlier ordering and busy reuse failures. The candidate stays out
 of the listener pending [#303](https://github.com/davidfowl/wirelab/issues/303).
+
+## 722 · Does a resumed Rattle upload repeat socket setup?
+
+[Both forced pauses](../bench/soak/rattle/worker_recovery/first_nodelay/)
+led to another TCP_NODELAY call when the upload was the first request.
+Moving one GET before that same upload removed both calls. All four
+starts returned the exact credit and served a successor. The extra
+call after the header varied. These traces count work and cannot
+price it or show that memory returned to the OS. Reapplying the
+setting can flush queued output. The listener is unchanged and
+[#257](https://github.com/davidfowl/wirelab/issues/257) remains open.
