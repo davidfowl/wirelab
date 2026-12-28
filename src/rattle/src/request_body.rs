@@ -5,6 +5,8 @@ use std::io::{self, BufRead, Read};
 
 // The capacity of the reader's buffer. A read this large goes past it.
 const DIRECT_BYTES: usize = 8192;
+// The most that a handler gets at once from Response::receive.
+const PIECE_BYTES: usize = 65536;
 
 /// Where a body comes from. A phase waits for a slow peer. An intake (room.rs)
 /// can give the worker back instead.
@@ -15,11 +17,14 @@ pub(super) trait Source: BufRead {
     fn close(&mut self) {}
     /// Read content. Past the reader's buffer, if that is empty.
     fn direct(&mut self, dst: &mut [u8]) -> io::Result<usize>;
+    /// Whether bytes are in the reader's buffer.
+    fn holds(&self) -> bool;
 }
 
 impl<T: TimedRead> Source for Phase<'_, T> {
     fn extend(&mut self, seconds: u64) { Phase::extend(self, seconds); }
     fn direct(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.input(&mut |reader| reader.read(dst)) }
+    fn holds(&self) -> bool { !self.reader.buffer().is_empty() }
 }
 
 impl<T: TimedRead> Source for Intake<'_, T> {
@@ -27,6 +32,7 @@ impl<T: TimedRead> Source for Intake<'_, T> {
     fn open(&mut self) -> io::Result<()> { Intake::open(self) }
     fn close(&mut self) { Intake::close(self); }
     fn direct(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.input(&mut |reader| reader.read(dst)) }
+    fn holds(&self) -> bool { Intake::holds(self) }
 }
 
 /// How far a body has been read. Holds nothing of the connection.
@@ -140,6 +146,25 @@ impl Cursor {
         }
         true
     }
+
+    /// Read one piece of what has arrived. Only its first read can wait, so on
+    /// a fault, or if the worker must leave a slow peer, `piece` is empty.
+    pub(super) fn collect_piece<S: Source>(&mut self, source: &mut S, piece: &mut Vec<u8>) -> bool {
+        while !self.is_complete() && piece.len() < PIECE_BYTES {
+            // The line after a chunk may still be on its way.
+            if !piece.is_empty() && (self.left == 0 || !source.holds()) { break; }
+            let room = PIECE_BYTES - piece.len();
+            let taken = if self.left >= DIRECT_BYTES && room >= DIRECT_BYTES {
+                self.step_direct(source, room, piece)
+            } else {
+                self.step(source, room, |part| piece.extend_from_slice(part))
+            };
+            if taken.is_err() { return false; }
+        }
+        true
+    }
+
+    pub(super) fn trailers(&self) -> Option<&Fields> { self.trailers.as_ref() }
 
     // Content of a large body, without a copy through the reader's buffer.
     fn step_direct<S: Source>(&mut self, source: &mut S, window: usize, body: &mut Vec<u8>) -> io::Result<usize> {

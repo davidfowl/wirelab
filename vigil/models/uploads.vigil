@@ -1,0 +1,123 @@
+-- Who holds the worker while a handler takes a slow upload?
+--
+-- The handler asks for its upload in pieces. The listener gives it what has
+-- arrived, and between two pieces the upload waits without a worker
+-- (spec/CONNECTIONS.md, #356). One deadline covers the upload, and only an
+-- upload that has all arrived is called whole.
+--
+-- The servers add time to the deadline for content received. The model leaves
+-- that out, so its deadline is never later than theirs. Handling a piece takes
+-- no time here, and a full socket is a queue with a cap.
+
+tick 1ms
+
+policy workers     = 1          -- 8 by default. The scenarios need one per slow client.
+policy body_budget = 30s        -- the default of both servers
+policy pieces      = 4
+policy window      = 1          -- pieces that wait in the server's socket
+policy reads       = 0          -- 1: the handler reads by itself and keeps its worker
+
+pool worker = workers
+chan up[] cap window
+map sent                        -- pieces the client has sent
+map whole                       -- 1 once the handler was told that it has everything
+
+mutant calls_cut_whole "an upload that ran out of time is given to the handler as whole"
+mutant renews          "each piece gets a deadline of its own"
+
+proc Upload(id) daemon
+  whole[id] = 0
+  wait a_worker
+    owner listener
+    holds nothing
+    on take worker
+    forever "a request waits its turn for a worker"
+  mark started(id)
+  began = now
+  for n in 1..pieces
+    if broken renews
+      began = now
+    if reads == 1
+      wait piece_held
+        owner worker
+        holds worker
+        on recv up[id] as got
+          assert got == n "the pieces reach the handler once each and in order"
+        within body_budget since began
+          mark ended(id)
+          give worker
+          done
+    else
+      give worker
+      wait piece
+        owner listener
+        holds nothing
+        on recv up[id] as got
+          assert got == n "the pieces reach the handler once each and in order"
+        within body_budget since began
+          if broken calls_cut_whole
+            whole[id] = 1
+          mark ended(id)
+          done
+      wait next_turn
+        owner listener
+        holds nothing
+        on take worker
+        forever "a request waits its turn for a worker"
+  whole[id] = 1
+  mark ended(id)
+  mark answered(id)
+  give worker
+
+proc Sender(id, start, pause, count)
+  sent[id] = 0
+  sleep start
+  mark asked(id)
+  spawn Upload(id)
+  for n in 1..count
+    sleep pause                  -- a slow client takes its time
+    sent[id] = n
+    wait space
+      owner client
+      holds nothing
+      on send up[id] <- n
+      within body_budget
+        mark gave_up(id)
+        done
+
+deadline newcomer_served: from asked(9) to answered within 10ms
+deadline ended_in_time:   from started to ended within body_budget
+always   only_whole:      forall id in whole: whole[id] * pieces <= sent[id]
+finally  workers_return:  free(worker) == cap(worker)
+
+scenario "a client that needs a second for each piece, and a newcomer"
+  horizon 40s
+  spawn Sender(1, 0ms, 1s, 4)
+  spawn Sender(9, 1500ms, 0ms, 4)
+  expect holds
+
+scenario "two slow clients and one worker"
+  horizon 40s
+  spawn Sender(1, 0ms, 1s, 4)
+  spawn Sender(2, 300ms, 700ms, 4)
+  spawn Sender(9, 1500ms, 0ms, 4)
+  expect holds
+
+scenario "a client that falls silent never counts as whole, and nobody else waits"
+  horizon 40s
+  spawn Sender(1, 0ms, 1s, 2)
+  spawn Sender(9, 5s, 0ms, 4)
+  expect holds
+
+scenario "a client too slow for the deadline is cut"
+  horizon 50s
+  spawn Sender(1, 0ms, 9s, 4)
+  spawn Sender(9, 10s, 0ms, 4)
+  expect holds
+
+scenario "the handler reads by itself: the newcomer waits for the slow client"
+  horizon 40s
+  let reads = 1
+  spawn Sender(1, 0ms, 1s, 4)
+  spawn Sender(9, 1500ms, 0ms, 4)
+  expect violates newcomer_served

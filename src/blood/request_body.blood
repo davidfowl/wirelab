@@ -150,6 +150,6 @@ priv fn handle_input<H: ?Discard + Handler>(peer: std.os.Fd, mut rx: std.bytes.B
     cursor.earned = 0
     cursor.rate = 0
     if std.tasks.scope_cancelled() || std.sys.Clock.now() >= until { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
-    if !res.duplex_mode { req.close = request_close(req.close, cursor.complete) }
+    if !res.duplex_mode && res.receive is .None { req.close = request_close(req.close, cursor.complete) }
     cursor.error
 }
