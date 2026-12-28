@@ -1,7 +1,7 @@
 -- Can another client keep taking its turn?
 --
 -- A worker that stays with a client after a reply saves a handoff when the
--- next request comes straight back (bench/scale, Blood). A client that
+-- next request comes straight back (WireLab, bench/scale, Blood). A client that
 -- always has another request ready can then keep the worker. `stay_limit`
 -- is the policy: how many requests in a row one connection may have before
 -- the worker goes back to the pool.

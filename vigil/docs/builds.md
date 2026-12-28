@@ -28,4 +28,4 @@ ok   trial 3, held: server: violates observed_on_time, server_on_time (as record
 
 ## Where is it used?
 
-Its first use is [WireLab](../../spec/vigil/README.md), which holds four HTTP/1.1 servers in four languages to the same scenarios and keeps its recordings beside its own specifications.
+Its first use is [WireLab](https://github.com/davidfowl/wirelab/blob/main/spec/vigil/README.md), which holds four HTTP/1.1 servers in four languages to the same scenarios and keeps its recordings beside its own specifications.

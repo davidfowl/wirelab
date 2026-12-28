@@ -13,7 +13,7 @@
 | 5. Ownership | [credit.vigil](../models/credit.vigil) | All upload credit is back while resident memory is over the ceiling. Gating on resident memory fixes that and refuses the next burst. |
 | 6. Verification limits | [continue.vigil](../models/continue.vigil) | Neither side sends the next byte. With a client that gives up after a second, the exchange completes and still misses its deadline tenfold. |
 
-Two things came out of the tool that we did not put in. The first draft of the `100 Continue` client waited only for `100`, so a `408` left it waiting forever, and the check said so. In `turns.vigil`, limiting a worker to two requests per connection did not stop the overtaking: the busy connection handed the worker back and took it again before the waiting one ran. It needed the pool to serve waiters in arrival order (`fifo`).
+Two things came out of the tool that nobody put in. The first draft of the `100 Continue` client waited only for `100`, so a `408` left it waiting forever, and the check said so. In `turns.vigil`, limiting a worker to two requests per connection did not stop the overtaking: the busy connection handed the worker back and took it again before the waiting one ran. It needed the pool to serve waiters in arrival order (`fifo`).
 
 ## What does a correctness spec look like?
 

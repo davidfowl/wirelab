@@ -116,4 +116,4 @@ $ bin/vigil vectors models/framing.vigil --fn body_len
 
 Each line is one JSON object, and the same file always gives the same bytes. A function that reads marks, pools, maps, variables or the clock is refused, because it has no one answer. Policies have the values of the first scenario, or of `--scenario N`.
 
-[A test](../../tests/framing/vectors/run.py) sends the 12 heads for `body_len` to our C#, Blood and Rattle servers, and each reads the body the spec says or answers 400. It then alters every expected value, and each altered one fails. This checks 12 inputs. It proves nothing about others.
+[A test](https://github.com/davidfowl/wirelab/blob/main/tests/framing/vectors/run.py) sends the 12 heads for `body_len` to WireLab's C#, Blood and Rattle servers, and each reads the body the spec says or answers 400. It then alters every expected value, and each altered one fails. This checks 12 inputs. It proves nothing about others.

@@ -32,7 +32,7 @@ Four standard examples from other tools are in [models/classics](../models/class
 | State-space reduction (partial order, symmetry) | symmetry | both | zones | no | not applicable | **no** |
 | Sets, functions, quantifiers as data | yes | no | limited | yes | yes | **no**: integers, strings, tuples, tables |
 
-So Vigil is not a superset of these tools, and this page does not claim it is. It covers the kind of question we used TLC for in this project, adds time, resources, blame and broken builds as language features, and cannot prove anything about every input or every size. The [Lean proofs](../../lean) and [TLA+ models](../../tla) keep their jobs.
+So Vigil is not a superset of these tools, and this page does not claim it is. It covers the kind of question WireLab used TLC for, adds time, resources, blame and broken builds as language features, and cannot prove anything about every input or every size. The [Lean proofs](https://github.com/davidfowl/wirelab/tree/main/lean) and [TLA+ models](https://github.com/davidfowl/wirelab/tree/main/tla) keep their jobs.
 
 ## How does it compare with Rattle's proof language?
 
@@ -45,9 +45,9 @@ pub fn remaining(limit: u64, elapsed: u64) -> u64
     ensures { elapsed < limit → result ≡ limit - elapsed }
 ```
 
-That is [WireLab's deadline arithmetic](../../src/rattle/clock/src/lib.rt). The contract holds for all 2^128 pairs of inputs, and it is checked on the function that ships. Vigil has nothing like either of those.
+That is [WireLab's deadline arithmetic](https://github.com/davidfowl/wirelab/blob/main/src/rattle/clock/src/lib.rt). The contract holds for all 2^128 pairs of inputs, and it is checked on the function that ships. Vigil has nothing like either of those.
 
-What the contract cannot say is in [WireLab's own account of it](../../evidence/NATIVE.md): "A verdict alone cannot tell whether the caller supplies the right state, preserves every occurrence, or acts on the result. Socket I/O remains unconfined." Nothing in a contract mentions a second process, an order of events, or a moment in time. Those are all Vigil has.
+What the contract cannot say is in [WireLab's own account of it](https://github.com/davidfowl/wirelab/blob/main/evidence/NATIVE.md): "A verdict alone cannot tell whether the caller supplies the right state, preserves every occurrence, or acts on the result. Socket I/O remains unconfined." Nothing in a contract mentions a second process, an order of events, or a moment in time. Those are all Vigil has.
 
 | | Rattle contract | Vigil |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ What the contract cannot say is in [WireLab's own account of it](../../evidence/
 | When it fails | The build is refused, with the clause | A named violation with a timeline and where the time went |
 | Deliberate mistakes | Kept outside, as changed sources that must be refused | `mutant` in the language, with the scenario expected to catch it |
 
-The two meet at one decision. [grant.step](../../src/rattle/grant/src/lib.rt) decides whether a server may send another interim reply, with ten `ensures` clauses. [contract.vigil](../models/classics/contract.vigil) restates the function and the same ten clauses. Vigil tries 324 inputs where Rattle covers every `usize`. Remove the limit on earlier replies and Vigil reports the clause `16 ≤ seen → result ≡ 2`, as Rattle would, but only because 16 and 17 were on its list.
+The two meet at one decision. [grant.step](https://github.com/davidfowl/wirelab/blob/main/src/rattle/grant/src/lib.rt) decides whether a server may send another interim reply, with ten `ensures` clauses. [contract.vigil](../models/classics/contract.vigil) restates the function and the same ten clauses. Vigil tries 324 inputs where Rattle covers every `usize`. Remove the limit on earlier replies and Vigil reports the clause `16 ≤ seen → result ≡ 2`, as Rattle would, but only because 16 and 17 were on its list.
 
 [continue.vigil](../models/continue.vigil) is the other half. With that decision correct for every input, a server that asks it after reading the body instead of before leaves both sides waiting. No clause of the contract is false in that run.
 

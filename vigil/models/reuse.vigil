@@ -3,7 +3,7 @@
 -- Between requests the server must remember bytes it read past the end of
 -- the previous request, and forget what it worked out for that request.
 -- Each mutant passes when every request is the same and each write holds
--- one request (bench/scale/kestrel/reuse).
+-- one request (WireLab, bench/scale/kestrel/reuse).
 
 tick 1ms
 
