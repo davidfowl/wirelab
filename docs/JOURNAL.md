@@ -11099,3 +11099,18 @@ and rearms for the remaining interval. The same test now passes, including
 a second wake half a millisecond early. The live test still includes the
 original failure. The C# memory increase around generation 13 remains
 unattributed even though all tracked sockets and upload bytes returned.
+
+## 821 · When does returning a buffer reduce process memory?
+
+We saw a [17 MiB jump after restart](../bench/deployment/footprint/mixed/)
+even though all three tracked sockets had retired. In four process dumps
+after collection and trim, the managed objects together occupied at most
+1.06 MiB. Most of that was pooled byte arrays. No inspected Wire field
+held a nonempty buffer.
+
+In one pair, disabling the JIT slab cache saved 19 MiB at stop 16. In
+the opposite order it saved less than 1 MiB. The biggest clue came
+from glibc. With the cache disabled, a 20,072 KiB rise in resident PSS
+coincided with 20,061 KiB more free space in allocator arenas.
+We left buffer ownership and runtime defaults alone. The separate
+1,000-peer comparison with nginx remains open.

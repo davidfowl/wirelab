@@ -143,7 +143,12 @@ classifier](../../../../bench/deployment/footprint/memory.py) assigned
 17,584 KiB of that change to `other`. This includes anonymous memory.
 It does not identify a GC object, native allocation or leak. Separate
 rollup and mapping samples can differ due to timing and per-region rounding.
-The [memory investigation](https://github.com/davidfowl/wirelab/issues/296)
+
+The [restart measurements](../../../../bench/deployment/footprint/mixed/)
+now separate likely native allocator pages from the managed heap. The
+large step recurred in the native mappings. After collection and trim,
+the inspected Wire fields held no nonempty buffers in the four heap walks.
+The [1,000-connection target](https://github.com/davidfowl/wirelab/issues/296)
 remains open.
 
 After the builds above, run these from the repository root on Linux.
