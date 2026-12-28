@@ -177,3 +177,12 @@ rattle_binary(
     srcs = ["checks/shutdown_marks.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
+
+rattle_binary(
+    proofs = [],
+    name = "reuse_marks",
+    proved = True,
+    root = "checks/reuse_marks.rs",
+    srcs = ["checks/reuse_marks.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)

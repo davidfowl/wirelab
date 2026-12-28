@@ -9480,3 +9480,59 @@ The [write comparison](../bench/scale/README.md#can-one-send-replace-two-for-fix
 found no median CPU savings from combining two sends. One worker used
 less CPU on small replies but served fewer large ones. The server is
 unchanged. The native repository gate remains open for [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 728 · Does draining every socket return C# memory to baseline?
+
+[Three groups of 1,000 peers](../bench/deployment/footprint/first_fill/writer/repeated/)
+left the experimental Native AOT build at 33.01–34.02 MiB with an
+empty listener, against 36.52–41.20 MiB for stock and 8.77–8.82 MiB
+for nginx. Reversing launch order reversed the CPU comparison.
+
+On separate probes the managed estimate after forced collection
+fell from about 3 MiB with 1,000 peers to 1.6 MiB without them.
+No full collection happened naturally. The last GET sweep, elapsed
+time and cleanup all contribute to that difference. Keep the earlier
+memory miss and [#296](https://github.com/davidfowl/wirelab/issues/296)
+open. The server does not force collections.
+
+## 729 · Can a reused connection give the right response for the wrong reason?
+
+All three [controls](../tests/framing/reuse/) answer three identical GETs
+correctly. Change the middle target or Host and a handler that remembers
+the first value gives itself away. Send two requests together and the
+control that discards read-ahead misses a reply.
+
+The [native Rattle handler](../src/rattle/README.md#checking-connection-reuse)
+returned the expected target and authority in all 12 replies. That connects
+the fourth server to the same four [Vigil schedules](../vigil/models/reuse.vigil)
+for [#362](https://github.com/davidfowl/wirelab/issues/362). One write
+on the client still tells us nothing certain about how many reads the
+server made.
+
+## 730 · How long did the driver wait to issue a GET?
+
+During [144 native Rattle upload waves](../bench/soak/rattle/worker_recovery/current_bursts/),
+2,875 of 2,880 small GETs waited longer for the driver to start them
+than to finish the exchange. The longest took 170.942 ms, of which
+164.263 ms elapsed before dispatch. Keep both clocks and try a
+separate GET process before attributing the delay to the server.
+
+All 5,184 operations passed and every wave restored 32 MiB of credit.
+Quiet RSS grew after every period in all four starts. All four missed
+the 10% cold growth limit. Both fixed-length runs also exceeded the
+peak and full growth limits. Lean agreed with all eight growth checks.
+Keep [#257](https://github.com/davidfowl/wirelab/issues/257) open.
+
+## 731 · Does less spare capacity help a fixed upload?
+
+[Two explicit reservations](../bench/soak/rattle/worker_recovery/buffer_trial/)
+cut native Rattle's final quiet RSS by 52.4% and 51.5% across the two
+orders of a fixed 4 MiB workload. Ten smaller fixed controls and 23
+chunked controls ended at the same vector capacities on both builds.
+Both staged fixed processes met peak and longer growth limits.
+
+The first three quiet readings still grew by 14.84% and 14.86%, above
+the 10% ceiling. In both runs most of the increase came between periods
+one and two. A stalled upload can also reserve the full 4 MiB after
+delivering just 256 KiB. Keep the patch experimental and
+[#257](https://github.com/davidfowl/wirelab/issues/257) open.

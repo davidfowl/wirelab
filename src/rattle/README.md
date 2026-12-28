@@ -461,6 +461,39 @@ Free workers wait for an event outside the admission lock. An accept checks stop
 
 After stop, a replacement can accept the clients still in the kernel queue. The old process retains responsibility for sockets it already accepted. A successful handshake alone says nothing about whether a reply will arrive. See the [handover schedule and proof boundaries](../../spec/ACTIVATION.md).
 
+## Checking connection reuse
+
+A handler can answer three identical GETs correctly while retaining the
+first target or Host. The [reuse handler](checks/reuse_marks.rs) echoes
+`Request.target` and `Request.authority` so the [shared driver](../../tests/framing/reuse/)
+can compare each reply with its request. The four schedules repeat the
+same GET, vary the target, vary Host or send the first two GETs together.
+
+Run from the repository root with the [native tools](../../docs/guide.md#toolchains).
+The [recorder](checks/reuse_marks.py) compares the executable with its
+native verdict before starting the listener. The C#, Blood and C17 runs
+and their three controls still use the shared driver directly.
+
+```sh
+source env.sh
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :reuse_marks)
+(cd vigil && blood build -o bin/vigil)
+python3 -m src.rattle.checks.reuse_marks ../scratch/reuse_rattle.trace
+vigil/bin/vigil judge vigil/models/reuse.vigil ../scratch/reuse_rattle.trace --unit ns
+```
+
+All 12 replies in the [recorded run](../../vigil/traces/reuse_rattle.trace)
+matched in order. The run used 262a04a8 on Linux 6.18.64 x86-64. We ran
+the native actions from the Bazel 9.3.1 graph with a freshly built
+`http11` library, cached compiler, standard library and unchanged components.
+The verdict and executable both had SHA-256
+`3cd48a69e3f79cbf66fdce63a03d4b0a20f07a97e3610f28184251d732272bb7`.
+
+This connects [reuse.vigil](../../vigil/models/reuse.vigil) to one run
+of each schedule. The driver observes replies, so it cannot tell whether
+two GETs sent together arrived in one read. The verdict gives no proof
+of socket behavior across arbitrary schedules.
+
 ## Protocol fixture
 
 The [native build](BUILD.bazel) compiles Rattle’s Rust dialect with the `contracts` feature. The `.rs` files contain the socket and protocol implementation. The `.rt` files define the verified components. A separate rustc compatibility build skips native verification.
