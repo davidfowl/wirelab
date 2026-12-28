@@ -86,7 +86,7 @@ pub fn run() -> io::Result<()> {
                 if empty { write!(out, "-")?; }
             }
             Err(e) if retired && e.kind() == io::ErrorKind::NotConnected => write!(out, "blocked {fetched} -")?,
-            Err(e) if e.kind() == io::ErrorKind::InvalidData => write!(out, "failed {fetched} -")?,
+            Err(e) if matches!(e.kind(), io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof) => write!(out, "failed {fetched} -")?,
             Err(e) => return Err(e),
         }
         assert!(trace.dropped.get());
