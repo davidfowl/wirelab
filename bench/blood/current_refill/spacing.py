@@ -39,13 +39,15 @@ def build(folder):
     build_variants(folder, PINS, lambda name, text: candidate(text) if name == "spaced" else text)
 
 
-def build_variants(folder, pins, transform):
+def build_variants(folder, pins, transform, *, prepare=None):
     folder.mkdir(parents=True, exist_ok=True)
     files = subprocess.check_output(["git", "archive", BASE, "*.blood"], cwd=ROOT)
     for name, pin in pins.items():
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             subprocess.run(["tar", "-xC", root], input=files, check=True)
+            if prepare:
+                prepare(root)
             db = root/"db"
             db.mkdir()
             room = root/"src/blood/room.blood"

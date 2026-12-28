@@ -38,3 +38,21 @@ scenario "the client can return before confirmation"
   spawn Watch()
   spawn Returning()
   expect holds
+
+-- The original notice belongs to an earlier table. A worker moves
+-- after that notice. The next scan finds seven eligible incumbents.
+policy delayed_scan = 930ms
+mutant inherited "confirm using a notice from before a worker handover"
+
+proc DelayedWatch()
+  mark queued(1)
+  sleep delayed_scan
+  if not broken inherited
+    sleep grace
+  mark decision(1)
+
+scenario "the delayed watch must start confirmation again after handover"
+  let returning = 1
+  spawn DelayedWatch()
+  spawn Returning()
+  expect holds

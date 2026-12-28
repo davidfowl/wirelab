@@ -1,0 +1,19 @@
+Blood 528a97190f23ea85967633a82d6e1886b91e4c25d4392be7c7aea1f97d7d39f8
+blood 8 idle after a reply, new client in 51 ms
+blood 8 never sent a byte, new client in 153 ms
+blood 7 partial requests finished, EOF by 250.20 ms, new client in 250 ms
+blood 8 busy clients finished, longest pause 68.57 ms, new client in 8 ms
+blood 8 clients always early, one gave up its slot after 100 requests, new client in 103 ms
+blood 8 queued clients behind 8 idle, slowest 150 ms
+blood 400 waits and 160 connections, 0 more descriptors
+blood one waiter in 151 ms, 24 connections reused
+blood return after 350 ms, second waiter in 337.1 ms
+blood quiet owner, second waiter in 969.6 ms
+split 990.863154 31.268146
+handover complete
+8 7 [0, 1, 2, 3, 4, 5, 6] 8 758.272203
+8 8 [0, 1, 2, 3, 4, 5, 6, 7] 8 882.83955
+24 1 [0] 24 150.396479
+512 8 [0, 1, 2, 3, 4, 5, 6, 7] 512 144.171009
+512 65 [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64] 512 246.298209
+failed []

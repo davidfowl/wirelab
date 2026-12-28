@@ -551,3 +551,99 @@ taskset -c 0,1 python tools/netns.py python -B -m "$m.edge_gates" "$out/blood/ed
 ```
 
 For each reverse capture add `--reverse` and use a fresh output file.
+
+## Can a pressure check outlive the handover it observed?
+
+**Yes, under a controlled delay.** The first notice survived a real
+worker handover in both native builds. In the immediate control the
+second scan found no eligible owner, cleared the notice and protected
+the return. When we deliberately postponed that same scan, seven
+owners qualified. The watch acted on its earlier notice. The waiter
+got a verified reply before the incumbent was even due to send.
+Both incumbents that tried to reuse the connection went unanswered.
+
+[The candidate](notice.py) saves the handover timestamp and departure
+count with the first notice. If either differs at the next eligible
+scan, start the 50 ms confirmation again. Keep the existing locked
+comparison before commitment and the final readiness check. With
+the same forced delay, both returning clients got verified replies
+announcing close. This isolates the risk of carrying a notice over
+a handover. It does not establish how often such a delay arises.
+
+| [First](notice-first.jsonl) / [reverse](notice-reverse.jsonl) | Scans | Verified waiter ms | Return at 950 ms |
+| --- | --- | ---: | --- |
+| Immediate | Notice, resume with zero eligible, later notice | 838.669 / 837.150 | Both announced |
+| Delayed | Notice, resume with seven eligible, confirm | 808.215 / 836.636 | **Both lost** |
+| Delayed with new checks | Notice, resume with seven eligible, new notice | 845.292 / 806.354 | Both announced |
+
+Each marked trial uses ten connections. Eight complete an initial
+GET. The ninth sends a partial GET. After observing the first notice
+on the diagnostic output, the first owner requests another reply
+and gives up its place. A tenth queues. The second owner aims to
+return 950 ms after its initial reply. In both delayed arms only
+the next pressure scan is postponed to 930 ms after the second oldest
+idle timestamp. The rest of the listener continues. Check the partial
+GET and six other surviving connections on their original sockets.
+
+In [replay](notice_check.py), N records the notice and its due time,
+R the next scan of a pending notice and C the decision to enter
+confirmation. Every scan saw the move stamp change from zero and one
+additional departure. Read the change from the server marks. Its
+departure stamp can follow the client's receipt of the closing reply.
+C precedes the locked decision. The verified tenth reply, 21.2 and
+0.44 ms before the scheduled return, independently establishes that
+a place had opened. Both changes happened in each trace, so the
+native comparison does not isolate the two invalidations.
+
+### Ordinary build
+
+Remove logging, synchronization with the client and the injected
+delay. The [first](renew.jsonl.gz) and [reverse](renew-reverse.jsonl.gz)
+checks on 528a9719 preserved all six announced returns. They passed
+**11 of 12** targeted cases. In the missed planned case the incumbent
+got its reply at 986.2 ms relative to its initial reply. The waiter
+finished **1,045.346 ms** after its own start. The reverse took
+955.073 ms. No server timeline exists for that miss. Keep it and
+all earlier failures.
+
+The [wider check](renew-gates.txt) passed split busy at 990.863 ms,
+seven and eight retained arrivals at 758 and 883 ms, both 512-slot
+bursts, the short handover, descriptor and partial-request checks.
+Reviewer `blood_progress` independently built all four pinned binaries
+from a separate clone, reproduced the delayed loss and the repair,
+and passed all six ordinary reverse checks. Same host, different
+order. Keep the policy experimental.
+
+[Lean](Notice.lean) checks both sampled stamps against the six
+recorded scan pairs and proves equality through the first locked
+decision. [TLC](Notice.tla) explored 44 distinct states with one
+change each to movement, departures and owner identity. Dropping
+either comparison or the final recheck permits stale commitment.
+Even the corrected rule fails a stronger same-owner requirement.
+A peer can become active and the next eligible peer become oldest
+without a departure or handover. It also assumes no stamp wrap
+or reuse. [Vigil](../../../vigil/models/refill_edge.vigil) caught
+the stale-notice mutant only in the delayed scenario, with a stable
+incumbent after handover and no further scheduling lag.
+
+### Reproduce the notice checks
+
+Use the same environment and serial CPU placement as above.
+Both marked replays retain the deliberate loss. The first ordinary
+replay also returns 1. The ordinary reverse replay returns 0.
+
+```bash
+python -B -m unittest "$m.test_notice"
+python -B -m "$m.edge_model"
+python -B -m "$m.notice_check" "$p/notice-first.jsonl" --replay
+python -B -m "$m.notice_check" "$p/notice-reverse.jsonl" --replay --reverse
+python -B -m "$m.edge_check" "$p/renew.jsonl.gz" --renew
+python -B -m "$m.edge_check" "$p/renew-reverse.jsonl.gz" --renew --reverse
+
+out=$(mktemp -d)
+python -B -m "$m.notice" "$out/blood"
+python -B -m "$m.notice" "$out/blood" --ordinary
+taskset -c 0,1 python tools/netns.py python -B -u -m "$m.notice_check" "$out/blood" > "$out/first.jsonl"
+taskset -c 0,1 python tools/netns.py python -B -m "$m.edge_check" "$out/renew.gz" --renew --capture "$out/blood"
+taskset -c 0,1 python tools/netns.py python -B -m "$m.edge_gates" "$out/blood/renew"
+```
