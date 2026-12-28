@@ -64,7 +64,7 @@ public sealed record ServerOptions
     /// system clock.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
-    /// <summary>Counts how exchanges end. Null records nothing.</summary>
+    /// <summary>Counts how exchanges and listener invocations end. Null records nothing.</summary>
     public ServerMetrics? Metrics { get; init; }
 
     /// <summary>Called when a listener connection ends on an error that is

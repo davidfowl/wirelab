@@ -18,6 +18,43 @@ sequenceDiagram
     Note over S,A: Count /next calls independently of socket output
 ```
 
+## Did the listener fail or did a request fail?
+
+A handler throws. The client receives 500. The operator stops the server
+and it drains. That gives one `ExchangeOutcome.ApplicationFailed` and one
+`ListenerOutcome.Drained`. Conversely, binding an occupied port fails
+before there is a request to count.
+
+Our [C# rule](../src/csharp/ServerMetrics.cs) for [#10](https://github.com/davidfowl/wirelab/issues/10)
+counts the result of the outer listener task once, after cleanup. During
+[handover](../src/csharp/Server.cs) the inner drain can finish before
+the host timer is disposed. If disposal then fails, only the listener
+failure counts. A stop already requested at handover entry returns
+`Drained` without starting workers. These are local operational decisions.
+
+The [public API check](../tests/library/csharp/ListenerStopChecks.cs)
+shares one set of counters across seven invocations. Two bind failures,
+one immediate stop, three drains and one disposal failure produce seven
+listener results. Only three requests ran. Counting the inner drain as
+well failed the handover check in a temporary build.
+
+```sh
+dotnet build tests/library/csharp -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll listener-stop > listener.trace
+vigil/bin/vigil check spec/vigil/listener_outcomes.vigil
+vigil/bin/vigil judge spec/vigil/listener_outcomes.vigil listener.trace --unit ms
+```
+
+The [Vigil scenario](vigil/listener_outcomes.vigil) checks the order and
+values of seven [recorded observations](vigil/traces/listener_outcomes.trace)
+from a single driver. Each mark lists drains, immediate cancellations,
+listener failures and handler failures. Ticks indicate order only. Changing
+the failure category, counting a nested stop or publishing a drain before
+cleanup breaks the check. Separately the [restart test](../tests/library/csharp/GenerationCreditChecks.cs)
+checks one listener timeout per wave of eight cancelled handlers across
+16 waves, then a clean drain. These checks leave simultaneous counter
+reads, arbitrary cancellation races and other runtimes open.
+
 ## When is a listener ready?
 
 Suppose a server binds its port, starts one worker and fails to start the second. The kernel can already complete a TCP handshake. A client might still wait forever for an HTTP response if the first worker is blocked in `accept` and its owner waits for it to exit. RFC 9112 does not define worker creation. Our local rule for a fallible worker pool is **start all the workers before any can accept**.

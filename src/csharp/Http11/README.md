@@ -195,6 +195,8 @@ var metrics = new ServerMetrics();
 var options = new ServerOptions { Metrics = metrics };
 // Later, from any thread.
 long refused = metrics[ExchangeOutcome.Overloaded];
+long failedStartsOrStops = metrics.ListenerCount(ListenerOutcome.Failed);
+long expiredDrains = metrics.ListenerCount(ListenerOutcome.TimedOut);
 ```
 
 | Outcome | What happened |
@@ -208,6 +210,16 @@ long refused = metrics[ExchangeOutcome.Overloaded];
 | `Cancelled` | The host stopped the exchange. |
 
 Each exchange counts once, for its first cause. An exchange starts when the server reads its first byte, so idle connections never count. An `IOException` from application code counts against the application unless a transport operation had already failed. Peers waiting for a free connection slot are in the kernel backlog and are not counted as overload. A graceful stop that ends as `Drained` can still have failed exchanges in these counts.
+
+[Each listener task](../../../spec/SHUTDOWN.md#did-the-listener-fail-or-did-a-request-fail)
+adds one result after cleanup. Graceful calls report `Drained` or `TimedOut`.
+An immediate stop reports `Cancelled` and still throws the original cancellation.
+An error escaping the listener, including a bind or cleanup failure, reports
+`Failed`. A handover counts once. Synchronous validation before a task is
+returned and calls to `ServeConnectionAsync` add no listener result.
+Read the counters after awaiting the listener for its final totals. Shared
+counters accumulate across restarts and individual reads can observe different
+instants while other listeners are running.
 
 For an ordinary exception from a committed non-duplex producer, CONNECT
 or Upgrade callback, the server [samples the cause before cleanup](../../../tests/server/late_throws).

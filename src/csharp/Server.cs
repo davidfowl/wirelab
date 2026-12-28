@@ -15,17 +15,45 @@ sealed partial class Wire
 {
     internal static async Task Listen(ServerOptions settings, Func<ServerApplication> createApplication, CancellationToken stop, Socket? borrowed = null)
     {
-        using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
-        owner?.Start(settings.Backlog);
-        var listener = borrowed ?? owner!.Server;
-        await RunSlots(listener, settings, createApplication, stop, stop, default);
-        stop.ThrowIfCancellationRequested();
+        try
+        {
+            using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
+            owner?.Start(settings.Backlog);
+            var listener = borrowed ?? owner!.Server;
+            await RunSlots(listener, settings, createApplication, stop, stop, default);
+            stop.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException error) when (stop.IsCancellationRequested && error.CancellationToken == stop)
+        {
+            settings.Metrics?.Add(ListenerOutcome.Cancelled);
+            throw;
+        }
+        catch
+        {
+            settings.Metrics?.Add(ListenerOutcome.Failed);
+            throw;
+        }
+    }
+
+    internal static Task<ShutdownResult> ListenGracefully(ServerOptions settings,
+        Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed = null)
+    {
+        var listener = DrainListener(settings, createApplication, stopping, borrowed);
+        return settings.Metrics?.ObserveAsync(listener) ?? listener;
+    }
+
+    internal static Task<ShutdownResult> ListenWithHandover(ServerOptions settings,
+        Func<ServerApplication> createApplication, Socket listener, CancellationToken stopAccepting,
+        TimeSpan handoverTimeout, CancellationToken stopping)
+    {
+        var handover = HandOverListener(settings, createApplication, listener, stopAccepting, handoverTimeout, stopping);
+        return settings.Metrics?.ObserveAsync(handover) ?? handover;
     }
 
     // #274, spec/ACTIVATION.md. Relinquish the listen queue before closing
     // admission on accepted peers. The host can cut preparation short at
     // any point. Both paths converge on the same single grace deadline.
-    internal static async Task<ShutdownResult> ListenWithHandover(ServerOptions settings,
+    static async Task<ShutdownResult> HandOverListener(ServerOptions settings,
         Func<ServerApplication> createApplication, Socket listener, CancellationToken stopAccepting,
         TimeSpan handoverTimeout, CancellationToken stopping)
     {
@@ -53,7 +81,7 @@ sealed partial class Wire
                 throw;
             }
         });
-        return await ListenGracefully(settings, createApplication, shutdown.Token, listener, accepting.Token);
+        return await DrainListener(settings, createApplication, shutdown.Token, listener, accepting.Token);
     }
 
     // #4, #10, spec/SHUTDOWN.md. A timer wake is not proof that grace
@@ -137,8 +165,8 @@ sealed partial class Wire
         }
     }
 
-    internal static async Task<ShutdownResult> ListenGracefully(ServerOptions settings,
-        Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed = null,
+    static async Task<ShutdownResult> DrainListener(ServerOptions settings,
+        Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed,
         CancellationToken accepting = default)
     {
         if (stopping.IsCancellationRequested) return ShutdownResult.Drained;

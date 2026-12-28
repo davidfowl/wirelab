@@ -87,7 +87,7 @@ static class GenerationCreditChecks
         var budget = new RequestBodyBudget(Slots * Size);
         var options = new ServerOptions
         {
-            MaxConnections = Slots, MaxBodyBytes = Size, BodyBudget = budget,
+            MaxConnections = Slots, MaxBodyBytes = Size, BodyBudget = budget, Metrics = new ServerMetrics(),
             ShutdownTimeout = TimeSpan.FromMilliseconds(150)
         };
         trace.WriteLine("trace \"generation credit\"\n  from scenario 1 seed 0\n  expect holds");
@@ -135,6 +135,9 @@ static class GenerationCreditChecks
                     stop.Cancel();
                     if (await host.WaitAsync(limit) != ShutdownResult.TimedOut || wave.Cancelled != Slots)
                         throw new InvalidDataException($"Generation {i} did not cancel every handler");
+                    if (options.Metrics.ListenerCount(ListenerOutcome.TimedOut) != i ||
+                        options.Metrics.ListenerCount(ListenerOutcome.Drained) != 0)
+                        throw new InvalidDataException($"Generation {i} expected one timeout per listener");
                     var eofs = await Task.WhenAll(peers.Select(peer => Read(peer, 0, limit)));
                     Mark("expired", 0, i, wave.Cancelled, eofs.Length);
                     previous = wave;
@@ -148,6 +151,9 @@ static class GenerationCreditChecks
                     stop.Cancel();
                     if (await host.WaitAsync(limit) != ShutdownResult.Drained)
                         throw new InvalidDataException("Final listener did not drain");
+                    if (options.Metrics.ListenerCount(ListenerOutcome.Drained) != 1 ||
+                        options.Metrics.ListenerCount(ListenerOutcome.TimedOut) != Expiries)
+                        throw new InvalidDataException("Final drain changed earlier listener outcomes");
                     Mark("drained", budget.Capacity, replies.Length);
                 }
             }
