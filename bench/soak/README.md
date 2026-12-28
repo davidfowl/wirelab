@@ -100,4 +100,4 @@ python -m bench.soak.run
 python evidence/check-soak.py
 ```
 
-The last command makes four leaking builds and runs five short periods on each. It discards the first two, because C# takes about a minute of traffic to reach its steady memory. Three C# builds lose a budget byte per upload, keep sockets open or keep 4 KiB per connection. One Blood build loses budget bytes. Each must miss the limit we expect. One of these runs found [a lost connection slot](https://github.com/davidfowl/wirelab/issues/43) in the C# library itself.
+The last command makes four leaking builds and runs five short periods on each, or seven for the slow leak of memory. It discards the first two, because C# takes about a minute of traffic to reach its steady memory. Three C# builds lose a budget byte per upload, keep sockets open or keep 4 KiB per connection. One Blood build loses budget bytes. Each must miss the limit we expect. One of these runs found [a lost connection slot](https://github.com/davidfowl/wirelab/issues/43) in the C# library itself.

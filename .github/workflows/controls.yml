@@ -60,11 +60,14 @@ jobs:
           # env.sh points both homes here, as scripts/setup-toolchains.sh leaves them.
           ln -s "${RUSTUP_HOME:-$HOME/.rustup}" ../.tools/rustup
           ln -s "${CARGO_HOME:-$HOME/.cargo}" ../.tools/cargo
-          for tool in blood lean tlc dafny; do scripts/ci/tools.sh "$tool"; done
+          for tool in blood tlc dafny; do scripts/ci/tools.sh "$tool"; done
+          scripts/ci/tools.sh lean whole
           rustc --version
           # Some tests attach strace to a server they did not start as a child of strace.
           type -P strace || sudo apt-get install -y --no-install-recommends strace
           sudo sysctl kernel.yama.ptrace_scope=0
+          # tools/netns.py gives a test its own loopback without root.
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Run this part
         run: |

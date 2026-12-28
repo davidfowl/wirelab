@@ -35,8 +35,10 @@ case "$1" in
     fetch 6fe3ce97a58f44e2b3567d455b994eacec5bfe9ae7774f2a573444480ba813fe \
       https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst ../scratch/lean-4.19.0.tar.zst
     mkdir -p ../.tools/lean
-    tar --zstd -xf ../scratch/lean-4.19.0.tar.zst -C ../.tools/lean --strip-components=1 \
-      --exclude='*.a' --exclude='*.ilean' --exclude='*/src/*'
+    # Only a job that links a program with leanc needs the archives. It says: lean whole
+    skip=(--exclude='*.ilean' --exclude='*/src/*')
+    [[ ${2:-} == whole ]] || skip+=(--exclude='*.a')
+    tar --zstd -xf ../scratch/lean-4.19.0.tar.zst -C ../.tools/lean --strip-components=1 "${skip[@]}"
     ;;
   tlc)
     fetch 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88 \

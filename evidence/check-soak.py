@@ -1,7 +1,8 @@
 """Run the mixed traffic briefly on libraries that leak. Each must be caught.
 
 Two busy periods warm each build up and three more are compared, six seconds
-each. Name a server to check only that one. The long run is
+each. A slow leak gets five: over three it grew by as little as 10.0% on two
+CPUs, which is the limit, and over five by 17.7% or more. Name a server to check only that one. The long run is
 `python -m bench.soak.run`."""
 from pathlib import Path
 import shutil
@@ -37,14 +38,18 @@ BUILD = {
 }
 
 
-def short(copy, name):
+# Periods for a change that needs more than five.
+LONGER = {"keep 4 KiB per connection": 7}
+
+
+def short(copy, name, periods=5):
     folder, command = BUILD[name]
     build = subprocess.run(command, cwd=copy / folder, text=True, capture_output=True, timeout=300)
     if build.returncode:
         raise RuntimeError(build.stdout + build.stderr)
     run.SERVERS[name] = [part.replace(str(ROOT), str(copy)) for part in ORIGINAL[name]]
-    _, missed = run.soak(name, 5, 6, lambda row: None, warm=2)
-    return missed
+    rows, missed = run.soak(name, periods, 6, lambda row: None, warm=2)
+    return missed, [row["quiet_kib"] for row in rows]
 
 
 ORIGINAL = dict(run.SERVERS)
@@ -56,8 +61,9 @@ with tempfile.TemporaryDirectory() as tmp:
     (copy / "workspace.blood").write_text('Workspace { members: ["src/blood", "bench/soak/blood"] }\n')
     for name in sys.argv[1:] or CHANGES:
         changes = CHANGES[name]
-        if missed := short(copy, name):
-            raise RuntimeError(f"{name}: {missed}")
+        missed, quiet = short(copy, name)
+        if missed:
+            raise RuntimeError(f"{name}: {missed}, quiet KiB {quiet}")
         print(f"{name}: every limit held", flush=True)
         for change, (file, edits, limit) in changes.items():
             source = altered = (copy / file).read_text()
@@ -66,8 +72,8 @@ with tempfile.TemporaryDirectory() as tmp:
                     raise RuntimeError(f"cannot apply: {change}")
                 altered = altered.replace(old, new)
             (copy / file).write_text(altered)
-            missed = short(copy, name)
+            missed, quiet = short(copy, name, LONGER.get(change, 5))
             (copy / file).write_text(source)
             if not any(limit in miss for miss in missed):
-                raise RuntimeError(f"not caught: {name}, {change}: {missed}")
+                raise RuntimeError(f"not caught: {name}, {change}: {missed}, quiet KiB {quiet}")
             print(f"caught: {name}, {change}", flush=True)
