@@ -1,0 +1,177 @@
+-- #296. The C# shared-budget test configures four bytes. A three-byte
+-- POST holds its reservation until the transport settles the last write.
+-- A second connection tries two bytes before and after that settlement.
+tick 1ms
+policy capacity = 4
+policy upload = 3
+policy probe = 2
+policy cancel_write = 0
+policy guard = 5s                  -- BodyBudgetChecks.Limit, test harness only
+pool credit = capacity
+chan reading_now
+chan body
+chan writing_now
+chan decision
+chan ready
+chan complete
+chan again
+chan tested
+
+mutant release_on_dispatch "return credit before the last write settles"
+mutant release_on_cancel "return credit when cancellation is requested but the write still waits"
+mutant release_before_settlement "return credit after refusal but just before the transport settles"
+mutant keep_after_write "keep credit through the next admission"
+mutant ignore_cancel "write the terminal chunk after observing cancellation"
+
+proc Exchange()
+  wait reserve
+    owner listener
+    holds nothing
+    on take credit upload
+    within 0ms
+      done
+  mark reading(free(credit))
+  send reading_now <- true
+  wait payload
+    owner listener
+    holds credit * upload
+    on recv body as _
+    within guard
+      give credit upload
+      done
+  if broken release_on_dispatch
+    give credit upload
+  mark writing(free(credit))
+  send writing_now <- true
+  wait decision_to_cancel
+    owner transport
+    holds credit * (if broken release_on_dispatch then 0 else upload)
+    on recv decision as cancel
+    within guard
+      give all
+      done
+  if cancel
+    if broken release_on_cancel
+      give credit upload
+    mark cancelled(free(credit))
+  send ready <- true
+  wait last_write
+    owner transport
+    holds credit * (if broken release_on_dispatch or (cancel and broken release_on_cancel) then 0 else upload)
+    on recv complete as _
+    within guard
+      give all
+      done
+  if broken release_before_settlement
+    give credit upload
+  mark settling(free(credit))
+  if cancel and not broken ignore_cancel
+    mark terminal(0)
+  else
+    mark terminal(1)
+  if not broken release_on_dispatch and not broken release_before_settlement and not broken keep_after_write and not (cancel and broken release_on_cancel)
+    give credit upload
+  mark returned(free(credit))
+  send again <- true
+  if broken keep_after_write
+    wait delayed
+      owner test
+      holds credit * upload
+      on recv tested as _
+      within guard
+        give all
+        done
+    give credit upload
+
+proc Peer()
+  wait body_read
+    owner test
+    holds nothing
+    on recv reading_now as _
+    within guard
+      done
+  send body <- true
+  wait blocked
+    owner test
+    holds nothing
+    on recv writing_now as _
+    within guard
+      done
+  send decision <- (cancel_write == 1)
+  wait decision_observed
+    owner test
+    holds nothing
+    on recv ready as _
+    within guard
+      done
+  wait first_attempt
+    owner listener
+    holds nothing
+    on take credit probe
+      mark during(200)
+      give credit probe
+    within 0ms
+      mark during(503)
+  send complete <- true
+  wait finished
+    owner test
+    holds nothing
+    on recv again as _
+    within guard
+      done
+  wait next_attempt
+    owner listener
+    holds nothing
+    on take credit probe
+      mark after(200)
+      give credit probe
+    within 0ms
+      mark after(503)
+  send tested <- true
+
+always in_order: count(reading) >= count(writing) and count(writing) >= count(during) and count(during) >= count(settling) and count(settling) >= count(terminal) and count(terminal) >= count(returned) and count(returned) >= count(after)
+finally once: count(reading) == 1 and count(writing) == 1 and count(during) == 1 and count(settling) == 1 and count(terminal) == 1 and count(returned) == 1 and count(after) == 1
+finally held_for_read: seen(reading, capacity - upload)
+finally held_for_write: seen(writing, capacity - upload) and seen(during, 503) and seen(settling, capacity - upload)
+always cancel_order: count(writing) >= count(cancelled) and (count(during) == 0 or count(cancelled) == cancel_write)
+finally cancel_holds: count(cancelled) == cancel_write and (cancel_write == 0 or seen(cancelled, capacity - upload))
+finally write_outcome: seen(terminal, 1 - cancel_write)
+finally available_again: seen(returned, capacity) and seen(after, 200)
+
+scenario "a pending terminal write"
+  spawn Exchange()
+  spawn Peer()
+  expect holds
+
+scenario "cancel while the terminal write is pending"
+  let cancel_write = 1
+  spawn Exchange()
+  spawn Peer()
+  expect holds
+
+scenario "the second client enters before completion" with release_on_dispatch
+  spawn Exchange()
+  spawn Peer()
+  expect violates held_for_write
+
+scenario "the second client is still refused after completion" with keep_after_write
+  spawn Exchange()
+  spawn Peer()
+  expect violates available_again
+
+scenario "completion ignores cancellation" with ignore_cancel
+  let cancel_write = 1
+  spawn Exchange()
+  spawn Peer()
+  expect violates write_outcome
+
+scenario "cancellation is not write completion" with release_on_cancel
+  let cancel_write = 1
+  spawn Exchange()
+  spawn Peer()
+  expect violates cancel_holds, held_for_write
+
+scenario "the first refusal alone misses a return just before settlement" with release_before_settlement
+  spawn Exchange()
+  spawn Peer()
+  expect violates held_for_write

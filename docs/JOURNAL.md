@@ -9701,7 +9701,110 @@ pipelined GETs or consecutive POSTs. The existing request-line check
 also had to follow the parser call into the helper. The broader caller
 proofs remain tied to the shipping method.
 
-## 743 · Why does Rattle spend more CPU than Blood on a small reply?
+## 743 · Does cancellation end a reservation?
+
+The producer has finished. Its last chunk is still waiting on the
+transport. With three of four bytes reserved, can another connection
+upload two bytes? [Vigil](../vigil/models/response_credit.vigil)
+expects 503 until the write settles, then 200 on retry. Asking the
+transport to cancel changes the expected final chunk. It does not
+return the reservation. Ordinary completion missed two of the five
+deliberate mistakes. Adding cancellation caught both.
+
+[Recorded C# traces](../bench/deployment/footprint/idle/session/after_fields/vigil/)
+matched on both loop shapes. An altered build that returned credit
+before dispatch admitted the second upload early. All three builds
+ended with four bytes free. Checking just that final count would miss
+the difference. Even the 503 could hide a return just before the write
+settled. We added a checkpoint inside the transport to catch that case.
+
+[Moving the split past the fields](../bench/deployment/footprint/idle/session/after_fields/)
+removed the GET allocation penalty in entry 742. Suspending on the
+body or write now cost 207.125 extra bytes per POST. The JIT saved
+88 bytes per idle session but two idle reads still held arrays in
+one snapshot. Native AOT process memory beat both controls in only
+three of six rounds. Keep the current server and #296 open.
+
+## 744 · What can a successful GET hide about the preceding wait?
+
+We gave the C# Linux watch one readiness report on a quiet connection.
+Both readers returned 200 for the next GET. Until that GET arrived, the
+[stock reader waited with 8 KiB](../bench/deployment/footprint/idle/retry/)
+and a private build waited with zero. The same distinction held on EOF
+and graceful stop. These controlled reports can explain how a positive
+wait arises. They do not establish the cause of the earlier snapshots.
+
+[Vigil](../vigil/models/idle_retry.vigil) checks the window separately
+from the outcome. The [TLA+ replay](../bench/deployment/footprint/idle/retry/race.py)
+asks what happens if the next GET arrives just before the reader waits.
+We deliberately consumed a fresh notification without checking again.
+All 27 bytes sat in the socket while the reader slept. The [Lean model](../bench/deployment/footprint/idle/retry/IdleRetry.lean)
+separates the two obligations over arbitrary finite prefixes. An empty
+receive destination alone cannot establish that the next arrival will
+wake the reader.
+
+The first retry added 24 bytes to each suspended JIT Fill. Reloading
+the stream after the await cut that increase to 16. Both variants
+passed the idle target in ten launches each. [Reload](../bench/deployment/footprint/idle/retry/reload/)
+passed the paired Native AOT CPU checks, but end memory beat both
+controls in only three of six rounds. Keep the shipping code and the
+original targets in #296.
+
+## 745 · Can Vigil prove a fact for every input?
+
+Vigil explored the schedules a scenario lists. It could not say a fact
+held for every input. [It now can](../vigil/README.md#can-it-prove-a-fact-for-every-input)
+for two shapes, with no solver. A fact under `forall`s over finite
+domains is tried in every case. A machine with a start and a step is run
+under every input until no new state appears, which covers input of
+every length.
+
+[lines.vigil](../vigil/models/lines.vigil) proves that the line reader
+takes the one action the rule permits for each of 256 bytes in both
+states, in 2,048 cases, and that it ends a line exactly where a
+recogniser written from the grammar does, over 196 states. A reader that
+holds one byte more than its limit is refuted by 65 bytes of content,
+the shortest input that shows it.
+
+A search that does not close fails and says how far it got. Three
+deliberate breaks of the prover each fail a test. This is not
+[LineBridge](../lean/LineBridge.lean): the limit is the one the file
+writes, both sides are machines, and nothing checks the prover but its
+tests. Facts about unbounded data stay with Lean. Vigil's checks now
+live in `vigil/check.sh` and need nothing outside that folder. #369.
+
+## 746 · Did the reader need help to return 200?
+
+All 16 [loopback runs](../vigil/traces/idle_race.trace) returned 200.
+Eight altered readers needed another wakeup from the test. We made
+the intervention observable. The [Vigil model](../vigil/models/idle_race.vigil)
+now checks the response, order, time and need for help separately.
+
+The new induction support in entry 745 found the same missed wakeup
+as TLC. A stale report wakes the reader, the receive would block,
+a GET arrives and the watch reports it. Discard that report at rearm
+and the reader can sleep with bytes queued. The buffer rule needs a
+different test. A reader can preserve every notification while still
+holding an unused destination. [Both checks](../bench/deployment/footprint/idle/retry/model.md#what-about-repeated-notifications)
+cover 13 reachable states under five events each, for any finite
+sequence before the first successful read. They assume one reader
+and say nothing about when the OS will schedule it.
+
+In a clean export of a442d2e0, `admission_gap_reviewer` reproduced
+the measurements from the archives and checked the compiled inputs.
+Two synthetic traces slipped through. One delayed the answer ten
+seconds and one put the rescue after the answer. On the tree published as 240d981d the
+reviewer confirmed both now fail, all three deliberate changes are
+caught and the 16 regenerated traces match expectations. The review
+replayed evidence without repeating the traffic.
+
+The [shared readiness await](../bench/deployment/footprint/idle/retry/common/)
+still used 120 bytes per suspended JIT read against 104 in stock.
+Paired Native AOT CPU fell 12.34%, within the variation between identical
+builds. Open memory beat both controls in three of six rounds, empty
+memory in four. Keep the shipping reader and #296 open.
+
+## 747 · Why does Rattle spend more CPU than Blood on a small reply?
 
 We have [half an answer](../bench/scale/README.md#rattle-keeps-its-socket-timeouts).
 With many connections open, Rattle set two timeouts per request that the

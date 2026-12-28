@@ -1,0 +1,64 @@
+-- Lines: where does a line end, for every byte and for input of every length?
+--
+-- A line of an HTTP head ends with CR LF and holds only tab, visible ASCII
+-- and bytes from 128 up (RFC 9112 §2.2, RFC 9110 §5.5). A reader takes one
+-- byte at a time and decides from that byte and whether a CR came before it.
+--
+-- Nothing here waits, so there is no scenario. These are facts for every
+-- input, and `vigil check` either proves each one or shows the input that
+-- breaks it.
+
+tick 1ms
+
+policy line_limit = 64           -- bytes of content a line may hold
+
+mutant lf_alone     "a line feed ends a line with no carriage return before it"
+mutant del_allowed  "the delete byte, 127, is kept as content"
+mutant one_too_many "a line may hold one byte more than its limit"
+
+-- ── the decision, as a reader writes it ──
+-- 0 refuse   1 keep as content   2 a CR, so expect LF   3 the line is complete
+
+fn decide(b, after) = if after then (if b == 10 then 3 else 0) else if b == 13 then 2 else if broken lf_alone and b == 10 then 3 else if b == 9 or (b >= 32 and (b != 127 or broken del_allowed)) then 1 else 0
+
+-- ── the rule, written the other way: what any action must satisfy ──
+
+fn content(b) = b == 9 or (b >= 32 and b <= 126) or b >= 128
+fn implies(a, c) = not a or c
+fn permitted(b, after, action) = implies(after and b == 10, action == 3) and implies(after and b != 10, action == 0) and implies(not after and b == 13, action == 2) and implies(not after and content(b), action == 1) and implies(not after and b != 13 and not content(b), action == 0)
+
+-- For each of the 256 bytes, in both states, the rule permits exactly one
+-- action, and it is the one the reader takes. 2,048 cases.
+prove one_action_for_every_byte: forall b in 0..255: forall after in (false, true): forall action in 0..3: permitted(b, after, action) == (action == decide(b, after))
+
+-- ── a whole line: the reader as a machine ──
+-- State: (where it is, bytes of content so far).
+
+fn at(s) = item(s, 0)
+fn held(s) = item(s, 1)
+fn read(s, b, limit) = if at(s) == "scan" then (if decide(b, false) == 3 then ("done", held(s)) else if decide(b, false) == 2 then ("cr", held(s)) else if decide(b, false) == 1 and (held(s) < limit or (broken one_too_many and held(s) == limit)) then ("scan", held(s) + 1) else ("bad", 0)) else if at(s) == "cr" then (if decide(b, true) == 3 then ("done", held(s)) else ("bad", 0)) else s
+
+-- The grammar as a recogniser, written from the rule and not from the table:
+-- content bytes, at most the limit, then CR, then LF.
+fn parse(s, b, limit) = if at(s) == "content" then (if b == 13 then ("want_lf", held(s)) else if content(b) and held(s) < limit then ("content", held(s) + 1) else ("no", 0)) else if at(s) == "want_lf" then (if b == 10 then ("line", held(s)) else ("no", 0)) else s
+
+fn same_place(r, g) = (at(r) == "scan" and at(g) == "content") or (at(r) == "cr" and at(g) == "want_lf") or (at(r) == "done" and at(g) == "line") or (at(r) == "bad" and at(g) == "no")
+
+-- Feed the same bytes to both. After input of any length they are in the same
+-- place with the same content: the reader ends a line exactly where the
+-- grammar does, refuses exactly what it refuses, and never holds more than
+-- the limit.
+prove reader_matches_the_grammar by induction
+  start  (("scan", 0), ("content", 0))
+  input  b in 0..255
+  step   (read(item(state, 0), b, line_limit), parse(item(state, 1), b, line_limit))
+  keeps  same_place(item(state, 0), item(state, 1)) and held(item(state, 0)) == held(item(state, 1)) and held(item(state, 0)) <= line_limit
+
+-- With no content allowed, the only input that completes a line starts CR LF.
+-- State: (the reader, how the input began).
+fn began(p, b) = if p == "nothing" and b == 13 then "cr" else if p == "cr" and b == 10 then "cr lf" else if p == "cr lf" then "cr lf" else "other"
+prove an_empty_line_is_cr_lf by induction
+  start  (("scan", 0), "nothing")
+  input  b in 0..255
+  step   (read(item(state, 0), b, 0), began(item(state, 1), b))
+  keeps  (at(item(state, 0)) == "done") == (item(state, 1) == "cr lf")
