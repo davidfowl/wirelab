@@ -9886,3 +9886,25 @@ when reusing the benchmark. Vigil alone still permits an early target.
 On c786c994 the same reviewer reproduced the rejection, all 11 tests,
 1,140 Vigil judgments, 1,152 Lean wave decisions and 15,552 interval
 comparisons from a fresh export. The review reused the archived data.
+
+## 751 · Can a target be too early?
+
+Entry 750's standalone trace passed because an upper bound permits
+any earlier time. [Vigil now checks exact durations](../vigil/models/pacing.vigil)
+with `deadline fixed: from origin to target exactly period`. The scheduled
+target is fixed. A reply may still arrive early. We left the independent
+[grid check](../bench/deployment/footprint/residency/pauses/pacing.py)
+and the recorded times intact.
+
+The five scenarios catch both resetting the clock and halving the
+period. Replacing equality with an upper bound in the checker failed
+all four new tests. The span test also caught matching a reply for
+request 10 to request 1. Recorded scenarios now keep explicit policy
+overrides when rebuilt for judgment.
+
+On a fresh build of 58513f06, `admission_gap_reviewer` reproduced all
+1,140 judgments. Standalone Vigil accepted 50 ms and rejected 25 ms
+and 50 ms plus or minus one nanosecond. It still accepts an instantaneous
+reply. The [archive check](../bench/deployment/footprint/first_fill/paced/clocks.py)
+separately requires positive wave durations. No new server measurement
+or change to the latency verdict follows from this replay.
