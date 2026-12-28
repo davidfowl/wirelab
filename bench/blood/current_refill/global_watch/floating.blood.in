@@ -1,0 +1,97 @@
+priv fn offers(ready: u64) -> u64 {
+    if ready < 8 { 0 } else if ready >= 32 { 4 } else { ready / 8 }
+}
+
+// The mutex serializes the pop with a local worker or watchdog taking
+// the watch. The hint carries neither an index into due nor a guest.
+priv fn borrow_ready(listener: Acceptor) -> Option<Guest> needs { std.sys.Net } {
+    let (job, old) = listener.room.aside.with { slot =>
+        let saved = std.mem.replace(mut slot, .None)
+        let .Some(watch) = move saved else { return (Option<Guest>.None, Option<Watch>.None) }
+        let found = pop_due(mut watch)
+        let previous = std.mem.replace(mut slot, .Some(move watch))
+        (move found, move previous)
+    }
+    // Nobody can fill the empty cell while we hold its lock.
+    if move old is .Some(other) { drop_watch(move other) }
+    move job
+}
+
+priv fn help_here<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+    for _ in 0..8 {
+        if std.tasks.scope_cancelled() { return }
+        let next = borrow_ready(listener)
+        let .Some(guest) = move next else { return }
+        visit_guest(listener, options, app, control, budget, move guest)
+    }
+}
+
+priv fn helper<H: ?Discard + Handler + std.Shareable>(a: Acceptor, b: Acceptor, c: Acceptor, d: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, hints: std.sync.Channel<u64>) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+    while !std.tasks.scope_cancelled() {
+        let .Ok(part) = try hints.recv() else { return }
+        if part == 0 { help_here(a, options, app, control, budget) }
+        else if part == 1 { help_here(b, options, app, control, budget) }
+        else if part == 2 { help_here(c, options, app, control, budget) }
+        else { help_here(d, options, app, control, budget) }
+    }
+}
+
+priv fn section(raw: u32, options: ServerOptions, capacity: u64, group: view std.sync.Shared<Directory>, part: u64) -> Acceptor needs { std.sys.Net, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
+    let listener = prepare_listener(.Some(std.os.from_raw(raw.to_i32())), options, capacity, 1)?
+    listener.room.table.with { table =>
+        let old = std.mem.replace(mut table.group, .Some(group.share()))
+        if move old is .Some(prior) { close_directory(move prior) }
+        table.part = part
+    }
+    move listener
+}
+
+// Only the inherited, process-lifetime benchmark endpoint calls this.
+pub fn listen_four<H: ?Discard + Handler + std.Shareable>(fds: view Vec<u32>, options: ServerOptions, app: H, budget: view RequestBodyBudget, group: view std.sync.Shared<Directory>) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    provide { NoPeerAddress } {
+        require_threads(4 * listener_threads(options))?
+        let a = section(fds[0], options, budget.capacity, group, 0)?
+        defer a.release()
+        let b = section(fds[1], options, budget.capacity, group, 1)?
+        defer b.release()
+        let c = section(fds[2], options, budget.capacity, group, 2)?
+        defer c.release()
+        let d = section(fds[3], options, budget.capacity, group, 3)?
+        defer d.release()
+        let control = Shutdown.new()
+        let hints = std.sync.Channel.new<u64>(4)
+        scope {
+            let ga = fork { guard_watch(a, options, control) }
+            let gb = fork { guard_watch(b, options, control) }
+            let gc = fork { guard_watch(c, options, control) }
+            let gd = fork { guard_watch(d, options, control) }
+            let p = fork { helper(a, b, c, d, options, app, control, budget.free, hints) }
+            let q = fork { helper(a, b, c, d, options, app, control, budget.free, hints) }
+            let r = fork { helper(a, b, c, d, options, app, control, budget.free, hints) }
+            let s = fork { helper(a, b, c, d, options, app, control, budget.free, hints) }
+            let da = fork { donor(a, options, app, control, budget.free, 0, hints) }
+            let db = fork { donor(b, options, app, control, budget.free, 1, hints) }
+            let dc = fork { donor(c, options, app, control, budget.free, 2, hints) }
+            donor(d, options, app, control, budget.free, 3, hints)
+            std.sync.Channel.close(hints)
+            std.tasks.Task.join_ok(move da)
+            std.tasks.Task.join_ok(move db)
+            std.tasks.Task.join_ok(move dc)
+            std.tasks.Task.join_ok(move p)
+            std.tasks.Task.join_ok(move q)
+            std.tasks.Task.join_ok(move r)
+            std.tasks.Task.join_ok(move s)
+            std.tasks.Task.join_ok(move ga)
+            std.tasks.Task.join_ok(move gb)
+            std.tasks.Task.join_ok(move gc)
+            std.tasks.Task.join_ok(move gd)
+        }
+        std.sync.Channel.close_drain(move hints) { move _item => () }
+        abandon(a, options, app, control, budget.free)
+        abandon(b, options, app, control, budget.free)
+        abandon(c, options, app, control, budget.free)
+        abandon(d, options, app, control, budget.free)
+    }
+}
+
+priv fn donor<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, part: u64, hints: std.sync.Channel<u64>) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } {

@@ -152,3 +152,137 @@ scenario "release the table between quick event groups"
   spawn Report()
   spawn EventGroup()
   expect holds
+
+-- #303. Four donors keep their watches. Four helpers consume only
+-- room indices. A gathered quick batch includes the first local pop.
+-- Count successful hints with no concurrent channel drain in this test.
+policy hint_limit = 4
+policy attempts = 8
+mutant before_publish "send a room hint before publishing the watch"
+mutant retain_guest "leave the last guest available to a second taker"
+mutant locked_visit "start serving before releasing the aside mutex"
+mutant old_guest "treat a stale room hint as a saved guest"
+mutant extra_try "try a ninth pop from one hint"
+
+proc Advertise(ready, occupied, expected)
+  mark first_pop(expected)
+  if not broken before_publish
+    mark published(1)
+  for slot in 1..hint_limit
+    if ready < slot * threshold or occupied + count(hinted) >= hint_limit
+      break
+    mark hinted(1)
+  yield
+  if broken before_publish
+    mark published(1)
+
+always publish_first: count(hinted) == 0 or count(published) == 1
+always room_limit: count(hinted) <= hint_limit
+finally full_offer: count(first_pop) == 0 or seen(first_pop, count(hinted))
+
+-- Project the final ready guest of one watch. A local retake removes
+-- the watch itself. The other two actors have hints for this room.
+var saved_watch = true
+var last_guest = 1
+proc TakeLast(actor)
+  if not saved_watch or last_guest == 0
+    done
+  guest = last_guest
+  if actor == 0
+    saved_watch = false
+  if not broken retain_guest or actor == 0
+    last_guest = 0
+  if not broken locked_visit
+    mark released(actor)
+  yield
+  mark visited(actor, guest)
+
+always one_visit: count(visited) <= 1
+always outside: count(visited) <= count(released)
+
+proc OldHint()
+  -- The donor has already replaced the batch before the hint arrives.
+  last_guest = 2
+  mark later(if broken old_guest then 1 else last_guest)
+
+finally same_watch: count(later) == 0 or seen(later, 2)
+
+proc HelpBusy()
+  -- Enough ready work for every attempt. An empty pop would end early.
+  for i in 1..attempts
+    mark popped(i)
+  if broken extra_try
+    mark popped(attempts + 1)
+
+always bounded_help: count(popped) <= attempts
+
+scenario "advertise once after the first local pop"
+  spawn Worker()
+  spawn Report()
+  spawn Advertise(32, 0, 4)
+  spawn HelpBusy()
+  expect holds
+
+scenario "below eight jobs no helper is asked"
+  spawn Worker()
+  spawn Report()
+  spawn Advertise(7, 0, 0)
+  expect holds
+
+scenario "the eighth job triggers one offer"
+  spawn Worker()
+  spawn Report()
+  spawn Advertise(8, 0, 1)
+  expect holds
+
+scenario "the last free hint slot limits a large batch"
+  spawn Worker()
+  spawn Report()
+  spawn Advertise(40, 3, 1)
+  expect holds
+
+scenario "last guest contested by two helpers and a local retake"
+  spawn Worker()
+  spawn Report()
+  spawn TakeLast(0)
+  spawn TakeLast(1)
+  spawn TakeLast(2)
+  expect holds
+
+scenario "stale hint may serve new work from the same watch"
+  spawn Worker()
+  spawn Report()
+  spawn OldHint()
+  expect holds
+
+scenario "an unpublished watch is unavailable" with before_publish
+  spawn Worker()
+  spawn Report()
+  spawn Advertise(32, 0, 4)
+  expect violates publish_first
+
+scenario "a second worker must not find the transferred guest" with retain_guest
+  spawn Worker()
+  spawn Report()
+  spawn TakeLast(0)
+  spawn TakeLast(1)
+  spawn TakeLast(2)
+  expect violates one_visit
+
+scenario "a visit cannot retain the aside lock" with locked_visit
+  spawn Worker()
+  spawn Report()
+  spawn TakeLast(1)
+  expect violates outside
+
+scenario "a hint must not resurrect its original guest" with old_guest
+  spawn Worker()
+  spawn Report()
+  spawn OldHint()
+  expect violates same_watch
+
+scenario "one hint cannot take nine guests" with extra_try
+  spawn Worker()
+  spawn Report()
+  spawn HelpBusy()
+  expect violates bounded_help

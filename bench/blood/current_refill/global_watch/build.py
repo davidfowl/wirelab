@@ -61,10 +61,10 @@ def candidate(src, first=False):
 
 def build(out, *, check=False, first=False, balanced=False, delayed=False,
           small=False, native_read=False, guarded=False, public=False, news=False, paced=False,
-          incoming=False, scratch=False, sweep=False, assist=False, marked=False, aligned=False):
+          incoming=False, scratch=False, sweep=False, assist=False, marked=False, aligned=False, floating=False):
     if (marked or aligned) and (not public or sum((marked, aligned, paced)) != 1):
         raise ValueError("choose one public timing variant")
-    if (public or news or paced or incoming or scratch or sweep or assist) and not guarded:
+    if (public or news or paced or incoming or scratch or sweep or assist or floating) and not guarded:
         raise ValueError("variant requires guarded listener")
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -92,6 +92,11 @@ def build(out, *, check=False, first=False, balanced=False, delayed=False,
             text = mark_batch(text)
             shutdown = root / "src/blood/shutdown.blood"
             shutdown.write_text(offer(shutdown.read_text()))
+        if floating:
+            from . import floating as floating_workers
+            text = floating_workers.room(text)
+            shutdown = root / "src/blood/shutdown.blood"
+            shutdown.write_text(floating_workers.workers(shutdown.read_text()))
         if marked:
             from .marks import marks, output
             text = marks(root, text)
@@ -127,6 +132,8 @@ def build(out, *, check=False, first=False, balanced=False, delayed=False,
             # No per-address limit in the shared-listener experiment.
             prefix, _ = prefix.split("// Blood 0.0.19 exposes")
             main.write_text(prefix + (output(example()) if marked else example()))
+        elif floating:
+            main.write_text(prefix + floating_workers.host(adapter()))
         elif sweep:
             from .pool import pool
             main.write_text(prefix + pool(adapter()))

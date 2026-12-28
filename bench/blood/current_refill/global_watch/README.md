@@ -901,3 +901,115 @@ lean -DwarningAsError=true bench/blood/current_refill/global_watch/Group.lean
 vigil/bin/vigil check vigil/models/refill_news.vigil
 vigil/bin/vigil mutants vigil/models/refill_news.vigil
 ```
+
+## Can one room use workers from the whole listener?
+
+Keep eight request workers, four watchdogs, the existing four slot
+partitions and a common 128 MiB body budget. At four watches, try one
+local request worker at each watch and four helpers waiting on a
+bounded channel. Only a room number travels in a hint. When a watch is
+set aside, a helper can pop a ready visit under that room's mutex.
+It must release the mutex before serving on the original listener.
+A stale hint cannot grant a socket. Require original ownership, one
+consumer per job and the same admission checks. Keep the one- and
+two-watch group controls unchanged. Test whether this improves on
+fixed groups when the active set clusters without regressing spread.
+
+[The floating trial](floating.py) raised concentrated throughput over
+fixed groups in both complete orders. It still lost seven of ten
+pairs to Hyper under concentration, and cost more CPU. Do not make
+this a default.
+
+The [four-watch adapter](floating.blood.in) starts four local workers,
+four watchdogs and four helpers in one scope. The local worker still
+serves the first visit. A quick batch of at least eight guests can
+advertise once after publishing its watch. Offer one hint per eight
+guests, capped at four. Stop on a full channel. One hint permits up to
+eight pop attempts, stopping at the first empty or absent watch.
+`borrow_ready` removes and restores the watch inside the same mutex
+as `take_up`, without changing its watchdog timestamp. It pops one
+linear guest. The helper calls `visit_guest` outside the lock on the
+original acceptor and shared budget. It never advertises itself as
+spare to a room. A delayed hint may help a new batch in that room.
+An offer alone does not imply a transfer.
+
+**1,000 warm, 100 active.** The [forward order](floating-hot.jsonl)
+rotates all five arms through every position. In [the first independent
+reverse](floating-hot-miss.jsonl) one of 25 launches failed the required
+Linux established-peer snapshot. The failure was in round five with
+spread demand on floating workers. The record does not distinguish
+which snapshot failed or why. The other 24 launches passed. Reject the
+whole order. Keep [the complete reverse repeat](floating-hot-repeat.jsonl)
+separate. Both reverse runs used the same independently rebuilt binary
+and original harness. No failed row was substituted or retried in place.
+
+Medians below compare forward / whole reverse repeat. Each complete
+order checked 50,000 timed replies and 25,000 reuses on original sockets.
+Dispatch is time from wave release to write start. Exchange runs from
+write start through validation. Neither measures server execution alone.
+
+| Shape and server | GET/s | CPU µs/GET | Dispatch p99 ms | Exchange p99 ms | End PSS KiB |
+|---|---:|---:|---:|---:|---:|
+| Concentrated fixed | 75,459 / 74,539 | 11.85 / 10.70 | 1.52 / 0.83 | 1.90 / 1.70 | 3,124 / 3,125 |
+| Concentrated floating | 94,098 / 95,956 | 12.00 / 11.30 | 1.08 / 1.25 | 1.28 / 1.60 | 3,108 / 3,121 |
+| Spread fixed | 106,275 / 102,860 | 10.71 / 11.88 | 1.63 / 1.21 | 1.91 / 1.07 | 3,184 / 3,181 |
+| Spread floating | 121,224 / 123,223 | 12.37 / 12.73 | 0.73 / 1.69 | 1.04 / 1.17 | 3,188 / 3,189 |
+| Pinned Hyper | 110,867 / 106,141 | 10.23 / 10.60 | 1.93 / 1.00 | 1.49 / 2.71 | 12,004 / 11,984 |
+
+**All active.** In [forward](floating-scale.jsonl) and
+[reverse](floating-scale-reverse.jsonl) orders four watches won just
+2/6 throughput pairs against Hyper at 100 clients and 3/6 at 1,000.
+The reverse 100-client medians differed by about one GET/s. At 1,000
+the forward median led 110,512 to 95,655 but reverse trailed 109,312
+to 119,057. CPU per GET exceeded the single-watch control in reverse
+at both sizes. All 792,000 timed responses passed. The same executable
+passed the [12 full](floating-full.jsonl) and [eight skew](floating-skew.jsonl)
+cases and 84 ordered pairs. Four watches handled 65 arrivals in
+272.761 ms with 512 reuses. The one- and two-watch arms still use
+fixed groups. These store checks leave the public split deadlines open.
+
+**Who helped?** A [separate marked build](visits.py) records worker,
+room, seat, connection start, requests already served, visit start and
+finish immediately around each helper call. Count only complete
+intervals between the two registration snapshots, assuming the same
+Linux monotonic origin. The [two diagnostics](visits.jsonl) observed
+640 helper visits in one room under concentration and 621 across all
+four under spread. All four helpers participated in each run. Up to
+three helper intervals overlapped. No two recorded intervals overlapped
+on a single worker or seat. This does not count local visits, prove
+simultaneous CPU execution, or map every visit to a completed request.
+Logging changes timing. Exclude these launches from speed comparisons.
+
+[Lean](Floating.lean) bounds workers, offers and attempts and proves
+conservation on a stable stack of distinct jobs under serialized pops.
+[TLC](Floating.tla) explored 73 states with two helpers, one retake
+and one republication. Copy, old payload, wrong room and serving while
+holding the lock all failed. An extra reachability check found a stale
+hint serving the second job. [Vigil](../../../../vigil/models/refill_news.vigil)
+checks the publish order and last-job race at the stated bounds. The
+[native tests](test_floating.py) extract the mutex and pop using tagged
+guests in place of sockets, including the empty and absent watch. They
+catch a lost pop and a missing offer at exactly eight. No proof covers
+fairness, channel latency, cancellation, graceful shutdown or lock
+duration. This scope uses a process-lifetime store only.
+
+Use the pinned modules, four shared CPUs and guards above. Set
+`fixed` to the 16-event build. Use the same full, skew, heads and scale
+commands as for that build with the candidate and digest below.
+Capture reverse orders with `--reverse` and new paths. Expect exit 1
+for both the incomplete capture and the complete comparisons.
+
+```bash
+pin=657b139e14701768ffd98bcf6fcf643456cf183e3c4a22a00a9c624c019ba336
+candidate="$out/floating"
+python -B -m "$m.floating" "$candidate"
+python -B -m "$m.visits" "$out/marked" --build
+taskset -c 0-3 python -B -m "$m.visits" "$out/visits.jsonl" --capture "$out/marked" "$driver"
+taskset -c 0-3 python -B -m "$m.floating_trial" "$out/floating-hot.jsonl" --capture "$fixed" "$candidate" "$driver" "$hyper"
+python -B -m "$m.floating_trial" "$out/floating-hot-miss.jsonl" --reverse
+python -B -m "$m.floating_trial" "$out/floating-hot.jsonl" --pair "$out/floating-hot-repeat.jsonl"
+python -B -m unittest "$m.test_floating"
+lean -DwarningAsError=true bench/blood/current_refill/global_watch/Floating.lean
+vigil/bin/vigil check vigil/models/refill_news.vigil
+vigil/bin/vigil mutants vigil/models/refill_news.vigil
+```

@@ -30,7 +30,7 @@ def plan(reverse=False):
 
 
 @contextmanager
-def hosted(binary, count, cap, port=0, *, workers=None):
+def hosted(binary, count, cap, port=0, *, workers=None, output=None):
     with ExitStack() as stack:
         listener = stack.enter_context(socket.socket())
         listener.bind(("127.0.0.1", port))
@@ -40,7 +40,7 @@ def hosted(binary, count, cap, port=0, *, workers=None):
         descriptors = [listener.fileno()] + [
             stack.enter_context(listener.dup()).fileno() for _ in range(count-1)]
         options = [] if workers is None else [str(workers)]
-        proc = subprocess.Popen([binary, str(cap), *options, *map(str, descriptors)], pass_fds=descriptors)
+        proc = subprocess.Popen([binary, str(cap), *options, *map(str, descriptors)], pass_fds=descriptors, stdout=output)
     try:
         yield proc, port
     finally:
