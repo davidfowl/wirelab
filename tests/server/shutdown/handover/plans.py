@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from itertools import product
 from pathlib import Path
 import signal
+import sys
 import socket
 import subprocess
 
@@ -120,9 +121,12 @@ if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("HTTP response checks require assertions")
     signal.signal(signal.SIGALRM, timeout)
-    require(RATTLE.read_bytes() == RATTLE.with_suffix(".verdict").read_bytes(), "unverified activation")
+    # Name C# and Blood to run without Rattle's native build.
+    names = sys.argv[1:] or ["C#", "Blood", "Rattle"]
+    require("Rattle" not in names or RATTLE.read_bytes() == RATTLE.with_suffix(".verdict").read_bytes(), "unverified activation")
     hosts = [("C#", CSharp, ROOT / "bin/Release/net11.0/Handover.dll"),
              ("Blood", Blood, ROOT / "blood/bin/host"), ("Rattle", Activation, RATTLE)]
+    hosts = [host for host in hosts if host[0] in names]
     for first, second in product(hosts, repeat=2):
         signal.alarm(3 * WAIT)
         try:

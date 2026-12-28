@@ -60,6 +60,7 @@ NARROWED = {
     **{f"python -u -m tests.library.{name}": "csharp blood" for name in
        ("clients", "client_reuse", "client_close", "client_framing", "pipelines", "startup", "separation")},
     "python -u -m tests.library.handoff": "'.NET 11' Blood",
+    "python -B -u -m tests.server.shutdown.handover.plans": "'C#' Blood",
 }
 # The first command of each later part of --rest.
 STARTS = ("src/rattle/tests",)
