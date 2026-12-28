@@ -1,5 +1,6 @@
 import csv
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -32,6 +33,15 @@ class Summary(unittest.TestCase):
         self.assertEqual(verdict([.8, .9], -1), "ahead")
         self.assertEqual(verdict([.8, .9], 1), "behind")
         self.assertEqual(verdict([1, 1], 1), "0 of 2")
+
+    def test_reads_the_file_names_the_workflow_writes(self):
+        text = Path(".github/workflows/benchmark.yml").read_text()
+        names = re.findall(r"^ +run ((?:warm|cold)\S*) ", text, re.M)
+        self.assertEqual(names, ["warm-small", "warm-large", "cold"])
+        for name in names:
+            with tempfile.TemporaryDirectory() as work:
+                write(Path(work, "a"), f"{name}.csv", rounds([120]))
+                self.assertIn("ahead", report(load([Path(work, "a")])))
 
     def test_a_missing_server_is_an_error(self):
         with tempfile.TemporaryDirectory() as work:

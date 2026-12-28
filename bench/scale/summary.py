@@ -1,7 +1,7 @@
 """Say which leads over one nginx process held in every round on every machine.
 
 Pass one directory per machine, as the benchmark workflow leaves them. Each
-holds CSV files from bench.scale.run named warm-*.csv or cold-*.csv.
+holds CSV files from bench.scale.run named warm*.csv or cold*.csv.
 """
 import argparse
 import collections
@@ -20,7 +20,7 @@ def load(folders):
     table = collections.defaultdict(lambda: collections.defaultdict(dict))
     for folder in folders:
         for path in sorted(Path(folder).rglob("*.csv")):
-            phase = path.name.split("-")[0]
+            phase = path.stem.split("-")[0]
             if phase not in ("warm", "cold"):
                 raise ValueError(f"unexpected file {path}")
             with path.open() as stream:
