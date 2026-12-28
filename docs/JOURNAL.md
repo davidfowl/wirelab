@@ -10029,3 +10029,12 @@ to a 24.44% median increase. The independent recount by
 Keep the current library and target objects that survive a quiet period.
 The focused checks caught a deliberate error that confused an
 unknown length with zero. We did not run the full verification suite. #296.
+
+## 758 · Does the saving in Rattle show beside nginx?
+
+Yes, with many connections. In a new [run of all servers](../bench/scale/README.md#all-servers-at-3c4a16e3-with-the-timeouts-kept-in-rattle)
+Rattle used less CPU than one nginx process in every round with 100
+open, where it was level before. With 1,000 open it used 15% to 24%
+less. On small replies over four connections it still needs 17% more.
+C# with Native AOT was ahead with 1,000 open in every round last time
+and is level now, so that lead did not hold. #292, #367.
