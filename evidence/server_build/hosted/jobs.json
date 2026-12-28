@@ -1,0 +1,35 @@
+[
+  {
+    "revision": "02bb13d407719d31c5aa0847eb1236f6fa4a8176",
+    "run": 51909024818,
+    "blood": 160489771459,
+    "dotnet": 160489771663,
+    "outputs": {
+      "soak": "e693c6c51bf41566d498298046e7d72ebabe69e7f3bc89e41a072758ecd157ce",
+      "Probe.dll": "bc3d0e083cd7f2c6cd33c9d77535173fe2d6bb92c217c257124118751ad2070d",
+      "Http11.dll": "46d5878f75eb87430004f666a7b3938fc8372f2a670cbec0e4f2114928ce0846"
+    }
+  },
+  {
+    "revision": "47697598dba412fc79d3271bf1c5633f9fdbee57",
+    "run": 52050410983,
+    "blood": 160939873819,
+    "dotnet": 160939873567,
+    "outputs": {
+      "soak": "03fa3bc27916d84ad57d8447f08cec16f10db9c15262009eb8d23e5d4e1239c5",
+      "Probe.dll": "d039741b30a9194aceb76b2c042d4776058a87c4e0d28c77cd974a5e5ab46acd",
+      "Http11.dll": "0fbc62e503c66c6508da0df3910999bbdf22d5ef3a18fca745ab256c5dc7a358"
+    }
+  },
+  {
+    "revision": "d90d202e51609b3b17d9180e440b580c97b0f641",
+    "run": 52216933089,
+    "blood": 161473619209,
+    "dotnet": 161473619036,
+    "outputs": {
+      "soak": "4ecee02ed477783637e7b5e9c60c60423e73b48b75fc43f75d569d72301752d9",
+      "Probe.dll": "b33c02b1e9a1d87b2ca67b221849890eee0b13dbf545019e305a71bbbe8dad72",
+      "Http11.dll": "02e0db48ad9c81cd41397057b9f8cf1fe40ffa058184099799b2f07699f1aaa3"
+    }
+  }
+]

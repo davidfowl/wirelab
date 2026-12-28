@@ -11343,3 +11343,15 @@ before 100 Continue. The three [two-process overlap checks](../tests/server/shut
 also connect the order from the [TLC example](../tests/server/shutdown/handover/model/)
 to Vigil. They check one occupied slot and one queued GET. Scheduling
 and racing accepts can change which generation gets the second socket.
+
+## 838 · Can we reproduce the binaries behind the nightly results?
+
+[Three Ubuntu runs](../evidence/server_build/hosted/) gave us six .NET
+assembly hashes to compare on Debian. Mapping compiler paths matched
+none. Mapping the Git root for Source Link too matched all six in two
+fresh locations.
+
+The Blood compiler itself matched. Each of the three executables
+differed from its hosted counterpart. At `d90d202e` setting `BLOOD_CC`
+alone changed the local executable even with the same LLD version.
+Record the native compiler selection alongside the Blood compiler hash.
