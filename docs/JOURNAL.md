@@ -10405,3 +10405,19 @@ running, the candidate missed seven waves against 19 in the earlier run.
 Keep [#296](https://github.com/davidfowl/wirelab/issues/296) open.
 Vary sender capacity with server capacity fixed before attributing the
 difference to either side.
+
+## 778 · Can the load generator change the verdict?
+
+We turned off sampling and fixed the C# server on three CPUs.
+[Letting the driver use either of two CPUs](../bench/deployment/footprint/budget26/factors/capacity/)
+while keeping one Go execution slot reduced first misses from 21 to
+7. Of 18 matched launches, 11 improved, six tied and one got worse.
+Adding a second slot reduced median scheduled p99 but gave 10 first
+misses. One late check can hold the next thousand GETs behind a barrier.
+
+Lean reconstructed the starts of late runs from finish times. Vigil
+matched the adjacent waves. All 2,916,000 replies passed validation.
+The candidate saved about a third of final open memory, but release
+p50 rose 1.07% with two Go slots. Keep the original limits and leave
+[#296](https://github.com/davidfowl/wirelab/issues/296) open. Compare
+each single driver CPU with the wider setting before generalizing.
