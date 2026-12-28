@@ -100,6 +100,36 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
     for pi in 0..m.prog.props.len() {
         let pr = m.prog.props[pi]
         if m.alike.len() > 0 && pr.a != "" { one_kind(m, marks, pr)? }
+        if pr.kind == "never" {
+            // A mark is in scope when a scope mark before it has arguments that begin
+            // its own: `closed(1)` covers `reply(1, 2)`, and a mark with none covers all.
+            for i in 0..marks.len() {
+                let x = marks[i]
+                if x.name != pr.a { continue }
+                // The last opening or closing mark before this one that covers it.
+                let opened: i64 = -1
+                let open = false
+                for j in 0..i {
+                    let q = marks[j]
+                    if q.name != pr.b && !(pr.c != "" && q.name == pr.c) { continue }
+                    if q.args.len() > x.args.len() || !same_all(m, prefix(x.args, q.args.len()), q.args)? { continue }
+                    if q.name == pr.b { opened = j.to_i64(); open = true } else { open = false }
+                }
+                let subject = "${pr.a}${shown_key(x.args)} at ${fmt(m, x.t)}"
+                if pr.scope == "before" {
+                    if opened < 0 {
+                        out.push(Viol { name: pr.name.clone(), text: "$subject, and no ${pr.b} before it", since: x.t })
+                        break
+                    }
+                } else if open {
+                    let q = marks[opened.to_u64()]
+                    let closing = if pr.scope == "between" { ", and no ${pr.c} in between" } else { "" }
+                    out.push(Viol { name: pr.name.clone(), text: "$subject, after ${pr.b}${shown_key(q.args)} at ${fmt(m, q.t)}$closing", since: q.t })
+                    break
+                }
+            }
+            continue
+        }
         if pr.kind == "order" {
             // For each first argument (a connection, say): the second marks come in
             // the order of the first ones. The third reply is to the third request.

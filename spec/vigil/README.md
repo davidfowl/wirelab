@@ -110,15 +110,15 @@ trace "stop 1, wl_serve returned 1"
 
 ```
 $ ../../vigil/bin/vigil judge ../../vigil/models/shutdown.vigil traces/shutdown_c17.trace --unit ns
-ok   stop 1, wl_serve returned 1: no violations observed (3 of 4 properties judged)
+ok   stop 1, wl_serve returned 1: no violations observed (4 of 5 properties judged)
      gone_in_time, at most 2s
        model: 1 waits; median 1s, p90 1s, p99 1s, longest 1s
        trace: 1 waits; median 1050.6ms, p90 1050.6ms, p99 1050.6ms, longest 1050.6ms
      not judged, reads the model's own state: workers_return
-ok   control, handler ignores cancellation 1, wl_serve returned 1: violates gone_in_time (as recorded) (3 of 4 properties judged)
+ok   control, handler ignores cancellation 1, wl_serve returned 1: violates gone_in_time (as recorded) (4 of 5 properties judged)
 ```
 
-The first line shows how much the trace can establish. Here three properties use recorded marks. Only the model can inspect the worker pool. A trace with no observable property reports `no properties judged`. The `ok` prefix says the observed violations matched the expectation.
+The first line shows how much the trace can establish. Here four properties use recorded marks. Only the model can inspect the worker pool. A trace with no observable property reports `no properties judged`. The `ok` prefix says the observed violations matched the expectation.
 
 In all five stops the request in hand got its 200, the one that could not finish was cut at the end of the grace period and its client told, the late client was refused, and nobody was left waiting. The listener reported 1,050 ms after stop with a 1,000 ms grace, each time. That is inside the 1,000 ms allowance of [SHUTDOWN.md](../SHUTDOWN.md) and outside the model's own figure of exactly the grace period, which is why the allowance is now a named policy. [The same host exists for Blood and C#](../../tests/server/shutdown/vigil/README.md), and their stops meet the scenario too, returning 1 to 8 ms after the grace period. Two things are not shown: that no worker was left behind, which is the pool property `judge` cannot ask, and that nothing started after stop under schedules other than this one.
 

@@ -43,8 +43,8 @@ def shutdown():
     for server in ["c17", "blood", "csharp", "rattle"]:
         ok, text = judge(CORE / "models/shutdown.vigil", HERE / f"traces/shutdown_{server}.trace")
         assert ok, text
-        assert count(text, "no violations observed (3 of 4 properties judged)") == 5, server
-        assert count(text, "violates gone_in_time (as recorded) (3 of 4 properties judged)") == 5, server
+        assert count(text, "no violations observed (4 of 5 properties judged)") == 5, server
+        assert count(text, "violates gone_in_time (as recorded) (4 of 5 properties judged)") == 5, server
         assert "every property holds" not in text
 
 

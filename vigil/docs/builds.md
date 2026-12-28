@@ -33,25 +33,27 @@ Properties over marks leave two things unasked. A build can meet every one of th
 A trace with an `observes` line is replayed. The line names the marks its recorder could see.
 
 ```
-trace "late start"
+trace "late answer"
   from scenario 1 seed 0
   observes asked, started, stop_began, told, answered, cut, stopped
   asked(1) 5
   ...
   stop_began 10
   asked(3) 15
-  started(3) 15
+  answered(3) 20
 ```
 
 The tool searches the runs of that scenario for those whose observed marks are exactly the recording's, in the recording's order. Marks of the model that the recorder could not see are passed over. Times are not compared: the deadlines judge those, on the recording's own clock.
 
 ```
 $ bin/vigil judge models/shutdown.vigil late.trace --unit ms
-FAIL late start: violates conformance (3 of 4 properties judged)
-   ✗ conformance: 1 times; first: After 6 of 12 marks the recording has started(3). The model can only give told(3)
+FAIL late answer: violates conformance (4 of 5 properties judged)
+   ✗ conformance: 1 times; first: After 6 of 11 marks the recording has answered(3). The model can only give told(3)
 ```
 
-Here a handler started after stop. [shutdown.vigil](../models/shutdown.vigil) guards that with an assertion inside the model, which no mark shows, so without `observes` the same recording passes. With it, the answer says how far the model can follow and what it could have given next.
+Here a client that came after stop was answered, and the recorder saw no handler start. No property of [shutdown.vigil](../models/shutdown.vigil) is broken by these marks, so without `observes` the recording passes. With it, the answer says how far the model can follow and what it could have given next.
+
+When a rule can be said as a property over marks, say it that way: a [`never`](language.md#what-can-a-property-say) is asked of every recording and needs no replay. The replay is for what nobody thought to state.
 
 When runs do match, each property the marks could not answer is asked of every one of them.
 

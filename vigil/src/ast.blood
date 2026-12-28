@@ -98,6 +98,9 @@ pub struct Prop {
     limit: Expr,
     exact: bool = false,
     e: Expr,
+    // `never a after b`, `never a before b`, `never a between b and c`.
+    scope: str = "",
+    c: str = "",
 }
 
 // Completed pairs only. A pending pair can still meet an exact deadline.

@@ -787,7 +787,7 @@ test "each way of getting shutdown wrong breaks a different promise" {
         let prog = load("models/shutdown.vigil")?
         assert explore(Model.new(prog, 0, [], [])?, 400000)?.names().len() == 0
         assert explore(Model.new(prog, 0, ["cut_at_once"], [])?, 400000)?.names() == ["nobody_left_in_the_dark", "work_in_hand_finishes"]
-        assert explore(Model.new(prog, 0, ["starts_after_stop"], [])?, 400000)?.names() == ["assert"]
+        assert explore(Model.new(prog, 0, ["starts_after_stop"], [])?, 400000)?.names() == ["assert", "nothing_starts_after_stop"]
         assert explore(Model.new(prog, 0, ["leaves_silently"], [])?, 400000)?.names() == ["nobody_left_in_the_dark"]
     }
 }
@@ -890,7 +890,7 @@ test "judge asks a recorded run the properties that read only marks, and lists t
         let good = "trace \"good\"\n  from scenario 2 seed 0\n  asked(1) 0\n  stop_began 200\n  answered(1) 600\n  stopped 1250\n"
         let out = std.bytes.Bytes.new()
         assert judge(m, good, mut out)?
-        assert out.to_str()?.contains("good: no violations observed (3 of 4 properties judged)")
+        assert out.to_str()?.contains("good: no violations observed (4 of 5 properties judged)")
         assert out.to_str()?.contains("not judged, reads the model's own state: workers_return")
         // A matching expectation alone cannot establish any property.
         let pool_only = "pool slot = 1\nproc A\n  mark done_it\nfinally returned: free(slot) == 1\nscenario \"test\"\n  spawn A\n"
@@ -1075,7 +1075,7 @@ test "a recording that is a run of the scenario is found, and settles what its m
         // Without `observes` the pool is beyond the marks.
         let plain = std.bytes.Bytes.new()
         assert judge(m, "trace \"plain\"\n  from scenario 1 seed 0\n$OWN_RUN", mut plain)?
-        assert plain.to_str()?.contains("no violations observed (3 of 4 properties judged)")
+        assert plain.to_str()?.contains("no violations observed (4 of 5 properties judged)")
         assert plain.to_str()?.contains("not judged, reads the model's own state: workers_return")
         // With it, the recorder could not see `refused`, and the run is found all the same.
         let out = std.bytes.Bytes.new()
@@ -1094,15 +1094,16 @@ test "a recording that is a run of the scenario is found, and settles what its m
 test "a recording the scenario cannot produce is refused, with how far the model follows and what it could give" {
     provide { std.sys.Host } {
         let m = first_stop()?
-        // A handler starts after stop. No judged property mentions it.
-        let late = OWN_RUN.replace("  told(3) 15\n", "  started(3) 15\n  answered(3) 20\n")
+        // A client that came after stop is answered, and the recorder saw no handler
+        // start. No property over these marks is broken.
+        let late = OWN_RUN.replace("  told(3) 15\n", "  answered(3) 20\n")
         let plain = std.bytes.Bytes.new()
-        assert judge(m, "trace \"late start\"\n  from scenario 1 seed 0\n$late", mut plain)?
+        assert judge(m, "trace \"late answer\"\n  from scenario 1 seed 0\n$late", mut plain)?
         let out = std.bytes.Bytes.new()
-        assert !judge(m, "trace \"late start\"\n  from scenario 1 seed 0\n$SEES$late", mut out)?
+        assert !judge(m, "trace \"late answer\"\n  from scenario 1 seed 0\n$SEES$late", mut out)?
         let text = out.to_str()?
-        assert text.contains("FAIL late start: violates conformance")
-        assert text.contains("After 6 of 12 marks the recording has started(3). The model can only give told(3)")
+        assert text.contains("FAIL late answer: violates conformance")
+        assert text.contains("After 6 of 11 marks the recording has answered(3). The model can only give told(3)")
         // The right marks with a wrong argument.
         let who = OWN_RUN.replace("  answered(1) 25\n", "  answered(2) 25\n")
         let wrong = std.bytes.Bytes.new()
@@ -1222,5 +1223,56 @@ test "a run of a broken build is no witness, and sampled runs count" {
     let out = std.bytes.Bytes.new()
     assert judge(m, "trace \"one\"\n  picked(2) 0\n", mut out)?
     assert !out.to_str()?.contains("is_picked")
+}
+
+// ── where a mark must not appear ──
+
+const DOORS: str = "proc A\n  mark opened(1)\n  mark used(1, 7)\n  mark closed(1)\n  mark opened(2)\n  mark used(2, 8)\nnever use_before_open: used before opened\nnever use_after_close: used after closed\nnever use_while_shut: used between closed and opened\nscenario \"s\"\n  spawn A\n"
+
+fn doors(trace: str) -> str fails { Bad } {
+    let m = Model.new(parse("test", DOORS)?, 0, [], [])?
+    m.unit_ns = 1000000
+    m.scale = 1
+    let out = std.bytes.Bytes.new()
+    let ok = judge(m, "trace \"t\"\n$trace", mut out)?
+    "${if ok { "ok" } else { "refused" }} ${out.to_str() ?? ""}"
+}
+
+test "a never property says where a mark must not appear: after another, before it, or between two" {
+    // The model's own run: each use is of a door that is open, and closing door 1 says nothing of door 2.
+    assert names_of(DOORS, [])?.len() == 0
+    assert doors("  opened(1) 0\n  used(1, 7) 1\n  closed(1) 2\n  opened(2) 3\n  used(2, 8) 4\n")?.starts_with("ok ")
+    // After: door 1 is used once it is closed.
+    let after = doors("  opened(1) 0\n  closed(1) 1\n  used(1, 9) 2\n")?
+    assert after.contains("violates use_after_close, use_while_shut")
+    assert after.contains("used(1, 9) at 2.0ms, after closed(1) at 1.0ms")
+    assert after.contains("and no opened in between")
+    // Before: a door nobody opened. Another door being open does not excuse it.
+    let before = doors("  opened(1) 0\n  used(3, 1) 1\n")?
+    assert before.contains("violates use_before_open\n")
+    assert before.contains("used(3, 1) at 1.0ms, and no opened before it")
+    // Between: opened again, the door may be used, though it was once closed.
+    let again = doors("  opened(1) 0\n  closed(1) 1\n  opened(1) 2\n  used(1, 5) 3\n")?
+    assert again.contains("violates use_after_close")
+    assert !again.contains("use_while_shut")
+    // The same in a search of the model's runs.
+    assert names_of(DOORS.replace("  mark used(2, 8)\n", "  mark used(2, 8)\n  mark used(1, 9)\n"), [])? == ["use_after_close", "use_while_shut"]
+    // A scope needs a mark some process records, and one of the three words.
+    assert (try parse("test", DOORS.replace("used after closed", "used after locked"))) is .Err(_)
+    assert (try parse("test", DOORS.replace("used after closed", "used during closed"))) is .Err(_)
+}
+
+test "after stop no handler starts, as a property a recording can be asked" {
+    provide { std.sys.Host } {
+        let m = first_stop()?
+        let late = OWN_RUN.replace("  told(3) 15\n", "  started(3) 15\n  answered(3) 20\n")
+        let out = std.bytes.Bytes.new()
+        assert !judge(m, "trace \"late start\"\n  from scenario 1 seed 0\n$late", mut out)?
+        assert out.to_str()?.contains("violates nothing_starts_after_stop")
+        assert out.to_str()?.contains("started(3) at 10.0ms, after stop_began at 5.0ms")
+        // The mutant is caught by the property as well as by the assertion in the model.
+        let prog = load("models/shutdown.vigil")?
+        assert explore(Model.new(prog, 0, ["starts_after_stop"], [])?, 400000)?.names() == ["assert", "nothing_starts_after_stop"]
+    }
 }
 

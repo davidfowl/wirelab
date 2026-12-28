@@ -11664,3 +11664,21 @@ which also showed four rows of our own comparison table to be out of
 date. Four deliberate breaks of the search for a witness each failed a
 test. The other four lessons are open as #421 to #424. #420.
 
+## 858 · Where does a rule apply?
+
+"After stop, no handler starts" could not be said over marks. The
+shutdown scenario kept it as an assertion inside the model, which no
+recording can be asked, and entry 856 built a replay partly to reach
+it. A property now takes a scope:
+[`never started after stop_began`](../vigil/docs/language.md#what-can-a-property-say).
+The three scopes, after, before and between, are those of the
+specification patterns. A scope mark covers the marks whose arguments
+begin with its own.
+
+The shutdown scenario states its rule this way. `judge` refuses a
+recording that breaks it without a replay, and the mutant is caught by
+the property as well as the assertion. All forty recorded runs of the
+four servers meet it. Three deliberate breaks each failed a test.
+Monitors, of which these forms would be instances, are still open in
+#421.
+
