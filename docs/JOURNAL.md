@@ -10038,3 +10038,57 @@ open, where it was level before. With 1,000 open it used 15% to 24%
 less. On small replies over four connections it still needs 17% more.
 C# with Native AOT was ahead with 1,000 open in every round last time
 and is level now, so that lead did not hold. #292, #367.
+
+## 759 · Can we catch stale listener controls before compiling them?
+
+The [simulation](../tests/server/simulation/listener.py) passed 1,000
+schedules, then stopped during its controls. Two source references had
+moved when #350 distinguished a peer that had received its share.
+A third substitution would have left the new condition attached to
+the wrong check. All 27 controls now have the expected result, including
+26 detected changes and one equivalent ordering.
+
+Run `python -B tests/server/simulation/listener.py --check-sources` to
+report every missing or ambiguous reference before rebuilding. The gate
+runs it early and still exercises the compiled controls. This checks
+the source text only. Found during [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 760 · How can a free slot still hold the last client?
+
+[Twenty .NET 11 processes](../bench/deployment/footprint/after_drain/)
+reached zero established connections. After 1,000 clients, the stock
+listener had all 1,024 accepts queued again. The suspended slot methods
+still directly referenced 1,001 disposed sockets including the setup PUT.
+Four peers at a time over 250 groups left the same count. Setting the
+local to null before waiting dropped that count to zero and reduced
+the collected heap by 472–481 kB. No live descriptor was needed for a
+managed object to stay referenced.
+
+All 16 loaded [Vigil traces](../vigil/traces/previous_peer.trace)
+distinguish rearming from releasing the reference. The independent
+reviewer `admission_gap_reviewer` reproduced the recount at 56282883,
+then moved stop before rearm. The original final counts still passed.
+The new sequence invariant catches that order across separate ticks.
+
+All 7,092,000 ordinary GETs passed. Fresh connections used 6.76% less
+paired PSS. With four persistent connections, paired CPU rose 5.86%
+amid wide variation. Keep the candidate experimental and #296 open.
+The Vigil suite and focused C# checks passed. Full verify.sh and
+Native AOT measurements were outside this run.
+
+## 761 · When is an idle worker really spare?
+
+A [Rattle helper](../bench/scale/rattle_ready_helper/) could take a
+neighbor's ready socket just when its own room counted it as free.
+With demand spread across four rooms, 23 of 320 waves had an exchange
+of at least 100 ms. Excluding workers polling two rooms from the
+spare count brought that to zero in another 320 waves. This supports
+the scheduling explanation. It does not identify the call that waited.
+
+Across two orders the revised helper reached 99.5% of pinned Hyper's
+rate with demand spread and 76% with demand concentrated. CPU per
+GET was higher in both. All 28 admission observations passed. The
+one-room delay control disables help. The independent reviewer rebuilt
+the first helper and used the supplied revised binary for the reverse.
+Keep the experiment off the shipping path. [#374](https://github.com/davidfowl/wirelab/issues/374)
+leaves the scaling work in #292 open.
