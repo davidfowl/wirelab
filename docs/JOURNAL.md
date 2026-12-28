@@ -11599,7 +11599,19 @@ for the socket to have something, which it can give up.
 It drops a 103 and all trailers, which our server cannot send late. Blood and
 Rattle have no proxy yet.
 
-## 854 · Which language finds the leak?
+## 854 · Why did the same source cost three times as much?
+
+With its own compiler, Rattle needed three times the kernel time of its rustc
+build for a 1 MiB reply, on one AMD processor only. [The cause](../bench/scale/README.md#why-is-native-rattle-slow-on-one-processor)
+is where the two builds put the content in memory. Our benchmark's head is 81
+bytes. If the content starts 1 or 17 bytes before that in its page, this
+processor copies slowly. No other change to the program matters.
+
+We had written that the address does not matter. That test never got slow, so it
+could not tell. An experiment that rules something out must first show the
+problem it is about.
+
+## 855 · Which language finds the leak?
 
 Blood and Rattle [reply with a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file)
 now too. We put the open file beside the client's socket in Blood and asked the
