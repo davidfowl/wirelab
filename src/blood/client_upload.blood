@@ -125,6 +125,11 @@ priv fn source_exchange(peer: std.os.Fd, until: u64, limit: u64, expect: bool, l
                 stop.notify_all()
                 std.sys.Net.shutdown_write(peer) ?? ()
             }
+            // Nobody needs the rest. The source may be waiting for its own peer.
+            if stop.is_set() {
+                std.tasks.Task.cancel(move writer)
+                return move reply
+            }
             let sent = std.tasks.Task.join_ok(move writer)
             let .Some(res) = move reply else { return .None }
             if !sent && !stop_upload(res.status.to_u64(), true) { return .None }

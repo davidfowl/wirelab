@@ -267,6 +267,11 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             connect_probe(is_async, rest)?
             return 0
         }
+        if args.len() == 5 && args[0] == "--proxy" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            proxy_probe(port, std.num.parse_u64(args[2]) ?? 0, std.num.parse_u64(args[3]) ?? 0, std.num.parse_u64(args[4]) ?? 0)?
+            return 0
+        }
         // --async --pool PORT MAX IDLE_MS WAIT_MS
         if args.len() == 6 && args[0] == "--async" && args[1] == "--pool" {
             let .Some(port) = wire.port_number(args[2]) else { return 2 }

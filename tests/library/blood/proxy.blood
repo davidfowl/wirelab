@@ -1,0 +1,50 @@
+namespace checks
+
+// A server that forwards every request to one origin, for tests/library/proxy.py.
+priv struct ProxyApp {}
+
+impl wire.Handler for ProxyApp {
+    fn handle(_app: ProxyApp, _req: wire.Request, mut _res: wire.Response) {}
+
+    fn forward(_app: ProxyApp, req: wire.Request, mut fields: Vec<wire.Field>) -> bool {
+        add_field(mut fields, "X-Forwarded-For", "192.0.2.7")
+        if std.bytes.eq(req.path.view_of(), b"/user") { add_field(mut fields, "X-User", "ada") }
+        true
+    }
+}
+
+priv fn add_field(mut fields: Vec<wire.Field>, name: str, value: str) {
+    let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+    field.name.push_str(name)
+    field.value.push_str(value)
+    fields.push(move field)
+}
+
+priv fn proxy_serve(pool: std.sync.Shared<wire.ClientPool<wire.ByName>>, options: wire.ServerOptions, control: wire.Shutdown)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let _ = wire.listen_forwarding(pool, wire.ProxyOptions { name: "wirelab-test", own: ["X-User"] }, options, ProxyApp {}, control, 1000)?
+}
+
+// --proxy ORIGIN MAX LIMIT_MS WAIT_MS. The proxy runs until standard input ends.
+priv fn proxy_probe(origin: u16, maximum: u64, limit: u64, wait: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let connect = wire.ClientConnect.new("127.0.0.1", origin, wire.ClientConnectOptions {})?
+    let pool = std.sync.Shared.new(wire.ClientPool.connecting(move connect, "127.0.0.1:$origin", wire.ClientPoolOptions {
+        max_connections: maximum, wait_timeout_ms: wait,
+        client: wire.ClientOptions { exchange_timeout_ms: limit },
+    })?)
+    defer { std.sync.Shared.release_with(move pool, |move it| { it.release() }) }
+    // The library takes a port, so ask the system for one that is free.
+    let probe = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    let port = std.sys.Net.local_port(probe) ?? 0
+    std.sys.Net.close(move probe)?
+    let control = wire.Shutdown.new()
+    let options = wire.ServerOptions { port }
+    scope {
+        let serving = fork { proxy_serve(pool, options, control)? }
+        if control.wait_bound() { std.sys.Stdio.write_out("$port\n") ?? () }
+        let input = std.io.StdinLineReader.new(std.io.Options.default())
+        while (input.next_line() ?? .None) is .Some(_) {}
+        control.stop()
+        std.tasks.Task.join(move serving)?
+    }
+}

@@ -190,7 +190,7 @@ priv fn session(peer: std.os.Fd, options: ServerOptions, budget: std.sync.Semaph
     let visit = Visit { used: 0, began: std.sys.Clock.now(), since: 0, until: 0 }
     defer { let Visit { .. } = move visit }
     let exchange = Exchange {}
-    provide { FixtureHead } {
+    provide { FixtureHead, NoRelay } {
         serve_exchanges(peer, options, FixtureApp {}, budget, .None, .None, 0, mut visit,
             { _rx, _cursor, _data, _action, _outgoing, _output, _commit => .Ok(.Failed) },
             { => true }, mut exchange)?

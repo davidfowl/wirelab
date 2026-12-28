@@ -14,7 +14,7 @@ from tests.library import proxy
 
 BUILDS = importlib.import_module("evidence.check-client-pool").BUILDS
 PROXY, REPLY = "src/csharp/Proxy.cs", "src/csharp/ClientReply.cs"
-RATTLE = "src/rattle/src/proxy.rs"
+RATTLE, BLOOD = "src/rattle/src/proxy.rs", "src/blood/proxy.blood"
 # What is broken, the case that must fail, the file, its text and the altered text.
 CHANGES = {
     "csharp": [
@@ -48,6 +48,37 @@ CHANGES = {
         ("close after a reply without content", "a reply to HEAD", REPLY, "&& content) stop.Cancel();", ") stop.Cancel();"),
         ("end a short reply well", "a reply cut short never looks whole", PROXY, "await using (reply) await reply.CopyToAsync(new Sink(body));", "await using (reply) try { await reply.CopyToAsync(new Sink(body)); } catch (Exception) { }"),
         ("keep a reply that nobody reads", "a client that leaves gives its connection up", REPLY, "await destination.WriteAsync(bytes, cancellation);", "try { await destination.WriteAsync(bytes, cancellation); } catch (Exception) { }"),
+    ],
+    "blood": [
+        ("keep what Connection names", "fields that Connection names go", BLOOD, 'proxy_field(proxy, key) || listed(named, key) { continue }\n        if options', 'proxy_field(proxy, key) { continue }\n        if options'),
+        ("keep a known field for one connection", "fields for one connection go", BLOOD, ' || same(key, "keep-alive")', ''),
+        ("pass our login on", "fields for one connection go", BLOOD, ' || same(key, "proxy-authorization")', ''),
+        ("believe a client's address", "a client cannot fake our fields", BLOOD, 'if key.len >= 12 && same(key[0..12], "x-forwarded-") { return true }', 'if same(key, "x-forwarded-for") { return true }'),
+        ("believe a field of our own", "a client cannot fake our fields", BLOOD, 'written_field(key) || proxy_field(proxy, key) || listed', 'written_field(key) || proxy_field(ProxyOptions { name: \"\" }, key) || listed'),
+        ("overlook an underscore", "a client cannot fake our fields with an underscore", BLOOD, 'if c == 95 { 45 } else if', 'if'),
+        ("remove what the client named at the end", "a client cannot name our fields away", BLOOD, '    for i in 0..added.len() {\n        let name = added[i].name.view_of()\n        let known = folded(name)\n        let key = known.view_of()\n', '    for i in 0..added.len() {\n        let name = added[i].name.view_of()\n        let known = folded(name)\n        let key = known.view_of()\n        if listed(named, key) { continue }\n'),
+        ("replace Via", "Via grows", BLOOD, '    if via.len() != 0 { via.push_str(", ") }\n    via.push_str("1.1 ")', '    via.clear()\n    via.push_str("1.1 ")'),
+        ("do not notice a loop", "a loop is refused", BLOOD, '            if mentions(value, proxy.name) { return plain_reply(508) }\n', ''),
+        ("let Connection hide a loop", "a loop that Connection hides is refused", BLOOD, 'if mentions(value, proxy.name)', 'if !listed(named, key) && mentions(value, proxy.name)'),
+        ("leave Max-Forwards alone", "Max-Forwards of OPTIONS goes down by one", BLOOD, 'if more - 1 < proxy.max_forwards { more - 1 }', 'if more - 1 < proxy.max_forwards { more }'),
+        ("forward at zero", "Max-Forwards of OPTIONS ends here", BLOOD, '        if more == 0 { return allow_reply(200) }\n        let left = if more - 1 <', '        let left = if more == 0 { more } else if more - 1 <'),
+        ("forward TRACE", "TRACE is refused", BLOOD, ' || std.bytes.eq(method, b"TRACE")', ''),
+        ("keep hop fields of a reply", "fields of a reply", BLOOD, 'if hop_field(key) || same(key, "content-length") || same(key, "date")', 'if same(key, "content-length") || same(key, "date")'),
+        ("keep what a reply's Connection names", "fields of a reply", BLOOD, 'same(key, "date") || listed(named, key) { continue }', 'same(key, "date") { continue }'),
+        ("forget the length of a reply to HEAD", "a reply to HEAD", BLOOD, 'res.stream = .Some(Stream { length })', 'res.stream = .Some(Stream { length: if head { .None } else { length } })'),
+        ("do not say that content is expected", "the origin allows the content", BLOOD, '    sent.expect_continue = turn.waits && source is .Some(_)\n', ''),
+        ("grant the content at once", "the origin allows the content", "src/blood/application.blood", 'if continued && !again && !forwarding {', 'if continued && !again {'),
+        ("never grant the content", "the origin allows the content", BLOOD, '    !out.begun && (try send_continue(peer, mut out.tx, until)) is .Ok(_)', '    !out.begun && until > 0'),
+        ("wait for content that nobody wants", "a refusal does not wait for the content", "src/blood/client_upload.blood", '            if stop.is_set() {\n                std.tasks.Task.cancel(move writer)\n                return move reply\n            }\n', ''),
+        ("take a timeout for a bad reply", "an origin that never answers", BLOOD, 'if fault is .TimedOut { 504 } else { 502 }', '502'),
+        ("take a full pool for a bad reply", "no place in the pool", BLOOD, '        .Full => 503,\n', ''),
+        ("end a short reply well", "a reply cut short never looks whole", BLOOD, 'if !(result is .Reply { .. }) || went.output.failed { return .Broken }', 'if went.output.failed { return .Broken }'),
+        ("keep a reply that nobody reads", "a client that leaves gives its connection up", BLOOD, "    outflow.with { mut out => write_out(peer, mut out, data) }", "    let _ = outflow.with { mut out => write_out(peer, mut out, data) }\n    true"),
+        ("allow a parent segment", "an encoded parent segment", BLOOD, "if target[i] == 46 || coded {", "if target[i] == 46 {"),
+        ("send an absolute target on", "an absolute target", BLOOD, "if target.len == 0 || target[0] == 47 || target[0] == 42 {", "if target.len != 0 {"),
+        ("ask for / instead of *", "OPTIONS for the whole server", BLOOD, 'if std.bytes.eq(method, b"OPTIONS") { "*" } else { "/" }', 'if method.len == 0 { "*" } else { "/" }'),
+        ("call a value we cannot write a success", "a value that we cannot write", BLOOD, "    if encoded is .Invalid { return false }\n", "    out.begun = true\n    if encoded is .Invalid { return false }\n"),
+        ("free the place before the content", "a client that leaves gives its connection up", "src/blood/client_pool.blood", "    client.used = false\n", "    client.used = false\n    if streaming { return_slot(pool.gate, .Empty) }\n"),
     ],
     # A rustc build of the Rattle source. It carries no native verdict.
     "rust": [
@@ -92,8 +123,9 @@ def main():
         with tempfile.TemporaryDirectory(prefix="proxy.") as folder:
             copy = Path(folder)
             for part in folders:
-                shutil.copytree(ROOT / part, copy / part)
+                shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns(".blood"))
             shutil.copy(ROOT / "global.json", copy)
+            (copy / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
             run = [part if part in ("dotnet", "--async") else str(copy / part) for part in command]
 
             def build():

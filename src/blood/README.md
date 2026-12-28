@@ -227,6 +227,12 @@ A nonempty outgoing slice sends and flushes one chunk. With a read or drain, the
 
 After `.Failed`, stop. The incoming destination retains its previous bytes, but some output can already be visible. Returning true cannot revive a failed operation. Complete the request before finishing the response. See the [deadlines and completion rule](../../spec/DUPLEX-RESPONSE.md#what-does-blood-guarantee) and [repeatable checks](../../bench/blood/duplex).
 
+## Forwarding a request to another server
+
+`listen_forwarding` is a listener for a handler that sends requests to another server. `Handler.forward` says yes for each request that should go there, and adds the fields that you vouch for. It may answer others itself. Both bodies are streamed. The listener removes what must not travel, writes your fields last, and turns a failure into a status without detail. `Handler.forward_failed` tells you the reason. [The rules, an example and what is missing](../../spec/PROXY.md).
+
+The pool is in a `Shared`, because all workers use it. Close it after the listener returns. A worker is held until the reply is written, and an upload takes one more thread, so the task runtime needs `1 + workers * 2`.
+
 ## Accepting a protocol switch
 
 Both switches are disabled by default. To try them, replace the [example program](../../examples/blood/main.blood) with this loopback echo handler. It echoes opaque bytes for a configured CONNECT destination or an offered chat protocol. It opens no outbound connection.

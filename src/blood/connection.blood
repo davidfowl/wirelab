@@ -36,6 +36,8 @@ pub struct ClientConnection {
     // Who ended the last exchange, if its error does not say so.
     fault: Option<ClientFault> = .None,
     closed: bool = false,
+    // The caller wants the final head before the content.
+    heads: bool = false,
 }
 
 pub fn ClientConnection.new(move peer: std.os.Fd, authority: str, options: ClientOptions) -> ClientConnection {
@@ -163,6 +165,8 @@ priv struct ClientRead {
     closing: bool = false,
     // The caller wants the interim replies.
     observe: bool = false,
+    // It also wants the head of the final reply, before its content.
+    heads: bool = false,
     fault: Option<ClientFault> = .None,
 }
 
@@ -239,7 +243,7 @@ priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Op
     client.used = true
     let until = deadline(ms)
     std.sys.Net.set_nonblocking(client.peer, true)?
-    let state = ClientRead { remaining: client.options.max_interim, observe }
+    let state = ClientRead { remaining: client.options.max_interim, observe, heads: client.heads }
     defer { client.fault = state.fault }
     let sent: u64 = 0
     if req.expect_continue {
@@ -395,6 +399,10 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         let refused = stop_upload(status, writing)
         if refused && stop is .Some(flag) { flag.notify_all() }
         if waiting || refused { std.sys.Net.shutdown_write(peer) ?? () }
+        if state.heads && !interim(status.to_u16(), msg.request.headers) {
+            state.fault = .Some(.Local)
+            return .None
+        }
         let body = std.bytes.Bytes.new()
         // RFC 9110 §15.3.6. Apply the content prohibition before
         // delivery while retaining the normal 205 framing and trailers.

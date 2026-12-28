@@ -141,7 +141,7 @@ priv struct Acceptor {
 
 // RFC 9112 §9.3.2 orders responses within each connection. A quiet
 // connection must leave the workers free to serve independent clients.
-priv fn run_room<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } {
+priv fn run_room<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress, Relay } {
     scope {
         let guard = fork {
             if control.enter(options.workers) { guard_watch(listener, options, control) }
@@ -154,7 +154,7 @@ priv fn run_room<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, opti
 
 // After the grace period nobody serves any more. Uploads that still wait give
 // back what they reserved and report their end.
-priv fn abandon<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+priv fn abandon<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, Relay } {
     if take_up(listener) is .Some(watch) {
         let state = move watch
         while pop_due(mut state) is .Some(guest) { end_upload(listener, options, app, control, budget, move guest) }
@@ -175,12 +175,12 @@ priv fn abandon<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, optio
     }
 }
 
-priv fn end_upload<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, move guest: Guest) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+priv fn end_upload<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, move guest: Guest) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, Relay } {
     if guest.upload is .Some(_) { visit_guest(listener, options, app, control, budget, move guest) }
     else { drop_guest(move guest) }
 }
 
-priv fn room_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, index: u64, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } {
+priv fn room_workers<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, index: u64, count: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress, Relay } {
     if count > 1 {
         scope {
             let other = fork { room_workers(listener, options, app, control, budget, index, count / 2) }
@@ -286,7 +286,7 @@ priv fn without_watch(listener: Acceptor) -> Step needs { std.sys.Net } {
 }
 
 // Serve one connection until it is quiet or finished.
-priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, move guest: Guest) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+priv fn visit_guest<H: ?Discard + Handler + std.Shareable>(listener: Acceptor, options: ServerOptions, app: H, control: Shutdown, budget: std.sync.Semaphore, move guest: Guest) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, Relay } {
     let began = std.sys.Clock.now()
     let first = guest.used
     // Our delay is not the client's.
@@ -357,7 +357,7 @@ pub fn RequestBodyBudget.listen_on<H: ?Discard + Handler + std.Shareable>(budget
 priv fn serve_forever<H: ?Discard + Handler + std.Shareable>(move listener: Acceptor, options: ServerOptions, app: H, budget: view RequestBodyBudget) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } {
     defer { listener.release() }
     let control = Shutdown.new()
-    run_room(listener, options, app, control, budget.free)
+    provide { NoRelay } { run_room(listener, options, app, control, budget.free) }
 }
 
 /// One absolute grace interval covers all outstanding transactions. Application
@@ -419,6 +419,10 @@ priv fn prepare_listener(move inherited: Option<std.os.Fd>, options: ServerOptio
 
 /// Like listen_with_addresses, with the same drain and cancellation policy as listen_gracefully.
 pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
+    provide { NoRelay } { listen_relayed(budget, move inherited, options, app, control, grace_ms)? }
+}
+
+priv fn listen_relayed<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress, Relay } fails { std.sys.IoError } {
     // #10, spec/SHUTDOWN.md. All graceful entry points pass here once.
     // Join the workers and release our descriptor before reporting the result.
     errdefer { Handler.listener_ended(app, .Failed) }
@@ -427,7 +431,7 @@ pub fn RequestBodyBudget.listen_with_addresses_gracefully<H: ?Discard + Handler 
     result
 }
 
-priv fn RequestBodyBudget.run_gracefully<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
+priv fn RequestBodyBudget.run_gracefully<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress, Relay } fails { std.sys.IoError } {
     if !control.once.try_acquire(1) {
         if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
         fail std.sys.io_of(std.os.EINVAL, "")

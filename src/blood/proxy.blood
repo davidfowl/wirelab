@@ -1,0 +1,470 @@
+namespace wire
+
+// Forward a listener's requests to the one origin of a pool. spec/PROXY.md
+// has the rules and the reasons.
+
+pub struct ProxyOptions {
+    /// What stands for this proxy in Via. A request that already carries it has
+    /// come around and is refused, so give each deployment its own. It says
+    /// nothing about a host.
+    pub name: str,
+    /// More fields that only this proxy may write, such as a user name that it
+    /// has verified. They are always removed from a client's request, also
+    /// when nothing replaces them.
+    pub own: Vec<str> = [],
+    /// The most further proxies that an OPTIONS request with Max-Forwards may pass.
+    pub max_forwards: u64 = 10,
+    /// Forward a target with a segment that is one or two dots. An origin may
+    /// resolve it to another path than the one a handler checked.
+    pub allow_dot_segments: bool = false,
+}
+
+/// Like wire.listen_gracefully, for a handler that forwards requests to the
+/// origin of this pool. See Handler.forward. The caller still owns the pool
+/// and closes it afterwards. A name that is no token, or a field in own that a
+/// proxy cannot give away, fails with EINVAL.
+pub fn listen_forwarding<H: ?Discard + Handler + std.Shareable>(pool: std.sync.Shared<ClientPool<ByName>>, proxy: ProxyOptions,
+    options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    if !valid_proxy(proxy) { fail std.sys.io_of(std.os.EINVAL, "proxy") }
+    // An upload to the origin runs beside its reply, on a thread of its own.
+    require_threads(1 + options.workers.to_u64() * 2)?
+    let budget = RequestBodyBudget.new(options.max_buffered_body_bytes)
+    let rules = std.sync.Shared.new(proxy.clone())
+    defer { std.sync.Shared.release(move rules) }
+    provide { NoPeerAddress, PoolRelay(pool, rules) } {
+        listen_relayed(budget, .None, options, app, control, grace_ms)?
+    }
+}
+
+// How the server hands a request over. Handlers have no effects, so the
+// listener has to do the work.
+priv service Relay {
+    fn relay(peer: std.os.Fd, mut rx: std.bytes.Bytes, req: Incoming, added: Vec<Field>, mut cursor: InputCursor,
+        mut tx: std.bytes.Bytes, mut exchange: Exchange, turn: RelayTurn) -> RelayEnd;
+}
+
+// What the reply head needs from the listener.
+@derive(Copy)
+priv struct RelayTurn {
+    options: view ServerOptions,
+    control: Option<view Shutdown>,
+    listener: Option<view Acceptor>,
+    index: u64,
+    began: u64,
+    served: bool,
+    // The client waits for 100 Continue.
+    waits: bool,
+}
+
+priv enum RelayEnd {
+    // The reply is out. True closes the connection.
+    Sent(bool),
+    // Nothing is out yet, and this is the reply.
+    Answer(Response),
+    Failed { status: u16, result: ClientPoolResult },
+    Refused(u16),
+    Broken,
+}
+
+priv layer NoRelay: Relay {
+    fn relay(_peer: std.os.Fd, mut _rx: std.bytes.Bytes, _req: Incoming, _added: Vec<Field>, mut _cursor: InputCursor,
+        mut _tx: std.bytes.Bytes, mut _exchange: Exchange, _turn: RelayTurn) -> RelayEnd { .Refused(500) }
+}
+
+priv layer PoolRelay(pool: std.sync.Shared<ClientPool<ByName>>, proxy: std.sync.Shared<ProxyOptions>): Relay
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+    fn relay(peer: std.os.Fd, mut rx: std.bytes.Bytes, req: Incoming, added: Vec<Field>, mut cursor: InputCursor,
+        mut tx: std.bytes.Bytes, mut exchange: Exchange, turn: RelayTurn) -> RelayEnd {
+        pool.with { origin => proxy.with { rules => relay_request(origin, rules, peer, mut rx, req, added, mut cursor, mut tx, mut exchange, turn) } }
+    }
+}
+
+// The request's content on its way in. Only the upload's task reads it.
+priv struct Inflow {
+    rx: std.bytes.Bytes,
+    cursor: InputCursor,
+    until: u64,
+    waits: bool,
+    // The client broke the framing or left.
+    bad: bool = false,
+    late: bool = false,
+    broken: bool = false,
+}
+
+// The reply on its way out. One lock keeps a late 100 out of a reply.
+priv struct Outflow {
+    tx: std.bytes.Bytes,
+    tail: std.bytes.Bytes = std.bytes.Bytes.new(),
+    output: Output,
+    begun: bool = false,
+    closing: bool,
+    broken: bool = false,
+}
+
+priv fn relay_request(pool: view ClientPool<ByName>, proxy: view ProxyOptions, peer: std.os.Fd, mut rx: std.bytes.Bytes,
+    req: Incoming, added: Vec<Field>, mut cursor: InputCursor, mut tx: std.bytes.Bytes, mut exchange: Exchange,
+    turn: RelayTurn) -> RelayEnd needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+    let sent = match move prepare_forward(proxy, req.request, added) {
+        .Answer(res) => return .Answer(move res),
+        .Go(outgoing) => move outgoing,
+    }
+    // Framing comes from the body that the server reads, never from a field.
+    let source: Option<Stream> = if cursor.complete { .None } else { .Some(Stream { length: if req.chunked { .None } else { .Some(req.length) } }) }
+    sent.expect_continue = turn.waits && source is .Some(_)
+    let ended = std.sync.Atomic.new(cursor.complete)
+    let fresh = InputCursor { chunked: false, left: 0, remaining: 0 }
+    let inflow = std.sync.Mutex.new(Inflow {
+        rx: std.mem.replace<std.bytes.Bytes>(mut rx, std.bytes.Bytes.new()),
+        cursor: std.mem.replace<InputCursor>(mut cursor, move fresh),
+        until: exchange.until, waits: turn.waits,
+    })
+    let outflow = std.sync.Mutex.new(Outflow {
+        tx: std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new()),
+        output: Output { remaining: .None, chunked: false, until: 0 }, closing: req.close,
+    })
+    let result = pool_carry(pool, sent, source,
+        |mut data: std.bytes.Bytes, room: u64| -> bool { relay_in(peer, inflow, outflow, ended, turn.options, mut data, room) },
+        [], |mut _fields: Vec<Field>| -> bool { false }, true, false,
+        |status: u16, fields: Vec<Field>| -> bool { relay_head(peer, inflow, outflow, ended, req, turn, status, fields) },
+        |data: [u8]| -> bool { relay_out(peer, outflow, data) }, true)
+    let came = std.sync.Mutex.into_inner(move inflow)
+    let went = std.sync.Mutex.into_inner(move outflow)
+    rx = std.mem.replace<std.bytes.Bytes>(mut came.rx, std.bytes.Bytes.new())
+    cursor = std.mem.replace<InputCursor>(mut came.cursor, InputCursor { chunked: false, left: 0, remaining: 0 })
+    tx = std.mem.replace<std.bytes.Bytes>(mut went.tx, std.bytes.Bytes.new())
+    exchange.broken = exchange.broken || came.broken || went.broken
+    if went.begun {
+        begin_phase(mut exchange, .ResponseTimeout, went.output.until)
+        // RFC 9112 §8. Only the whole reply may get its last chunk.
+        if !(result is .Reply { .. }) || went.output.failed { return .Broken }
+        if (try transmit(peer, went.tail, went.output.until)) is .Err(error) {
+            exchange.broken = transport_error(error, went.output.until)
+            return .Broken
+        }
+        return .Sent(went.closing || !cursor.complete)
+    }
+    if came.late { begin_phase(mut exchange, .BodyTimeout, came.until + cursor.earned); return .Broken }
+    begin_phase(mut exchange, .BodyTimeout, came.until + cursor.earned)
+    if came.broken || std.tasks.scope_cancelled() { return .Broken }
+    if came.bad { return .Refused(if cursor.error != 0 { cursor.error } else { 400 }) }
+    .Failed { status: failure_status(result), result: move result }
+}
+
+priv fn failure_status(result: view ClientPoolResult) -> u16 {
+    match result {
+        .Invalid => 400,
+        .Full => 503,
+        .Closed => 503,
+        .Failed { fault, .. } => if fault is .TimedOut { 504 } else { 502 },
+        .Unopened { error } => if error.kind is .TimedOut { 504 } else { 502 },
+        _ => 502,
+    }
+}
+
+priv fn relay_in(peer: std.os.Fd, inflow: view std.sync.Mutex<Inflow>, outflow: view std.sync.Mutex<Outflow>,
+    ended: std.sync.Atomic<bool>, options: ServerOptions, mut data: std.bytes.Bytes, room: u64) -> bool
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
+    let waits = inflow.with { mut s => std.mem.replace(mut s.waits, false) }
+    if waits {
+        // RFC 9110 §10.1.1. The origin allows the content, or our wait for it
+        // is over. The body's time starts here.
+        let granted = outflow.with { mut out => grant_content(peer, mut out, deadline(options.write_timeout_ms)) }
+        if !granted { return false }
+        let until = deadline(options.body_timeout_ms)
+        inflow.with { mut s => s.until = until }
+    }
+    let .Some(piece) = inflow.with { mut s => next_piece_in(peer, mut s, ended, room) } else { return false }
+    data = move piece
+    true
+}
+
+// None if there is nothing to pass on. No data means the end.
+priv fn next_piece_in(peer: std.os.Fd, mut s: Inflow, ended: std.sync.Atomic<bool>, room: u64) -> Option<std.bytes.Bytes> needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
+    let data = std.bytes.Bytes.new()
+    match (try read_part(peer, mut s.rx, mut s.cursor, mut data, .Read(room), s.until)) {
+        .Ok(.Failed) => { s.bad = true; .None },
+        .Ok(_) => { if s.cursor.complete { ended.store(true, .SeqCst) }; .Some(move data) },
+        .Err(error) => {
+            let until = s.until + s.cursor.earned
+            s.late = std.sys.Clock.now() >= until
+            s.broken = !std.tasks.scope_cancelled() && transport_error(error, until)
+            .None
+        },
+    }
+}
+
+priv fn grant_content(peer: std.os.Fd, mut out: Outflow, until: u64) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
+    !out.begun && (try send_continue(peer, mut out.tx, until)) is .Ok(_)
+}
+
+priv fn swap_input(inflow: view std.sync.Mutex<Inflow>, move next: std.bytes.Bytes) -> std.bytes.Bytes {
+    inflow.with { mut s => std.mem.replace<std.bytes.Bytes>(mut s.rx, move next) }
+}
+
+priv fn relay_head(peer: std.os.Fd, inflow: view std.sync.Mutex<Inflow>, outflow: view std.sync.Mutex<Outflow>, ended: std.sync.Atomic<bool>,
+    req: Incoming, turn: RelayTurn, status: u16, fields: Vec<Field>) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
+    // A refusal stops the upload, so the rest of it is never read. An early
+    // success goes out now, and the rest is still read.
+    let whole = ended.load(.SeqCst)
+    let last = req.close || (!whole && status >= 400) || (whole && turn_over(peer, inflow, turn))
+    let options = turn.options
+    outflow.with { mut out => begin_reply(peer, mut out, req, options, last, status, fields) }
+}
+
+// The server stops, or another client may be waiting for this slot. Say so here.
+priv fn turn_over(peer: std.os.Fd, inflow: view std.sync.Mutex<Inflow>, turn: RelayTurn) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
+    if turn.control is .Some(stop) && stop.is_stopping() { return true }
+    let .Some(full) = turn.listener else { return false }
+    let rx = swap_input(inflow, std.bytes.Bytes.new())
+    let over = hand_over(full, turn.index, turn.began, turn.served, peer, mut rx)
+    let _ = swap_input(inflow, move rx)
+    over
+}
+
+priv fn begin_reply(peer: std.os.Fd, mut out: Outflow, req: Incoming, options: ServerOptions, closing: bool, status: u16, fields: Vec<Field>) -> bool
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
+    out.closing = closing
+    // What this returns early for becomes a 502.
+    let .Some(res) = passed_on(status, fields, req.head_only) else { return false }
+    let encoded = encode_with(mut out.tx, mut out.tail, res, b"", req.head_only, closing, req.te, req.willing, "")
+    if encoded is .Invalid { return false }
+    if req.invitation == LEGACY_PEER { unframe_for_legacy(mut out.tx, mut out.tail) }
+    let until = deadline(options.write_timeout_ms)
+    let length: Option<u64> = if res.stream is .Some(stream) { stream.length } else { .None }
+    out.output = Output { remaining: length, chunked: out.tail.len() != 0, until }
+    out.begun = true
+    match (try transmit(peer, out.tx, until)) {
+        .Ok(_) => true,
+        .Err(error) => { out.output.failed = true; out.broken = transport_error(error, until); false },
+    }
+}
+
+priv fn relay_out(peer: std.os.Fd, outflow: view std.sync.Mutex<Outflow>, data: [u8]) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
+    outflow.with { mut out => write_out(peer, mut out, data) }
+}
+
+priv fn write_out(peer: std.os.Fd, mut out: Outflow, data: [u8]) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
+    match (try write_segment(peer, mut out.output, data)) {
+        .Ok(sent) => sent,
+        .Err(error) => { out.broken = transport_error(error, out.output.until); false },
+    }
+}
+
+priv enum ForwardPlan { Go(ClientRequest), Answer(Response) }
+
+priv fn prepare_forward(proxy: ProxyOptions, req: Request, added: Vec<Field>) -> ForwardPlan {
+    let method = req.method.view_of()
+    if same(method, "connect") || std.bytes.eq(method, b"TRACE") { return allow_reply(405) }
+    let target = origin_target(method, req.target.view_of())
+    if !proxy.allow_dot_segments && dot_segment(target.view_of()) { return plain_reply(400) }
+    let .Some(named) = nominated_fields(req.headers) else { return plain_reply(400) }
+    let kept: Vec<Field> = []
+    let via = std.bytes.Bytes.new()
+    let hops: Option<u64> = .None
+    let options = std.bytes.eq(method, b"OPTIONS")
+    for i in 0..req.headers.len() {
+        let name = req.headers[i].name.view_of()
+        let value = req.headers[i].value.view_of()
+        let known = folded(name)
+        let key = known.view_of()
+        // A loop has to be seen even if the last sender named Via in Connection.
+        if same(key, "via") {
+            if mentions(value, proxy.name) { return plain_reply(508) }
+            if !listed(named, key) {
+                if via.len() != 0 { via.push_str(", ") }
+                via.push_bytes(value)
+            }
+            continue
+        }
+        if hop_field(key) || written_field(key) || proxy_field(proxy, key) || listed(named, key) { continue }
+        if options && same(key, "max-forwards") {
+            if hops is .Some(_) { return plain_reply(400) }
+            hops = hop_count(value)
+            if hops is .None { return plain_reply(400) }
+            continue
+        }
+        kept.push(copied_field(name, value))
+    }
+    // RFC 9110 §7.6.2. At zero we are the last recipient. lean/Proxy.lean has the rule.
+    if hops is .Some(more) {
+        if more == 0 { return allow_reply(200) }
+        let left = if more - 1 < proxy.max_forwards { more - 1 } else { proxy.max_forwards }
+        let text = std.bytes.Bytes.new()
+        text.push_u64(left)
+        kept.push(copied_field(b"Max-Forwards", text.view_of()))
+    }
+    // Ours go in last, after the removals, so that no client can take one out.
+    if via.len() != 0 { via.push_str(", ") }
+    via.push_str("1.1 ")
+    via.push_str(proxy.name)
+    kept.push(copied_field(b"Via", via.view_of()))
+    for i in 0..added.len() {
+        let name = added[i].name.view_of()
+        let known = folded(name)
+        let key = known.view_of()
+        // The caller vouches for these. A client could send any other.
+        if !proxy_field(proxy, key) && !same(key, "forwarded") && !same(key, "x-real-ip") { return plain_reply(500) }
+        kept.push(copied_field(name, added[i].value.view_of()))
+    }
+    let (verb, path) = (std.bytes.to_str_ascii(method) catch { std.Malformed { .. } => { return plain_reply(400) } },
+        target.to_str_ascii() catch { std.Malformed { .. } => { return plain_reply(400) } })
+    .Go(ClientRequest { method: verb, target: path, headers: move kept })
+}
+
+// The origin's fields for our client, or None for a reply that cannot be passed on.
+priv fn passed_on(status: u16, fields: Vec<Field>, head: bool) -> Option<Response> {
+    let .Some(named) = nominated_fields(fields) else { return .None }
+    // Only our own server may name a protocol to switch to.
+    if status == 426 { return .None }
+    let length: Option<u64> = .None
+    let res = Response { status }
+    let size: u64 = 0
+    for i in 0..fields.len() {
+        let name = fields[i].name.view_of()
+        let value = fields[i].value.view_of()
+        let known = folded(name)
+        let key = known.view_of()
+        if same(key, "content-length") { length = number(value) }
+        if hop_field(key) || same(key, "content-length") || same(key, "date") || listed(named, key) { continue }
+        size += name.len + value.len + 4
+        res.headers.push(copied_field(name, value))
+    }
+    // Room for the fields that the server adds: Date, Connection and the framing.
+    if res.headers.len() > MAX_FIELDS - 4 || size > MAX_SECTION_BYTES - 1024 { return .None }
+    let empty = if length is .Some(n) { n == 0 && !head } else { false }
+    if status != 204 && status != 205 && status != 304 && !empty { res.stream = .Some(Stream { length }) }
+    .Some(move res)
+}
+
+priv fn plain_reply(status: u16) -> ForwardPlan { .Answer(Response { status }) }
+
+priv fn allow_reply(status: u16) -> ForwardPlan {
+    let res = Response { status }
+    res.headers.push(copied_field(b"Allow", b"GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"))
+    .Answer(move res)
+}
+
+priv fn copied_field(name: [u8], value: [u8]) -> Field {
+    let field = Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+    field.name.push_bytes(name)
+    field.value.push_bytes(value)
+    move field
+}
+
+// Some applications read X_Real_IP and X-Real-IP as one name.
+priv fn folded(name: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for c in name { out.push_byte(if c == 95 { 45 } else if c >= 65 && c <= 90 { c + 32 } else { c }) }
+    move out
+}
+
+// RFC 9110 §7.6.1, whether Connection names them or not.
+priv fn hop_field(key: [u8]) -> bool {
+    same(key, "connection") || same(key, "proxy-connection") || same(key, "keep-alive") || same(key, "te")
+        || same(key, "trailer") || same(key, "transfer-encoding") || same(key, "upgrade") || same(key, "http2-settings")
+        || same(key, "proxy-authenticate") || same(key, "proxy-authorization")
+}
+
+priv fn written_field(key: [u8]) -> bool {
+    same(key, "host") || same(key, "content-length") || same(key, "expect") || same(key, "date")
+        || same(key, "forwarded") || same(key, "x-real-ip")
+}
+
+priv fn proxy_field(proxy: ProxyOptions, key: [u8]) -> bool {
+    if key.len >= 12 && same(key[0..12], "x-forwarded-") { return true }
+    for i in 0..proxy.own.len() {
+        if std.bytes.eq(folded(proxy.own[i]).view_of(), key) { return true }
+    }
+    false
+}
+
+priv fn valid_proxy(proxy: ProxyOptions) -> bool {
+    if !send_token(proxy.name) { return false }
+    for i in 0..proxy.own.len() {
+        let known = folded(proxy.own[i])
+        let key = known.view_of()
+        if !send_token(key) || hop_field(key) || same(key, "host") || same(key, "content-length") || same(key, "expect")
+            || same(key, "date") || same(key, "via") || same(key, "max-forwards") { return false }
+    }
+    true
+}
+
+// None for a Connection field that is not a list of tokens.
+priv fn nominated_fields(fields: Vec<Field>) -> Option<Vec<std.bytes.Bytes>> {
+    let names: Vec<std.bytes.Bytes> = []
+    for i in 0..fields.len() {
+        if !same(fields[i].name.view_of(), "connection") { continue }
+        let value = fields[i].value.view_of()
+        let start: u64 = 0
+        for j in 0..value.len + 1 {
+            if j < value.len && value[j] != 44 { continue }
+            let from = start
+            let to = j
+            start = j + 1
+            while from < to && whitespace(value[from]) { from += 1 }
+            while to > from && whitespace(value[to - 1]) { to -= 1 }
+            if from == to { continue }
+            if !send_token(value[from..to]) { return .None }
+            names.push(folded(value[from..to]))
+        }
+    }
+    .Some(move names)
+}
+
+priv fn listed(names: Vec<std.bytes.Bytes>, key: [u8]) -> bool {
+    for i in 0..names.len() { if std.bytes.eq(names[i].view_of(), key) { return true } }
+    false
+}
+
+// RFC 9112 §3.2. Drop the scheme and authority of an absolute target and keep
+// the rest byte for byte. Without a path OPTIONS asks about the whole server.
+priv fn origin_target(method: [u8], target: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    if target.len == 0 || target[0] == 47 || target[0] == 42 { out.push_bytes(target); return move out }
+    let i: u64 = 0
+    while i + 1 < target.len && !(target[i] == 47 && target[i + 1] == 47) { i += 1 }
+    i += 2
+    while i < target.len && target[i] != 47 && target[i] != 63 { i += 1 }
+    if i >= target.len { out.push_str(if std.bytes.eq(method, b"OPTIONS") { "*" } else { "/" }); return move out }
+    if target[i] == 63 { out.push_byte(47) }
+    out.push_bytes(target[i..target.len])
+    move out
+}
+
+priv fn dot_segment(target: [u8]) -> bool {
+    // Dots in this segment, or none if it has anything else.
+    let dots: Option<u64> = .Some(0)
+    let i: u64 = 0
+    while i <= target.len {
+        let end = i == target.len || target[i] == 63
+        if end || target[i] == 47 {
+            if dots is .Some(n) && (n == 1 || n == 2) { return true }
+            if end { return false }
+            dots = .Some(0)
+            i += 1
+            continue
+        }
+        let coded = i + 2 < target.len && target[i] == 37 && target[i + 1] == 50 && (target[i + 2] == 69 || target[i + 2] == 101)
+        if target[i] == 46 || coded { if dots is .Some(n) { dots = .Some(n + 1) } } else { dots = .None }
+        i += if coded { 3 } else { 1 }
+    }
+    false
+}
+
+priv fn mentions(value: [u8], name: str) -> bool {
+    let start: u64 = 0
+    for i in 0..value.len + 1 {
+        if i < value.len && value[i] != 32 && value[i] != 9 && value[i] != 44 && value[i] != 40 && value[i] != 41 { continue }
+        if same(value[start..i], name) { return true }
+        start = i + 1
+    }
+    false
+}
+
+// A count too large to matter stays large.
+priv fn hop_count(value: [u8]) -> Option<u64> {
+    if value.len == 0 { return .None }
+    for c in value { if c < 48 || c > 57 { return .None } }
+    .Some(number(value) ?? MAX_BODY_BYTES)
+}

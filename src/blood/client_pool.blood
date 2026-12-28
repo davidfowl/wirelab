@@ -174,6 +174,12 @@ pub fn ClientPool.transfer<T: ClientOrigin + std.Shareable>(pool: view ClientPoo
 }
 
 priv fn pool_exchange<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, streaming: bool, observe: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    pool_carry(pool, req, source, read, names, finish, streaming, observe, interim, write, false)
+}
+
+// With heads the client calls interim once more, with the head of the final
+// reply and before any of its content.
+priv fn pool_carry<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, streaming: bool, observe: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool, heads: bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let slot = match move acquire_slot(pool.gate) {
         .Ok(taken) => move taken,
         .Err(refusal) => return move refusal,
@@ -204,6 +210,7 @@ priv fn pool_exchange<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>,
     // used only skips a second look. If used is still false afterwards, no
     // byte was offered. The reply alone cannot tell: it is None either way.
     client.used = false
+    client.heads = heads
     let result = try client_send(mut client, req, source, read, names, finish, streaming, observe, interim, write)
     let offered = client.used
     client.used = true

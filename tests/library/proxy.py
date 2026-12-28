@@ -394,6 +394,7 @@ def early(p):
     origin = p.origin()
     origin.head()
     assert origin.take(10) == b"x" * 10
+    time.sleep(0.1)  # Let the proxy start to wait for the rest.
     begin = time.monotonic()
     origin.send(b"HTTP/1.1 413 Large\r\nContent-Length: 2\r\n\r\nno")
     assert status(client) == 413 and client.take(2) == b"no"
@@ -614,7 +615,7 @@ def main():
     failed = False
     # "rust" is a rustc build of the Rattle checks. It carries no native verdict.
     commands = dict(STREAMING, rust=[os.environ.get("RUST_CHECKS", "")])
-    for name in sys.argv[1:] or ["csharp", "rattle"]:
+    for name in sys.argv[1:] or ["csharp", "blood", "rattle"]:
         found = failures(commands[name])
         failed |= bool(found)
         print(name, *found, sep="\n  ") if found else print(name, len(CASES), "proxy cases passed", flush=True)
