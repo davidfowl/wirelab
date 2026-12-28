@@ -1,0 +1,131 @@
+-- Snapshot index only. No elapsed-time observations.
+-- stock Http11.dll sha256 2755828e3f80c8b57edb774dcb16e11b1feb40b60d51ec1f8f027701720631ef
+-- clear Http11.dll sha256 9c9e87dc59e910505128ca31cafad597af68ba142572a985ddf5b1db0eaa7e08
+
+trace "stock round 1, 8 slots, 1 x 4 peers"
+  from scenario 1 seed 0
+  expect violates no_previous
+  started(1) 0
+  queued(1) 1
+  previous(5) 1
+  stopped(0) 2
+
+trace "clear round 1, 8 slots, 1 x 4 peers"
+  from scenario 1 seed 0
+  expect holds
+  started(1) 0
+  queued(1) 1
+  previous(0) 1
+  stopped(0) 2
+
+trace "stock round 1, 1024 slots, 1 x 4 peers"
+  from scenario 1 seed 0
+  expect violates no_previous
+  started(1) 0
+  queued(1) 1
+  previous(5) 1
+  stopped(0) 2
+
+trace "clear round 1, 1024 slots, 1 x 4 peers"
+  from scenario 1 seed 0
+  expect holds
+  started(1) 0
+  queued(1) 1
+  previous(0) 1
+  stopped(0) 2
+
+trace "stock round 1, 1024 slots, 250 x 4 peers"
+  from scenario 1 seed 0
+  expect violates no_previous
+  started(1) 0
+  queued(1) 1
+  previous(1001) 1
+  stopped(0) 2
+
+trace "clear round 1, 1024 slots, 250 x 4 peers"
+  from scenario 1 seed 0
+  expect holds
+  started(1) 0
+  queued(1) 1
+  previous(0) 1
+  stopped(0) 2
+
+trace "stock round 1, 1024 slots, 1 x 1000 peers"
+  from scenario 1 seed 0
+  expect violates no_previous
+  started(1) 0
+  queued(1) 1
+  previous(1001) 1
+  stopped(0) 2
+
+trace "clear round 1, 1024 slots, 1 x 1000 peers"
+  from scenario 1 seed 0
+  expect holds
+  started(1) 0
+  queued(1) 1
+  previous(0) 1
+  stopped(0) 2
+
+trace "clear round 2, 1024 slots, 1 x 1000 peers"
+  from scenario 1 seed 0
+  expect holds
+  started(1) 0
+  queued(1) 1
+  previous(0) 1
+  stopped(0) 2
+
+trace "stock round 2, 1024 slots, 1 x 1000 peers"
+  from scenario 1 seed 0
+  expect violates no_previous
+  started(1) 0
+  queued(1) 1
+  previous(1001) 1
+  stopped(0) 2
+
+trace "clear round 2, 1024 slots, 250 x 4 peers"
+  from scenario 1 seed 0
+  expect holds
+  started(1) 0
+  queued(1) 1
+  previous(0) 1
+  stopped(0) 2
+
+trace "stock round 2, 1024 slots, 250 x 4 peers"
+  from scenario 1 seed 0
+  expect violates no_previous
+  started(1) 0
+  queued(1) 1
+  previous(1001) 1
+  stopped(0) 2
+
+trace "clear round 2, 1024 slots, 1 x 4 peers"
+  from scenario 1 seed 0
+  expect holds
+  started(1) 0
+  queued(1) 1
+  previous(0) 1
+  stopped(0) 2
+
+trace "stock round 2, 1024 slots, 1 x 4 peers"
+  from scenario 1 seed 0
+  expect violates no_previous
+  started(1) 0
+  queued(1) 1
+  previous(5) 1
+  stopped(0) 2
+
+trace "clear round 2, 8 slots, 1 x 4 peers"
+  from scenario 1 seed 0
+  expect holds
+  started(1) 0
+  queued(1) 1
+  previous(0) 1
+  stopped(0) 2
+
+trace "stock round 2, 8 slots, 1 x 4 peers"
+  from scenario 1 seed 0
+  expect violates no_previous
+  started(1) 0
+  queued(1) 1
+  previous(5) 1
+  stopped(0) 2

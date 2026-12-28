@@ -7,9 +7,10 @@ here=bench/deployment/footprint
 mkdir "$work" "$work/tree" "$work/tool"
 git archive 3623a4994743fb2afbbf3389222076139e9ce803 global.json Directory.Build.props \
     src/csharp comparison/boundary/csharp | tar -xC "$work/tree"
-case ${2:?stock or clear} in
+case ${2:?stock, clear or handoff} in
     stock) ;;
     clear) (cd "$work/tree" && git apply --unidiff-zero -) < "$here/after_drain/clear.patch" ;;
+    handoff) (cd "$work/tree" && git apply -) < "$here/after_drain/handoff/direct.patch" ;;
     *) exit 2 ;;
 esac
 publish=(dotnet publish "$work/tree/comparison/boundary/csharp" -c Release --disable-build-servers "-p:PathMap=$work/tree=/wirelab")
