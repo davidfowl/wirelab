@@ -20,6 +20,7 @@ The difference matters when choosing what to optimize next.
 | What allocates on every wakeup? | [Isolate the first read and the writer](first_fill/writer/split/) | Process allocation deltas per GET on separate probes |
 | Does a smaller writer always rent fewer bytes? | [Reply size boundaries](first_fill/writer/growth/) | Total pooled array lengths across the writes for one reply |
 | How much should I budget after several bursts? | [Three groups, then zero peers](first_fill/writer/repeated/) | Ordinary process PSS before and after closing sockets |
+| How much does connection turnover cost? | [Same GETs with 1,000 to 7,000 connections](first_fill/writer/reconnect/) | Server CPU including setup and memory after all peers leave |
 | What remains after forced collection? | [Managed heap with and without peers](first_fill/writer/repeated/#what-remains-after-collection) | Estimates from diagnostic .NET 11 Native AOT builds |
 
 The smaller writer and inlined read are experiments. Their [three-byte
