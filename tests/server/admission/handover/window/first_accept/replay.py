@@ -8,6 +8,7 @@ import sys
 
 from tests.library import idle_slots
 from tests.library.busy_progress import summarize
+from tests.server.admission.receive_stamps import report
 from ...clock.replay import client_history, ordered, require
 from ...run import percentile
 from ..busy import SLOTS, TARGET, MS
@@ -73,6 +74,39 @@ def split_budget(trace):
     return dict(sleep_only=projected - start, first_suffix=final - start,
                 exchanges=exchanges, after_suffix=waiter["received"] - final,
                 margin=start + int(idle_slots.LIMIT * 1_000_000_000) - final)
+
+
+def receipt_budget(trace):
+    """Hold delays after kernel receipt fixed and remove all time before it."""
+    budget = split_budget(trace)
+    owners = trace["clients"]
+    # The stamped reader opens an unused socket after a closing final reply.
+    # Only those empty replacements can be removed from the original roster.
+    packets = {str(port): times for port, times in trace["packets"].items()}
+    require(len(packets) == len(trace["packets"]), "ambiguous local port")
+    for owner in owners:
+        for _, port in owner.get("reconnected", []):
+            require(packets.pop(str(port), None) == [], "unexpected replacement traffic")
+    rows = [[] for _ in owners]
+    for r in report.intervals(dict(trace, packets=packets)):
+        # Exclude the initial GET and the final suffix itself.
+        if r["number"] and "next" in r:
+            rows[r["index"]].append(r)
+
+    # Each send-to-receipt duration is at most hi - start. Subtract
+    # that upper bound for each owner before finding the earliest.
+    final = [c["sends"][-1] - trace["waiter"]["start"] for c in owners]
+    totals = [sum(r["hi"] - r["start"] for r in group) for group in rows]
+    projected = min(t - cost for t, cost in zip(final, totals, strict=True))
+    first = final.index(min(final))
+    samples = rows[first]
+    width = sum(r["hi"] - r["lo"] for r in samples)
+    to_stamp = totals[first]
+    after = budget["exchanges"] - to_stamp
+    require(budget["sleep_only"] <= projected <= budget["first_suffix"], "invalid projection")
+    return dict(budget, instant_receipt_floor=projected,
+                send_to_stamp=(to_stamp - width, to_stamp),
+                stamp_to_verified=(after, after + width)), samples
 
 
 def split(row, accepted):

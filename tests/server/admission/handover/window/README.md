@@ -43,6 +43,45 @@ exchange total includes both processes and scheduling. The earliest
 sender need not provide the slot. Only the original elapsed time
 determines the deadline verdict.
 
+### How much time elapsed after the response arrived?
+
+Append `--stamps` to the command above on Linux x86-64 with Lean
+installed. This runs a **fifteenth** case after all ordinary checks. It
+changes the reader. A faster observed run cannot erase a previous miss.
+
+For follow-ups 1 through 39, the [receiver](../../receive_stamps/)
+brackets the last kernel timestamp supplying each verified reply.
+For the owner who first attempted its final suffix, the report totals
+the time before and after receipt separately. Each pair of numbers
+gives lower and upper bounds in nanoseconds. Lean checks the 39
+intervals against [Receive.checked](../../receive_stamps/Receive.lean).
+We assume a constant clock offset, one outstanding complete GET per
+socket and correct association of the final receive with the reply.
+
+For **each** owner, subtract the upper bounds on time to receipt from
+its last send attempt. The minimum gives `instant_receipt_floor`,
+relative to the waiter's start. This projection holds the first
+follow-up start, later client work and actual sleeps fixed. Changing
+the server can change all three. Time before receipt includes scheduling
+and transport. Neither interval measures server CPU.
+
+On 28 December 2026 we alternated four pairs of stamped runs on
+[main](https://github.com/davidfowl/wirelab/commit/2b71bc0e) and
+[the candidate](https://github.com/davidfowl/wirelab/commit/9f7ec608)
+using the same binaries and CPUs as [journal entry 839](../../../../../docs/JOURNAL.md#839--did-one-new-client-cost-one-existing-connection).
+All eight waiters missed. Times below are ms, rounded to three decimals.
+
+| Build | Earliest actual final attempts | Earliest projected attempts in run order |
+|---|---:|---|
+| Main | 1,001.787–1,127.686 | 995.870, 1,005.289, 1,109.665, 999.505 |
+| Candidate | 1,000.273–1,053.720 | 995.159, 1,000.036, 1,044.085, 994.256 |
+
+The candidate's first sender spent 3.95–9.64 ms from send to receipt
+and 11.42–18.79 ms from receipt through verification across 39 replies.
+A separate complete candidate run passed 12 of 14 original checks.
+Split waits were 1,000.257 ms ordinary, 1,037.987 ms timed and
+1,005.277 ms in the additional stamped case. All three count as misses.
+
 ## Earlier experiments
 
 [The shared watcher](watch/) now owns idle connections. On that listener,

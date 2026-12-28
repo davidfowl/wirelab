@@ -4,7 +4,7 @@ from hashlib import sha256
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import process_time_ns
+from time import monotonic_ns, process_time_ns
 
 from bench.blood.current_refill.window import observe
 from bench.blood.one_waiter.capture import burst
@@ -14,7 +14,7 @@ from .. import check
 from ..clock.replay import require
 from ..run import listener
 from .busy import SLOTS
-from .first_accept.replay import split_budget
+from .first_accept.replay import receipt_budget, split_budget
 from .watch.batch.replay import sockets
 
 
@@ -43,6 +43,25 @@ def busy(app, split, record):
         require(elapsed < idle_slots.LIMIT, "admission deadline")
 
 
+def receipts(app):
+    """Additional diagnostic only. It changes the reader and can affect timing."""
+    from tests.server.admission.receive_stamps import report, run
+
+    os.sched_setaffinity(0, {1})
+    with listener(str(app)) as (process, port):
+        require(process.args[2:] == ["0", str(SLOTS)], "wrong connection limit")
+        os.sched_setaffinity(0, {0})
+        trace = dict(split=True, start_ns=monotonic_ns())
+        run.observed(port, SLOTS, trace=trace, split=True)
+        trace["end_ns"] = monotonic_ns()
+    budget, samples = receipt_budget(trace)
+    waiter = trace["waiter"]
+    elapsed = waiter["received"] - waiter["start"]
+    print(f"receipt diagnostic (ns) wait {elapsed}", budget, flush=True)
+    report.prove(samples)
+    require(elapsed < idle_slots.LIMIT * 1_000_000_000, "admission deadline")
+
+
 def returning(app, case):
     row = observe(app, case)
     print(f"{case} waiter {row['duration_ms']:.3f} ms")
@@ -54,7 +73,7 @@ def handover(app):
     require(problem is None, problem)
 
 
-def qualify(app):
+def qualify(app, *, stamps=False):
     cpus = os.sched_getaffinity(0)
     require(__debug__ and cpus == {0, 1}, "enable assertions and pin to CPUs 0,1")
     digest = sha256(app.read_bytes()).hexdigest()
@@ -63,6 +82,8 @@ def qualify(app):
     cases = [(arrivals, n, q) for n, q in bursts]
     cases += [(returning, "return"), (returning, "quiet"), (handover,),
               (busy, False, False), (busy, True, False), (busy, True, True)]
+    if stamps:
+        cases.append((receipts,))
     failed = 0
     for run, *args in cases:
         if run is busy:
@@ -84,9 +105,11 @@ def qualify(app):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("example", type=Path)
+    parser.add_argument("--stamps", action="store_true",
+                        help="also diagnose a split run with Linux x86-64 receive timestamps and Lean")
     args = parser.parse_args()
     # The common listener helper chooses the capacity arguments by language.
     with TemporaryDirectory() as tmp:
         app = Path(tmp) / "blood"
         app.symlink_to(args.example.resolve(strict=True))
-        raise SystemExit(qualify(app))
+        raise SystemExit(qualify(app, stamps=args.stamps))
