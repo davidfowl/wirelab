@@ -1,10 +1,12 @@
-"""Run the checks in evidence/ that verify.sh runs and that need no native Rattle compiler.
+"""Run what verify.sh runs, without the native Rattle compiler.
 
     python3 -B -m scripts.ci.controls --part 1/4
+    python3 -B -m scripts.ci.controls --rest --part 1/2
     python3 -B -m scripts.ci.controls --list
 
-The list comes from verify.sh, so a check added there runs here too. Every check runs even
-after one fails. Rattle builds use rustc here and carry no native verdict. SKIPPED and
+The list comes from verify.sh, so a check added there runs here too. By default these are the
+scripts in evidence/, in any order. --rest is every other command, in the order of the file,
+because some read what an earlier one wrote. Every check runs even after one fails. Rattle builds use rustc here and carry no native verdict. SKIPPED and
 PIECES say what is left out, and every run prints it."""
 import argparse
 import os
@@ -20,16 +22,14 @@ ROOT = Path(__file__).resolve().parents[2]
 LINE = re.compile(r"\s*python3?(?: -[uB])* (evidence/[\w-]+\.py.*)")
 BUILD = re.compile(r"\s*(dotnet build .*|rustc .*|\(cd [\w/-]+ && .*blood build.*\))")
 LIMIT = 2700
-RATTLE = "../scratch/controls-rattle"
 # What verify.sh or the setup scripts leave ready, beyond the lines that BUILD finds.
 FIRST = ("dotnet build comparison/kestrel -c Release", "dotnet build src/csharp -c Release",
          "(cd src/blood && blood build -o wire)", "(cd comparison/blood-http && blood pkg fetch)",
          "(cd vigil && mkdir -p bin && blood build -o bin/vigil)")
-LAST = (f"mkdir -p {RATTLE}",
-        f"rustc --edition=2024 -A dead_code -O --crate-type rlib --crate-name http11 src/rattle/src/lib.rs -o {RATTLE}/libhttp11.rlib",
-        *(f"rustc --edition=2024 -A dead_code -O --extern http11={RATTLE}/libhttp11.rlib src/rattle/examples/{name}.rs -o {RATTLE}/{name}"
-          for name in ("hello", "client_example")))
-PROGRAMS = {"RATTLE_EXE": "src/rattle/compat", "RATTLE_EXAMPLE": f"{RATTLE}/hello", "RATTLE_CLIENT": f"{RATTLE}/client_example"}
+LAST = ("scripts/ci/rattle-rustc.sh",)
+PROGRAMS = {"RATTLE_EXE": "src/rattle/bazel-bin/wire", "RATTLE_EXAMPLE": "src/rattle/bazel-bin/hello"}
+# Lines of verify.sh that decide, name or announce something and check nothing.
+STRUCTURE = re.compile(r"#.*|set .*|cd .*|source .*|case .*|\w+\)( .*)?|\*\) .*|;;|esac|if .*|else|fi|echo .*|exit .*|export .*|test -x .*|\}|")
 # Why a check cannot run without the native compiler or another tool the job lacks.
 NATIVE = "alters Rattle and builds it with the native compiler"
 OUTPUT = "alters the output of the native Rattle build"
@@ -40,6 +40,9 @@ SKIPPED = {
     "evidence/check-rattle-outcomes.py --build-control": OUTPUT,
     "evidence/check-rattle-plan.py": "reads the plan of the native Rattle build",
 }
+NATIVE_ONLY = "reads or makes the native Rattle build"
+NEEDS_NATIVE = re.compile(r"bazel --|\.verdict |tools/rattle/")
+LEFT_OUT = {}
 # What to run in place of a check that is too long for one job or partly native, and what that leaves out.
 PIECES = {
     "evidence/check-address-limit.py": (["csharp", "blood"], "its Rattle control " + NATIVE),
@@ -102,6 +105,26 @@ def builds(plan):
     return [*FIRST, *dict.fromkeys(match[1] for line in plan.splitlines() if (match := BUILD.fullmatch(line))), *LAST]
 
 
+def whole(plan):
+    """Its commands, with those that span lines joined."""
+    found, command = [], ""
+    for line in plan.splitlines():
+        command += line.strip() if not command else "\n" + line
+        if command.endswith("\\"):
+            command = command[:-1].rstrip()
+        elif command.startswith("#") or command.count("'") % 2 == 0 and not (command.startswith("for ") and line.strip() != "done"):
+            found.append(command)
+            command = ""
+    return found
+
+
+def others(plan):
+    """Every command that is neither a build nor a script in evidence/, in order."""
+    made = builds(plan)
+    return [command.replace("${1:-native}", "compat") for command in whole(plan)
+            if not (STRUCTURE.fullmatch(command) or LINE.fullmatch(command) or command in made)]
+
+
 def reason(words):
     return SKIPPED.get(" ".join(words)) or SKIPPED.get(words[0])
 
@@ -124,11 +147,27 @@ def split(checks, parts):
     return jobs
 
 
+def stretches(checks, parts):
+    """Cut the list into runs of about the same length and keep its order."""
+    total = sum(SLOW.get(command, 1) for command in checks)
+    jobs, done = [[] for _ in range(parts)], 0
+    for command in checks:
+        jobs[min(parts - 1, done * parts // total)].append(command)
+        done += SLOW.get(command, 1)
+    return jobs
+
+
+def absent(command):
+    """Why a command outside evidence/ is left out."""
+    return NATIVE_ONLY if NEEDS_NATIVE.search(command) else LEFT_OUT.get(command)
+
+
 def run(words, log):
     """Its exit status, or None when it outlasts the limit. Its children stop with it."""
     started = time.monotonic()
     with open(log, "wb") as output:
-        child = subprocess.Popen([sys.executable, "-B", "-u", *words], cwd=ROOT, env={**PROGRAMS, **os.environ}, stdin=subprocess.DEVNULL,
+        command = ["bash", "-e", "-o", "pipefail", "-c", words] if isinstance(words, str) else [sys.executable, "-B", "-u", *words]
+        child = subprocess.Popen(command, cwd=ROOT, env={**PROGRAMS, **os.environ}, stdin=subprocess.DEVNULL,
                                  stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             status = child.wait(LIMIT)
@@ -137,6 +176,11 @@ def run(words, log):
             child.wait()
             status = None
     return status, time.monotonic() - started
+
+
+def shown(words):
+    """One line for the reader, whichever kind of check it is."""
+    return " ".join(words.split())[:180] if isinstance(words, str) else " ".join(words)
 
 
 def report(lines):
@@ -149,6 +193,7 @@ def report(lines):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--part", default="1/1", help="which share to run, as 2/4")
+    parser.add_argument("--rest", action="store_true", help="run the commands outside evidence/ instead")
     parser.add_argument("--build", action="store_true", help="first make the builds the checks expect")
     parser.add_argument("--list", action="store_true", help="show the shares and the skipped checks")
     parser.add_argument("--logs", type=Path, default=ROOT.parent / "scratch/controls")
@@ -157,13 +202,18 @@ def main():
     if not 1 <= part <= parts:
         parser.error("choose a part such as 2/4")
     plan = (ROOT / "verify.sh").read_text()
-    checks = commands(plan)
-    jobs = split([piece for words in checks if not reason(words) for piece in pieces(words)], parts)
-    skipped = [f"- `{' '.join(words)}`: {why}" for words in checks
-               if (why := reason(words) or PIECES.get(" ".join(words), (None, None))[1])]
+    if args.rest:
+        checks = others(plan)
+        jobs = stretches([command for command in checks if not absent(command)], parts)
+        skipped = [f"- `{shown(command)}`: {why}" for command in checks if (why := absent(command))]
+    else:
+        checks = commands(plan)
+        jobs = split([piece for words in checks if not reason(words) for piece in pieces(words)], parts)
+        skipped = [f"- `{' '.join(words)}`: {why}" for words in checks
+                   if (why := reason(words) or PIECES.get(" ".join(words), (None, None))[1])]
     if args.list:
         for number, job in enumerate(jobs, 1):
-            print(f"part {number}:", *(" ".join(words) for words in job), sep="\n  ")
+            print(f"part {number}:", *map(shown, job), sep="\n  ")
         print("skipped:", *skipped, sep="\n")
         return
     args.logs.mkdir(parents=True, exist_ok=True)
@@ -173,8 +223,8 @@ def main():
             subprocess.run(["bash", "-e", "-c", command], cwd=ROOT, check=True, stdin=subprocess.DEVNULL, timeout=LIMIT)
     failed = []
     for words in jobs[part - 1]:
-        name = " ".join(words)
-        log = args.logs / (re.sub(r"[^\w.-]+", "_", name) + ".log")
+        name = shown(words)
+        log = args.logs / (re.sub(r"[^\w.-]+", "_", name)[:200] + ".log")
         status, seconds = run(words, log)
         verdict = "passed" if status == 0 else f"over {LIMIT} s" if status is None else f"FAILED ({status})"
         print(f"{verdict} {seconds:.0f}s {name}", flush=True)
@@ -183,7 +233,7 @@ def main():
             if os.environ.get("GITHUB_ACTIONS"):
                 print(f"::error title=Control {verdict}::{name}", flush=True)
             print("\n".join("    " + line for line in log.read_text(errors="replace").splitlines()[-25:]), flush=True)
-    report([f"## Controls, part {part} of {parts}", "",
+    report([f"## {'Other commands' if args.rest else 'Controls'}, part {part} of {parts}", "",
             f"{len(jobs[part - 1]) - len(failed)} of {len(jobs[part - 1])} passed.", *failed])
     if part == 1:
         report(["", "Not run, and why:", "", *skipped])

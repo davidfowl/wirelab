@@ -27,6 +27,34 @@ class Controls(unittest.TestCase):
         self.assertEqual(controls.builds(PLAN)[len(controls.FIRST):-len(controls.LAST)], ["dotnet build tests/library/csharp -c Release",
                                                  "(cd examples/blood && blood check && blood build -o hello)"])
 
+    def test_the_rest_keeps_its_order_and_loses_nothing(self):
+        plan = PLAN + """if [[ $1 == native ]]; then
+  # A remark.
+  export X=1
+  src/server --one \\
+    --two "${1:-native}"
+  python -c '
+    print(1)'
+  for app in a b; do
+    cmp $app b
+  done
+  unknown-tool
+fi
+"""
+        self.assertEqual(controls.others(plan), [
+            "python -u -m tests.library.pieces", "(cd src/rattle && bazel build //:http11)", 'src/server --one\n    --two "compat"',
+            "python -c '\n    print(1)'", "for app in a b; do\n    cmp $app b\n  done", "unknown-tool"])
+
+    def test_stretches_keep_the_order(self):
+        with mock.patch.dict(controls.SLOW, {"b": 4}):
+            self.assertEqual(controls.stretches(list("abcde"), 2), [["a", "b"], ["c", "d", "e"]])
+
+    def test_a_command_with_a_native_build_is_left_out(self):
+        rest = controls.others((controls.ROOT / "verify.sh").read_text())
+        self.assertTrue(controls.absent("cmp src/rattle/bazel-bin/wire.verdict src/rattle/bazel-bin/wire"))
+        self.assertIsNone(controls.absent("python -u -m tests.library.pieces"))
+        self.assertEqual(set(controls.LEFT_OUT) - set(rest), set())
+
     def test_every_check_has_one_part(self):
         checks = [[f"evidence/check-{n}.py"] for n in range(11)]
         with mock.patch.dict(controls.SLOW, {"evidence/check-3.py": 500}):
@@ -42,7 +70,7 @@ class Controls(unittest.TestCase):
     def test_skipped_and_slow_checks_exist(self):
         listed = controls.commands((controls.ROOT / "verify.sh").read_text())
         names = {words[0] for words in listed} | {" ".join(words) for words in listed}
-        run = {" ".join(piece) for words in listed if not controls.reason(words) for piece in controls.pieces(words)}
+        run = set(controls.others((controls.ROOT / "verify.sh").read_text())) | {" ".join(piece) for words in listed if not controls.reason(words) for piece in controls.pieces(words)}
         self.assertEqual((set(controls.SKIPPED) | set(controls.PIECES)) - names, set())
         self.assertEqual(set(controls.SLOW) - run, set())
 
@@ -56,6 +84,7 @@ class Controls(unittest.TestCase):
             log = Path(folder) / "log"
             self.assertEqual(controls.run(["-c", "print('x'); raise SystemExit(3)"], log)[0], 3)
             self.assertEqual(log.read_text(), "x\n")
+            self.assertEqual(controls.run("false | cat", log)[0], 1)
             child = "import subprocess, sys; print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']).pid, flush=True); input() if 0 else __import__('time').sleep(60)"
             with mock.patch.object(controls, "LIMIT", 1):
                 self.assertIsNone(controls.run(["-c", child], log)[0])
