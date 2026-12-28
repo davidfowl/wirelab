@@ -25,7 +25,7 @@ You write the rule once, in Vigil. The implementation is written in any language
 | `simulate` | Many seeded schedules of a scenario too large to explore | Tested, with distributions of waits |
 | `observe` | One schedule, with every wait, queue and cause accounted for | A timeline, or OpenTelemetry spans |
 | `judge` | Applies the same properties to events recorded from a real run, and asks whether the recording is a run of the model at all | Whether a build did what the file says |
-| `vectors` | Prints what a function of the spec returns | Inputs and answers for an implementation's tests |
+| `vectors`, `scenarios` | Prints what a function of the spec returns, and what each scenario is made of | Inputs, answers and schedules for an implementation's tests |
 
 ## Try it
 

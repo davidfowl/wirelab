@@ -18,12 +18,19 @@ struct Options {
     max_states: u64,
     unit: str,
     fun: str,
+    shrink: bool = false,     // run: look for a simpler run that fails the same way
+    picks: Vec<u64> = [],     // run: these choices, in place of a seed's
+    only: Vec<u64> = [],      // run: start only these of the scenario's processes
+    replay: bool = false,
 }
 
 const USAGE: str = "usage: vigil COMMAND FILE... [options]
   check   FILE...            run every scenario under every schedule, against its `expect`,
                              and prove every `prove` for all the input it ranges over
-  run     FILE               follow one sampled schedule (--scenario N, --seed S)
+  run     FILE               follow one sampled schedule (--scenario N, --seed S). With --shrink,
+                             look for a simpler run that fails the same way. --picks a,b,c
+                             and --only i,j replay what a shrink printed.
+  scenarios FILE...          what each scenario is made of, as JSON, for a driver to read
   simulate FILE...           many sampled schedules of each scenario (--seeds N, from --seed S)
   observe FILE               one schedule, accounted for exactly: every wait, pool and queue,
                              and the chain of causes behind the slowest case of each deadline
@@ -52,7 +59,7 @@ fn options(args: Vec<str>) -> Options fails { Bad } {
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
-        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--trace" || a == "--otlp" || a == "--otlp-metrics" || a == "--epoch" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit" || a == "--fn"
+        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--trace" || a == "--otlp" || a == "--otlp-metrics" || a == "--epoch" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit" || a == "--fn" || a == "--picks" || a == "--only"
         if takes && i + 1 >= args.len() { fail Bad { msg: "$a needs a value" } }
         if a == "--scenario" { o.scenario = number(args[i + 1], a)? }
         else if a == "--seed" { o.seed = number(args[i + 1], a)? }
@@ -70,6 +77,14 @@ fn options(args: Vec<str>) -> Options fails { Bad } {
             if parts.len() != 2 { fail Bad { msg: "-D takes POLICY=TICKS" } }
             o.defines.push(Bind { name: parts[0].clone(), v: Val.Int(number(parts[1], "-D")?.to_i64()) })
         }
+        else if a == "--picks" {
+            o.replay = true
+            for part in args[i + 1].split(",") { if part != "" { o.picks.push(number(part, a)?) } }
+        }
+        else if a == "--only" {
+            for part in args[i + 1].split(",") { if part != "" { o.only.push(number(part, a)?) } }
+        }
+        else if a == "--shrink" { o.shrink = true }
         else if a == "--full" { o.full = true }
         else if a == "--no-reduce" { o.reduce = false }
         else if a.starts_with("-") { fail Bad { msg: "unknown option $a" } }
@@ -194,12 +209,68 @@ fn check_program(prog: Program, path: str, o: Options, mut out: std.bytes.Bytes)
 fn cmd_run(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
     let prog = load(o.files[0])?
     let m = Model.new(prog, chosen(prog, o)?, o.broken, o.defines)?
-    let r = sampled(m, o.seed, true, true)?
-    out.push_str("${m.name} · seed ${o.seed}\n")
+    if o.only.len() > 0 {
+        for k in o.only { if k == 0 || k > m.spawns.len() { fail Bad { msg: "--only $k: the scenario starts ${m.spawns.len()} processes" } } }
+        m = only(m, o.only)
+    }
+    let r = if o.replay { sampled_with(m, Rng.replaying(o.picks), true, true)? } else { sampled(m, o.seed, true, true)? }
+    let how = if o.replay { "the choices given" } else { "seed ${o.seed}" }
+    if o.shrink && r.bad.len() > 0 {
+        // The seed's run fails. Print the simplest run found that fails the same way.
+        let name = r.bad[0].name.clone()
+        let s = shrink(m, r, name, o.seed, SHRINK_RUNS)?
+        let started = [started_text(m, m.spawns[k - 1]) for k in s.kept]
+        out.push_str("${m.name} · the simplest run found that breaks $name\n")
+        out.push_str("   $how: ${m.spawns.len()} processes started, ${r.events.len()} events, ${r.picks.len()} choices\n")
+        out.push_str("   this run: ${s.kept.len()} started, ${s.run.events.len()} events, ${s.run.picks.len()} choices; ${s.tried} runs were tried\n")
+        out.push_str("   started: ${std.text.join(started, ", ")}\n")
+        print_trace(s.model, s.run.events, -1, if o.full { 1000000000 } else { 200 }, true, mut out)
+        for v in s.run.bad { out.push_str("   ✗ ${v.name}: ${v.text}\n") }
+        let which = if s.kept.len() == s.of { "" } else { " --only ${std.text.join(["$k" for k in s.kept], ",")}" }
+        let broken = std.text.join([" --broken $b" for b in o.broken], "")
+        out.push_str("   replay: vigil run ${o.files[0]} --scenario ${m.index + 1}$which$broken --picks ${std.text.join(["$p" for p in trimmed(s.run.picks)], ",")}\n")
+        return false
+    }
+    out.push_str("${m.name} · $how\n")
     print_trace(m, r.events, -1, if o.full { 1000000000 } else { 200 }, true, mut out)
     for v in r.bad { out.push_str("   ✗ ${v.name}: ${v.text}\n") }
     if r.bad.len() == 0 { out.push_str("   every property held on this schedule\n") }
     r.bad.len() == 0
+}
+
+fn started_text(m: Model, sp: Spawn) -> str { "${m.prog.procs[sp.proc].name}${show(Val.Tup(sp.args.clone()))}" }
+
+// How many runs a shrink may try.
+const SHRINK_RUNS: u64 = 600
+
+// Choices after the last one that is not the first alternative say nothing.
+fn trimmed(picks: Vec<u64>) -> Vec<u64> {
+    let n = picks.len()
+    while n > 0 && picks[n - 1] == 0 { n = n - 1 }
+    if n == 0 { return [0] }
+    [picks[i] for i in 0..n]
+}
+
+// What each scenario of a file is made of, one line of JSON each, for a driver
+// that must do to a real build what the scenario does to the model. Durations
+// are in ticks, and `tick_us` says how long a tick is.
+fn cmd_scenarios(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    for path in o.files { scenarios(load(path)?, o, mut out)? }
+    true
+}
+
+fn scenarios(prog: Program, o: Options, mut out: std.bytes.Bytes) fails { Bad } {
+    for i in 0..prog.scenarios.len() {
+        if o.scenario > 0 && i + 1 != o.scenario { continue }
+        let m = Model.new(prog, i, [], o.defines)?
+        let policies: Vec<str> = []
+        for pi in 0..prog.policy.len() { policies.push("${json(Val.Str(prog.policy[pi].name.clone()))}:${json(m.consts[pi])}") }
+        let spawns: Vec<str> = []
+        for sp in m.spawns { spawns.push("{\"proc\":${json(Val.Str(prog.procs[sp.proc].name.clone()))},\"args\":${json(Val.Tup(sp.args.clone()))}}") }
+        let with = [json(Val.Str(b.clone())) for b in m.broken]
+        let expect = [json(Val.Str(e.clone())) for e in m.expect]
+        out.push_str("{\"scenario\":${i + 1},\"name\":${json(Val.Str(m.name.clone()))},\"tick_us\":${prog.tick_us},\"policies\":{${std.text.join(policies, ",")}},\"spawns\":[${std.text.join(spawns, ",")}],\"with\":[${std.text.join(with, ",")}],\"expect\":[${std.text.join(expect, ",")}]}\n")
+    }
 }
 
 struct Tally { name: str, seeds: u64, first: u64, text: str }
@@ -268,7 +339,7 @@ fn simulate_one(m: Model, path: str, index: u64, first: u64, seeds: u64, mut out
     for t in tallies {
         let tag = if m.expect.contains(t.name) { "as expected" } else { "UNEXPECTED" }
         out.push_str("   ✗ ${t.name} ($tag) in ${t.seeds} of ${seeds} seeds; first in seed ${t.first}: ${t.text}\n")
-        out.push_str("       replay: vigil run $path --scenario ${index + 1} --seed ${t.first}\n")
+        out.push_str("       replay: vigil run $path --scenario ${index + 1} --seed ${t.first}   (add --shrink for a simpler run that fails the same way)\n")
     }
     for e in m.expect {
         if !got.contains(e) { out.push_str("   ✗ expected a violation of $e, and no seed produced one\n") }
@@ -747,6 +818,7 @@ fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } f
     else if o.command == "mutants" { cmd_mutants(o, mut out)? }
     else if o.command == "judge" { cmd_judge(o, mut out)? }
     else if o.command == "vectors" { cmd_vectors(o, mut out)? }
+    else if o.command == "scenarios" { cmd_scenarios(o, mut out)? }
     else { fail Bad { msg: USAGE } }
 }
 

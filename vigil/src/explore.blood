@@ -582,7 +582,7 @@ pub fn report(m: Model, r: Outcome, full: bool, mut out: std.bytes.Bytes) -> boo
 
 // ── sampled runs ──
 
-pub struct Sampled { w: World, last: u8, bad: Vec<Viol>, peak: Vec<i64>, steps: u64, events: Vec<Ev>, seen: Vec<str> = [] }
+pub struct Sampled { w: World, last: u8, bad: Vec<Viol>, peak: Vec<i64>, steps: u64, events: Vec<Ev>, seen: Vec<str> = [], picks: Vec<u64> = [] }
 
 fn check_always(m: Model, w: World) -> Vec<Viol> fails { Bad } {
     let out = w.viol.clone()
@@ -598,7 +598,10 @@ fn check_always(m: Model, w: World) -> Vec<Viol> fails { Bad } {
 // checked at every step; the properties over marks when the run ends, or at
 // every step while the run is still short enough to print (`early`).
 priv fn sampled(m: Model, seed: u64, keep_events: bool, early: bool) -> Sampled fails { Bad } {
-    let rng = Rng.seeded(seed)
+    sampled_with(m, Rng.seeded(seed), keep_events, early)?
+}
+
+priv fn sampled_with(m: Model, move rng: Rng, keep_events: bool, early: bool) -> Sampled fails { Bad } {
     let r = Sampled { w: World.empty(), last: 0, bad: [], peak: [0 for c in m.cap], steps: 0, events: [] }
     let worst: Vec<i64> = [-1 for p in m.prog.props]
     let leaks: Vec<Viol> = []
@@ -626,7 +629,106 @@ priv fn sampled(m: Model, seed: u64, keep_events: bool, early: bool) -> Sampled 
         for v in leaks { r.bad.push(v.clone()) }
     }
     r.w = move w
+    r.picks = rng.picks.clone()
     r
+}
+
+// A failing sampled run is whatever its seed made it: hundreds of choices, most
+// of them beside the point. This looks for a simpler run that fails the same
+// way, one that takes the first alternative wherever it can.
+pub struct Shrunk {
+    run: Sampled,
+    model: Model,        // the scenario with only the processes that were kept
+    kept: Vec<u64>,      // which of the scenario's processes, counted from 1
+    of: u64,
+    tried: u64,
+}
+
+fn unusual(picks: Vec<u64>) -> u64 {
+    let n: u64 = 0
+    for p in picks { if p != 0 { n = n + 1 } }
+    n
+}
+
+fn breaks(m: Model, picks: Vec<u64>, name: str) -> Option<Sampled> fails { Bad } {
+    let r = sampled_with(m, Rng.replaying(picks), true, true)?
+    for v in r.bad { if v.name == name { return .Some(r) } }
+    .None
+}
+
+// The scenario with only some of the processes it starts.
+pub fn only(m: Model, kept: Vec<u64>) -> Model {
+    let out = m.clone()
+    out.spawns = [m.spawns[k - 1].clone() for k in kept]
+    out
+}
+
+// Does the scenario still fail this way with only these processes? A few seeds
+// are tried, the one that first failed among them.
+fn still(m: Model, kept: Vec<u64>, name: str, seed: u64, mut tried: Vec<u64>) -> Option<Sampled> fails { Bad } {
+    let small = only(m, kept)
+    for s in [seed, 0, 1, 2, 3] {
+        tried[0] = tried[0] + 1
+        let r = sampled(small, s, true, true)?
+        for v in r.bad { if v.name == name { return .Some(r) } }
+    }
+    .None
+}
+
+// Is run `a` simpler than run `b`? Shorter first: fewer events before it fails.
+// Then fewer choices that are not the first alternative.
+fn simpler(a: Sampled, b: Sampled) -> bool {
+    if a.events.len() != b.events.len() { return a.events.len() < b.events.len() }
+    unusual(a.picks) < unusual(b.picks)
+}
+
+pub fn shrink(m: Model, first: Sampled, name: str, seed: u64, budget: u64) -> Shrunk fails { Bad } {
+    let all: Vec<u64> = [i + 1 for i in 0..m.spawns.len()]
+    let out = Shrunk { run: first.clone(), model: m.clone(), kept: all.clone(), of: m.spawns.len(), tried: 0 }
+    let tried: Vec<u64> = [0]
+    // First the scenario: leave out half of the processes it starts, then
+    // quarters, down to one at a time, for as long as it still fails this way.
+    let size = out.kept.len() / 2
+    while size > 0 && tried[0] < budget {
+        let progress = false
+        let start: u64 = 0
+        while start < out.kept.len() && tried[0] < budget {
+            let rest: Vec<u64> = []
+            for i in 0..out.kept.len() { if i < start || i >= start + size { rest.push(out.kept[i]) } }
+            let found: Option<Sampled> = if rest.len() == 0 { .None } else { still(m, rest, name, seed, mut tried)? }
+            match found {
+                .Some(r) => { out.kept = move rest; out.run = r.clone(); progress = true },
+                .None => { start = start + size },
+            }
+        }
+        if !progress { size = size / 2 }
+    }
+    out.model = only(m, out.kept)
+    // Then the choices: take the first alternative over a whole stretch at once,
+    // then over halves of it, down to single choices. Keep a change when the run
+    // still fails the same way and is simpler.
+    let span = out.run.picks.len()
+    while span > 0 && tried[0] < budget {
+        let improved = false
+        let start: u64 = 0
+        while start < out.run.picks.len() && tried[0] < budget {
+            let attempt = out.run.picks.clone()
+            let any = false
+            for i in start..start + span {
+                if i < attempt.len() && attempt[i] != 0 { attempt[i] = 0; any = true }
+            }
+            if any {
+                tried[0] = tried[0] + 1
+                if breaks(out.model, attempt, name)? is .Some(r) {
+                    if simpler(r, out.run) { out.run = r.clone(); improved = true }
+                }
+            }
+            start = start + span
+        }
+        if !improved { span = span / 2 }
+    }
+    out.tried = tried[0]
+    out
 }
 
 fn spread(m: Model, waits: Vec<i64>) -> str {

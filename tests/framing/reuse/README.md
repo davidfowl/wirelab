@@ -1,6 +1,6 @@
 # Does a server answer each request on a reused connection as itself?
 
-[reuse.vigil](../../../vigil/models/reuse.vigil) puts three requests on one connection. Between them a server must keep the bytes it read past the end of a request and forget what it worked out for that request. [run.py](run.py) sends the scenario's four schedules to a small server on the public API of each library. Each reply repeats the target and the authority its handler saw.
+[reuse.vigil](../../../vigil/models/reuse.vigil) puts three requests on one connection. Between them a server must keep the bytes it read past the end of a request and forget what it worked out for that request. [run.py](run.py) asks `vigil scenarios` what the four schedules are, so none of them is retyped here, and sends them to a small server on the public API of each library. Each reply repeats the target and the authority its handler saw.
 
 | Schedule | What changes | The mistake it is for |
 | --- | --- | --- |

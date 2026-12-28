@@ -11712,3 +11712,25 @@ A trace can also carry what its recorder saw of the state, as
 runs in or out, so it settles a property the marks left open without a
 new mark. No host records such a line yet. Four deliberate breaks each
 failed a test. #422.
+
+## 861 · What is the short version of a failing seed?
+
+A sampled scenario that fails gave a seed and a timeline of hundreds
+of events. [`run --shrink`](../vigil/docs/observing.md#a-failing-seed-is-a-long-story-is-there-a-short-one)
+looks for a simpler run that breaks the same property. It leaves out
+processes the scenario starts, by halves and then singly, and then
+takes the first alternative wherever the run still fails and gets
+shorter. A worker that is never given back, first seen among 200
+clients after 323 events, is shown by one client in 38, in 36 runs. It
+is a search with a budget, and the smaller scenario can fail for
+another reason, so the run it prints has to be read.
+
+The first printed replay line did not replay. A seeded generator
+recorded its warm-up draw as a choice, and every choice after it was
+one place out. A test of replay found it before it was pushed.
+
+The reuse driver had the model's four schedules typed out again.
+`vigil scenarios` writes what each scenario is made of, and
+[the driver](../tests/framing/reuse/README.md) reads that. Runs
+generated for a driver to follow step by step are still open in #423.
+

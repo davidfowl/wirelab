@@ -91,6 +91,17 @@ trace "stop 3"
 
 **What it does not show.** It compares what was observed. What the recorder could not see is taken to have gone as the model allows, so `holds on it` is a statement about the model's runs that fit, not an observation of the build's insides. Order and content are compared and time is not, beyond what `stamped within` says about order. One recording is one run. And the model may simply be wrong: the first real recordings replayed showed a model that reported it had stopped in the same step as ending the work, which no server does. The model was corrected.
 
+## How does a driver know what the scenario does?
+
+It asks. A driver that does to a real build what a scenario does to the model should not retype the scenario. `scenarios` writes each one out as a line of JSON: its policies as settled for that scenario, the processes it starts with their arguments, the mutants it runs with and what it expects.
+
+```
+$ bin/vigil scenarios models/reuse.vigil
+{"scenario":2,"name":"change the target: /a /b /a","tick_us":1000,"policies":{"idle_budget":1000},"spawns":[{"proc":"Conn","args":[1]},{"proc":"Client","args":[1,"/a","x","/b","x","/a","x",false]}],"with":[],"expect":[]}
+```
+
+Durations are in ticks, and `tick_us` says how long a tick is. This gives a driver the scenario's parameters. It does not yet give it a run: which marks are the environment's to make and which the system's to answer, step by step.
+
 ## Where is it used?
 
 Its first use is [WireLab](https://github.com/davidfowl/wirelab/blob/main/spec/vigil/README.md), which holds four HTTP/1.1 servers in four languages to the same scenarios and keeps its recordings beside its own specifications.
