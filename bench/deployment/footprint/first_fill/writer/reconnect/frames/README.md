@@ -70,6 +70,20 @@ after reuse and disposal. All 786,432 timed GETs also passed. Warm
 allocation tied in all 48 pairs. CPU fell 11.32% in one order and rose
 5.53% in the other. A smaller pool lease can leave new allocation unchanged.
 
+### Does growth return the old lease?
+
+A [diagnostic build](scratch/leases.py) uses the existing identity
+tracker at just the split-line rent and both returns. It checks after
+each two-request connection that no lease survives disposal and that
+every return requested clearing. Of **32,256** returns across the
+width sweep, **15,872** were replacements. The second request reused
+the first request's capacity. In a separate altered build, omitting
+only the replacement clear failed at the first growth, a one-byte
+prefix of a 257-byte field. No array was missing at that point.
+Counting outstanding leases alone would have missed the mistake.
+The tracker always clears actual returns, even on the altered build.
+Pool internals remain trusted.
+
 ## Why did returning normally at EOF cost more per GET?
 
 The [earlier AOT study](../idle/#how-can-less-work-at-close-cost-more-per-get)
@@ -113,9 +127,8 @@ objects or establishing a speed ranking.
   cannot establish that the experimental DLLs implement the proofs.
 
 The next step for the smaller rental is to connect both append sites
-and the helper to the prefix proof, then test clearing on replacement
-and run the paired CPU and process-memory gates against two stock
-controls. No shipping files or release thresholds changed.
+and the helper to the prefix proof, then run the paired CPU and
+process-memory gates against two stock controls. No shipping files or release thresholds changed.
 
 ## Reproduce
 
@@ -155,6 +168,7 @@ work=$(mktemp -d)
 bash "$fr/build.sh" "$work"
 bash "$fr/scratch/build.sh" "$work"
 python -B -m "$fm.consumers" "$work"
+python -B -m "$fm.scratch.leases"
 taskset -c 0-3 python -B -m "$fm.capture" "$work"
 taskset -c 0-3 python -B -m "$fm.capture" "$work" --scratch
 python -B -m "$fm.report" "$work" --describe
