@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory, TemporaryFile
+from typing import NamedTuple
 from unittest.mock import patch
 
 from tests.server.admission.client_runqueue import native, report
@@ -64,6 +65,24 @@ def pauses(peer):
     return tuple(map(sum, zip(*samples[:-1], strict=True)))
 
 
+class Budget(NamedTuple):
+    attempt: int
+    wake: int
+    restore: int
+    wrapper: int
+    cpu: int
+    runnable: int
+    before: int
+    worker: int
+    after: int
+    other: int
+    lead: int
+
+    @property
+    def overrun(self):
+        return self.wake + self.restore + self.wrapper
+
+
 def budgets(results, trace):
     records, vectors = [], []
     for (elapsed, spans), peer in zip(results, trace["clients"], strict=True):
@@ -75,7 +94,7 @@ def budgets(results, trace):
         rest = sum(attempt - end + begin - checked
                    for attempt, (begin, end), checked in zip(peer["sends"][2:], peer["sleep"][:-1],
                                                             peer["verified"][:-1], strict=True))
-        records.append((elapsed, wake, bracket, wrapper, cpu, queued, before, worker, after, rest, lead))
+        records.append(Budget(elapsed, wake, bracket, wrapper, cpu, queued, before, worker, after, rest, lead))
         vectors.append(",".join(map(str, (*records[-1], elapsed-wake, elapsed-bracket, elapsed-worker))))
     subprocess.run(["lean", "-DwarningAsError=true", "--run", Path(__file__).with_name("WakeBudget.lean"),
                     *vectors], check=True)
@@ -99,7 +118,10 @@ def check(row, n, arm):
     results = service.correlate(row)
     sums = service.budgets(results, trace)
     require(sums[0] == timing["elapsed"] - timing["tail"] and sums[-1] >= timing["floor"], "time partition")
-    return timing, budgets(results, trace) if arm == "both" else []
+    records = budgets(results, trace) if arm == "both" else []
+    if records:
+        require(min(records, key=lambda r: r.attempt).overrun == timing["excess"], "sleep partition")
+    return timing, records
 
 
 def replay(path, reverse):
@@ -112,10 +134,10 @@ def replay(path, reverse):
             print(n, arm, *(round(row[k], 3) for k in ("waiter_ms", "server_cpu_ms", "client_cpu_ms", "peak_kib")),
                   "tail", round(timing["tail"] / split.MS, 3))
             if records:
-                first = min(records, key=lambda r: r[0])
-                print("first", *(round(x / split.MS, 3) for x in first))
-                print("remove wake, restore, worker", *(round(min(r[0]-r[i] for r in records) / split.MS, 3)
-                                                       for i in (1, 2, 7)))
+                first = min(records, key=lambda r: r.attempt)
+                print("first ms", {name: round(x / split.MS, 3) for name, x in first._asdict().items()})
+                print("remove ms", {part: round(min(r.attempt - getattr(r, part) for r in records) / split.MS, 3)
+                                    for part in ("wake", "restore", "worker")})
     return int(failed)
 
 

@@ -1,6 +1,7 @@
 # Which idle connection can leave a shared listener?
 [Client wake and worker clocks](wake_budget.md) place each 30 ms
-pause and the preceding request on one timeline.
+pause and the preceding request on one timeline. The ordinary
+example missed one of six waits. Marked launches missed seven of 12.
 
 [Buffered heads](prefix_mirror.md) can move without rewriting the
 same unavailable stamp. The split deadline still fails.

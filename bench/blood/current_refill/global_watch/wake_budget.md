@@ -44,6 +44,54 @@ in ms followed by peak server RSS in KiB.
 | 2 | 995.759 / 67.3 / 61.9 / 2824 | 996.948 / 67.7 / 72.0 / 2896 | 1005.329 / 64.2 / 87.6 / 2892 |
 | 4 | 998.547 / 98.3 / 69.5 / 3116 | 1019.642 / 83.8 / 83.9 / 3164 | 993.320 / 90.5 / 104.8 / 3184 |
 
+## Independent reverse order
+
+A fresh archive of 36714269 reproduced both Blood binaries and the
+client probe byte for byte. [Reverse](wake-budget-reverse.jsonl.gz)
+missed six of nine waits. All six were late before any final suffix
+attempt. In both orders together, ordinary missed **1/6**, worker
+clocks missed **4/6** and both probes missed **3/6**. Keep all eight
+misses. The ordinary arm still traces the driver's original clocks.
+The small number of runs, host variation, logging and extra sampling
+preclude inferring either a speedup or a fixed instrumentation cost.
+
+| Watches | Ordinary | Worker clocks | Worker and client clocks |
+| ---: | --- | --- | --- |
+| 1 | 1007.900 / 56.6 / 92.0 / 2712 | 1038.921 / 117.7 / 130.3 / 2772 | 996.003 / 53.4 / 86.5 / 2800 |
+| 2 | 994.165 / 65.8 / 58.8 / 2836 | 1041.685 / 113.6 / 135.8 / 2916 | 1084.612 / 139.9 / 162.2 / 2896 |
+| 4 | 992.943 / 90.0 / 80.0 / 3116 | 1015.081 / 111.1 / 77.9 / 3156 | 1333.675 / 401.4 / 371.6 / 3180 |
+
+### Where the first finisher spent time
+
+These are elapsed ms over the 39 preceding exchanges of the client
+that attempted its final suffix first in each doubly marked launch.
+The last two columns are independent counters sampled inside the
+restoration interval. They are not additional elapsed time.
+
+| Order | Watches | Wake late | Restore | Wrapper | Attempt to call | Call to output | Output to verified | Thread CPU | Runnable wait |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 1 | 7.137 | 2.102 | 1.767 | 3.277 | 0.973 | 9.993 | 0.354 | 0.419 |
+| First | 2 | 6.526 | 1.545 | 1.251 | 7.079 | 2.702 | 14.492 | 0.308 | 0.352 |
+| First | 4 | 4.258 | 1.831 | 2.379 | 4.286 | 2.553 | 6.643 | 0.568 | 0.967 |
+| Reverse | 1 | 5.238 | 4.340 | 1.496 | 2.590 | 1.510 | 10.428 | 0.456 | 0.779 |
+| Reverse | 2 | 23.078 | 24.744 | 4.175 | 7.862 | 4.048 | 49.455 | 1.348 | 2.345 |
+| Reverse | 4 | 28.949 | 105.978 | 56.792 | 19.378 | 9.303 | 135.038 | 3.416 | 19.023 |
+
+In the worst reverse case, start from 1,170 ms of requested sleep.
+Subtract 201.205 ms of head start and add the six elapsed columns
+plus 2.121 ms outside those intervals. That puts the first attempt
+at 1326.354 ms, with another 7.321 ms to verify the waiter. Even
+dropping all restoration time leaves the earliest attempt at
+1220.376 ms. Removing just worker time leaves it at 1317.051 ms.
+The same two calculations in the two-watch reverse case leave
+1030.671 and 1069.420 ms. None would pass.
+
+This evidence points to measuring the interval from output to
+client verification with a separate driver. It does not establish
+when the response bytes reached the kernel or why Python resumed
+late. Both orders are diagnostics. Keep the existing admission and
+reuse checks as release requirements.
+
 ## What the clocks mean
 
 The [builder](wake_build.py) applies [worker marks](service_build.py)
@@ -92,6 +140,7 @@ python -B -m "$m.prefix_mirror" "$out/plain" --example
 python -B -m "$m.wake_build" "$out/marked"
 taskset -c 0,1 python -B -m "$m.wake_budget" "$out/first.jsonl.gz" --capture "$out/plain" "$out/marked"
 python -B -m "$m.wake_budget" "$d/wake-budget.jsonl.gz"
+python -B -m "$m.wake_budget" "$d/wake-budget-reverse.jsonl.gz" --reverse
 python -B -m unittest "$m.test_wake_budget" "$m.test_service" "$m.test_split_history" \
   tests.server.admission.client_runqueue.test_native tests.server.admission.client_runqueue.test_report \
   tests.server.admission.resume_delay.test_report tests.server.admission.sleep_return.test_report
