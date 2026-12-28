@@ -1,0 +1,35 @@
+-- #303. Eight old eligible owners and eight retained arrivals.
+-- No other vacancy, handover, lag or processing cost. The last
+-- newcomer needs eight successful turns at one retirement per turn.
+tick 1ms
+policy interval = 100ms
+policy grace = 50ms
+policy target = 1000ms
+policy arrivals = 8
+
+mutant extra_grace "wait another whole poll interval before starting confirmation"
+
+proc Watch()
+  mark queued(1)
+  sleep interval
+  for turn in 1..arrivals
+    sleep grace
+    mark filled(turn)
+    if turn < arrivals
+      if broken extra_grace
+        sleep interval
+      else
+        sleep interval - grace
+  mark complete(1)
+
+deadline prompt: from queued to complete within target - 1ms
+finally retained: count(filled) == arrivals
+
+scenario "eight arrivals keep every new seat"
+  spawn Watch()
+  expect holds
+
+scenario "one client does not distinguish the schedules"
+  let arrivals = 1
+  spawn Watch()
+  expect holds

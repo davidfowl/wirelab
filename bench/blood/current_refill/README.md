@@ -76,7 +76,7 @@ eight and 65 arrivals within 79.30 and 328.93 ms respectively.
 Each verified 512 follow-up GETs and the original prefix check.
 Keep the [previous setup, order and busy reuse failures](https://github.com/davidfowl/wirelab/tree/4b39adf8/bench/blood/one_waiter/listener).
 Client reply order can [differ from server idle order](https://github.com/davidfowl/wirelab/tree/8f859e7e/bench/blood/one_waiter/listener/order).
-These trials cannot explain those failures. No listener change ships here.
+These trials cannot explain those failures. This first series used disposable builds.
 
 ## What is connected?
 
@@ -282,3 +282,140 @@ survivors. Stock lost the return and served the waiter in 250.23 ms.
 Bounded announced the last reply and served the waiter in 339.12 ms.
 Each client sent within 0.12 ms of target. These ordinary binaries
 do not record the final poll.
+
+## The listener on the integration branch
+
+At [e19c5f8a](https://github.com/davidfowl/wirelab/commit/e19c5f8a)
+the ordinary Blood example and public adapter matched the bounded
+build above byte for byte. The one-waiter change protects two clients
+at 24 places. It does **not** resolve [#303](https://github.com/davidfowl/wirelab/issues/303).
+Two different workloads still exceeded the one-second target.
+
+[The public check](../../../tests/library/idle_slots.py) now keeps
+the one arrival and the other 23 connections open for another GET.
+It also checks for an announced last reply to the 350 ms return and
+runs the same handover with that owner quiet. The waiter took 336.0
+and 651.7 ms respectively in the cross-server run. Reviewer
+`refill_check` independently rebuilt the example, verified all 24
+follow-ups and saw the returning owner's announced reply with
+337.467 ms for the waiter. The client started its send 0.356 ms
+after target.
+
+All 12 [altered Blood builds](../../../evidence/check-idle-slots.py)
+failed their intended checks. Spending stale demand closed an extra
+connection. Forgetting the move lost the returning GET with 0.37 ms
+send lag. Extending protection to one second cost the waiter 1,056.41 ms.
+The default tests reused 511 connections three times and preserved
+511 partial heads. The 513-place control passed the free-place check
+but failed saturation. The forced eight-place check retained no
+extra descriptors after 400 waits and 160 connections.
+
+### When does a place first become available?
+
+With [split writes](split.py), each owner sends the first byte of
+its next GET with the current one. It has begun a request. The
+watcher cannot retire it as idle. The first 39 follow-ups each
+precede a requested 30 ms pause. The waiter starts about 200 ms
+into the loop. Even before accounting for scheduling and reply
+time, that puts the last suffix about 970 ms into the wait.
+
+The [unchanged check](gates.py) took **1,000.830 ms** on the
+integrated example and 985.234 on its isolated repeat. The repeat
+also passed 24/1 and 512/8 and 512/65, all within 298 ms.
+Reviewer `refill_check` independently saw **1,022.665 ms** on an
+ordinary start. A separate client trace passed at 993.229 ms.
+Its first final suffix began at 992.107 ms. Neither measurement
+reconstructs the missed run.
+
+| [Matched starts](split.jsonl) | Ordinary waits, ms | Waits with client marks, ms | Earliest final suffix, ms |
+| --- | --- | --- | --- |
+| c4b7d29c stock | **1,000.866** / 988.327 | 988.786 / 995.625 | 988.007 / 993.903 |
+| Integrated | 992.867 / **1,000.988** | 997.472 / 988.042 | 995.810 / 987.256 |
+
+Both orders verified all 328 owner replies per start. The marked
+interval after the earliest final send attempt was 0.78–1.73 ms.
+This includes client, network and server time. The sleep overrun
+sums the first 39 sleep intervals of that owner, including pauses
+before the waiter started. Process CPU spans the whole workload.
+Peak RSS is the server high-water mark. These aggregate records do
+not identify the worker that released a place. Keeping the splits
+prevents an idle close from masquerading as scheduling progress.
+
+The [repeat](split-repeat.jsonl) kept four failures. Ordinary waits
+were 1,071.300 / 993.843 ms on stock and 1,031.053 / 999.439 ms on
+integrated. The two missed starts with client marks had **no final
+suffix attempted by one second**. On stock the earliest began at
+1,015.962 ms and the waiter completed 2.550 ms later. On integrated
+the figures were 1,024.525 and 2.720 ms. The earliest integrated
+owner's requested sleeps overran by 34.647 ms in total. All eight
+owners completed their work. Preserving an unfinished request
+precludes retiring it to satisfy the clock. These marks cannot
+separate processing and network costs in the preceding 39 exchanges
+or identify the cause of any unmarked miss.
+
+### When does the last of eight retained clients get in?
+
+A client that disconnects immediately can release its own place
+for the next arrival. [Keeping all eight open](spacing.py) requires
+eight successful turns when each retires just one owner. Both stock
+and integrated missed the target on the first check at 1,206 and
+1,223 ms. On a disposable copy we tried the
+[earlier rule](../../../tests/server/admission/handover/window/watch/batch/qualification/parked/cadence/).
+Only after a completely refilled turn with continuing demand, schedule
+the next look after 50 ms. Confirm again after 50 ms. Keep the demand,
+worker claim, move, stopping and final readiness checks.
+
+| [Both orders](spacing.jsonl), slowest verified reply in ms | Integrated | Shorter interval |
+| --- | --- | --- |
+| One arrival | 151 / 147 | 135 / 152 |
+| Seven retained | **1,100 / 1,048** | 753 / 752 |
+| Eight retained | **1,179 / 1,292** | 873 / 923 |
+
+Every arm displaced the expected owners and verified eight follow-up
+GETs. Reviewer `refill_check` rebuilt both hashes and reproduced the
+eight-client difference at 1,219 versus 843 ms. The one-arrival
+comparison went the other way at 151 versus 186 ms. The shorter
+interval used 36 / 88 ms of server CPU at eight arrivals versus
+30 / 61 ms. The independent run reversed that direction. Peak RSS
+across the twelve starts ranged from 2,520 to 2,664 KiB.
+
+The shorter interval also passed zero arrivals, 16/3, 512/65,
+crowded, full, paired, 24/1 and both second-waiter cases. It still
+took **1,031.561 ms** with split writes. The interval affects
+successful retirements. It cannot make a partial request idle.
+
+[Scan.lean](../../../tests/server/admission/handover/window/watch/batch/qualification/parked/cadence/Scan.lean)
+proves the spacing and a conditional budget. Fourteen native clock
+samples checked the same helper, including earlier and later controls.
+[Vigil](../../../vigil/models/refill_spacing.vigil) uses a fixed
+100 ms first wait, eight quiet incumbents, no other releases, no
+scheduler lag and zero processing time. The eighth turn ends at
+850 ms. Adding the extra delay fails at 1,200 ms. Both schedules
+pass the one-arrival scenario. These are model times. Client
+timestamps cannot establish the server's actual scan intervals.
+
+### Repeat the branch checks
+
+Use a full checkout with the pinned tools. Earlier fixture builders
+read 3d50286b. The three trace builders that require the older
+accept path use the upload-aware 7dc7722f. This reproduces the
+parked diagnostic, and supplies a compatible input for the phase
+and departure builders. It does not redate their original results.
+A reduced two-package build gave a different hash and was excluded.
+
+```sh
+source env.sh
+m=bench.blood.current_refill
+out=$(mktemp -d)
+python -B -m "$m.handlers" "$out/old/blood" build
+python -B -m "$m.spacing" build "$out/blood"
+python -B -m unittest "$m.test_window" "$m.test_split" "$m.test_spacing"
+python -B -m tests.server.admission.handover.window.watch.batch.qualification.parked.cadence.boundary
+vigil/bin/vigil check vigil/models/refill_spacing.vigil
+vigil/bin/vigil mutants vigil/models/refill_spacing.vigil
+# Use an exclusive loopback for each command below. Preserve nonzero exits.
+taskset -c 0,1 python -B -m "$m.listener" "$out/blood/integrated"
+taskset -c 0,1 python -B -m "$m.gates" "$out/blood/integrated" --integrated
+taskset -c 0,1 python -B -m "$m.split" "$out/old/blood/stock" "$out/blood/integrated"
+taskset -c 0,1 python -B -m "$m.spacing" compare "$out/blood"
+```
