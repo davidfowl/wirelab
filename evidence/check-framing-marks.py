@@ -1,7 +1,7 @@
 """Give tests/framing/marks a server that takes each body to be one byte short.
 
 This is the mutant one_byte_short of vigil/models/framing.vigil, in the real
-C#, Blood and Rattle servers. `vigil judge` must refuse the marks of every cut.
+C#, Blood, Rattle and C17 servers. `vigil judge` must refuse the marks of every cut.
 Rattle is built with rustc here, so its altered build carries no native verdict.
 Build vigil/bin/vigil first."""
 from concurrent.futures import ThreadPoolExecutor
@@ -29,14 +29,17 @@ FAULTS = {
                "        size: size.unwrap_or(0).saturating_sub(1),\n", "src/rattle",
                f"{RUSTC} --crate-type rlib --crate-name http11 src/lib.rs -o libhttp11.rlib && "
                f"{RUSTC} --extern http11=libhttp11.rlib checks/framing_marks.rs -o marks", "src/rattle/marks"),
+    "c17": ("src/c", "core/framing.c", "        if (plan->length > WL_BODY_LIMIT) return 413;\n",
+            "        if (plan->length > WL_BODY_LIMIT) return 413;\n        if (plan->length) plan->length--;\n",
+            f"{MARKS}/c17", "sh build.sh", None),
 }
 
 
 def altered(name, folder):
     library, file, old, new, where, build, program = FAULTS[name]
-    skip = shutil.ignore_patterns("bin", "obj", "marks", "bazel-*", ".blood")
+    skip = shutil.ignore_patterns("bin", "obj", "marks", "bazel-*", ".blood", "*.a")
     shutil.copytree(ROOT / library, folder / library, ignore=skip)
-    shutil.copytree(ROOT / MARKS, folder / MARKS, ignore=shutil.ignore_patterns("bin", "obj", "__pycache__", ".blood"))
+    shutil.copytree(ROOT / MARKS, folder / MARKS, ignore=shutil.ignore_patterns("bin", "obj", "__pycache__", ".blood", "*.a"))
     shutil.copy(ROOT / "global.json", folder)
     (folder / "workspace.blood").write_text(f'Workspace {{ members: ["src/blood", "{MARKS}/blood"] }}\n')
     text = (folder / library / file).read_text()
@@ -63,6 +66,6 @@ def refused(name, folder):
     return f"caught: {name}, a body one byte short, at all {len(bad)} cuts"
 
 
-with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(3) as pool:
+with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(4) as pool:
     for line in pool.map(lambda name: refused(name, Path(tmp) / name), FAULTS):
         print(line, flush=True)

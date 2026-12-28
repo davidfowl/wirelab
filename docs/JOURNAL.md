@@ -9302,3 +9302,18 @@ past one GET both send correct replies, and both fail the check.
 Running as root hid the switch from nginx and nothing was sampled. The
 driver handles that now and the README says so. Codex wrote the check
 and could not run it. We reviewed it and ran it. #349.
+
+## 715 · Does the C17 server find the end of each request at every cut?
+
+The [framing scenario](../vigil/models/framing.vigil) had been sent to
+C#, Blood and Rattle. A [small server](../tests/framing/marks/c17/marks.c)
+on the C17 library's public API now takes the same 112 cuts.
+`vigil judge` accepts the marks of each, and the first request was
+answered between the pieces in all 60 cuts that leave it whole.
+
+Two controls fail as they should. Swapping the two replies in the driver
+breaks `replies_in_request_order`. A copy of the library altered to take
+each body to be one byte short is refused at all 112 cuts. This is one
+run of each cut on one machine, with a build at `-O2` and not the release
+flags. #358.
+
