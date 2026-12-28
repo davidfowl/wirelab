@@ -60,7 +60,22 @@ def artifacts(root):
     return result
 
 
-def build(work, revision, variant):
+def packages(work, revision):
+    """Download what the projects ask for, once. The pinned SDK sets each version."""
+    root = work / "packages"
+    snapshot(root, revision)
+    env = environment(root)
+    for project in PROJECTS.values():
+        done = subprocess.run(["dotnet", "restore", project, "-v:q", "--disable-build-servers"], cwd=root, env=env,
+                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=420)
+        if done.returncode:
+            raise RuntimeError(done.stdout[-3000:])
+    folder = Path(env["NUGET_PACKAGES"])
+    folder.mkdir(exist_ok=True)
+    return folder, {f"{p.parent.parent.name} {p.parent.name}": digest(p.read_bytes()) for p in sorted(folder.glob("*/*/*.nupkg"))}
+
+
+def build(work, revision, variant, feed):
     root = work / variant
     snapshot(root, revision)
     env = environment(root)
@@ -75,7 +90,7 @@ def build(work, revision, variant):
         option = '-p:PathMap="$root=/_/wirelab"'
         require(script.count(option) == 1, "missing path map")
         script = script.replace(option, "-p:PathMap=")
-    result = subprocess.run(["bash", "-s", "--", revision], cwd=root, env=env, input=script,
+    result = subprocess.run(["bash", "-s", "--", revision, str(feed)], cwd=root, env=env, input=script,
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=420)
     if result.returncode:
         raise RuntimeError(result.stdout[-3000:])
@@ -98,8 +113,9 @@ def hashes(files):
 
 def compare(work, revision):
     variants = ["left", "longer-right", "unmapped-a", "unmapped-longer-b", "altered"]
+    feed, needed = packages(work, revision)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(lambda v: build(work, revision, v), variants))
+        results = list(pool.map(lambda v: build(work, revision, v, feed), variants))
     left, right, before, after, altered = results
     require(left == right, f"mapped builds differ: {[k for k in left if left[k] != right[k]]}")
     unmapped = sorted(k for k in before if before[k] != after[k])
@@ -108,7 +124,7 @@ def compare(work, revision):
         for suffix in (".dll", ".pdb"):
             require(name + suffix in unmapped, f"missing path control for {name}{suffix}")
     require(changed == ["Example.dll", "Example.pdb"], f"unexpected source control: {changed}")
-    return dict(revision=revision, recipeSha256=digest(SCRIPT.read_bytes()), files=hashes(left),
+    return dict(revision=revision, recipeSha256=digest(SCRIPT.read_bytes()), packages=needed, files=hashes(left),
                 differentWithoutMap=unmapped, differentWithChangedResponse=changed)
 
 
