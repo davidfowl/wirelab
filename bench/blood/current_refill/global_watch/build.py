@@ -59,6 +59,11 @@ def candidate(src, first=False):
     return src + "\n" + (directory if first else fix(directory))
 
 
+def extract(root):
+    files = subprocess.check_output(["git", "archive", spacing.BASE, "*.blood"], cwd=spacing.ROOT)
+    subprocess.run(["tar", "-xC", root], input=files, check=True)
+
+
 def build(out, *, check=False, first=False, balanced=False, delayed=False,
           small=False, native_read=False, guarded=False, public=False, news=False, paced=False,
           incoming=False, scratch=False, sweep=False, assist=False, marked=False, aligned=False, floating=False,
@@ -71,8 +76,7 @@ def build(out, *, check=False, first=False, balanced=False, delayed=False,
         raise ValueError("variant requires guarded listener")
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        files = subprocess.check_output(["git", "archive", spacing.BASE, "*.blood"], cwd=spacing.ROOT)
-        subprocess.run(["tar", "-xC", root], input=files, check=True)
+        extract(root)
         room = root / "src/blood/room.blood"
         text = candidate(room.read_text(), first)
         if balanced or delayed or small or native_read or guarded:

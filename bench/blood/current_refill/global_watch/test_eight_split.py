@@ -32,12 +32,12 @@ def project(row, index):
             f'  partial_verified(1) {p["elapsed"] // MS}\n')
 
 
-def judge(self, records):
+def judge(self, records, count=16):
     tool = os.environ.get("VIGIL", move_replay.MODEL.parents[2] / "vigil/bin/vigil")
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "clients.trace"
         projection = "".join(project(r, i) for i, r in enumerate(records) if "trace" in r)
-        self.assertEqual(projection.count("partial_verified"), 16)
+        self.assertEqual(projection.count("partial_verified"), count)
         path.write_text(projection)
         check = subprocess.run([tool, "judge", move_replay.MODEL, path, "--unit", "ms"],
                                text=True, capture_output=True, timeout=30)
