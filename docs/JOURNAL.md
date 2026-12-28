@@ -9653,7 +9653,104 @@ On ordinary paced GETs paired median server CPU fell 1.74% but end
 memory rose 1.58%. Only one of six rounds beat both controls on memory.
 Keep the shipping reader and #296 open.
 
-## 740 · Can Vigil prove a fact for every input?
+## 740 · Were the idle buffers just passing through?
+
+Two of 30,000 stock [idle pauses](../bench/deployment/footprint/idle/duration/)
+showed the same pending operation and the same 8 KiB destination at
+three observations spanning at least three seconds. Both sockets then
+served two more GETs. The test checks the operation version as well
+as the array. A pool can lend a new operation the same array.
+
+With the zero-byte wait removed in a control, all 6,000 pauses had a
+nonempty destination. Keep the wait. The stock misses were one array
+each in two different processes. This bounds the observed cost at
+those samples, without explaining the rest of the footprint. The
+zero-retention check still fails and #296 stays open.
+
+## 741 · Can a decoded prefix predict the last chunk?
+
+[Two reservation thresholds](../bench/soak/rattle/worker_recovery/chunk_stage/)
+reduced peak resident memory on both eight-upload rotations. At the
+first threshold a 24 KiB body could finish with 384 KiB reserved.
+Across 126 paired completions the guard met every capacity bound and
+the candidate missed 17. Lean located both ranges where the explicit
+request alone is too large.
+
+All 72 waves restored credit. In the first order quiet memory still
+rose from 2,264 to 2,564 KiB before falling back. The independent
+reverse passed, and the CPU direction reversed. Both short mixed
+peaks broke their plans. Leave the native reader unchanged and keep
+#257 open.
+
+## 742 · Can a smaller idle frame cost more on every GET?
+
+[Splitting Session](../bench/deployment/footprint/idle/session/) saved
+304 bytes per idle connection on the .NET 11 JIT. The split also passed
+both ordinary Native AOT gates. End process memory fell 17.08% and
+paired median server CPU fell 2.88%. Then we made a field read suspend.
+Both methods now needed continuations. Allocation rose by 419.375 bytes
+per GET in all six rounds. Keep the shipping loop. The next experiment
+should keep a partial head in one frame through the end of the fields.
+
+The split introduced a return value. Zero meant stop and the updated
+request count meant continue. [Lean](../bench/deployment/footprint/idle/session/Step.lean)
+checked that the compiled quota increment avoids a collision on every
+admitted counter. We compiled the mistake of returning the old count.
+The first response looked fine. The second never came, on either
+pipelined GETs or consecutive POSTs. The existing request-line check
+also had to follow the parser call into the helper. The broader caller
+proofs remain tied to the shipping method.
+
+## 743 · Does cancellation end a reservation?
+
+The producer has finished. Its last chunk is still waiting on the
+transport. With three of four bytes reserved, can another connection
+upload two bytes? [Vigil](../vigil/models/response_credit.vigil)
+expects 503 until the write settles, then 200 on retry. Asking the
+transport to cancel changes the expected final chunk. It does not
+return the reservation. Ordinary completion missed two of the five
+deliberate mistakes. Adding cancellation caught both.
+
+[Recorded C# traces](../bench/deployment/footprint/idle/session/after_fields/vigil/)
+matched on both loop shapes. An altered build that returned credit
+before dispatch admitted the second upload early. All three builds
+ended with four bytes free. Checking just that final count would miss
+the difference. Even the 503 could hide a return just before the write
+settled. We added a checkpoint inside the transport to catch that case.
+
+[Moving the split past the fields](../bench/deployment/footprint/idle/session/after_fields/)
+removed the GET allocation penalty in entry 742. Suspending on the
+body or write now cost 207.125 extra bytes per POST. The JIT saved
+88 bytes per idle session but two idle reads still held arrays in
+one snapshot. Native AOT process memory beat both controls in only
+three of six rounds. Keep the current server and #296 open.
+
+## 744 · What can a successful GET hide about the preceding wait?
+
+We gave the C# Linux watch one readiness report on a quiet connection.
+Both readers returned 200 for the next GET. Until that GET arrived, the
+[stock reader waited with 8 KiB](../bench/deployment/footprint/idle/retry/)
+and a private build waited with zero. The same distinction held on EOF
+and graceful stop. These controlled reports can explain how a positive
+wait arises. They do not establish the cause of the earlier snapshots.
+
+[Vigil](../vigil/models/idle_retry.vigil) checks the window separately
+from the outcome. The [TLA+ replay](../bench/deployment/footprint/idle/retry/race.py)
+asks what happens if the next GET arrives just before the reader waits.
+We deliberately consumed a fresh notification without checking again.
+All 27 bytes sat in the socket while the reader slept. The [Lean model](../bench/deployment/footprint/idle/retry/IdleRetry.lean)
+separates the two obligations over arbitrary finite prefixes. An empty
+receive destination alone cannot establish that the next arrival will
+wake the reader.
+
+The first retry added 24 bytes to each suspended JIT Fill. Reloading
+the stream after the await cut that increase to 16. Both variants
+passed the idle target in ten launches each. [Reload](../bench/deployment/footprint/idle/retry/reload/)
+passed the paired Native AOT CPU checks, but end memory beat both
+controls in only three of six rounds. Keep the shipping code and the
+original targets in #296.
+
+## 745 · Can Vigil prove a fact for every input?
 
 Vigil explored the schedules a scenario lists. It could not say a fact
 held for every input. [It now can](../vigil/README.md#can-it-prove-a-fact-for-every-input)
@@ -9675,4 +9772,3 @@ deliberate breaks of the prover each fail a test. This is not
 writes, both sides are machines, and nothing checks the prover but its
 tests. Facts about unbounded data stay with Lean. Vigil's checks now
 live in `vigil/check.sh` and need nothing outside that folder. #369.
-
