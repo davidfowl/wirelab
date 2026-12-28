@@ -156,6 +156,28 @@ def drain_window():
         assert not ok and f"violates {rule}" in text, text
 
 
+def park():
+    """All 48 cohorts waited for the observed parked count before warmup."""
+    model = HERE / "park.vigil"
+    ok, text = judge(model, HERE / "traces/park.trace", "ms")
+    assert ok and count(text, "every property holds") == 48, text
+    for arm in ("watch", "net", "watchSteps", "netSteps"):
+        for batch in range(1, 5):
+            for group in range(1, 4):
+                assert f"   {arm} batch {batch} group {group}: every property holds" in text
+    for scenario, events, rule in (
+        (1, "dialed warm parked checked", "order"),
+        (1, "dialed parked checked", "once"),
+        (1, "dialed dialed parked warm checked", "once"),
+        (1, "dialed short warm checked", "size"),
+        (2, "dialed accepted admitted empty opened parked warm checked", "steps"),
+    ):
+        marks = "".join(f"  {mark}(1000) {i}\n" for i, mark in enumerate(events.split()))
+        marks = marks.replace("short(1000)", "parked(999)")
+        ok, text = judge_text(model, f'trace "wrong"\n  from scenario {scenario} seed 0\n' + marks)
+        assert not ok and f"violates {rule}" in text, text
+
+
 def pacing():
     """A half-period target used to pass the pacing upper bound."""
     ok, text = judge_text(HERE / "pacing.vigil", 'trace "early"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n')
@@ -163,6 +185,6 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, pacing]:
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))
