@@ -62,7 +62,7 @@ REPLIES = {
     "make room for the replies of others again": (
         "        let mut inside = self.inside.lock().unwrap();\n        while self.unsent.load(ORDER) > self.rules.unsent as u64 {\n",
         "        let mut excess = self.unsent.load(ORDER).saturating_sub(self.rules.unsent as u64);\n"
-        "        std::thread::sleep(Duration::from_millis(20));\n"
+        "        std::thread::sleep(Duration::from_millis(100));\n"
         "        let mut inside = self.inside.lock().unwrap();\n        while excess != 0 {\n            excess = excess.saturating_sub(6 << 20);\n", replies.crowd),
     "never give the memory back": (
         "self.room.unsent.fetch_sub(upload.unsent as u64, ORDER);", "", replies.many),
