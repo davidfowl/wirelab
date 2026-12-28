@@ -818,6 +818,26 @@ Just after launch, requests per second:
 - **C17** used 1.5 to 2.1 times the CPU of nginx on small replies and with connections open.
 - **Just after launch:** C# with Native AOT beat nginx in all three rounds on small replies and with 1,000 open. Rattle and Blood did with 1,000 open.
 
+### What is sendfile worth to nginx?
+
+**At 1 MiB it halves nginx's CPU or better on most machines, and it explains why nginx leads there on Intel.** Six hosted machines each ran five rounds at d7332538 with nginx's `sendfile` on and off ([trials](sendfile-d7332538/)). Turning it off cost nginx more CPU in all 60 rounds. Medians, CPU µs per 1 MiB reply:
+
+| Processor | nginx | nginx without sendfile | Rattle, rustc | Blood | C# AOT | C17 |
+|---|---:|---:|---:|---:|---:|---:|
+| AMD EPYC 9V45 | 190 | 366 | 152 | 156 | 180 | 145 |
+| AMD EPYC 9V74 | 190 | 503 | 201 | 205 | 226 | 193 |
+| AMD EPYC 9V74 | 181 | 496 | 197 | 204 | 219 | 191 |
+| Intel Xeon 6975P-C | 105 | 254 | 171 | 178 | 194 | 166 |
+| Intel Xeon 6975P-C | 107 | 258 | 179 | 182 | 201 | 173 |
+| AMD EPYC 7763 | 288 | 608 | 259 | 265 | 289 | 249 |
+
+- **Our servers use less CPU than an nginx that copies**, on every machine. The gap on Intel is the copy that `sendfile` avoids, not how we write.
+- **Not a like-for-like copy.** Without `sendfile` nginx reads the file into its own small buffers and then sends them. Ours send bytes that are already in memory, once.
+- **At 64 KiB** turning it off cost nginx 14% to 85% more CPU. Rattle and C# are about level with nginx there on Intel.
+- **What follows:** a handler should be able to [reply with a file](https://github.com/davidfowl/wirelab/issues/417). nginx, Go and Kestrel can, and ours cannot. This test keeps bodies in memory, so its own numbers would not change.
+
+One local round had pointed the other way, with nginx cheaper without `sendfile`. It did not repeat on any hosted machine.
+
 ### All servers on three hosted machines at ef9522b3
 
 The first [run in CI](../../docs/guide.md#benchmarks-in-ci), on 28 December 2026 ([trials](ci-ef9522b3/)). Each machine measured every server. The table counts a server as ahead only when every round on all three shows it, so 15 rounds warm and nine after launch. Machine 1 had an AMD EPYC 9V45, machine 2 an EPYC 7763 and machine 3 an Intel Xeon 6975P-C, with four CPUs each. Their hosts took no measurable CPU time away.
@@ -826,7 +846,7 @@ The first [run in CI](../../docs/guide.md#benchmarks-in-ci), on 28 December 2026
 
 - **Small replies, and 100 or 1,000 open:** Rattle, Blood and C# with or without AOT beat one nginx process on throughput and on CPU in every round on every machine. C17 did on throughput.
 - **64 KiB:** Rattle, Blood and C17 are ahead on throughput everywhere. CPU depends on the machine. C# used about 30% less than nginx on the two AMD machines and 4% more on the Intel one.
-- **1 MiB:** Rattle and Blood are ahead on throughput everywhere, by 6% to 9% on the Intel machine and more than twice on the others. **On the Intel machine all four of ours used 58% to 86% more CPU than nginx**, and C# served 14% less. On the AMD machines they used the same or less. We have not looked into why.
+- **1 MiB:** Rattle and Blood are ahead on throughput everywhere, by 6% to 9% on the Intel machine and more than twice on the others. **On the Intel machine all four of ours used 58% to 86% more CPU than nginx**, and C# served 14% less. On the AMD machines they used the same or less. [`sendfile` explains it](#what-is-sendfile-worth-to-nginx).
 - **Just after launch** C# without AOT leads in none of the five cases by this rule. With AOT it is, for small replies and open connections.
 
 Earlier sections come from one machine of another type. Do not compare their numbers with these.

@@ -11516,3 +11516,12 @@ each other share its connections, and one leftover byte reaches the wrong
 person. The owner put [a secure proxy client](https://github.com/davidfowl/wirelab/issues/412)
 in scope. Our RFC matrix already listed the rules that bind a proxy, more than
 40 of them, all marked out of scope. They are the starting list now.
+
+## 848 · Why was nginx cheaper on one processor?
+
+On an Intel machine nginx needed far less CPU than our servers for 1 MiB. We
+guessed at `sendfile`, which hands a file to the kernel without a copy. One local
+round said the opposite. [Six machines and 60 rounds](../bench/scale/README.md#what-is-sendfile-worth-to-nginx) said yes, every time.
+
+Our servers beat an nginx that has to copy. What they lack is a way for
+a handler to reply with a file at all. That is the next change, and not a faster write.
