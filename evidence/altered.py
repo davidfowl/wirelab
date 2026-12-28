@@ -375,7 +375,7 @@ EDITS = {
                   "            req.close = true\n",
                   "            if req.connect { return 400 }\n"),
         "rattle": (RATTLE + "message.rs",
-                   "close: close || mode == Mode::Eof || legacy,",
+                   "close: close || mode == Mode::Eof || (legacy && !matches!(role, Role::Handoff)),",
                    "close: close || mode == Mode::Eof,"),
     },
     "send 100 Continue to HTTP/1.0": {
