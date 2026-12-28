@@ -63,7 +63,7 @@ def build(binary):
         floating.build.build(binary.resolve(), guarded=True, floating=True)
 
 
-def exercise(binary):
+def exercise(binary, *, observe=None):
     with TemporaryFile() as log, hosted(binary, 4, 512, output=log) as (proc, port), ExitStack() as stack:
         clients = []
         for i in range(PEERS):
@@ -78,6 +78,8 @@ def exercise(binary):
         try:
             pid, status = os.waitpid(proc.pid, os.WUNTRACED)
             require(pid == proc.pid and os.WIFSTOPPED(status), "staging")
+            if observe is not None:
+                observe("stopped", proc)
             start = monotonic_ns()
             for peer, get, _ in clients:
                 peer.peer.sendall(get)
@@ -90,6 +92,8 @@ def exercise(binary):
             peer.peer.sendall(get)
             batch.keep(response(peer.reader, 200, body))
         require(proc.poll() is None, "exit")
+        if observe is not None:
+            observe("after", proc)
         log.seek(0)
         return dict(window=[start, end], peers=PEERS, checked=3 * PEERS, marks=log.read().decode().splitlines())
 
