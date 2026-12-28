@@ -10154,3 +10154,33 @@ All 256,000 timed responses and 128,000 reuses passed. The independent
 reverse used the supplied native binaries. Keep the shipping scheduler
 unchanged. [#375](https://github.com/davidfowl/wirelab/issues/375)
 leaves #292 open.
+
+## 765 · Would normal traffic collect the closed sockets?
+
+The earlier [slot study](../bench/deployment/footprint/after_drain/native/)
+forced collections. This time we watched the same 741 closed socket
+objects through a one-second pause and 131,336 more GETs. At most eight
+connections were open. With 1,024 slots, all 741 objects survived on
+both stock builds even after a generation 2 collection. With eight
+slots, the server reused those slots and the entire first group
+disappeared. Clearing the local also removed the original group on
+both builds with 1,024 slots.
+
+The [32 launches](../bench/deployment/footprint/after_drain/native/natural/)
+checked 4,250,112 GETs. Repeating with fewer measurements changed total
+survivor counts in nine of 16 pairs. The exact first-group survivors
+agreed in every pair. Reviewer `admission_gap_reviewer` reproduced the
+result from a fresh extraction of a8c22720. Lean predicted the last
+assignment per slot. Only the direct JIT frame observations in the
+earlier Vigil traces identify an owner.
+
+We [predicted a partial result](https://github.com/davidfowl/wirelab/issues/296#issuecomment-8141757356)
+before trying 512 slots. The first 741 clients used every slot and
+260 later clients displaced 260 of them. All eight runs retained
+exactly the predicted 252 original objects after forced collection.
+Before the control, 256–476 were visible. Scan frequency affected
+the original set in three of four pairs at this budget.
+
+Leave [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+A smaller listener would admit fewer clients and the candidate missed
+the earlier CPU gate.

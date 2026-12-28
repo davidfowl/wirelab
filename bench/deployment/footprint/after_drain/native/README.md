@@ -7,6 +7,7 @@ on Native AOT and JIT, including after graceful stop.
 
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) ·
 [Earlier JIT heap walk](../) · [Lean model](Slots.lean) ·
+[Survival under ordinary traffic](natural/) ·
 [Timing results](#what-did-the-change-cost) · [Reproduce](#reproduce)
 
 ## What would explain eight survivors?
