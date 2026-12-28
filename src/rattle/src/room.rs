@@ -832,7 +832,7 @@ impl Room {
     // Returns the connection if the kernel cannot watch it.
     fn sit(&self, mut guest: Guest) -> Option<Guest> {
         #[cfg(test)]
-        seen(&guest);
+        compare_timeouts(&guest);
         let now = self.now();
         let mut inside = self.inside.lock().unwrap();
         if inside.stopping && guest.upload.is_none() {
@@ -1384,18 +1384,19 @@ fn a_reply_nobody_reads_ends_on_time() {
     }
 }
 
-// The port of a client, then the read and write timeouts that its socket is
-// believed to have, and has, each time the connection starts to wait
-// for a request.
+// Ends a connection that starts to wait for its next request while its socket
+// has other timeouts than we believe. Its client sees that.
 #[cfg(test)]
-static SEEN: [AtomicU64; 5] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
-
-#[cfg(test)]
-fn seen(guest: &Guest) {
-    if guest.upload.is_some() || !guest.kept.is_empty() { return; }
-    if !guest.socket.peer_addr().is_ok_and(|peer| u64::from(peer.port()) == SEEN[0].load(ORDER)) { return; }
-    let [read, write] = [guest.socket.read_timeout(), guest.socket.write_timeout()].map(|it| it.unwrap().map_or(0, nanos));
-    for (slot, value) in SEEN[1..].iter().zip([guest.timers.read, guest.timers.write, read, write]) { slot.store(value, ORDER); }
+fn compare_timeouts(guest: &Guest) {
+    if guest.used == 0 || guest.upload.is_some() || !guest.kept.is_empty() { return; }
+    for (believed, real) in [(guest.timers.read, guest.socket.read_timeout()), (guest.timers.write, guest.socket.write_timeout())] {
+        let real = real.unwrap().map_or(0, nanos);
+        // The kernel rounds up to its own clock tick.
+        if believed != PROMPT_NANOS || !(believed..believed + 10 * MILLI).contains(&real) {
+            eprintln!("believed {believed}, but the timeout is {real}");
+            guest.socket.shutdown(Shutdown::Both).unwrap();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1415,7 +1416,6 @@ fn a_waiting_connection_keeps_the_timeouts_it_has() {
         }).unwrap());
         let mut client = TcpStream::connect(address).unwrap();
         client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        SEEN[0].store(u64::from(client.local_addr().unwrap().port()), ORDER);
         let get = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
         let post = "POST / HTTP/1.1\r\nHost: x\r\n";
         let visits: [&[&str]; 6] = [
@@ -1428,26 +1428,18 @@ fn a_waiting_connection_keeps_the_timeouts_it_has() {
             &[get],
         ];
         for pieces in visits {
+            let mut sent = true;
             for piece in pieces {
-                client.write_all(piece.as_bytes()).unwrap();
+                sent &= client.write_all(piece.as_bytes()).is_ok();
                 std::thread::sleep(Duration::from_millis(20));
             }
-            assert!(client.read(&mut [0; 1024]).unwrap() > 0);
-            // A worker leaves after 100 ms. The last value is stored last.
-            let start = Instant::now();
-            while SEEN[4].load(ORDER) == 0 && start.elapsed() < Duration::from_secs(5) { std::thread::sleep(Duration::from_millis(10)); }
-            found.push((pieces.concat(), [1, 2, 3, 4].map(|at| SEEN[at].swap(0, ORDER))));
+            found.push((pieces.concat(), sent && client.read(&mut [0; 1024]).is_ok_and(|size| size > 0)));
+            // A worker leaves after 100 ms.
+            std::thread::sleep(Duration::from_millis(250));
         }
         drop(client);
         control.stop().unwrap();
         run.join().unwrap();
     });
-    for (request, last) in found {
-        let [read, write, real @ ..] = last;
-        assert_eq!([read, write], [PROMPT_NANOS; 2], "{request:?}");
-        // The kernel rounds up to its own clock tick.
-        for (believed, real) in [read, write].into_iter().zip(real) {
-            assert!((believed..believed + 10 * MILLI).contains(&real), "{request:?}: {believed} is not {real}");
-        }
-    }
+    for (request, answered) in found { assert!(answered, "closed before {request:?}"); }
 }
