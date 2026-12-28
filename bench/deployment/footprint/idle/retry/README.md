@@ -97,7 +97,9 @@ The recorder requires the altered build to have a new pending operation,
 all 27 bytes queued and only the first handler call. A timeout cannot
 satisfy that check. It then injects one more report to let the GET
 finish. This establishes the observed state, with no claim about how
-long the socket would otherwise have waited.
+long the socket would otherwise have waited. [Vigil now judges the
+intervention](model.md#can-a-successful-response-hide-a-missed-wakeup)
+separately from the reply.
 
 ## What else ran?
 
@@ -114,7 +116,8 @@ The pinned test project emitted 20 CS8632 annotation warnings.
 grew from 104 to 128 bytes. That added 24,000 bytes across 1,000
 peers at a quiet observation. The Native AOT experiment
 also failed both CPU and memory targets. The [follow-up](reload/)
-changes how the stream is carried across the wait.
+changes how the stream is carried across the wait. The [third
+build](common/) puts both transports through one readiness await.
 
 [The paced comparison](trials.jsonl) checked 2,156,000 GETs. Each of
 22 launches had 1,000 senders, 1,024 slots, one warmup, 96 waves

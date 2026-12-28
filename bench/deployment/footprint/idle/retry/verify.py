@@ -41,9 +41,60 @@ def inspector(folder):
     return folder / "bin/Release/net11.0/Inspect.dll"
 
 
-def check(method, reload):
-    if reload:
-        stream = "ldarg.0 this\nldfld Wire::System.IO.Stream <transport>P"
+def check(method, reload, common=False):
+    stream = "ldarg.0 this\nldfld Wire::System.IO.Stream <transport>P"
+    transport = "isinst WatchedStream"
+    finish = "brfalse.s\nbr"
+    if common:
+        # One empty read for either socket type. Test the type again
+        # after the await. Only the watched path can retry.
+        transport = """stloc.3 System.IO.Stream #3
+            ldloc.3 System.IO.Stream #3
+            isinst System.Net.Sockets.NetworkStream
+            brtrue.s
+            ldloc.3 System.IO.Stream #3
+            isinst WatchedStream"""
+        guard = f"brfalse.s\n{stream}"
+        reader = f"""{stream}
+            isinst WatchedStream
+            stloc.s WatchedStream watched
+            ldloc.s WatchedStream watched
+            brfalse.s
+            ldloc.s WatchedStream watched"""
+        # A successful receive skips ordinary input. False falls through
+        # to the backward branch, rechecking waiting without a new Wait.
+        finish = f"""brtrue.s
+            br.s
+            ldarg.0 this
+            ldfld Wire::LateBuffer late
+            brfalse.s
+            ldarg.0 this
+            ldfld Wire::Byte[] input
+            ldlen
+            brfalse.s
+            {stream}
+            ldarg.0 this
+            call Wire::{MEMORY} get_ReadWindow()
+            ldloc.1 {TOKEN} readToken
+            callvirt System.IO.Stream::{READY} ReadAsync({MEMORY}, {TOKEN})
+            br.s
+            ldarg.0 this
+            ldfld Wire::LateBuffer late
+            {stream}
+            ldloc.1 {TOKEN} readToken
+            callvirt LateBuffer::{READY} ReadAsync(System.IO.Stream, {TOKEN})
+            call System.Runtime.CompilerServices.AsyncHelpers::Int32 Await[Int32]({READY})
+            stloc.s System.Int32 #6
+            ldarg.0 this
+            ldloc.s System.Int32 #6
+            stfld Wire::Int32 end"""
+        edges = {27: 31, 30: 35, 39: 79, 45: 49, 48: 79, 57: 60, 68: 79,
+                 77: 104, 78: 38, 81: 86, 85: 93, 92: 99}
+        exit_row = 104
+        if (method.slot("WatchedStream watched") != 5 or method.slot("System.Int32 #6") != 6 or
+                method.only(f"{MEMORY}::{MEMORY} get_Empty()") != 51):
+            raise ValueError("unexpected shared wait or locals")
+    elif reload:
         guard = f"brfalse.s\n{stream}"
         reader = f"{stream}\ncastclass WatchedStream"
         edges = {27: 31, 30: 35, 39: 70, 43: 70, 52: 55, 68: 44, 69: 115}
@@ -71,7 +122,7 @@ def check(method, reload):
         brfalse.s
         ldarg.0 this
         ldfld Wire::System.IO.Stream <transport>P
-        isinst WatchedStream
+        {transport}
         {guard}
         call {MEMORY}::{MEMORY} get_Empty()
         ldloc.1 {TOKEN} readToken
@@ -93,9 +144,8 @@ def check(method, reload):
         ldarg.0 this
         ldflda Wire::Int32 end
         callvirt {RECEIVE}
-        brfalse.s
-        br""")
-    # The two stream branches have locals named ready. Check the actual
+        {finish}""")
+    # Earlier variants had two locals named ready. Check the actual
     # slot of the store, IsCompleted receiver and await operand.
     slots = {method.raw[r["end"] - 1] if r["name"].endswith(".s") else int(r["name"][-1])
              for r in rows if r["slot"] == f"{READY} ready"}
@@ -219,7 +269,7 @@ def redirect(method, source, target, verify):
         row["targets"] = original
 
 
-def replay(root, reload):
+def replay(root, reload, common=False):
     key = "scratch/jit/Http11.dll"
     with (root / "trials.jsonl").open() as stream:
         expected = json.loads(next(stream))[key]
@@ -231,17 +281,26 @@ def replay(root, reload):
         method, ready, attempt = (Body(dll, "read-path", name, inspect=reader)
                                   for name in ("Fill", "ReadReady", "Try"))
     method.name, ready.name, attempt.name = "Fill", "ReadReady", "Try"
-    check(method, reload)
+    check(method, reload, common)
     receive(ready, attempt)
     print("ReadReady clears its destination and Try returns false on WouldBlock")
     if sha256(dll.read_bytes()).hexdigest() != expected:
         raise ValueError("library changed during inspection")
     print("Fill retries the empty read with the same token", expected)
 
-    # Keep the same instructions and calls. Redirect only the false edge
+    # Keep the same instructions and calls. Redirect the retry edge
     # to the ordinary stream path that permits a pending positive read.
-    retry = method.only(RECEIVE) + 1
-    redirect(method, retry, retry + 2, lambda: check(method, reload))
+    def verify_fill():
+        check(method, reload, common)
+
+    if common:
+        redirect(method, 78, 79, verify_fill)
+        # The portable arm must share the wait and then take ordinary input.
+        redirect(method, 45, 79, verify_fill)
+        redirect(method, 68, 104, verify_fill)
+    else:
+        retry = method.only(RECEIVE) + 1
+        redirect(method, retry, retry + 2, verify_fill)
     # Make even a successful receive take the WouldBlock return path.
     redirect(attempt, 16, 17, lambda: receive(ready, attempt))
 
@@ -249,6 +308,8 @@ def replay(root, reload):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("--reload", action="store_true", help="check the stream field reload variant")
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument("--common", action="store_true", help="check the shared empty wait variant")
+    variants.add_argument("--reload", action="store_true", help="check the stream field reload variant")
     args = parser.parse_args()
-    replay(args.root.resolve(), args.reload)
+    replay(args.root.resolve(), args.reload, args.common)

@@ -4,7 +4,7 @@ The [observed runs](model.md) sample a receive after one readiness
 report. The [compiled check](verify.py) follows the branch that chooses
 the next read, including a second or later retry on the same path.
 
-## Measured library
+## Original retry
 
 The check starts with the idle slot local in `Wire.Fill`. It requires
 the slot's `Wait` to supply the cancellation token and the transport to
@@ -36,6 +36,25 @@ variant rejects each DLL at IL 106. This assumes the connection keeps
 the same transport. The instruction check alone cannot tell us how
 many bytes the suspended frame occupies.
 
+## What changes when both transports share a wait?
+
+The [common variant](common/edit.py) has one empty read for both socket
+types. The verifier checks 78 instructions and 12 branch targets, including
+the ordinary read after the loop. Byte offsets below refer to this build.
+
+| Path | Required behavior |
+| --- | --- |
+| Either idle socket | Reach the same empty read at 118. Release buffers on a pending wait, then await at 154. |
+| Linux watch | Recheck the transport at 166 and call `ReadReady` at 197. On success, jump from 202 to 276. |
+| WouldBlock | Branch from 204 to 92. Recheck the slot and transport without selecting a new token. |
+| Portable socket | Branch from 175 to ordinary input at 206. With no client late buffer, issue the positive read at 236 and await it at 261. |
+
+Three separate decoded changes failed. Redirecting 204 to 206 sent the
+retry to the ordinary read path. Redirecting 108 to 206 skipped the
+portable empty wait. Redirecting 175 to 276 skipped the portable data
+read. These are changes to control flow inspected in memory. The DLLs
+are unchanged.
+
 ## What does the helper do?
 
 A temporary copy of the [inspector](../../../../../verification/inspect/)
@@ -51,15 +70,15 @@ the override of `SocketWatch.Side.Try`. It checks all 29 instructions of
    including failures. This drops the reader's reference. The separate
    `ReleaseBuffers` call above returns the actual lease on a pending wait.
 
-A second negative control sends successful receives down the WouldBlock
+A shared negative control sends successful receives down the WouldBlock
 path. The check rejected the altered branch at IL 41 in `Try`.
 
 This is a structural check of the managed input to Native AOT. It trusts
 the IL decoder, local names from the PDB, runtime async await semantics
 and the semantics of the socket, cancellation and buffer primitives.
 It assumes the socket is already nonblocking and this side has one reader.
-It does not verify emitted native instructions,
-the pool, progress under repeated notifications or races with cancellation.
+It does not verify emitted native instructions, pool behavior, progress
+under repeated notifications or races with cancellation.
 The portable reader, active request reads and the separate idle retirement
 recovery path can still wait with a positive destination.
 
@@ -76,8 +95,10 @@ source env.sh
 python -B -m bench.deployment.footprint.idle.retry.verify "$work"
 ```
 
-For a separate [reload](reload/) capture use its own output directory.
+Use each variant’s own output directory for [reload](reload/) and
+[common](common/). Selecting a different variant fails the check.
 
 ```bash
 python -B -m bench.deployment.footprint.idle.retry.verify --reload "$reload_work"
+python -B -m bench.deployment.footprint.idle.retry.verify --common "$common"
 ```
