@@ -10812,3 +10812,20 @@ in two pieces.
 Twenty lines need the native Rattle compiler and stay out, and so does
 the Rattle half of two more. Each run lists them. The parts of `verify.sh`
 outside `evidence/*.py` do not run at night yet. #371.
+
+## 802 · When can a worker reuse a response buffer?
+
+After 13 bytes of a 73-byte response head, the worker became free
+to serve other connections. The unfinished reply still owned its buffer.
+In a [native Rattle experiment](../bench/rattle/head_scratch/) a
+scripted short write took the ordinary parking path. Delivery resumed
+at byte 13 and finished before the worker reclaimed the cleared
+vector. A second connection could use the 288-byte capacity left by
+the first. A 2,176-byte allocation was discarded.
+
+Keeping one spare of at most 512 bytes per worker bounds idle scratch
+at 4 KiB for eight workers. Parked replies still cost memory. Sixteen
+slow readers kept the original bytes through three replacements on
+the uninstrumented candidate. That check cannot identify which worker
+resumed each reply. #390 establishes the ownership rule for the cases
+tested. The effect on throughput remains open.
