@@ -26,7 +26,11 @@ def build(tree):
     if drain.count("ArrayPool<byte>.Shared.") != 2 or drain.count("stream.ReadAsync(") != 2:
         raise ValueError("review window instrumentation")
     edit(server, drain, "                    Probe.Transport(stream);\n" +
-         drain.replace("ArrayPool<byte>.Shared.", "Probe.").replace("stream.ReadAsync(", "Probe.Observe(stream, "))
+         drain.replace("ArrayPool<byte>.Shared.", "Probe."))
+    edit(server, "stream.ReadAsync(Memory<byte>.Empty, closing.Token)",
+         "Probe.Observe(stream, Memory<byte>.Empty, closing.Token)")
+    edit(server, "stream.ReadAsync(window, closing.Token)",
+         "Probe.Observe(stream, window, closing.Token)")
     edit(server, "count == window.Length && socket.Available > 0",
          "count == window.Length && Probe.Queued(socket.Available)")
     project = src / "Http11"
