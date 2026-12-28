@@ -1,0 +1,84 @@
+-- #380. One stable four-room ring, one selection on an enabled
+-- worker, and the owner-side identity of a successful visit.
+tick 1ms
+policy helper = 1
+policy clockwise_tag = 2
+policy counter_tag = 3
+
+mutant remote "ignore simultaneous home readiness"
+mutant alias "give counterclockwise the clockwise identity"
+mutant spare "advertise the lending worker as spare"
+mutant missing "never serve the second direction"
+mutant borrow "credit a neighboring visit for a local check"
+mutant tie "prefer the second neighbor over the first"
+
+proc Choose(worker, home, clockwise, counter, wanted)
+  mark expected(wanted)
+  if worker != helper
+    mark local_only(worker)
+    mark chosen(worker)
+    done
+  if broken spare
+    mark offered(worker)
+  if home and not broken remote
+    mark chosen(helper)
+    mark credit(helper)
+    done
+  if clockwise and not (counter and broken tie)
+    mark chosen(clockwise_tag)
+    mark lent(helper)
+  else
+    if counter and not broken missing
+      tag = if broken alias then clockwise_tag else counter_tag
+      mark chosen(tag)
+      mark lent(helper)
+  if broken borrow
+    mark credit(helper)
+
+always no_spare: count(offered) == 0
+always no_credit: count(lent) == 0 or count(credit) == 0
+finally single: count(chosen) == 1
+finally dedicated: seen(expected, 0) == seen(local_only, 0)
+finally home_first: seen(expected, helper) == seen(chosen, helper)
+finally clockwise: seen(expected, clockwise_tag) == seen(chosen, clockwise_tag)
+finally counter: seen(expected, counter_tag) == seen(chosen, counter_tag)
+
+scenario "dedicated worker stays home"
+  spawn Choose(0, false, true, true, 0)
+  expect holds
+
+scenario "ready home outranks both neighbors"
+  spawn Choose(1, true, true, true, 1)
+  expect holds
+
+scenario "clockwise wins a tie"
+  spawn Choose(1, false, true, true, 2)
+  expect holds
+
+scenario "second helper reaches a quiet-side room"
+  spawn Choose(1, false, false, true, 3)
+  expect holds
+
+scenario "ignore home" with remote
+  spawn Choose(1, true, true, true, 1)
+  expect violates home_first, clockwise
+
+scenario "aliased owner claim" with alias
+  spawn Choose(1, false, false, true, 3)
+  expect violates clockwise, counter
+
+scenario "promise a worker who may leave" with spare
+  spawn Choose(1, false, false, true, 3)
+  expect violates no_spare
+
+scenario "lost second neighbor" with missing
+  spawn Choose(1, false, false, true, 3)
+  expect violates single, counter
+
+scenario "earned a direct check after borrowing" with borrow
+  spawn Choose(1, false, true, false, 2)
+  expect violates no_credit
+
+scenario "reverse the priority" with tie
+  spawn Choose(1, false, true, true, 2)
+  expect violates clockwise, counter
