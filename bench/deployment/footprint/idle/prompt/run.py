@@ -41,15 +41,22 @@ def timed_group(root, proc, ids, sample, lanes, last, probe):
     return group
 
 
-def capture(root):
+def distinct_builds(pins, same_library):
+    if pins["copy/Store"] != pins["direct/Store"]:
+        return False
+    same = pins["direct/jit/Http11.dll"] == pins["shipping/jit/Http11.dll"]
+    return same == same_library and len(set(pins.values())) == len(pins) - 1 - int(same)
+
+
+def capture(root, *, same_library=False):
     if not __debug__ or os.sched_getaffinity(0) != driver.paced.SERVER:
         raise ValueError("need assertions and CPUs 0-3")
     if os.getenv("DOTNET_PROCESSOR_COUNT") != "4" or any(
             k.upper().startswith(("DOTNET_GC", "COMPLUS_", "LD_PRELOAD")) for k in os.environ):
         raise ValueError("need four processors without runtime overrides")
     pins = artifacts(root)
-    if pins["copy/Store"] != pins["direct/Store"] or len(set(pins.values())) != len(pins) - 1:
-        raise ValueError("only the two direct-read controls may match")
+    if not distinct_builds(pins, same_library):
+        raise ValueError("unexpected artifact identities")
     with (harness.sizing(1), patch.object(driver, "cycle", timed_group),
           patch.object(driver.baseline, "store", harness.repeated.seed),
           (root / "trials.jsonl").open("x") as log):

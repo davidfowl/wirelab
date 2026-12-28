@@ -10,7 +10,7 @@ from ...budget26.paced.report import vigil
 from ...conserve import report as gates
 from ...first_fill.writer.reconnect import report as turnover
 from ...first_fill.writer.reconnect.idle import report as paired
-from .run import ARMS, artifacts, driver, files, harness, schedule
+from .run import ARMS, artifacts, distinct_builds, driver, files, harness, schedule
 
 HERE = Path(__file__).parent
 PEERS = harness.PEERS
@@ -32,10 +32,9 @@ ARCHIVE = {
 }
 
 
-def check(pins, rows, folder=None):
+def check(pins, rows, folder=None, *, same_library=False):
     require(set(pins) == files() and all(re.fullmatch("[a-f0-9]{64}", v) for v in pins.values())
-            and pins["direct/Store"] == pins["copy/Store"]
-            and len(set(pins.values())) == len(pins) - 1, "artifact identities")
+            and distinct_builds(pins, same_library), "artifact identities")
     if folder:
         require(pins == artifacts(folder), "binary changed")
     else:
@@ -101,6 +100,10 @@ def targets(comparisons, wins):
 def report(folder=None):
     pins, rows = turnover.base.read((folder or HERE) / "trials.jsonl")
     check(pins, rows, folder)
+    return evaluate(rows)
+
+
+def evaluate(rows):
     turnover.verify(rows)
     vigil([dict(r["cycles"][0], batch=r["batch"], server=r["server"], senders=r["senders"]) for r in rows])
     comparisons = compare(rows)

@@ -11319,3 +11319,11 @@ We upgraded and rolled back between ca6abbd3 and f6bc52f2. After the
 primary exited during drain, the standby preserved 32 queued GETs.
 Closing the last listener reset all 32 in the control runs. All 32
 fresh probes passed, including the ones after those resets.
+
+## 836 · How much can a smaller executable save?
+
+The [Native AOT size build](../bench/deployment/footprint/idle/prompt/size/)
+cut 90,624 bytes from the executable. With 1,000 peers open it still
+used 16.53 MiB against 8.74 MiB for nginx. The median gap in anonymous
+pages was 6,477 KiB. Total paced CPU rose 1.34% against the C#
+controls. Keep the defaults.
