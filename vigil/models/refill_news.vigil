@@ -480,3 +480,53 @@ scenario "a consumed report cannot dispatch twice" with repeat_return
   spawn HeadReturn()
   spawn HeadReport()
   expect violates one_report
+
+-- A worker lends cleared storage to a different partial head.
+-- Lengths are logical bytes. A parked head remains with its guest.
+policy prefix_block = 8192
+policy retained_bytes = 16384
+var prior_length = 0
+var next_length = 0
+var prefix_retained = 0
+mutant dirty_prefix "omit clear before lending the receive buffer"
+mutant early_clear "clear before copying the parked prefix"
+mutant oversized_prefix "keep an allocation above two blocks"
+
+proc Lend()
+  prefix_retained = prefix_block * 2
+  if not broken early_clear
+    prior_length = 3
+  yield
+  if broken dirty_prefix
+    next_length = 3
+  next_length = next_length + 1
+  if broken oversized_prefix
+    prefix_retained = prefix_retained + 1
+  mark lent(1)
+
+always spare_bound: prefix_retained <= retained_bytes
+finally intact: count(lent) == 0 or (prior_length == 3 and next_length == 1)
+
+scenario "a worker parks GET then resumes P"
+  spawn Worker()
+  spawn Report()
+  spawn Lend()
+  expect holds
+
+scenario "previous prefix must stay parked" with dirty_prefix
+  spawn Worker()
+  spawn Report()
+  spawn Lend()
+  expect violates intact
+
+scenario "save pending bytes before returning storage" with early_clear
+  spawn Worker()
+  spawn Report()
+  spawn Lend()
+  expect violates intact
+
+scenario "discard large storage between visits" with oversized_prefix
+  spawn Worker()
+  spawn Report()
+  spawn Lend()
+  expect violates spare_bound

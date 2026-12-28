@@ -13,7 +13,7 @@ def idle(src):
     visit.until = until""")
 
 
-def workers(src):
+def worker_spare(src, before, after):
     call = "visit_guest(listener, options, app, control, budget, move guest)"
     src = change(src, "    if guest.upload is .Some(_) { " + call,
                  "    let spare = std.bytes.Bytes.new()\n    if guest.upload is .Some(_) { " + call)
@@ -25,15 +25,19 @@ def workers(src):
     start, rest = src.split("priv fn visit_guest<")
     visit, end = rest.split("priv fn Acceptor.retire(")
     visit = change(visit, "move guest: Guest)", "move guest: Guest, mut spare: std.bytes.Bytes)")
-    visit = change(visit, "    let visit = Visit {", """    if guest.head.len() == 0 && guest.upload is .None {
+    visit = change(visit, "    let visit = Visit {", before)
+    visit = change(visit, "    leave_nest(mut visit)", after)
+    return start + "priv fn visit_guest<" + visit + "priv fn Acceptor.retire(" + end
+
+
+def workers(src):
+    return worker_spare(src, """    if guest.head.len() == 0 && guest.upload is .None {
         guest.head = std.mem.replace<std.bytes.Bytes>(mut spare, std.bytes.Bytes.new())
     }
-    let visit = Visit {""")
-    visit = change(visit, "    leave_nest(mut visit)", """    leave_nest(mut visit)
+    let visit = Visit {""", """    leave_nest(mut visit)
     if visit.parked && visit.upload is .None && reusable(visit.head.len(), visit.head.cap()) {
         spare = std.mem.replace<std.bytes.Bytes>(mut visit.head, std.bytes.Bytes.new())
-    }""")
-    return start + "priv fn visit_guest<" + visit + "priv fn Acceptor.retire(" + end + """
+    }""") + """
 
 priv fn reusable(length: u64, capacity: u64) -> bool {
     length == 0 && capacity > 0 && capacity <= IO_BLOCK_BYTES

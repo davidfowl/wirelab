@@ -1119,3 +1119,7 @@ vigil/bin/vigil mutants vigil/models/refill_news.vigil
 - [Holding reports until return](return_news.md) removed a lock
   before each head read. Concentrated demand still used less than
   one core. Both orders preserved the same throughput and CPU gates.
+- [Separating the client and server](placement.md) on two CPUs
+  missed 20 of 24 split waits. Sharing missed 15 of 24.
+- [Saving partial-head storage on the worker](prefix.md) bounded
+  the spare between visits. The waiter missed 13 of 24 deadlines.

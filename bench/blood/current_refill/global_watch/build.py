@@ -62,10 +62,12 @@ def candidate(src, first=False):
 def build(out, *, check=False, first=False, balanced=False, delayed=False,
           small=False, native_read=False, guarded=False, public=False, news=False, paced=False,
           incoming=False, scratch=False, sweep=False, assist=False, marked=False, aligned=False, floating=False,
-          pressure=False):
+          pressure=False, partial=False):
     if (marked or aligned) and (not public or sum((marked, aligned, paced)) != 1):
         raise ValueError("choose one public timing variant")
-    if (public or news or paced or incoming or scratch or sweep or assist or floating or pressure) and not guarded:
+    if partial and scratch:
+        raise ValueError("choose one receive buffer policy")
+    if (partial or public or news or paced or incoming or scratch or sweep or assist or floating or pressure) and not guarded:
         raise ValueError("variant requires guarded listener")
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -82,6 +84,9 @@ def build(out, *, check=False, first=False, balanced=False, delayed=False,
         if guarded:
             from .reservation import guard
             text = guard(text)
+        if partial:
+            from . import prefix_buffer
+            text = prefix_buffer.room(text)
         if pressure:
             from .pressure import reuse
             text = reuse(text)
@@ -119,9 +124,12 @@ def build(out, *, check=False, first=False, balanced=False, delayed=False,
         if native_read:
             from .direct import direct
             text = direct(text)
-        if scratch:
-            from .scratch import idle as save_empty, workers
-            text = save_empty(text)
+        if scratch or partial:
+            if partial:
+                from .prefix_buffer import idle as save, workers
+            else:
+                from .scratch import idle as save, workers
+            text = save(text)
             shutdown = root / "src/blood/shutdown.blood"
             shutdown.write_text(workers(shutdown.read_text()))
         idle.write_text(text)
@@ -167,6 +175,8 @@ if __name__ == "__main__":
     variant.add_argument("--assist", action="store_true", help="offer a busy watch once")
     variant.add_argument("--sweep", action="store_true", help="vary workers per watch")
     variant.add_argument("--scratch", action="store_true", help="worker-owned empty receive buffer")
+    variant.add_argument("--partial", action="store_true", help="worker buffer for partial heads")
+    variant.add_argument("--partial-example", action="store_true", help="same buffer with public handler")
     variant.add_argument("--incoming", action="store_true", help="construct only after await_head")
     variant.add_argument("--news", action="store_true", help="guarded with one read retry")
     variant.add_argument("--example", action="store_true", help="guarded listener with public handler")
@@ -176,7 +186,8 @@ if __name__ == "__main__":
     build(args.out.resolve(), check=args.check or args.probe_libc, first=args.first,
           balanced=args.balanced, delayed=args.delayed, small=args.small,
           native_read=args.probe_libc, guarded=any((args.guarded, args.example, args.marked, args.aligned, args.news,
-                                                     args.paced, args.incoming, args.scratch, args.sweep, args.assist)),
-          public=args.example or args.paced or args.marked or args.aligned,
+                                                     args.paced, args.incoming, args.scratch, args.partial, args.partial_example, args.sweep, args.assist)),
+          public=args.example or args.partial_example or args.paced or args.marked or args.aligned,
+          partial=args.partial or args.partial_example,
           marked=args.marked, aligned=args.aligned, news=args.news, paced=args.paced,
           incoming=args.incoming, scratch=args.scratch, sweep=args.sweep, assist=args.assist)
