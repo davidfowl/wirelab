@@ -450,11 +450,11 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
     let last = parts.next()?;
     let mut status = 0;
     let mut role = Role::Request;
-    // Go, nginx and Kestrel serve HTTP/1.0, and so do load testers and
-    // health checks. Responses we read keep the version table's rule.
-    let legacy = response_to.is_none() && last == b"HTTP/1.0";
+    // Go, nginx and Kestrel serve HTTP/1.0, and so do load testers and health checks.
+    // Apache and Tinyproxy still answer CONNECT with it (comparison/forward_proxies).
+    let legacy = if response_to.is_none() { last } else { first.as_bytes() } == b"HTTP/1.0";
     if let Some(method) = response_to {
-        if version_error(first.as_bytes()) != 0 || second.len() != 3
+        if (!legacy && version_error(first.as_bytes()) != 0) || second.len() != 3
             || !last.iter().all(|&c| c == 9 || (c >= 32 && c != 127)) {
             return None;
         }
@@ -462,6 +462,8 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
         if !(100..=599).contains(&status) {
             return None;
         }
+        // RFC 9110 §15.2. HTTP/1.0 has no interim reply and no switch.
+        if legacy && status < 200 { return None; }
         // RFC 9110 §15.3.6 forbids content on 205. RFC 9112 §6.3 still
         // requires ordinary framing for GET. Grouping 205 with 204 passes a
         // zero-length check but leaves the last chunk unread (evidence/RESET.md).
@@ -648,7 +650,8 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
         status,
         mode,
         size: size.unwrap_or(0),
-        close: close || mode == Mode::Eof || legacy,
+        // RFC 9112 §9.3. We do not offer HTTP/1.0 keep-alive. A tunnel has no next request.
+        close: close || mode == Mode::Eof || (legacy && !matches!(role, Role::Handoff)),
         legacy,
         expect: expectations.state == 1,
         refused_expectation: expectations.state == 2,

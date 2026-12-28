@@ -195,6 +195,7 @@ fn main() -> std::io::Result<()> {
     }
     if port == "--switch-failure" { return handoff::retirement(); }
     if port == "--handshake" { return handshake::run(&args.collect::<Vec<_>>()); }
+    if port == "--proxied" { return handshake::proxied(&args.collect::<Vec<_>>()); }
     if port == "--handoff" {
         return match args.next() {
             Some(kind) => handoff::echo(&kind, &args.next().unwrap()),

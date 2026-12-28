@@ -21,8 +21,10 @@ class Paired(TestCase):
         raw = (build.trial.ROOT/"src/blood/room.blood").read_text()
         previous = build.checked(build.trial.wakeup(build.trial.watcher(raw)))
         candidate = build.paired(previous)
-        self.assertEqual(sha256(candidate.encode()).hexdigest(),
-                         "4721925958d2dab20d9df3816fad2a9609255c7a4acf28d0df176f4c2305232d")
+        # The first is the recorded watcher, the second starts from the source after #396.
+        self.assertIn(sha256(candidate.encode()).hexdigest(),
+                      ("4721925958d2dab20d9df3816fad2a9609255c7a4acf28d0df176f4c2305232d",
+                       "3ab60d4a5036ceee829dfb0d9d77b3312ef89d2074d4ab0205fcf4853af636f9"))
         for rule in ("retirement_budget", "give_up", "pressure_hint", "longest", "protected_wait", "accept_some"):
             self.assertEqual(function(candidate, rule), function(previous, rule))
         with self.assertRaisesRegex(ValueError, "different wake"):

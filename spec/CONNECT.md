@@ -49,6 +49,8 @@ The [nginx tunnel module](https://github.com/nginx/nginx/blob/52f869bc2629281372
 
 **The opt-in is an interoperability exception to the strict reading of §9.6.** Enable it only for a known peer. It never permits reuse, never changes Upgrade and cannot promise that a peer will keep its end open. A transfer includes bytes fetched past the terminating LF, in order, exactly once. The next protocol owns them.
 
+Apache httpd and Tinyproxy answer with `HTTP/1.0 200` and no `Connection` field. [That opens the tunnel](START-LINES.md#http10-replies) without the setting.
+
 ## Can a CONNECT setting change an Upgrade?
 
 Suppose a connection to a known proxy has compatibility enabled. The application sends a GET offering `chat/Ab`. The peer sends the following head, then opaque bytes beginning with `00 ff`.

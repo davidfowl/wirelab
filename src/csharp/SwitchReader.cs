@@ -89,7 +89,8 @@ sealed partial class Wire
             if (RefusalLimit != null && status >= 200 && !(connect && status < 300))
             {
                 clientBodyLimit = RefusalLimit;
-                var (_, mode, size, _) = await Head(false, start);
+                firstLine = start;
+                var (_, mode, size, _) = await Head(false);
                 throw new SwitchRefused(await CompleteClientReplyAsync(status, mode, size));
             }
             var negotiation = new Negotiation();

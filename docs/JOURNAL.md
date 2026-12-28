@@ -11306,3 +11306,22 @@ Looking at that one also explained a request that failed now and then in
 C#. [A cold .NET process](../bench/soak/README.md#what-does-a-cold-c-process-do)
 can hold one request for almost two seconds while it serves thousands.
 Native AOT does not. The limits stayed as they were.
+
+## 835 · Would a company proxy have let us out?
+
+Two of three would not. Our clients had passed tens of thousands of
+CONNECT schedules, and nginx had opened tunnels for them. Then we put
+[Squid, Apache and Tinyproxy](../comparison/forward_proxies) in front.
+Apache and Tinyproxy say yes in HTTP/1.0, and we refused that version.
+[It was a written choice](../spec/START-LINES.md#http10-replies), copied
+from the servers, which had already dropped it.
+
+The test had its own mistake. Its recorder turned a reset into a clean
+close, so a reply that was cut short looked complete. Running the client
+once without the recorder showed it. The client had been right.
+
+The hosted run caught something else. Two earlier changes of ours, the
+handshake fields and the count of waiting replies, had broken a proof
+and a recorded source hash. We had run the checks we thought they
+touched, and missed `verification/prove.sh`. It now also checks the new
+place where Blood can refuse a 205 with content.

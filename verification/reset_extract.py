@@ -39,7 +39,7 @@ def ir(folder):
         for raw in re.findall(r'^define [^\n]*\n.*?^}\n',text,re.M|re.S):
             call='call fastcc i1 @blood$wire_wire.may_publish$'+symbol
             if call not in raw: continue
-            name=re.search(r'@blood\$wire_wire\.(read_once|exchanges)_',raw)
+            name=re.search(r'@blood\$wire_wire\.(read_once|exchanges|refused_switch)_',raw)
             if not name or raw.count(call)!=1: raise ValueError('unexpected caller')
             expected='%arg_2' if name[1]=='read_once' else r'%slot_\d+'
             pattern=(r'  (%r_\d+) = load i64, ptr %slot_\d+, align 8\n'
@@ -49,7 +49,7 @@ def ir(folder):
             if not re.search(pattern,raw): raise ValueError(name[1]+' changed operands')
             sites.append(name[1])
             print(name[1],'IR operand fragment',hashlib.sha256(raw.encode()).hexdigest())
-    if sorted(sites)!=['exchanges','read_once']: raise ValueError(sites)
+    if sorted(sites)!=['exchanges','read_once','refused_switch']: raise ValueError(sites)
     return target,empty
 
 def translate(src):

@@ -2,13 +2,34 @@ using System.Net.Sockets;
 using System.Text;
 using Http11;
 
-// One handshake for tests/library/client_handshake.py. It reports what the caller sees.
+// One handshake for tests/library/client_handshake.py, and requests through a forward proxy
+// for comparison/forward_proxies. They report what the caller sees.
 static class HandshakeProbe
 {
     static void Print(Stream output, IReadOnlyList<HttpField> fields)
     {
         foreach (var (name, value) in fields) output.Write(Encoding.Latin1.GetBytes($"{name}:{value}\n"));
         output.Write("\n"u8);
+    }
+
+    // One request to each authority in turn, on one connection to the proxy.
+    public static async Task<int> Proxied(string[] args)
+    {
+        using var socket = new TcpClient();
+        await socket.ConnectAsync("127.0.0.1", int.Parse(args[1]));
+        await using var client = new ClientConnection(socket.GetStream(), "proxy.test");
+        using var output = Console.OpenStandardOutput();
+        foreach (string authority in args[7..])
+        {
+            var request = new ClientRequest(args[2], args[3], Encoding.ASCII.GetBytes(args[4])) { ForwardAuthority = authority };
+            if (args[5] != "") request.Headers.Add(new(args[5], args[6]));
+            var reply = await client.SendAsync(request);
+            output.Write(Encoding.ASCII.GetBytes($"{reply.StatusCode} {reply.Body.Length}\n"));
+            Print(output, reply.Headers);
+            output.Write(reply.Body.Span);
+            if (!client.CanSend) break;
+        }
+        return 0;
     }
 
     public static async Task<int> Run(string[] args)

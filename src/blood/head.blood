@@ -89,10 +89,17 @@ priv fn version_error(d: [u8]) -> u16 {
     version_step(d[5]-48, d[7]-48)
 }
 
+// Apache and Tinyproxy still answer CONNECT this way (comparison/forward_proxies).
+priv fn legacy_reply(d: [u8]) -> bool {
+    d.len >= 9 && std.bytes.eq(d[0..9], b"HTTP/1.0 ")
+}
+
 priv fn status_code(d: [u8]) -> u64 {
-    if d.len < 13 || version_error(d[0..8]) != 0 || d[8] != 32 || d[12] != 32 { return 0 }
+    if d.len < 13 || (!legacy_reply(d) && version_error(d[0..8]) != 0) || d[8] != 32 || d[12] != 32 { return 0 }
     let .Some(n) = number(d[9..12]) else { return 0 }
     if n < 100 || n > 599 { return 0 }
+    // RFC 9110 §15.2. HTTP/1.0 has no interim reply and no switch.
+    if n < 200 && legacy_reply(d) { return 0 }
     n
 }
 
@@ -106,6 +113,7 @@ priv fn response_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut msg: Incomin
 // The rest of a reply head. Its first line is still in buf.
 priv fn response_fields(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut msg: Incoming, mut buf: std.bytes.Bytes, status: u64, head_only: bool, until: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     if status == 0 || status == 101 { return 0 }
+    let legacy = legacy_reply(buf.view_of())
     if msg.capture != .Interim { if status < 200 { msg.capture = .None } }
     else if status >= 200 { msg.capture = .Message }
     let digits = std.bytes.Bytes.new()
@@ -119,6 +127,12 @@ priv fn response_fields(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut msg: Incom
     }
     // RFC 9112 section 9.6. A 1xx ends at the blank line.
     if status < 200 && msg.close { return 0 }
+    if legacy {
+        // RFC 9112 §6.1. HTTP/1.0 has no transfer codings.
+        if msg.coded { return 0 }
+        // RFC 9112 §9.3. We do not offer HTTP/1.0 keep-alive.
+        msg.close = true
+    }
     let coding = transfer_kind(msg)
     if coding == 3 || !allowed_reply(status, msg.sized, msg.coded) { return 0 }
     // RFC 9110 §15.3.6 forbids content on 205. RFC 9112 §6.3 still

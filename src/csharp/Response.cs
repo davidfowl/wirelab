@@ -15,10 +15,15 @@ sealed partial class Wire
     partial void BeginRangeReply();
     partial void ObserveRangeField(string name, string value);
 
-    async Task<(int status, Mode mode, int size, bool close)> Head(bool headOnly, string? start = null)
+    // The first line, when AcceptSwitch has already read it. verification/dispatch_path.py
+    // follows the call to Head by its signature.
+    string? firstLine;
+
+    async Task<(int status, Mode mode, int size, bool close)> Head(bool headOnly)
     {
         responseFields?.Clear();
-        start ??= await Line();
+        string start = firstLine ?? await Line();
+        firstLine = null;
         BeginRangeReply();
         int status = Status(start);
         // RFC 9110 §15.2.2. An ordinary request never offered an upgrade.
@@ -50,6 +55,8 @@ sealed partial class Wire
                 // equal lengths. One value then has more than one reading.
                 case "transfer-encoding":
                     if (coded) throw new InvalidDataException("Repeated Transfer-Encoding");
+                    // RFC 9112 §6.1. HTTP/1.0 has no transfer codings.
+                    if (LegacyReply(start)) throw new InvalidDataException("Transfer-Encoding in HTTP/1.0");
                     coded = true;
                     RequireCodingElements(value);
                     chain.Push(value);
@@ -70,7 +77,8 @@ sealed partial class Wire
         Mode mode = Policy.Select(empty ? Role.NoBody : Role.Response, coding, length == null ? Length.Absent : Length.Valid);
         if (mode == Mode.Reject || (!empty && chain.Unsupported)) throw new InvalidDataException();
         int n = mode == Mode.Fixed && length!.Length > 0 ? Count(length) : 0;
-        return (status, mode, n, negotiation.Closing || mode == Mode.Eof);
+        // RFC 9112 §9.3. We do not offer HTTP/1.0 keep-alive.
+        return (status, mode, n, negotiation.Closing || mode == Mode.Eof || LegacyReply(start));
     }
 
     // RFC 9110 §15.3.6 concerns decoded content, after RFC 9112 framing.

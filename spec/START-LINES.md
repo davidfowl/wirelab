@@ -16,7 +16,7 @@ These are different interfaces. A parser test alone cannot establish how an enti
 ## Contract for direct endpoints
 
 * [RFC 9112 §2.3](https://www.rfc-editor.org/rfc/rfc9112#section-2.3) gives a case-sensitive HTTP/ prefix and two single ASCII digits separated by a dot. The strict profile requires a single SP at each separator. A malformed version on an otherwise conventional request yields 400.
-* [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) recommends receiving higher minor versions under the highest implemented minor within the same major. We receive 1.1 through 1.9 under HTTP/1.1 semantics and emit only 1.1. The version table still refuses 1.0 with 400, and our clients apply it to the responses they read. The servers make one exception for requests: see [HTTP/1.0 clients](#http10-clients). A different major on an HTTP-shaped request line gets [505](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.6), an explanation and connection close. HEAD omits the body and keeps the corresponding length. This rule does not implement other protocols or their prefaces. Clients fail closed for versions outside the supported range.
+* [RFC 9110 §6.2](https://www.rfc-editor.org/rfc/rfc9110#section-6.2) recommends receiving higher minor versions under the highest implemented minor within the same major. We receive 1.1 through 1.9 under HTTP/1.1 semantics and emit only 1.1. The version table still refuses 1.0. There are two exceptions: requests from [HTTP/1.0 clients](#http10-clients) and [HTTP/1.0 replies](#http10-replies). A different major on an HTTP-shaped request line gets [505](https://www.rfc-editor.org/rfc/rfc9110#section-15.6.6), an explanation and connection close. HEAD omits the body and keeps the corresponding length. This rule does not implement other protocols or their prefaces. Clients fail closed for versions outside the supported range.
 * [RFC 9112 §4](https://www.rfc-editor.org/rfc/rfc9112#section-4) permits an empty reason phrase. We require the separating SP even then. The reason conveys no framing information. [RFC 9110 §15](https://www.rfc-editor.org/rfc/rfc9110#section-15) defines 100 through 599 and class semantics. The direct pipeline preserves unknown final codes and waits through informational responses. 101 requires a negotiated switch. For out-of-range codes the conformance clients abort and report a protocol error to avoid presenting an invented status. This is a deliberate departure from the SHOULD to process the response like a 5xx. A general client still needs explicit error-class and cache policy.
 
 ## Where do the two spaces go?
@@ -71,6 +71,19 @@ bash evidence/check-antt.sh
 [The loopback test](../tests/server/version_checks.py) enumerates all 100 version pairs per server, malformed spellings, HEAD suppression and reuse with a 1.1 successor. For every accepted minor it withholds the payload until 100, checks that missing Host is refused before any invitation, and checks the boundary after the echo. For each client it sends 99 informational codes and all 400 final codes, alternating empty and opaque reasons, plus 19 refusal cases. [Handoff checks](../tests/streaming/handoff_checks.py) exercise 101 separately. TCP write boundaries do not establish every possible segmentation.
 
 Recorded results include [loopback](../evidence/start-lines.log), [compiled Lean checks](../evidence/start-proof.log), [standalone AnTT](../evidence/start-antt.log) and [handoff tests](../evidence/handoff.log). Rattle network observations use the compatibility build.
+
+## HTTP/1.0 replies
+
+Our clients first refused every HTTP/1.0 reply. Then we tried [real forward proxies](../comparison/forward_proxies). Apache httpd and Tinyproxy answer a successful CONNECT with `HTTP/1.0 200`, so none of our clients could open a tunnel through them ([#398](https://github.com/davidfowl/wirelab/issues/398)). They now accept a status line that begins with exactly `HTTP/1.0`.
+
+| Rule | Why |
+|---|---|
+| The connection closes after the reply, also if it says `keep-alive`. | [RFC 9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) lets a client stay if it says so. We do not offer that. [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transfer.go#L788-L804) does. |
+| A `2xx` to CONNECT opens the tunnel. The version alone does not count as `Connection: close`. | A tunnel has no next request. A real [close on a tunnel](CONNECT.md#why-did-every-client-refuse-a-working-tunnel) is still refused by default. |
+| `Transfer-Encoding` is refused. | [RFC 9112 §6.1](https://www.rfc-editor.org/rfc/rfc9112#section-6.1): the framing is faulty. |
+| A 1xx is refused, 101 included. | [HTTP/1.0 has none](https://www.rfc-editor.org/rfc/rfc9110#section-15.2). |
+
+The tests cover [ordinary replies](../tests/library/client_shared.py), [the close](../tests/library/client_hold.py), [handshakes](../tests/library/client_handshake.py) and [the pool](../tests/library/client_pool.py). [Altered clients](../evidence/check-client-reuse.py) break each rule in each language and fail them. The Lean proof still covers the version table. It does not cover this exception.
 
 ## What if the request line is too long?
 

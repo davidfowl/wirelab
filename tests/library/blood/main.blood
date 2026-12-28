@@ -368,6 +368,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             return 0
         }
         if args.len() >= 6 && args[0] == "--handshake" { return handshake_probe(args)? }
+        if args.len() >= 8 && args[0] == "--proxied" { return proxied_probe(args)? }
         if args.len() == 1 && args[0] == "--handoff" { check_preflight()?; window_probe(true, false)?; return 0 }
         if (args.len() == 3 || args.len() == 4) && args[0] == "--handoff" {
             let .Some(port) = wire.port_number(args[2]) else { return 2 }
