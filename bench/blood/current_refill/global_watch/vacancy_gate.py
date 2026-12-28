@@ -14,6 +14,7 @@ OCCUPANCY = "e67b13b1c6f4a491329c2af3cb0bbac9ce9aa66826f6de5e0bbd97a9bae6292a"
 REPLY = "e6d6b0952168ccf5ca88473efa1964754e05cbc0cc3421b128d1f0aab18b8ef6"
 ARMED = "03e09f27225bc145336e50403a428f1493d61f7a4b2f382fc81b98ecce81fe43"
 HEAD = "935a9d15a43a36344ace2b5c1a5c919339114419832fcba8b256cbe8e70bed03"
+PARENT = "877ac6fb1b48d381d1feeba6b3cdabc7f25786b66894a0332bcd0e245a1f66e3"
 
 
 if __name__ == "__main__":
@@ -30,6 +31,7 @@ if __name__ == "__main__":
     variant.add_argument("--reply-spare", dest="pin", action="store_const", const=REPLY)
     variant.add_argument("--armed-idle", dest="pin", action="store_const", const=ARMED)
     variant.add_argument("--head-spare", dest="pin", action="store_const", const=HEAD)
+    variant.add_argument("--parent-watch", dest="pin", action="store_const", const=PARENT)
     args = parser.parse_args()
     pin = args.pin or PIN
     if args.binary:

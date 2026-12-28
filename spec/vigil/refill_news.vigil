@@ -1528,3 +1528,46 @@ scenario "drop capacity above the bound" with carry_large
   spawn Report()
   spawn SaveHead(head_spare_limit + 1)
   expect violates head_bound
+
+-- One room, two workers. Hold the lower worker past the caller's
+-- decision. This is a schedule witness, not a guarantee about fork.
+policy room_workers = 2
+policy child_delay = 1ms
+var watch_starts = 0
+var reached_leaf = 0
+mutant first_worker "require the lower child to run to start watching"
+mutant two_watches "let the lower child start another watch"
+
+proc WatchLeaf(index)
+  if index == 0
+    sleep child_delay
+  if index + 1 == room_workers and not broken first_worker
+    watch_starts = watch_starts + 1
+  if index == 0 and (broken first_worker or broken two_watches)
+    watch_starts = watch_starts + 1
+  if index + 1 == room_workers
+    reached_leaf = 1
+
+always caller_founder: reached_leaf == 0 or watch_starts >= 1
+always one_watch: watch_starts <= 1
+
+scenario "the room caller can start before the forked leaf runs"
+  spawn Worker()
+  spawn Report()
+  spawn WatchLeaf(room_workers - 1)
+  spawn WatchLeaf(0)
+  expect holds
+
+scenario "startup waits on the lower worker" with first_worker
+  spawn Worker()
+  spawn Report()
+  spawn WatchLeaf(room_workers - 1)
+  spawn WatchLeaf(0)
+  expect violates caller_founder
+
+scenario "a second startup creates a second watch" with two_watches
+  spawn Worker()
+  spawn Report()
+  spawn WatchLeaf(room_workers - 1)
+  spawn WatchLeaf(0)
+  expect violates one_watch

@@ -1,5 +1,9 @@
 # Which idle connection can leave a shared listener?
 
+[Starting the watch on the caller](parent_watch.md) still left one
+long connect. All four long connects across the two builds followed
+129 pending connections and recorded a TCP retransmission.
+
 [Reusing the request backup](head_spare.md) avoided 39 capacity
 increases in 40 fixture visits. Only 9/24 split checks passed.
 Four separate upload checks spent a second connecting a partial

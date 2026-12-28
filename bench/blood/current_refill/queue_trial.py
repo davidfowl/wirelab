@@ -30,12 +30,14 @@ def plan(reverse=False):
 
 
 @contextmanager
-def hosted(binary, count, cap, port=0, *, workers=None, output=None):
+def hosted(binary, count, cap, port=0, *, workers=None, output=None, observe_listener=None):
     with ExitStack() as stack:
         listener = stack.enter_context(socket.socket())
         listener.bind(("127.0.0.1", port))
         listener.setblocking(False)
         listener.listen(128)
+        if observe_listener is not None:
+            observe_listener(listener)
         port = listener.getsockname()[1]
         descriptors = [listener.fileno()] + [
             stack.enter_context(listener.dup()).fileno() for _ in range(count-1)]

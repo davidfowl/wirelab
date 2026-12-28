@@ -18,17 +18,21 @@ def plan(reverse):
     return rows[::-1] if reverse else rows
 
 
-def trial(binary, row):
+def trial(binary, row, observer=None):
     calls, reads = [], []
     row.update(connect=calls, get=reads)
-    with hosted(binary, row["watches"], 512) as (proc, port):
+    with hosted(binary, row["watches"], 512, observe_listener=observer) as (proc, port):
         clock = process_clock(proc.pid)
         connect, get = slow.connect, slow.get
 
         def opening(address):
+            if observer is not None:
+                observer.before()
             before = monotonic_ns()
             peer = connect(address)
             calls.append([before, monotonic_ns()])
+            if observer is not None:
+                observer.after(peer)
             return peer
 
         def reading(peer, timeout):
@@ -60,8 +64,8 @@ def capture(path, binary, reverse):
     require(sha256(binary.read_bytes()).hexdigest() == HEAD, "build changed")
 
 
-def review(r, n, delay):
-    require((r["sha256"], r["watches"], r["delay_ms"]) == (HEAD, n, delay), "arm")
+def review(r, n, delay, pin=HEAD):
+    require((r["sha256"], r["watches"], r["delay_ms"]) == (pin, n, delay), "arm")
     require("failure" not in r and r["message"].startswith("160 unfinished bodies,"), "protocol")
     calls, reads = r["connect"], r["get"]
     require(len(calls) == 161 and len(reads) == 2, "sample count")
