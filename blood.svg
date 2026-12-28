@@ -1,40 +1,58 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="428" viewBox="0 0 960 428" role="img" aria-labelledby="title description" font-family="Arial, sans-serif">
-<title id="title">1 soak attempt, oldest to newest</title>
-<desc id="description">Run 52050410983 · attempt 1, pass, Served per busy second 4,323.3, Worst period p99 (ms) 11.31, Peak RSS (MiB) 56.871, Quiet RSS growth (%) 8.639.</desc>
+<title id="title">2 soak attempts, oldest to newest</title>
+<desc id="description">Run 52050410983 · attempt 1, pass, Served per busy second 4,323.3, Worst period p99 (ms) 11.31, Peak RSS (MiB) 56.871, Quiet RSS growth (%) 8.639. Run 52216933089 · attempt 1, pass, Served per busy second 4,832.1, Worst period p99 (ms) 10.4, Peak RSS (MiB) 56.688, Quiet RSS growth (%) 4.7401.</desc>
 <rect x="1" y="1" width="958" height="426" rx="12" fill="#fff" stroke="#d6e0e8"/>
-<text x="20" y="32" text-anchor="start" font-size="18" font-weight="600" fill="#142e46">1 soak attempt</text>
+<text x="20" y="32" text-anchor="start" font-size="18" font-weight="600" fill="#142e46">2 soak attempts</text>
 <text x="20" y="61" text-anchor="start" font-size="14" font-weight="400" fill="#485e73">Oldest to newest</text>
 <text x="940" y="61" text-anchor="end" font-size="14" font-weight="600" fill="#142e46">Latest</text>
 <g transform="translate(274 26)"><circle r="4" fill="#007665"/></g>
-<text x="288" y="31" text-anchor="start" font-size="14" font-weight="400" fill="#485e73">Pass (1)</text>
+<text x="288" y="31" text-anchor="start" font-size="14" font-weight="400" fill="#485e73">Pass (2)</text>
 <g transform="translate(425 26)"><path d="M0 -6 6 5H-6Z" fill="#b53d16"/></g>
 <text x="439" y="31" text-anchor="start" font-size="14" font-weight="400" fill="#485e73">Fail (0)</text>
 <g transform="translate(575 26)"><path d="M-4 -4 4 4M-4 4 4 -4" stroke="#596576" stroke-width="2.5"/></g>
 <text x="589" y="31" text-anchor="start" font-size="14" font-weight="400" fill="#485e73">Incomplete (0)</text>
-<g transform="translate(539 56)"><circle r="4" fill="#007665"/></g>
+<g transform="translate(274.0 56)"><circle r="4" fill="#007665"/></g>
+<g transform="translate(804.0 56)"><circle r="4" fill="#007665"/></g>
 <path d="M18 74h924" stroke="#d6e0e8"/>
 <text x="20" y="120" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Served per busy second</text>
-<text x="940" y="121" text-anchor="end" font-size="18" font-weight="600" fill="#142e46">4,323.3</text>
-<text x="258" y="120" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">4,323.3</text>
-<path d="M274 115H804" stroke="#d6e0e8"/>
-<g transform="translate(539 115)"><circle r="4" fill="#007665"/></g>
+<text x="940" y="121" text-anchor="end" font-size="18" font-weight="600" fill="#142e46">4,832.1</text>
+<text x="258" y="96" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">4,832.1</text>
+<path d="M274 91H804" stroke="#d6e0e8"/>
+<text x="258" y="144" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">4,323.3</text>
+<path d="M274 139H804" stroke="#d6e0e8"/>
+<line x1="274.0" y1="139.0" x2="804.0" y2="91.0" stroke="#457da0" stroke-width="2"/>
+<g transform="translate(274.0 139.0)"><circle r="4" fill="#007665"/></g>
+<g transform="translate(804.0 91.0)"><circle r="4" fill="#007665"/></g>
 <path d="M18 156h924" stroke="#d6e0e8"/>
 <text x="20" y="202" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Worst period p99 (ms)</text>
-<text x="940" y="203" text-anchor="end" font-size="18" font-weight="600" fill="#142e46">11.31</text>
-<text x="258" y="202" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">11.31</text>
-<path d="M274 197H804" stroke="#d6e0e8"/>
-<g transform="translate(539 197)"><circle r="4" fill="#007665"/></g>
+<text x="940" y="203" text-anchor="end" font-size="18" font-weight="600" fill="#142e46">10.4</text>
+<text x="258" y="178" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">11.31</text>
+<path d="M274 173H804" stroke="#d6e0e8"/>
+<text x="258" y="226" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">10.4</text>
+<path d="M274 221H804" stroke="#d6e0e8"/>
+<line x1="274.0" y1="173.0" x2="804.0" y2="221.0" stroke="#457da0" stroke-width="2"/>
+<g transform="translate(274.0 173.0)"><circle r="4" fill="#007665"/></g>
+<g transform="translate(804.0 221.0)"><circle r="4" fill="#007665"/></g>
 <path d="M18 238h924" stroke="#d6e0e8"/>
 <text x="20" y="284" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Peak RSS (MiB)</text>
-<text x="940" y="285" text-anchor="end" font-size="18" font-weight="600" fill="#142e46">56.871</text>
-<text x="258" y="284" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">56.871</text>
-<path d="M274 279H804" stroke="#d6e0e8"/>
-<g transform="translate(539 279)"><circle r="4" fill="#007665"/></g>
+<text x="940" y="285" text-anchor="end" font-size="18" font-weight="600" fill="#142e46">56.688</text>
+<text x="258" y="260" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">56.871</text>
+<path d="M274 255H804" stroke="#d6e0e8"/>
+<text x="258" y="308" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">56.688</text>
+<path d="M274 303H804" stroke="#d6e0e8"/>
+<line x1="274.0" y1="255.0" x2="804.0" y2="303.0" stroke="#457da0" stroke-width="2"/>
+<g transform="translate(274.0 255.0)"><circle r="4" fill="#007665"/></g>
+<g transform="translate(804.0 303.0)"><circle r="4" fill="#007665"/></g>
 <path d="M18 320h924" stroke="#d6e0e8"/>
 <text x="20" y="366" text-anchor="start" font-size="15" font-weight="600" fill="#142e46">Quiet RSS growth (%)</text>
-<text x="940" y="367" text-anchor="end" font-size="18" font-weight="600" fill="#142e46">8.639</text>
-<text x="258" y="366" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">8.639</text>
-<path d="M274 361H804" stroke="#d6e0e8"/>
-<g transform="translate(539 361)"><circle r="4" fill="#007665"/></g>
-<text x="539" y="412" text-anchor="middle" font-size="14" font-weight="400" fill="#485e73">Run 52050410983 · attempt 1</text>
+<text x="940" y="367" text-anchor="end" font-size="18" font-weight="600" fill="#142e46">4.7401</text>
+<text x="258" y="342" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">8.639</text>
+<path d="M274 337H804" stroke="#d6e0e8"/>
+<text x="258" y="390" text-anchor="end" font-size="13" font-weight="400" fill="#485e73">4.7401</text>
+<path d="M274 385H804" stroke="#d6e0e8"/>
+<line x1="274.0" y1="337.0" x2="804.0" y2="385.0" stroke="#457da0" stroke-width="2"/>
+<g transform="translate(274.0 337.0)"><circle r="4" fill="#007665"/></g>
+<g transform="translate(804.0 385.0)"><circle r="4" fill="#007665"/></g>
+<text x="274" y="412" text-anchor="start" font-size="14" font-weight="400" fill="#485e73">Run 52050410983 · attempt 1</text>
+<text x="804" y="412" text-anchor="end" font-size="14" font-weight="400" fill="#485e73">Run 52216933089 · attempt 1</text>
 </svg>
