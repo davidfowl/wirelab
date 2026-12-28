@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Http11
 {
@@ -26,11 +27,45 @@ namespace Http11
         HandoffTimeout
     }
 
-    /// <summary>Counts of finished exchanges. Safe to read while serving and to share
+    /// <summary>How one listener invocation ended, independent of the requests it served.</summary>
+    public enum ListenerOutcome
+    {
+        /// <summary>Graceful shutdown returned Drained, including a stop before startup.</summary>
+        Drained,
+        /// <summary>Graceful shutdown returned TimedOut.</summary>
+        TimedOut,
+        /// <summary>The host cancelled an immediate-stop listener.</summary>
+        Cancelled,
+        /// <summary>The listener failed, including during startup or cleanup.</summary>
+        Failed
+    }
+
+    /// <summary>Counts of finished exchanges and listeners. Safe to read while serving and to share
     /// between listeners. Holds no request content.</summary>
     public sealed class ServerMetrics
     {
         readonly long[] counts = new long[(int)ExchangeOutcome.HandoffTimeout + 1];
+        readonly long[] listeners = new long[(int)ListenerOutcome.Failed + 1];
+
+        /// <summary>Counts one result per listener task. Serving a single stream has no listener.</summary>
+        public long ListenerCount(ListenerOutcome outcome) => Volatile.Read(ref listeners[(int)outcome]);
+
+        internal void Add(ListenerOutcome outcome) => Interlocked.Increment(ref listeners[(int)outcome]);
+
+        // #10. Observe the outer task. A handover runs a graceful stop inside it,
+        // and disposing its timer can still fail after the workers have joined.
+        internal async Task<ShutdownResult> ObserveAsync(Task<ShutdownResult> listener)
+        {
+            ShutdownResult result;
+            try { result = await listener.ConfigureAwait(false); }
+            catch
+            {
+                Add(ListenerOutcome.Failed);
+                throw;
+            }
+            Add(result == ShutdownResult.Drained ? ListenerOutcome.Drained : ListenerOutcome.TimedOut);
+            return result;
+        }
 
         public long this[ExchangeOutcome outcome] => Volatile.Read(ref counts[(int)outcome]);
 

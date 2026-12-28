@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import select
 import socket
 import struct
@@ -17,7 +18,6 @@ from time import monotonic_ns
 from .run import EXIT, api, check_queue, reset_before_rebind
 
 PINS = ("3e615d4928e672c2aed5ab064e3624296250b955", "b7f7df0ba56d297b7c35d3a9a63f1eb151d2556a")
-REVISIONS = tuple(pin[:8] for pin in PINS)
 FILES = ("blood", "csharp/Activation.dll", "csharp/Http11.dll", "csharp/Activation.runtimeconfig.json",
          "activation", "activation.verdict")
 BACKLOG = 1
@@ -29,6 +29,32 @@ SYN_SENT = 2  # Linux TCP state in the first byte of TCP_INFO.
 def require(condition, why):
     if not condition:
         raise ValueError(why)
+
+
+def build_pair(records=None):
+    """Take expected identities from the server runs, never from the trial being checked."""
+    if records is None:
+        return dict.fromkeys(PINS)  # The original pair predates the server build records.
+    languages = ("dotnet", "blood", "rattle")
+    pair = {}
+    for folder in records:
+        kits = [json.loads((Path(folder) / f"{name}.json").read_bytes())
+                for name in languages]
+        revision = kits[0]["revision"]
+        require(re.fullmatch("[0-9a-f]{40}", revision), "expected full Git revision")
+        for name, kit in zip(languages, kits, strict=True):
+            require(kit["language"] == name and kit["revision"] == revision and kit["roots"] == 2
+                    and kit["serverChecks"] == kits[0]["serverChecks"], "mixed server build records")
+        digest = kits[0]["files"]["Http11.dll"]
+        require(re.fullmatch("[0-9a-f]{64}", digest), "expected library digest")
+        pair[revision] = digest
+    require(len({rev[:8] for rev in pair}) == len(pair) == 2, "need two distinct build directories")
+    return pair
+
+
+def check_library(files, expected):
+    if expected is not None:
+        require(files["csharp/Http11.dll"] == expected, "different Http11.dll from server suite")
 
 
 def primary(listener_fd, commands, reports):
@@ -123,14 +149,15 @@ def trial(first, second, retain):
                     replace_ns=ready - drained, serve_ns=fresh - ready)
 
 
-def adapters(root):
+def adapters(root, pair):
     result, builds = {}, {}
-    for revision in PINS:
+    for revision, digest in pair.items():
         folder = root / revision[:8]
         require((folder / "revision").read_text().strip() == revision, "wrong revision")
         app = folder / "activation"
         require(app.read_bytes() == app.with_suffix(".verdict").read_bytes(), "native verdict mismatch")
         builds[revision] = {f: sha256((folder / f).read_bytes()).hexdigest() for f in FILES}
+        check_library(builds[revision], digest)
         result[revision[:8]] = {
             "csharp": api.Probe(["dotnet", folder / "csharp/Activation.dll"]),
             "blood": api.Probe([folder / "blood"]),
@@ -140,12 +167,15 @@ def adapters(root):
     return result, builds
 
 
-def capture(root, log, rounds):
-    probes, builds = adapters(root)
+def capture(root, log, rounds, records=None):
+    pair = build_pair(records)
+    require(records is None or rounds >= 2, "need both recovery orders")
+    probes, builds = adapters(root, pair)
+    revisions = tuple(probes)
     print(json.dumps(dict(kernel=platform.release(), arch=platform.machine(), rounds=rounds, builds=builds)),
           file=log, flush=True)
     for i in range(rounds):
-        for old, new in (REVISIONS, REVISIONS[::-1]):
+        for old, new in (revisions, revisions[::-1]):
             for name, first in probes[old].items():
                 for retain in ((True, False) if i % 2 == 0 else (False, True)):
                     row = dict(round=i + 1, old=old, new=new, server=name, retain=retain)
@@ -156,7 +186,11 @@ def capture(root, log, rounds):
                         raise
                     finally:
                         print(json.dumps(row, separators=(",", ":")), file=log, flush=True)
-    require(adapters(root)[1] == builds, "binary changed during trials")
+    _, final = adapters(root, pair)
+    require(final == builds, "binary changed during trials")
+    if records is not None:
+        # A file ending at the last reply may precede a failed final digest check.
+        print(json.dumps({"after": final}), file=log, flush=True)
 
 
 if __name__ == "__main__":
@@ -164,9 +198,10 @@ if __name__ == "__main__":
         primary(*map(int, sys.argv[2:]))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="output of pair.sh")
+    parser.add_argument("--records", nargs=2, type=Path, metavar=("OLD", "NEW"))
     parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     require(args.rounds > 0, "expected positive rounds")
     with args.out.open("x") as log:
-        capture(args.root.resolve(), log, args.rounds)
+        capture(args.root.resolve(), log, args.rounds, args.records)

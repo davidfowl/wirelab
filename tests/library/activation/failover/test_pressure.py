@@ -46,3 +46,43 @@ class PressureTests(unittest.TestCase):
         self.trials[0]["primary"] = 1
         with self.assertRaisesRegex(ValueError, "primary exit"):
             validate(self.header, self.trials)
+
+
+class CandidateTests(unittest.TestCase):
+    def setUp(self):
+        records = Path(__file__).resolve().parents[4] / "evidence/server_build"
+        self.records = records, records / "f6bc52f2"
+        archive = Path(__file__).with_name("ca6abbd3-f6bc52f2.jsonl")
+        self.header, *self.rows = map(json.loads, archive.read_text().splitlines())
+
+    def test_candidate(self):
+        self.assertEqual(len(validate(self.header, self.rows, self.records)), 32)
+
+    def test_wrong_pair(self):
+        with self.assertRaisesRegex(ValueError, "pinned revisions"):
+            validate(self.header, self.rows, self.records[::-1])
+
+    def test_same_build_twice(self):
+        with self.assertRaisesRegex(ValueError, "two distinct"):
+            validate(self.header, self.rows, self.records[:1] * 2)
+
+    def test_other_library_before_and_after(self):
+        # Matching hashes across the restart do not tie the run to the server suite.
+        for builds in (self.header["builds"], self.rows[-1]["after"]):
+            next(iter(builds.values()))["csharp/Http11.dll"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "different Http11.dll"):
+            validate(self.header, self.rows, self.records)
+
+    def test_all_replies_but_missing_final_hashes(self):
+        with self.assertRaisesRegex(ValueError, "final artifact"):
+            validate(self.header, self.rows[:-1], self.records)
+
+    def test_binary_changed_during_rollback(self):
+        next(iter(self.rows[-1]["after"].values()))["blood"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "final artifact"):
+            validate(self.header, self.rows, self.records)
+
+    def test_omitted_reverse_order(self):
+        self.header["rounds"] = 1
+        with self.assertRaisesRegex(ValueError, "recovery orders"):
+            validate(self.header, self.rows[:16] + self.rows[-1:], self.records)

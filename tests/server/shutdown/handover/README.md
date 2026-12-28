@@ -11,7 +11,7 @@ now accepts two signals on a borrowed listener. Preparation tells A to
 give up pending accepts. Actual stop closes request admission and starts
 the ordinary grace timer. The host can send stop directly, or a separate
 preparation timer will do so if A still has work. The [contract](../../../../spec/ACTIVATION.md#preparing-a-borrowed-c-listener)
-covers both handler shapes, racing accepts and listener ownership.
+covers buffered, projected and streaming handlers, racing accepts and listener ownership.
 
 ## Keep both original connections
 
@@ -45,7 +45,7 @@ cases B must answer the queued client once.
 socket to [two processes](Child.cs) built from the same sources. It
 observes the accept queue rise to one, fall to zero with A as the only
 active listener, then rise to one again. A and B have one slot each.
-The second client never reconnects. The checks use both handler shapes.
+The second client never reconnects. The checks run all three handler shapes.
 
 | Schedule | First client on A | Queued client for B |
 | --- | --- | --- |
@@ -53,10 +53,24 @@ The second client never reconnects. The checks use both handler shapes.
 | Preparation expires with an incomplete head | No handler, no reply | B answers after A exits |
 | Overlap | Complete the GET only after B answers. Verify A's reply and server EOF before the client closes. | B answers while A holds the incomplete head |
 
-All six schedules passed. The expiry case checks eventual retirement
-and queue survival. It would also pass an early close. The clock
+All nine schedules passed. [Vigil](../../../../spec/vigil/partial_handover.vigil)
+checks the order recorded in the three overlap runs. In the model,
+taking the queued GET on A or dropping its original peer breaks the rule.
+On live sockets the driver checks the generation in each reply before
+recording it. It also checks EOF and handler counts. The expiry case
+checks eventual retirement and queue survival. It would also pass an early close. The clock
 tests below check when expiry is allowed. Neither set establishes a
 wall-clock bound on delivery.
+
+### Can a listener drain after a refused upload?
+
+Yes. [Projected.cs](Projected.cs) starts A with an incomplete POST.
+B serves the queued GET first. A then sees the end of the head, grants
+100 Continue and starts draining. Its three-byte reservation uses the
+entire shared budget. B must return 503 before inviting a second body.
+A receives its upload and answers with its selected field. Both listeners
+report `Drained`. The shared counters report two completed exchanges and
+one overload. The three bytes must be available again.
 
 ### Can a different implementation take over the same queue?
 

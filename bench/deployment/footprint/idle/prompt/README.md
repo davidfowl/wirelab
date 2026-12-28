@@ -88,6 +88,9 @@ cost of readiness, renting, returning, clearing and retaining buffers.
 It cannot isolate one system call. The two controls are hard links to
 one native file. The portable socket branch stays in both builds.
 
+The [Native AOT size comparison](size/) keeps both readers identical.
+A smaller executable still missed the open-connection memory target.
+
 The [JIT repeat](jit/) uses the original unpaced three-cohort workload,
 with the current reader and both directions of launch order.
 

@@ -68,8 +68,16 @@ accept or the time between events.
 [An accepted socket can lose its first GET](../bench/rollout/first_request/)
 even when the client finishes writing before the stop signal. The host
 can give that peer time to finish by separating two decisions. This is
-an opt-in deployment policy for buffered and streaming handlers on a
-borrowed TCP listener. The ordinary overload still stops both together.
+an opt-in deployment policy for buffered, projected and streaming handlers
+on a borrowed TCP listener. The single-signal overload stops both together.
+
+A header projection belongs to the generation that accepted the socket.
+An unfinished head on A still uses A's selection when it completes during
+preparation. A queued socket accepted by B uses B's selection. Both
+generations can use one explicit body budget in the same process.
+[The projected listener test](../tests/server/shutdown/handover/Projected.cs)
+checks that A still holds its reservation after stop while the body
+is pending. Both listeners must return all credit by the end of drain.
 
 | Phase | New accepts on A | New heads on A's existing sockets | What ends this phase |
 | --- | --- | --- | --- |

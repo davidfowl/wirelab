@@ -246,6 +246,22 @@ def body_credit():
         assert not ok and "violates order" in text, text
 
 
+def listener_outcomes():
+    """A failed handler can drain and a completed drain can still fail cleanup."""
+    model = HERE / "listener_outcomes.vigil"
+    trace = (HERE / "traces/listener_outcomes.trace").read_text()
+    ok, text = judge_text(model, trace, "ms")
+    assert ok and "every property holds" in text, text
+    for old, new, rule in [
+        ("handler(1, 1, 2, 1)", "handler(1, 1, 3, 1)", "separate"),
+        ("handover(2, 1, 2, 1)", "handover(3, 1, 2, 1)", "outer"),
+        ("cleanup(3, 1, 3, 1)", "cleanup(4, 1, 2, 1)", "disposed"),
+    ]:
+        assert trace.count(old) == 1, old
+        ok, text = judge_text(model, trace.replace(old, new), "ms")
+        assert not ok and f"violates {rule}" in text, text
+
+
 def generation_credit():
     """Sixteen expired C# listeners keep their charges until handler exit."""
     model = HERE / "generation_credit.vigil"
@@ -569,7 +585,7 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, generation_credit, upload_idle,
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, writer_reuse, occupancy_memory, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

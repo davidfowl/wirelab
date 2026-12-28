@@ -107,3 +107,54 @@ class First(unittest.TestCase):
             else:
                 self.assertIsNone(send)
                 self.assertIsNone(write)
+
+    def test_protected_slots(self):
+        data = [r["trace"] for name in ("first", "repeat") for r in rows(name)
+                if r["case"] == "split" and r["slots"] == 8]
+        budgets = [replay.split_budget(t) for t in data]
+        self.assertEqual([b["sleep_only"] for b in budgets],
+                         [1003299654, 999229241, 983337208, 613223666])
+        for trace, b in zip(data, budgets, strict=True):
+            waiter = trace["waiter"]
+            self.assertLess(b["margin"], 0)
+            self.assertLessEqual(b["sleep_only"], b["first_suffix"])
+            self.assertEqual(b["first_suffix"] + b["after_suffix"], waiter["received"] - waiter["start"])
+
+        # Delay every client after its final reply. None of that sleep
+        # affects when the first protected slot could become available.
+        for client in data[0]["clients"]:
+            client["sleep"][-1][-1] += 10**9
+        self.assertEqual(replay.split_budget(data[0]), budgets[0])
+        data[0]["clients"][0]["reconnected"] = [[1, 42]]
+        with self.assertRaisesRegex(ValueError, "owner changed"):
+            replay.split_budget(data[0])
+
+    def test_receipt_projection(self):
+        # Give all the recorded exchanges exact, synthetic receive times.
+        # Only one owner can donate a slot. Totals across peers cannot be added.
+        t = next(r["trace"] for r in rows("first") if r["case"] == "split" and r["slots"] == 8)
+        w = t["waiter"]
+        t.update(start_ns=1, before=(1, 1, 1), packets={w["port"]: [w["received"]]})
+        end = max(w["received"], *(c["sleep"][-1][-1] for c in t["clients"]))
+        t.update(end_ns=end, after=(end, end, end))
+        for c in t["clients"]:
+            t["packets"][c["port"]] = c["replies"].copy()
+            for _, port in c.get("reconnected", []):
+                t["packets"][port] = []
+
+        b, samples = replay.receipt_budget(t)
+        self.assertEqual(len(samples), 39)
+        self.assertEqual(b["send_to_stamp"], (b["exchanges"],) * 2)
+        self.assertEqual(b["stamp_to_verified"], (0, 0))
+        for c in t["clients"]:
+            t["packets"][c["port"]] = c["sends"].copy()
+        b, _ = replay.receipt_budget(t)
+        self.assertEqual(b["instant_receipt_floor"], b["first_suffix"])
+        self.assertEqual(b["stamp_to_verified"], (b["exchanges"],) * 2)
+        # Stamped Reader opens an empty replacement after a final close.
+        # A stamp on that socket would invalidate this accounting.
+        c = t["clients"][0]
+        c.setdefault("reconnected", []).append([40, 42])
+        t["packets"][42] = [end]
+        with self.assertRaisesRegex(ValueError, "replacement traffic"):
+            replay.receipt_budget(t)

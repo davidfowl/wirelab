@@ -1,0 +1,9 @@
+<Project>
+  <Target Name="MapHostedSourceRoot" AfterTargets="InitializeSourceRootMappedPaths">
+    <ItemGroup>
+      <SourceRoot Update="@(SourceRoot)" Condition="'%(SourceRoot.SourceControl)' == 'git'">
+        <MappedPath>$(HostedRoot)/</MappedPath>
+      </SourceRoot>
+    </ItemGroup>
+  </Target>
+</Project>

@@ -60,3 +60,13 @@ class Prompt(TestCase):
         self.assertFalse(report.targets([rows, rows], dict(ready=6, end=5))["end PSS vs nginx"])
         rows[-1][-1] = 2
         self.assertFalse(report.targets([rows, rows], dict(ready=6, end=6))["paced PSS vs both controls"])
+
+    def test_codegen_only_requires_matching_library_and_distinct_hosts(self):
+        key = "shipping/jit/Http11.dll"
+        codegen = self.pins | {key: self.pins["direct/jit/Http11.dll"]}
+        self.assertTrue(report.distinct_builds(codegen, True))
+        self.assertFalse(report.distinct_builds(codegen, False))
+        self.assertFalse(report.distinct_builds(self.pins, True))
+        for name in ("Store", "Probe"):
+            same = codegen | {"shipping/" + name: codegen["direct/" + name]}
+            self.assertFalse(report.distinct_builds(same, True))

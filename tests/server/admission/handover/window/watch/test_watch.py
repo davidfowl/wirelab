@@ -1,5 +1,6 @@
 from hashlib import sha256
 from pathlib import Path
+import subprocess
 import unittest
 
 from . import replay
@@ -64,9 +65,14 @@ class WatchTests(unittest.TestCase):
             replay.check_decisions([(triple, 1)])
 
     def baseline(self):
-        # Check the same input in the normal and disposable builds.
-        source = ORIGINAL if ORIGINAL.exists() else ROOT / "src/blood/room.blood"
-        data = source.read_bytes()
+        # The historical patch expects the watcher before #396 changed
+        # reply accounting. Disposable builds supply their own preimage.
+        if ORIGINAL.exists():
+            data = ORIGINAL.read_bytes()
+        else:
+            data = subprocess.check_output(
+                ["git", "show", "e97c19116c06a5eaff883df6c3e7c0f90c47b65a:src/blood/room.blood"],
+                cwd=ROOT)
         self.assertEqual(sha256(data).hexdigest(), pins(data.decode()).source)
         return data.decode()
 
@@ -90,4 +96,5 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(sha256(poll.encode()).hexdigest(),
                          "862f10c7f0e25493d5ccf0e4e9dc82593d0f0fc520bab5c52cad00ae55319f65")
         self.assertEqual(poll, function(refill, "give_up"))
+        self.assertEqual(poll, function(live, "give_up"))
         self.assertEqual(2, refill.count("longest(table, now, quiet, moved)"))

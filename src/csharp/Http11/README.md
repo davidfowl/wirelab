@@ -119,6 +119,24 @@ Keep the socket alive until the task returns. The server owns the accepted conne
 
 For [process replacement](../../../spec/ACTIVATION.md), the supervisor retains its own handle. On Linux set nonblocking mode before passing descriptors to children. Async accepts can change shared kernel flags. The [example child](../../../tests/library/activation/csharp/Program.cs) wraps its inherited descriptor in a `SafeSocketHandle` and disposes it after serving.
 
+For a buffered handler that reads only selected initial fields, pass a
+`HeaderProjection`. Here the handler can read every `X-Trace` on
+`/import` and only `Host` on other paths. The server still validates
+the entire head. Body and trailer handling stay the same.
+
+```csharp
+var fields = HeaderProjection.Select("Host")
+    .ForPath("/import", HeaderProjection.Select("X-Trace"));
+var result = await HttpServer.ListenProjectedGracefullyAsync(
+    listener, options, fields, HandleProjected, prepareToken, timeout, stoppingToken);
+```
+
+Omit `prepareToken` and `timeout` to drain on one signal. For immediate
+cancellation use `ListenProjectedAsync(listener, options, fields, HandleProjected, token)`.
+Both single-signal methods can bind their own socket if you omit `listener`.
+Each call builds its own handler table. Set the same `options.BodyBudget`
+on overlapping calls to share a buffered upload limit across generations.
+
 An `EndpointPlan` can borrow the same kind of socket. Build the plan once
 to share body reservations and endpoint admission across listener calls.
 
@@ -160,7 +178,7 @@ ShutdownResult result = await serving;
 
 The example interval is a host choice. It adds time before
 `ShutdownTimeout`. The host can signal `stop` alone to skip preparation.
-Either handler shape works. Keep the borrowed socket open until both
+Keep the borrowed socket open until both
 generations finish. A racing accept may already belong to the old
 listener. Use a single owner if the generations must never overlap.
 
@@ -177,6 +195,8 @@ var metrics = new ServerMetrics();
 var options = new ServerOptions { Metrics = metrics };
 // Later, from any thread.
 long refused = metrics[ExchangeOutcome.Overloaded];
+long failedStartsOrStops = metrics.ListenerCount(ListenerOutcome.Failed);
+long expiredDrains = metrics.ListenerCount(ListenerOutcome.TimedOut);
 ```
 
 | Outcome | What happened |
@@ -190,6 +210,16 @@ long refused = metrics[ExchangeOutcome.Overloaded];
 | `Cancelled` | The host stopped the exchange. |
 
 Each exchange counts once, for its first cause. An exchange starts when the server reads its first byte, so idle connections never count. An `IOException` from application code counts against the application unless a transport operation had already failed. Peers waiting for a free connection slot are in the kernel backlog and are not counted as overload. A graceful stop that ends as `Drained` can still have failed exchanges in these counts.
+
+[Each listener task](../../../spec/SHUTDOWN.md#did-the-listener-fail-or-did-a-request-fail)
+adds one result after cleanup. Graceful calls report `Drained` or `TimedOut`.
+An immediate stop reports `Cancelled` and still throws the original cancellation.
+An error escaping the listener, including a bind or cleanup failure, reports
+`Failed`. A handover counts once. Synchronous validation before a task is
+returned and calls to `ServeConnectionAsync` add no listener result.
+Read the counters after awaiting the listener for its final totals. Shared
+counters accumulate across restarts and individual reads can observe different
+instants while other listeners are running.
 
 For an ordinary exception from a committed non-duplex producer, CONNECT
 or Upgrade callback, the server [samples the cause before cleanup](../../../tests/server/late_throws).

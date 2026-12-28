@@ -28,6 +28,11 @@ to one. The size of the batch still mattered for the 33rd arrival.
 
 ## Reproduce the choice
 
+[The historical patch tests](test_watch.py) use the Git object at
+`e97c1911` or the original file saved by a disposable build. The live
+listener's final readiness check must still match. This lets unrelated
+reply accounting changes in #396 coexist with the original patch hashes.
+
 The [driver](run.py) uses the real listener at `PORT 0 8`. The eight
 workers alone no longer make a listener full. The first eight clients
 receive a reply. Client nine sends half a GET. The first client makes

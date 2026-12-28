@@ -153,3 +153,60 @@ of each revision in a second directory, `Http11.dll`, `Activation.dll`
 and `Activation.runtimeconfig.json` matched byte for byte. The table and
 archive use the path-mapped run. This check covers these artifacts on
 one machine with the same SDK.
+
+## Upgrade and roll back the servers from the shared suite
+
+[ca6abbd3](../../../../evidence/server_build/) and
+[f6bc52f2](../../../../evidence/server_build/f6bc52f2/) each passed
+3,908 server schedules in two separate builds per language. The
+[32 handovers](ca6abbd3-f6bc52f2.jsonl) test those two revisions in
+both directions. Each direction covers C#, Blood and both native Rattle
+handler shapes, with the order of the two recovery modes reversed in
+round two. This is the same Linux schedule described above.
+
+| Recovery | Completed uploads | Original queued GETs | Fresh GETs |
+| --- | ---: | ---: | ---: |
+| Standby kept the listener | 16/16 | 32 replies | 16/16 |
+| Closed and rebound it | 16/16 | 32 resets | 16/16 |
+
+The primary exited after A acknowledged drain and before the upload
+completed. A fresh GET could not distinguish the two outcomes. This
+checks one full queue on Linux, with no retry. Earlier supervisor failure,
+worker loss and sustained traffic remain outside the run.
+
+### Which code ran?
+
+Pass two trusted build records independently of the measurement. Each
+directory must name the same revision and suite results across the three
+languages. The C# activation host loads the exact `Http11.dll` from
+its server run. The old replay accepted a substituted DLL hash if it had
+the right shape and differed from the other build. The new mode checks
+both DLLs against those records, even if a substitution appears in both
+the opening and closing hashes.
+
+Blood and Rattle link different programs for activation. We used their
+pinned sources and recorded the new binary digests. Both Rattle programs
+matched their separate verdict files. The last line records the second
+hash check after all jobs finished. Missing that line fails replay.
+The record cannot establish what ran between observations.
+
+```bash
+source env.sh
+export DOTNET_PROCESSOR_COUNT=2
+dir=tests/library/activation/failover
+mod=tests.library.activation.failover
+pair=(--records evidence/server_build evidence/server_build/f6bc52f2)
+python -B -m "$mod.report" "$dir/ca6abbd3-f6bc52f2.jsonl" "${pair[@]}"
+
+work=$(mktemp -d)
+bash "$dir/pair.sh" "$work" "${pair[@]}"
+python -B -m "$mod.pressure" "$work" "${pair[@]}" --out "$work/run.jsonl"
+python -B -m "$mod.report" "$work/run.jsonl" "${pair[@]}"
+```
+
+The commands use Bazel's native build. For the recording we queried
+Bazel 9.3.1 separately at each revision, audited each action graph and
+reran the actions for all nine local dependencies, the HTTP library and
+`:activation`. The compiler, standard library and checked logic were
+cached. The other tools were Blood 0.0.19, Clang and LLD 19.1.7,
+and .NET SDK 11.0.101 with runtime 11.0.1.

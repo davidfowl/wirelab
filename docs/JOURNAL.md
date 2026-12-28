@@ -11307,7 +11307,105 @@ C#. [A cold .NET process](../bench/soak/README.md#what-does-a-cold-c-process-do)
 can hold one request for almost two seconds while it serves thousands.
 Native AOT does not. The limits stayed as they were.
 
-## 835 · Would a company proxy have let us out?
+## 835 · Was the tested library the one that restarted?
+
+Our original replay accepted a substituted library hash. It required
+two different builds but had no reference to compare them with.
+The [new pressure check](../tests/library/activation/failover/#upgrade-and-roll-back-the-servers-from-the-shared-suite)
+ties both C# DLLs to their independent server records. Blood and Rattle
+use separate activation programs built from the same source revisions.
+
+We upgraded and rolled back between ca6abbd3 and f6bc52f2. After the
+primary exited during drain, the standby preserved 32 queued GETs.
+Closing the last listener reset all 32 in the control runs. All 32
+fresh probes passed, including the ones after those resets.
+
+## 836 · How much can a smaller executable save?
+
+The [Native AOT size build](../bench/deployment/footprint/idle/prompt/size/)
+cut 90,624 bytes from the executable. With 1,000 peers open it still
+used 16.53 MiB against 8.74 MiB for nginx. The median gap in anonymous
+pages was 6,477 KiB. Total paced CPU rose 1.34% against the C#
+controls. Keep the defaults.
+
+## 837 · What does a successful drain tell the application?
+
+C# handlers that select initial fields can now [borrow a listener and
+drain](../src/csharp/Http11/README.md#serving-a-listening-socket).
+In the [overlap test](../tests/server/shutdown/handover/Projected.cs)
+the replacement served a queued GET. The old listener then granted an
+upload and started draining. The upload occupied the whole shared
+budget, so the replacement returned 503 on a second upload. Both
+listeners drained. The overload still appeared in the request counters.
+
+Swapping the two signals in a temporary build closed the first socket
+before 100 Continue. The three [two-process overlap checks](../tests/server/shutdown/handover/process.py)
+also connect the order from the [TLC example](../tests/server/shutdown/handover/model/)
+to Vigil. They check one occupied slot and one queued GET. Scheduling
+and racing accepts can change which generation gets the second socket.
+
+## 838 · Can we reproduce the binaries behind the nightly results?
+
+[Three Ubuntu runs](../evidence/server_build/hosted/) gave us six .NET
+assembly hashes to compare on Debian. Mapping compiler paths matched
+none. Mapping the Git root for Source Link too matched all six in two
+fresh locations.
+
+The Blood compiler itself matched. Each of the three executables
+differed from its hosted counterpart. At `d90d202e` setting `BLOOD_CC`
+alone changed the local executable even with the same LLD version.
+Record the native compiler selection alongside the Blood compiler hash.
+
+## 839 · Did one new client cost one existing connection?
+
+The [Blood candidate](https://github.com/davidfowl/wirelab/commit/9f7ec608590c1e5867f42c896607259d4572c977)
+checks the queue after each refill and starts confirmation again when
+a slot changes hands. Keep it off main. In one [14-check run](../tests/server/admission/handover/window/#test-a-new-blood-build)
+on 28 December 2026, it passed 13 against six on `2b71bc0e`.
+The original one-second deadline still fails.
+
+| Check | Current | Candidate |
+|---|---:|---:|
+| Closures for one arrival at 24 places | 3 | 1 |
+| Closures for eight arrivals at 512 places | 64 | 8 |
+| Slowest of eight arrivals at eight places | 1,204.6 ms | 764.4 ms |
+| Returning owner at 350 ms | Lost | Answered |
+| Second waiter with no return | 250.4 ms | 651.5 ms |
+| Split, ordinary | 1,017.5 ms | 1,070.3 ms |
+| Split, client timestamps | 1,057.3 ms | 999.9 ms |
+
+The candidate ran first. Its ordinary split used 31.84 ms of server CPU
+and peaked at 2,648 KiB RSS against 15.43 ms and 2,560 KiB. Four earlier
+alternating pairs each gave both builds three ordinary passes out of
+four. The candidate missed all four timed repeats. Its first final
+attempts came at 1,000.8 to 1,011.2 ms. Holding measured sleeps fixed and
+removing exchange time put those attempts within budget. No watchdog
+change can recover a slot before that suffix under these conditions.
+
+Both native examples used Blood 0.0.19, check, lint and build in a fresh
+store per tree. The busy runs pinned the server to CPU 1 and clients to
+CPU 0. SHA-256 began `ac59ba0d5717133a` and `20a84609b53e8b5c`
+respectively for current and candidate. Vigil caught stale confirmation
+and extra delay in the candidate model. It assumes immediate service.
+The complete integration suite remains outstanding.
+
+## 840 · How many reads pay for preparing a task reply?
+
+Counting replacements changed the answer to [#399](https://github.com/davidfowl/wirelab/issues/399).
+In the [native board runs](../bench/representations/board/), preparing
+both C# replies and indexing headers added 352 allocated bytes per
+request with no reads. One read still cost 65 extra bytes. Two saved
+38 and eight saved 165. Sharing the Rattle vector saved eight 1 KiB
+copies at eight reads and added one allocation per edit. Blood retained
+its streaming handler and served as a reference.
+
+Neither candidate earned a default change. At eight reads, CPU rose
+29.6% in C# and 12.3% in Rattle. Reversing the order reduced those
+increases to 4.8% and 6.6%, within control variation. Rattle throughput
+still fell 10.3% on the repeat. One sequential client cannot establish
+performance with many concurrent readers.
+
+## 841 · Would a company proxy have let us out?
 
 Two of three would not. Our clients had passed tens of thousands of
 CONNECT schedules, and nginx had opened tunnels for them. Then we put

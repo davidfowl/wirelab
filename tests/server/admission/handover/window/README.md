@@ -1,5 +1,89 @@
 # How much time can we give a returning client?
 
+## Test a new Blood build
+
+Run the [14 checks for #303](qualify.py) from a checkout with the project
+tools on Linux. Supply the native example. The command uses one executable,
+checks its digest between workloads and returns 1 if any check fails.
+
+```sh
+source env.sh
+taskset -c 0,1 python3 -Bu -m tests.server.admission.handover.window.qualify examples/blood/hello
+```
+
+Keep all arriving clients open. With 512 places and eight arrivals, a
+listener can reply quickly but close 64 owners. Require exactly eight
+closures and a second GET on all 512 surviving or new connections.
+Also check the returning owner, quiet owner, crowded, full and paired
+requests and both busy schedules. The three handover phases form one
+check. Time every split waiter from connection attempt to verified reply
+even when all eight places are protected. Both ordinary and timed split
+runs must finish in strictly less than a second.
+
+### Which delay can a faster server change?
+
+[Replay](first_accept/replay.py) reports nanoseconds. Keep each owner's
+first follow-up start and 39 measured sleeps. Drop all exchange costs and
+take the earliest projected last suffix across clients. The final sleep
+follows the last reply and cannot affect this projection. In the four
+[archived eight-place runs](first_accept/) it gives 1,003.300, 999.229,
+983.337 and 613.224 ms from the waiter's start. Only the first misses
+even at zero exchange cost. All four actual first suffixes were late.
+
+[First.sleepMiss](first_accept/First.lean) proves the conditional bound
+for any number of occupied places. It assumes ordered spans, no early
+release and a waiter that uses a released place. The Python replay checks
+client ordering. Only instrumented builds record which slot changed hands.
+Sleep spans can change when the workload changes.
+
+The report also gives the earliest actual final send attempt, that
+owner's preceding exchange times added together, time from the attempt
+to the waiter's reply and the signed budget left at the attempt. The
+exchange total includes both processes and scheduling. The earliest
+sender need not provide the slot. Only the original elapsed time
+determines the deadline verdict.
+
+### How much time elapsed after the response arrived?
+
+Append `--stamps` to the command above on Linux x86-64 with Lean
+installed. This runs a **fifteenth** case after all ordinary checks. It
+changes the reader. A faster observed run cannot erase a previous miss.
+
+For follow-ups 1 through 39, the [receiver](../../receive_stamps/)
+brackets the last kernel timestamp supplying each verified reply.
+For the owner who first attempted its final suffix, the report totals
+the time before and after receipt separately. Each pair of numbers
+gives lower and upper bounds in nanoseconds. Lean checks the 39
+intervals against [Receive.checked](../../receive_stamps/Receive.lean).
+We assume a constant clock offset, one outstanding complete GET per
+socket and correct association of the final receive with the reply.
+
+For **each** owner, subtract the upper bounds on time to receipt from
+its last send attempt. The minimum gives `instant_receipt_floor`,
+relative to the waiter's start. This projection holds the first
+follow-up start, later client work and actual sleeps fixed. Changing
+the server can change all three. Time before receipt includes scheduling
+and transport. Neither interval measures server CPU.
+
+On 28 December 2026 we alternated four pairs of stamped runs on
+[main](https://github.com/davidfowl/wirelab/commit/2b71bc0e) and
+[the candidate](https://github.com/davidfowl/wirelab/commit/9f7ec608)
+using the same binaries and CPUs as [journal entry 839](../../../../../docs/JOURNAL.md#839--did-one-new-client-cost-one-existing-connection).
+All eight waiters missed. Times below are ms, rounded to three decimals.
+
+| Build | Earliest actual final attempts | Earliest projected attempts in run order |
+|---|---:|---|
+| Main | 1,001.787–1,127.686 | 995.870, 1,005.289, 1,109.665, 999.505 |
+| Candidate | 1,000.273–1,053.720 | 995.159, 1,000.036, 1,044.085, 994.256 |
+
+The candidate's first sender spent 3.95–9.64 ms from send to receipt
+and 11.42–18.79 ms from receipt through verification across 39 replies.
+A separate complete candidate run passed 12 of 14 original checks.
+Split waits were 1,000.257 ms ordinary, 1,037.987 ms timed and
+1,005.277 ms in the additional stamped case. All three count as misses.
+
+## Earlier experiments
+
 [The shared watcher](watch/) now owns idle connections. On that listener,
 the experimental 600 ms extension after a handover preserved ten of ten
 returns and met all twelve second-waiter deadlines. The earlier results

@@ -8,11 +8,12 @@ from .report import check, turnover
 from .run import ARMS, artifacts
 
 
-def verify(folder):
+def verify(folder, *, same_library=False):
     pins, rows = turnover.base.read(folder / "trials.jsonl")
-    check(pins, rows, folder)
+    check(pins, rows, folder, same_library=same_library)
     with patch.multiple(native, ARMS=ARMS, artifacts=artifacts):
         native.check(folder)
+    return rows
 
 
 if __name__ == "__main__":

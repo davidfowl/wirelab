@@ -3,7 +3,17 @@
 set -euo pipefail
 work=$(realpath "${1:?provide an empty work directory}")
 probes=tests/library/activation
-pins=$(python -B -c 'from tests.library.activation.failover.pressure import PINS; print(*PINS)')
+records=()
+if [[ ${2:-} == --records ]]; then
+    [[ $# == 4 ]] || { echo "expected --records OLD NEW" >&2; exit 2; }
+    records=("$3" "$4")
+elif (( $# > 2 )); then
+    echo "expected a directory of original binaries or --records OLD NEW" >&2
+    exit 2
+fi
+pins=$(python -B -c 'import sys
+from tests.library.activation.failover.pressure import build_pair
+print(*build_pair(sys.argv[1:] or None))' "${records[@]}")
 for rev in $pins; do
     dest="$work/${rev:0:8}"
     mkdir "$dest"
@@ -12,10 +22,13 @@ for rev in $pins; do
     echo "$rev" > "$dest/revision"
     printf 'Workspace { members: ["src/blood", "%s/blood"] }\n' "$probes" > "$dest/workspace.blood"
     (cd "$dest/$probes/blood" && blood build -o "$dest/blood")
-    dotnet build "$dest/$probes/csharp" -c Release --disable-build-servers -p:PathMap="$dest=/_/wirelab" -o "$dest/csharp"
+    metadata=()
+    if (( ${#records[@]} )); then metadata=(-p:SourceRevisionId="$rev"); fi
+    dotnet build "$dest/$probes/csharp" -c Release --disable-build-servers -p:PathMap="$dest=/_/wirelab" \
+        "${metadata[@]}" -o "$dest/csharp"
     dotnet "$dest/csharp/Activation.dll" --check
 
-    if [[ -n ${2:-} ]]; then
+    if [[ -n ${2:-} && $2 != --records ]]; then
         # Only allow the exact native artifacts used in the recorded run.
         cp "$2/${rev:0:8}"/activation{,.verdict} "$dest/"
         python -B - "$rev" "$dest" "$probes/failover/pressure.jsonl" <<'PYTHON'

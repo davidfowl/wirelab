@@ -14,6 +14,10 @@ hello-world example tells us little about the executable serving a full
 response queue. This check compares two builds of every program the
 [server suite](../../conformance) starts, then runs both copies on loopback.
 
+[Can a second machine reproduce the nightly binaries?](hosted/) Across three
+revisions we matched all six .NET assemblies and none of the three Blood
+executables. Those runs used the mixed-traffic adapters.
+
 ## What runs in each build?
 
 | Program | Work checked | Schedules |
