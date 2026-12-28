@@ -78,6 +78,13 @@ def summarize(groups):
         arm = "probe"+shape
         for control in ("reserve"+shape, shape.lower()+"4", "stock", "Hyper"):
             print(arm, control, *(round(x, 4) for x in report.paired(groups, arm, control)))
+    print("probe/control: comparable pairs where higher rate coincides with lower dispatch, exchange, CPU")
+    for shape in ("Single", "Spread"):
+        for control in ("reserve"+shape, "Hyper"):
+            pairs = [(metrics(x), metrics(y)) for group in groups
+                     for x, y in zip(group["probe"+shape], group[control], strict=True)]
+            print(shape, control, *(sum((x[0]-y[0])*(x[i]-y[i]) < 0 for x, y in pairs)
+                                     for i in (3, 4, 1)))
 
 
 def run(args):
