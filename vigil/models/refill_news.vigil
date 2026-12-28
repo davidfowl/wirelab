@@ -593,3 +593,45 @@ scenario "a prefix cannot be a candidate" with count_partial
   spawn ParkIdle()
   spawn ParkPrefix()
   expect violates one_candidate
+
+-- A worker can be given another visit while a previous response is
+-- parked. The previously encoded Date belongs to the response.
+policy date_fields_per_response = 1
+var cached_second = 0
+var parked_second = 0
+mutant borrow_line "keep a reference to the worker's next Date instead of a copy"
+mutant only_forward "trust a later second when wall time steps back"
+
+proc ParkDate()
+  cached_second = 1
+  parked_second = cached_second
+  mark parked_date(parked_second)
+  yield
+  cached_second = 2
+  if broken borrow_line
+    parked_second = cached_second
+  yield
+  if not broken only_forward
+    cached_second = 1
+  mark returned_date(cached_second)
+
+always owns_line: count(parked_date) == 0 or parked_second == 1
+finally rollback: count(parked_date) == 0 or (count(returned_date) == date_fields_per_response and seen(returned_date, 1))
+
+scenario "a parked reply keeps its Date across a new visit and a backwards step"
+  spawn Worker()
+  spawn Report()
+  spawn ParkDate()
+  expect holds
+
+scenario "the next Date mutates an outstanding reply" with borrow_line
+  spawn Worker()
+  spawn Report()
+  spawn ParkDate()
+  expect violates owns_line
+
+scenario "a cached Date survives a wall clock correction" with only_forward
+  spawn Worker()
+  spawn Report()
+  spawn ParkDate()
+  expect violates rollback

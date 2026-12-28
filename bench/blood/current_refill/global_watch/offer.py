@@ -11,6 +11,7 @@ import subprocess
 from . import demand, quiet
 from .demand import DRIVER, load, metrics, require
 
+CALENDAR = "5e8d96d0905bde8f4bb67c15b94a7c7627dc59252b9e215b5c6f4c0d15cbf416"
 BATCH = "3366db2affda45d7547f41518fbaaf8805ef978beed3ef3a0cec9229d5d78b93"
 CANDIDATE = "assist"
 PINS = {"Hyper": demand.PINS["Hyper"], "guard": quiet.PIN, "assist": "d0c2556c096a77ea13e47462beb1cd9b950f7ec4f99d7e9861e3d96da537f8f3"}
@@ -89,16 +90,21 @@ if __name__ == "__main__":
     p = ArgumentParser(description=__doc__)
     p.add_argument("file", type=Path)
     p.add_argument("--capture", type=Path, nargs=4, metavar=("GUARD", "ASSIST", "DRIVER", "HYPER"))
-    p.add_argument("--batch", action="store_true", help="use the grouped Blood store in place of assist")
+    variant = p.add_mutually_exclusive_group()
+    variant.add_argument("--calendar", action="store_true", help="compare worker-local dates to the grouped control")
+    variant.add_argument("--batch", action="store_true", help="use the grouped Blood store in place of assist")
     p.add_argument("--reverse", action="store_true")
     p.add_argument("--pair", type=Path)
     args = p.parse_args()
     if args.pair and (args.capture or args.reverse):
         p.error("pair expects two archived orders")
-    if args.batch:
-        CANDIDATE = "batch"
+    if args.calendar:
+        PINS["guard"] = BATCH
+        print("guard = grouped control without the Date cache")
+    if args.batch or args.calendar:
+        CANDIDATE = "calendar" if args.calendar else "batch"
         del PINS["assist"]
-        PINS[CANDIDATE] = BATCH
+        PINS[CANDIDATE] = CALENDAR if args.calendar else BATCH
         ORDER = [(CANDIDATE if v == "assist" else v, k, shape) for v, k, shape in ORDER]
     steps = plan(args.reverse)
     if args.capture:

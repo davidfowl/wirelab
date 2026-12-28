@@ -1,4 +1,7 @@
 # Which idle connection can leave a shared listener?
+[Reusing the formatted Date on each worker](calendar_cache.md) preserved
+the tested headers. The CPU savings failed to repeat across orders.
+
 [Skipping scans with no local candidate](quiet_table.md) cut poll setup
 but missed 14 of 24 split deadlines and lost on concentrated demand.
 
