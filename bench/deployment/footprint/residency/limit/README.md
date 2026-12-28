@@ -7,6 +7,8 @@ this workload.** Frequent reconnects made the largest difference.
 Scheduled tail latency got worse with persistent clients. Keep the
 library defaults. A deployment with a known small payload can test
 a budget against its own peak workload and tail latency target.
+See the [GC timing experiment](../pauses/) for the limits of attributing
+individual missed deadlines to collections.
 
 ## Ordinary server results
 

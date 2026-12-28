@@ -1,0 +1,63 @@
+-- #296. Two consecutive waves of 1,000 verified GETs on one driver clock.
+-- The next wave is due after 50 ms. It cannot start before all replies
+-- to the previous wave have been checked.
+tick 1ms
+policy period = 50ms                 -- WIRELAB_PERIOD
+policy prior_elapsed = 10ms          -- due to last check, previous wave
+policy elapsed = 15ms                -- release to last check, next wave
+policy guard = 1s                    -- observation bound for these examples
+chan due
+
+mutant reset "move the target to the actual release when the driver is late"
+
+proc Clock()
+  mark origin(1)
+  sleep period
+  if not broken reset
+    mark target(1)
+  send due <- 1
+
+proc Driver()
+  sleep prior_elapsed
+  mark previous(1)
+  wait barrier
+    owner driver
+    holds nothing
+    on recv due as id
+      if broken reset
+        mark target(id)
+      mark release(id)
+      sleep elapsed
+      mark checked(id)
+    within guard
+      done
+
+always ordering: count(origin) >= count(target) and count(origin) >= count(previous) and count(previous) >= count(release) and count(target) >= count(release) and count(release) >= count(checked)
+finally complete: count(origin) == 1 and count(checked) == 1 and seen(checked, 1)
+deadline fixed: from origin to target within period
+deadline previous_wave: from origin to previous within period
+deadline scheduled: from target to checked within period
+deadline after_release: from release to checked within period
+
+scenario "both waves finish on time"
+  spawn Clock()
+  spawn Driver()
+  expect holds
+
+scenario "previous wave used the entire second period"
+  let prior_elapsed = 119ms
+  spawn Clock()
+  spawn Driver()
+  expect violates previous_wave, scheduled
+
+scenario "resetting the origin hides the second miss" with reset
+  let prior_elapsed = 119ms
+  spawn Clock()
+  spawn Driver()
+  expect violates fixed, previous_wave
+
+scenario "the next wave takes too long on its own"
+  let elapsed = 60ms
+  spawn Clock()
+  spawn Driver()
+  expect violates scheduled, after_release
