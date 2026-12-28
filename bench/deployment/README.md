@@ -10,6 +10,9 @@
 
 ## Run the current C# benchmark
 
+See the [paired JIT comparison, Native AOT allocation and GC budget trials](footprint/budget26/)
+for newer measurements with 1,000 connections.
+
 The deployment runner defaults to **Native AOT with server GC**.
 It takes eight measurements of a fresh store, each with 1,000 open
 clients and 20,000 checked GETs after warmup. The report includes
