@@ -1,0 +1,53 @@
+--- a/main.go
++++ b/main.go
+@@ -35 +35,8 @@
+-// The comparison serves a fixed three-byte body. No replacement sockets.
++// Compare every byte of a 1 KiB reply. Never redial a failed peer.
++var expected = func() (body [1024]byte) {
++	for i := range body {
++		body[i] = byte(i)
++	}
++	return
++}()
++
+@@ -59 +66 @@
+-			if length || string(bytes.TrimSpace(value)) != "3" {
++			if length || string(bytes.TrimSpace(value)) != "1024" {
+@@ -76,5 +83,5 @@
+-	var body [3]byte
+-	if _, err := io.ReadFull(r, body[:]); err != nil {
+-		return err
+-	}
+-	if body != [3]byte{0, 1, 2} || r.Buffered() != 0 {
++	body, err := r.Peek(len(expected))
++	if err != nil {
++		return err
++	}
++	if !bytes.Equal(body, expected[:]) || r.Buffered() != len(expected) {
+@@ -83 +90,2 @@
+-	return nil
++	_, err = r.Discard(len(expected))
++	return err
+--- a/main_test.go
++++ b/main_test.go
+@@ -14 +14,9 @@
+-const ok = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n\x00\x01\x02"
++var ok = "HTTP/1.1 200 OK\r\nContent-Length: 1024\r\n\r\n" + strings.Repeat(sequence(), 4)
++
++func sequence() string {
++	var b [256]byte
++	for i := range b {
++		b[i] = byte(i)
++	}
++	return string(b[:])
++}
+@@ -22 +30,3 @@
+-		strings.Replace(ok, "1.1", "1.0", 1), strings.Replace(ok, "3", "4", 1),
++		strings.Replace(ok, "1.1", "1.0", 1), strings.Replace(ok, "1024", "1023", 1),
++		ok[:len(ok)-1] + "!",
++		"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n\x00\x01\x02",
+@@ -24,2 +34,2 @@
+-		strings.Replace(ok, "Content-Length: 3\r\n", "", 1),
+-		strings.Replace(ok, "OK\r\n", "OK\r\nContent-Length: 3\r\n", 1),
++		strings.Replace(ok, "Content-Length: 1024\r\n", "", 1),
++		strings.Replace(ok, "OK\r\n", "OK\r\nContent-Length: 1024\r\n", 1),
