@@ -1109,3 +1109,13 @@ python -B -m unittest "$m.test_pressure" "$m.test_pressure_native"
 vigil/bin/vigil check vigil/models/refill_news.vigil
 vigil/bin/vigil mutants vigil/models/refill_news.vigil
 ```
+
+### What still costs time?
+
+- [Worker handover](worker_pressure.md) reused one registration
+  across eight checks, yet missed 13/24 public split deadlines.
+- [Two visits per take](pair.md) sometimes helped a busy room.
+  Neither reverse order passed the established-connection check.
+- [Holding reports until return](return_news.md) removed a lock
+  before each head read. Concentrated demand still used less than
+  one core. Both orders preserved the same throughput and CPU gates.

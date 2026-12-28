@@ -332,3 +332,151 @@ scenario "a waiting connection need not generate a second edge" with edge_only
   spawn Report()
   spawn RecheckQueue(1)
   expect violates still_ready
+
+-- One acquired pair from a quick batch. TLC separately models
+-- a racing local worker and a second helper.
+policy per_take = 2
+policy pair_limit = 4
+mutant skip_partner "stop before the second acquired guest"
+mutant serve_inside "visit both guests under the aside lock"
+var paired_lock = 0
+mutant extra_pair "take another pair from the same hint"
+
+proc TakePairs()
+  mark paired(1)
+  for i in 1..pair_limit
+    paired_lock = 1
+    if not broken serve_inside
+      paired_lock = 0
+    mark first_served(i)
+    if paired_lock == 1
+      mark held_visit(i)
+    yield
+    if broken skip_partner
+      done
+    mark next_served(i)
+    paired_lock = 0
+  if broken extra_pair
+    mark first_served(pair_limit + 1)
+    mark next_served(pair_limit + 1)
+
+always no_locked_pair: count(held_visit) == 0
+always visits_bounded: count(first_served) + count(next_served) <= attempts
+finally no_partner_left: count(first_served) == count(next_served)
+finally full_hint: count(paired) == 0 or count(first_served) + count(next_served) == pair_limit * per_take
+
+scenario "four full paired takes on a busy hint"
+  spawn Worker()
+  spawn Report()
+  spawn TakePairs()
+  expect holds
+
+scenario "second guest cannot vanish between visits" with skip_partner
+  spawn Worker()
+  spawn Report()
+  spawn TakePairs()
+  expect violates no_partner_left, full_hint
+
+scenario "the partner also runs outside the lock" with serve_inside
+  spawn Worker()
+  spawn Report()
+  spawn TakePairs()
+  expect violates no_locked_pair
+
+scenario "a fifth pair exceeds the hint budget" with extra_pair
+  spawn Worker()
+  spawn Report()
+  spawn TakePairs()
+  expect violates visits_bounded, full_hint
+
+-- Worker registration lifetime. The socket mutex serializes checks
+-- and handback. A retired socket cannot get a new registration.
+policy registrations = 1
+var handed_socket = 0
+var worker_registered = 0
+mutant keep_probe "retain a worker registration across handback"
+mutant reopen_probe "reopen a worker probe on an absent socket"
+
+proc SampleWorker()
+  if handed_socket == 0 or broken reopen_probe
+    worker_registered = 1
+
+proc ReturnSocket()
+  if not broken keep_probe
+    worker_registered = 0
+  handed_socket = 1
+
+always worker_bound: worker_registered <= registrations
+always worker_released: handed_socket == 0 or worker_registered == 0
+
+scenario "two worker samples and a handback share the socket lock"
+  spawn Worker()
+  spawn Report()
+  spawn SampleWorker()
+  spawn SampleWorker()
+  spawn ReturnSocket()
+  expect holds
+
+scenario "return must release the worker poller" with keep_probe
+  spawn Worker()
+  spawn Report()
+  spawn SampleWorker()
+  spawn ReturnSocket()
+  expect violates worker_released
+
+scenario "a late worker must see no socket" with reopen_probe
+  spawn Worker()
+  spawn Report()
+  spawn SampleWorker()
+  spawn ReturnSocket()
+  expect violates worker_released
+
+-- Deferred report consumption, for a socket receiving a head. A stale
+-- notification may buy a redundant queue turn. A fresh one cannot be lost.
+policy coalesced = 1
+var held_bit = 0
+var waiting_head = 0
+mutant erase_return "seat despite a report after the final read"
+mutant repeat_return "retain the bit on a redundant visit"
+
+proc HeadReport()
+  if waiting_head == 1
+    mark another(1)
+  else
+    held_bit = 1
+
+proc HeadReturn()
+  mark returning(1)
+  yield
+  if held_bit == 1 and not broken erase_return
+    mark another(1)
+    if not broken repeat_return
+      held_bit = 0
+    yield
+    if held_bit == 1
+      mark another(1)
+  else
+    waiting_head = 1
+
+finally one_report: count(returning) == 0 or count(another) == coalesced
+
+scenario "one edge across the final read and locked return"
+  spawn Worker()
+  spawn Report()
+  spawn HeadReturn()
+  spawn HeadReport()
+  expect holds
+
+scenario "a pending report cannot disappear" with erase_return
+  spawn Worker()
+  spawn Report()
+  spawn HeadReturn()
+  spawn HeadReport()
+  expect violates one_report
+
+scenario "a consumed report cannot dispatch twice" with repeat_return
+  spawn Worker()
+  spawn Report()
+  spawn HeadReturn()
+  spawn HeadReport()
+  expect violates one_report
