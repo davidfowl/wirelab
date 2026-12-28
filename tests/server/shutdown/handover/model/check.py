@@ -30,6 +30,8 @@ def check(rule, scenario="none", actions=()):
             "PROPERTY Grace": "Action property Grace is violated",
             "PROPERTY Admission": "Action property Admission is violated",
             "PROPERTY NoRenewal": "Action property NoRenewal is violated",
+            "PROPERTY DrainStart": "Action property DrainStart is violated",
+            "PROPERTY Expiry": "Action property Expiry is violated",
         }.get(rule, "Temporal properties were violated")
         ok = result.returncode != 0 and reason in output and all(a in trace for a in actions)
     else:
@@ -44,11 +46,13 @@ if __name__ == "__main__":
     if hashlib.sha256(JAR.read_bytes()).hexdigest() != PIN:
         raise ValueError("Use the pinned TLC jar")
     for signals in ("none", "timerOnly"):
-        check("PROPERTY Progress Queue NoRenewal Admission Grace", signals)
+        check("PROPERTY Progress Queue NoRenewal Admission Grace DrainStart Expiry", signals)
     check("INVARIANT NoOverlap", actions=("Prepare", "Send", "Admit", "Finish", "TakeB", "ReplyB"))
     check("PROPERTY SendGuaranteesReply", actions=("Prepare", "Send", "Retire"))
     check("PROPERTY Admission", "late", ("Admit",))
     check("PROPERTY Queue", "steal", ("Prepare", "TakeA"))
     check("PROPERTY Grace", "abort", ("Admit", "Finish"))
+    check("PROPERTY DrainStart", "earlyPrepare", ("Prepare", "Deliver"))
+    check("PROPERTY Expiry", "earlyGrace", ("Stop", "Deliver"))
     for phase in ("preparing", "draining"):
         check("PROPERTY NoRenewal", phase, ("Tick", "Repeat"))

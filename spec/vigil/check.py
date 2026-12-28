@@ -402,6 +402,128 @@ def writer_pressure():
         judge_writer(row["observations"])
 
 
+def judge_mixed(result):
+    modes = {"C#": ["mixed"], "Blood": ["blocked", "mixed"], "Rattle": ["blocked", "mixed"]}
+    builds = result["builds"]
+    if len(builds) != (2 if result["server"] == "C#" else 1) or any(
+            len(value) != 64 or set(value) - set("0123456789abcdef") for value in builds.values()):
+        raise ValueError("missing build identity")
+    for mode, row in zip(modes[result["server"]], result["observations"], strict=True):
+        for key in ("queued", "pending"):
+            pair = row[key]
+            if len(pair) != 2 or any(type(n) is not int or n <= 0 for n in pair):
+                raise ValueError(f"missing pressure at {key}")
+        if row["mode"] != mode:
+            raise ValueError("wrong mixed upload control")
+        if mode == "blocked":
+            if row["blocked_ns"] < 10**9 or row["events"] != ["queued", "queued"]:
+                raise ValueError("unconfirmed worker stall")
+            continue
+        for key in ("upload_ns", "recovery_ns"):
+            if not 0 < row[key] <= 10**9:
+                raise ValueError(f"{key} missed one second")
+        if min(row["held_pss_kib"], row["after_pss_kib"], row["cpu_ns"]) <= 0:
+            raise ValueError("missing resource observation")
+        allowed = {"queued", "continued", "refused", "completed", "reused", "stillQueued", "resumed", "recovered"}
+        judge_events("mixed_replies.vigil", [row], ["mixed"], allowed)
+
+
+def mixed_replies():
+    """Two queued downloads leave upload credit usable on each native host."""
+    path = HERE.parents[1] / "tests/server/writer_pressure/mixed/results.jsonl"
+    for server, line in zip(("Blood", "Rattle", "C#"), path.read_text().splitlines(), strict=True):
+        result = json.loads(line)
+        assert result["server"] == server
+        judge_mixed(result)
+        # A competing 100 instead of 503 must invalidate the recorded order.
+        events = result["observations"][-1]["events"]
+        events[events.index("refused")] = "continued"
+        try:
+            judge_mixed(result)
+        except ValueError as error:
+            if "violates admission" not in str(error):
+                raise
+        else:
+            raise ValueError(f"{server} admitted two full uploads")
+
+
+def judge_mixed_stop(rows):
+    if len(rows) != 17:
+        raise ValueError("expected sixteen expired generations and a final drain")
+    marks = []
+    build = rows[0]["builds"]
+    for i, row in enumerate(rows, 1):
+        if row["generation"] != i or row["builds"] != build or not build:
+            raise ValueError("generation order or binary changed")
+        if not 0 < row["fetch_ns"] <= 10**9 or not 0 < row["stop_ns"] <= 2 * 10**9:
+            raise ValueError(f"generation {i} exceeded admission or stop window")
+        marks.append(f"ready({i},{row['ready']})")
+        if i == 17:
+            if (row["status"], row["credit"], row["outcomes"]) != ("Drained", 4, [2, 0, 0, 2]):
+                raise ValueError("replacement did not drain")
+            marks.append(f"drained({row['returned']})")
+            continue
+        if row["status"] != "TimedOut" or row["stop_ns"] < 10**9:
+            raise ValueError("missed grace period")
+        if len(row["queued"]) != 2 or min(row["queued"]) <= 0:
+            raise ValueError("missing queued output")
+        if len(row["prefix"]) != 2 or any(not 8 <= n < 128 * 65545 for n in row["prefix"]):
+            raise ValueError("expected two incomplete responses")
+        if min(row["cpu_ns"], row["before_kib"], row["after_kib"]) <= 0:
+            raise ValueError("missing resource measurements")
+        complete, cancelled, refused, total = row["outcomes"]
+        if (complete, refused, total) != (1, 1, 5):
+            raise ValueError("unexpected exchange totals")
+        marks.extend([f"held({i},{row['credit']},{len(row['queued'])})",
+                      f"expired({i},{row['returned']},{cancelled})",
+                      f"retired({i},{row['survivors']})"])
+    trace = ['trace "mixed stop"', '  from scenario 1 seed 0', '  expect holds']
+    trace.extend(f"  {mark} {i}" for i, mark in enumerate(marks))
+    ok, text = judge_text(HERE / "mixed_stop.vigil", "\n".join(trace) + "\n", "ms")
+    if not ok or "mixed stop: every property holds" not in text:
+        raise ValueError(text)
+
+
+def mixed_stop():
+    """Three hosts return all upload credit and release the original sockets across sixteen forced stops."""
+    path = HERE.parents[1] / "tests/server/writer_pressure/mixed/stop.jsonl"
+    # The pre-fix .NET build completed all credit and socket checks but
+    # reported two expirations early. Do not relax the original minimum.
+    original = [json.loads(line) for line in path.with_name("early.jsonl").read_text().splitlines()]
+    try:
+        judge_mixed_stop(original)
+    except ValueError as error:
+        if str(error) != "missed grace period":
+            raise
+    else:
+        raise ValueError("lost the early-stop counterexample")
+    records = [json.loads(line) for line in path.read_text().splitlines()]
+    assert len(records) == 51
+    for name in ("Blood", "Rattle", "C#"):
+        rows = [r for r in records if r["server"] == name]
+        judge_mixed_stop(rows)
+        for key, value, reason in (("returned", 0, "refund"), ("survivors", 1, "release"),
+                                   ("credit", 4, "pressure"), ("stop_ns", 2000000001, "window")):
+            altered = rows.copy()
+            altered[7] = dict(rows[7], **{key: value})
+            try:
+                judge_mixed_stop(altered)
+            except ValueError as error:
+                if reason not in str(error):
+                    raise
+            else:
+                raise ValueError(f"unnoticed {key} change")
+
+
+def writer_reuse():
+    """Four trials per native Rattle recording missed progress even though all connections recovered."""
+    # The live report fails for any missed progress. The historical check
+    # must preserve the four counterexamples and reject corrupted traces.
+    subprocess.run([sys.executable, "-B", "-m", "unittest", "bench.rattle.writer_reuse.test_report",
+                    "bench.rattle.writer_reuse.test_budget"],
+                   cwd=HERE.parents[1], check=True, timeout=60)
+
+
 def occupancy_memory():
     """All 64 refills returned to baseline without a surviving paused socket."""
     root = HERE.parents[1]
@@ -429,6 +551,6 @@ def pacing():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, occupancy_memory, pacing]:
+                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, writer_reuse, occupancy_memory, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

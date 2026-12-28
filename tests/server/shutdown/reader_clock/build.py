@@ -35,8 +35,8 @@ def build(work: Path, *, before_build=None) -> Path:
         ("owner = wire;", "owner = wire;\n        Trace = wire.Trace;"),
     ])
     instrument(library / "Server.cs", [
-        ("using var deadline = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);",
-         "using var deadline = new CancellationTokenSource(Timeout.InfiniteTimeSpan, ReaderClock.Grace);"),
+        ("await using var deadline = new GraceDeadline(settings.TimeProvider);",
+         "await using var deadline = new GraceDeadline(ReaderClock.Grace);"),
         ("deadline.CancelAfter(settings.ShutdownTimeout);", """ReaderClock.Grace.Arm = Stopwatch.GetTimestamp();
             deadline.CancelAfter(settings.ShutdownTimeout);
             ReaderClock.Grace.Armed = Stopwatch.GetTimestamp();"""),

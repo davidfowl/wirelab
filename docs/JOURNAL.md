@@ -11047,7 +11047,106 @@ now does that. C# and Blood already did.
 
 Ask what makes the work slow before remembering its answer.
 
-## 817 · Can a caller log in to a proxy and hear why it was refused?
+## 817 · Can every request be late when p99 is under a millisecond?
+
+[Yes, if the clock starts at send](../bench/rattle/writer_reuse/).
+One blocked Rattle push callback held the only worker. One probe waited
+two seconds while 998 others became due behind it. In the second trial
+the send-to-reply p99 was 0.21 ms. The scheduled p99 was 2,017 ms.
+
+The piecewise API let that worker serve every probe on time. Taking away
+the space for one piece brought the stall back. Both native recordings
+preserve four failed trials each. Vigil distinguishes progress from
+eventual recovery. Lean checks when the first wait alone implies that
+every remaining target has already been missed.
+
+## 818 · Should a small upload limit slow down downloads?
+
+A Rattle listener used the upload limit twice. It also decided whether
+a worker could leave a partially written reply to serve someone else.
+We kept that default for existing callers and added a [separate reply
+allowance](../src/rattle/README.md#sizing-pending-responses).
+
+With upload credit fixed at four bytes, one byte of [chunk framing](../bench/rattle/writer_reuse/#how-much-room-does-a-piece-need)
+changed the result. At 65,544 bytes all 1,998 probes were late. At 65,545
+every probe met its deadline. Another upload still got 503 while the
+four bytes were held and succeeded after release. A synchronous producer
+still held its worker. This experiment covers one stalled writer.
+
+## 819 · Does giving downloads more room take credit from uploads?
+
+[Two paused downloads](../tests/server/writer_pressure/mixed/) occupied
+both Blood workers when each reply could wait with only four bytes.
+Giving pending replies a separate allowance let the server handle a
+four-byte upload. A second upload still got 503 until the first finished.
+
+Blood, Rattle and C# then reused the upload connection and delivered
+both downloads with their pipelined replies intact. The same observable
+rule works for an async writer and a worker pool. The internal resource
+models differ, and two queue observations cannot prove a memory bound.
+
+## 820 · Can a shutdown be too fast?
+
+A [mixed stop](../tests/server/writer_pressure/mixed/#does-the-next-listener-get-the-upload-credit-back)
+returned every upload reservation, retired all three active sockets and
+passed our first run. An independent run caught C# reporting expiry
+before one second of promised grace. A test checking only the two-second
+upper limit would have missed it.
+
+We made the timer fire at 750 ms. The old listener cancelled its handler.
+The new listener checks the original monotonic deadline before cancelling
+and rearms for the remaining interval. The same test now passes, including
+a second wake half a millisecond early. The live test still includes the
+original failure. The C# memory increase around generation 13 remains
+unattributed even though all tracked sockets and upload bytes returned.
+
+## 821 · When does returning a buffer reduce process memory?
+
+We saw a [17 MiB jump after restart](../bench/deployment/footprint/mixed/)
+even though all three tracked sockets had retired. In four process dumps
+after collection and trim, the managed objects together occupied at most
+1.06 MiB. Most of that was pooled byte arrays. No inspected Wire field
+held a nonempty buffer.
+
+In one pair, disabling the JIT slab cache saved 19 MiB at stop 16. In
+the opposite order it saved less than 1 MiB. The biggest clue came
+from glibc. With the cache disabled, a 20,072 KiB rise in resident PSS
+coincided with 20,061 KiB more free space in allocator arenas.
+We left buffer ownership and runtime defaults alone. The separate
+1,000-peer comparison with nginx remains open.
+
+## 822 · Can a timer change which request runs?
+
+We had fixed early cancellation of a running handler. The same reasoning
+also applies one step earlier. During a [listener handover](../tests/server/shutdown/handover/#what-if-the-preparation-timer-wakes-early),
+the old generation gives up new connections but can still admit a GET
+on an existing socket. On the previous C# build, delivering the timer
+one tick early lost that GET. In a separate trial it also started the
+handler's grace period too soon.
+
+Both phases now recheck elapsed time from their own starts. The test
+finishes the GET during preparation and checks the full response and EOF.
+The model checks the two changes of phase independently. A rule about
+cancelling active handlers alone cannot catch the loss of a request
+that never reached a handler.
+
+## 823 · What would a rollout health check miss?
+
+We filled the [accept queue](../tests/library/activation/failover/#what-survives-a-full-queue-and-a-supervisor-exit-during-a-post)
+while the old worker waited for an upload it had already granted.
+The primary supervisor exited before the client sent the body.
+Every upload finished and every fresh check turned green. The
+difference appeared only on connections already waiting for service.
+Keeping a listener descriptor preserved both. Rebinding the same
+address lost both.
+
+That gives the release test three separate questions. Did the old
+worker finish the admitted request? Did the new worker answer each
+waiting socket? Could a new client connect? A fourth client was still
+connecting when we abandoned its attempt. We cannot count it as a
+successful request or infer its eventual outcome.
+
+## 824 · Can a caller log in to a proxy and hear why it was refused?
 
 Our clients could open a tunnel or a WebSocket, but not add a field to the
 request, and a refusal was only an error. [#395](https://github.com/davidfowl/wirelab/issues/395)

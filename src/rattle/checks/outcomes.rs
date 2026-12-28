@@ -178,10 +178,17 @@ pub fn run(args: Vec<String>, buffered: bool) -> io::Result<()> {
     let millis = |index: usize| Duration::from_millis(args[index].parse().unwrap());
     let reports = Arc::new(Reports(ServerMetrics::new()));
     let observer: Arc<dyn ExchangeObserver> = reports.clone();
+    // A single value exercises the listener default. A pair keeps upload
+    // credit fixed while varying how much output may wait off worker.
+    let (requests, pending) = match args[8].split_once(':') {
+        Some((input, output)) => (input.parse().unwrap(), Some(output.parse().unwrap())),
+        None => (args[8].parse().unwrap(), None),
+    };
     let options = ServerOptions {
         observer: Some(observer),
         workers: args[1].parse().unwrap(),
-        max_body_bytes: 4, max_buffered_body_bytes: args[8].parse().unwrap(),
+        max_body_bytes: 4, max_buffered_body_bytes: requests,
+        max_pending_response_bytes: pending,
         header_timeout: millis(4), body_timeout: millis(5),
         write_timeout: millis(6), handoff_timeout: millis(7),
         tunnel_authority: Some("a:1".to_owned()), upgrade_protocol: Some("fixture/1".to_owned()),
@@ -222,6 +229,46 @@ pub fn run(args: Vec<String>, buffered: bool) -> io::Result<()> {
     println!("stopped {outcome:?}");
     for name in ExchangeOutcome::ALL {
         println!("total {name:?} {}", reports.0.count(name));
+    }
+    Ok(())
+}
+
+// #4 and #10. Keep the same credit across listener replacements so a lost
+// reservation cannot be hidden by allocating a fresh budget on restart.
+pub fn mixed_stop(args: Vec<String>) -> io::Result<()> {
+    assert_eq!(args.len(), 3);
+    let address = format!("127.0.0.1:{}", args[0].parse::<u16>().unwrap());
+    let grace = Duration::from_millis(args[1].parse().unwrap());
+    let budget = http11::RequestBodyBudget::new(4);
+    for generation in 0..args[2].parse::<usize>().unwrap() {
+        if generation != 0 { assert_eq!(command(), "restart"); }
+        let metrics = Arc::new(ServerMetrics::new());
+        let observer: Arc<dyn ExchangeObserver> = metrics.clone();
+        let server = Server::bind(&address, ServerOptions {
+            workers: 2, max_body_bytes: 4, body_budget: Some(budget.clone()),
+            max_pending_response_bytes: Some(2 * 65545),
+            write_timeout: Duration::from_secs(20), body_timeout: Duration::from_secs(20),
+            observer: Some(observer),
+            ..ServerOptions::default()
+        })?.graceful(grace)?;
+        let probe = Probe {
+            control: server.shutdown_handle(), release: Mutex::new(None),
+            changed: Condvar::new(), late: Duration::from_secs(20),
+        };
+        let result = thread::scope(|scope| {
+            let listener = scope.spawn(|| server.serve(|request| probe.handle(request)));
+            println!("ready {}", budget.available());
+            assert_eq!(command(), "credit");
+            println!("credit {}", budget.available());
+            assert_eq!(command(), "stop");
+            probe.control.stop().unwrap();
+            listener.join().unwrap()
+        })?;
+        let mut total = 0;
+        for outcome in ExchangeOutcome::ALL { total += metrics.count(outcome); }
+        println!("stopped {result:?} {} {} {} {} {}", budget.available(),
+            metrics.count(ExchangeOutcome::Completed), metrics.count(ExchangeOutcome::Cancelled),
+            metrics.count(ExchangeOutcome::Overloaded), total);
     }
     Ok(())
 }

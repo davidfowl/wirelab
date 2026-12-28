@@ -652,8 +652,9 @@ impl Response {
     /// Content made one piece at a time, for a client that may read slowly.
     /// The server calls `next` with an empty buffer once the client has taken
     /// the piece before. Add the next piece and return true, or add the last
-    /// one and return false. While the client is slow the reply waits without
-    /// a worker, unlike one from `stream`. Any worker may make the next call.
+    /// one and return false. A slow reader can release its listener worker
+    /// when the framed piece fits `max_pending_response_bytes`. Any worker
+    /// may make the next call. A `stream` callback keeps its worker.
     ///
     /// Give the exact length, or None for chunked output. A piece needs content
     /// unless it is the last. An error, an empty piece before the last or
@@ -760,8 +761,8 @@ impl Response {
     /// change a reply on its way. Leave the public body vector empty. With
     /// content in both places the client gets a 500.
     ///
-    /// A slow client's reply counts in full toward the memory that
-    /// `max_buffered_body_bytes` allows for unsent replies.
+    /// The whole framed reply counts toward `max_pending_response_bytes`
+    /// when the listener parks a slow reader, even for shared content.
     pub fn shared(status: usize, content: Arc<Vec<u8>>) -> Self {
         let mut response = Self::new(status, Vec::new());
         response.stream = Some(Content::Shared(content));
@@ -949,6 +950,13 @@ pub struct ServerOptions {
     pub max_body_bytes: usize,
     /// Private limit per listener or ServerProtocol when body_budget is None.
     pub max_buffered_body_bytes: usize,
+    /// Per-listener target for replies waiting off worker. None uses
+    /// `max_buffered_body_bytes` even with a shared request budget. Some(0)
+    /// keeps writes on workers. Charge the whole framed reply or current
+    /// piece, including bytes sent. A larger reply stays on its worker.
+    /// Under pressure the listener sheds waiting replies. This policy
+    /// does not cap allocations or change request admission.
+    pub max_pending_response_bytes: Option<usize>,
     /// A shared limit replaces the private limit for buffered requests.
     pub body_budget: Option<RequestBodyBudget>,
     /// Absolute budget for the start line and all header fields.
@@ -989,6 +997,7 @@ impl Default for ServerOptions {
             max_requests: MAX_REQUESTS,
             max_body_bytes: message::MAX_BODY,
             max_buffered_body_bytes: 128 * 1024 * 1024,
+            max_pending_response_bytes: None,
             body_budget: None,
             header_timeout: Duration::from_secs(phase::HEADER_SECONDS),
             body_timeout: Duration::from_secs(phase::BODY_SECONDS),
@@ -1142,7 +1151,8 @@ impl Server {
         let options = &self.protocol.options;
         Rules {
             connections: options.max_connections, header_timeout: options.header_timeout, body_timeout: options.body_timeout,
-            write_timeout: options.write_timeout, unsent: options.max_buffered_body_bytes,
+            write_timeout: options.write_timeout,
+            unsent: options.max_pending_response_bytes.unwrap_or(options.max_buffered_body_bytes),
             drain_timeout: options.drain_timeout, retry_delay: options.accept_retry_delay,
         }
     }

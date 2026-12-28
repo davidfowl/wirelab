@@ -6,6 +6,8 @@ Yes. A fresh GET reaches B in both recovery modes. Only the original
 listening socket carries the two queued connections through the outage.
 The [original model](../Activation.tla) assumes a surviving supervisor.
 [ActivationLoss](ActivationLoss.tla) drops that assumption after A drains.
+[Loss during drain with a full queue](pressure/) moves the exit earlier,
+while A still owes the POST reply and both queue places are occupied.
 
 | Observation | Standby keeps a copy | Rebind the same address |
 |---|---|---|

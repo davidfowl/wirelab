@@ -2,6 +2,8 @@
 
 # How many sends does a chunk take?
 
+See the [1,000-request check](writer_reuse/) for worker availability while another client stops reading.
+
 A producer supplied one byte, an empty write, then two bytes. The [driver](../streaming.py) checked the framing, payload, a second response on the same connection and EOF. In the chunked cases the server sent the same bytes with **five sends per connection instead of nine**. It also set the socket send timeout five times instead of nine.
 
 ## Where the four sends went

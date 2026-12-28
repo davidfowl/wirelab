@@ -1,0 +1,78 @@
+-- #4. One native Rattle worker at Output::deliver's parking decision.
+-- One stalled, subsequent nonfinal chunk. No response head or last chunk.
+-- Slot::holds charges the whole framed piece, even after a partial send.
+-- This checks eligibility only, not aggregate memory or future progress.
+tick 1ms
+policy request_limit = 4
+policy reply_limit = none
+policy push = false
+
+mutant unframed "charge only the payload"
+mutant ignore "ignore a separate reply limit"
+mutant borrow "use the reply allowance for buffered requests"
+mutant detach "park a push callback like an owned piece"
+
+proc Decide()
+  limit = if reply_limit == none or broken ignore then request_limit else reply_limit
+  mark allowance(limit)
+  -- RFC 9112 §7.1. 64 KiB is 10000 in hexadecimal.
+  size = 65536
+  if not broken unframed
+    size = size + len("10000\r\n") + len("\r\n")
+  if (not push or broken detach) and size <= limit
+    mark parked
+  capacity = if broken borrow then limit else request_limit
+  mark upload(capacity)
+  if 5 <= capacity
+    mark admitted
+
+fn expected() = if reply_limit == none then request_limit else reply_limit
+finally separate: seen(allowance, expected())
+finally decision: count(parked) == (if not push and expected() >= 65545 then 1 else 0)
+finally unchanged: seen(upload, request_limit) and count(admitted) == (if request_limit >= 5 then 1 else 0)
+
+scenario "unspecified reply limit copies four bytes"
+  spawn Decide()
+  expect holds
+
+scenario "the entire framed piece fits exactly"
+  let reply_limit = 65545
+  spawn Decide()
+  expect holds
+
+scenario "one byte short keeps the worker"
+  let reply_limit = 65544
+  spawn Decide()
+  expect holds
+
+scenario "one byte to spare"
+  let reply_limit = 65546
+  spawn Decide()
+  expect holds
+
+scenario "a push callback cannot park"
+  let reply_limit = 65545
+  let push = true
+  spawn Decide()
+  expect holds
+
+scenario "framing decides the boundary" with unframed
+  let reply_limit = 65544
+  spawn Decide()
+  expect violates decision
+
+scenario "lost override" with ignore
+  let reply_limit = 65545
+  spawn Decide()
+  expect violates separate, decision
+
+scenario "a five-byte upload slips through" with borrow
+  let reply_limit = 65545
+  spawn Decide()
+  expect violates unchanged
+
+scenario "the callback still owns the worker" with detach
+  let reply_limit = 65545
+  let push = true
+  spawn Decide()
+  expect violates decision

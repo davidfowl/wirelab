@@ -138,7 +138,7 @@ impl wire.Handler for Count {
 }
 ```
 
-Use this for a large reply. The server asks for the next piece once the client has taken the last one, and [a slow client does not hold a worker](../../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) between two pieces. The callback of `res.stream` does.
+Use this for a large reply. A listener can [set aside a stalled piece](../../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) when it fits the pending response allowance. A `res.stream` callback keeps its worker.
 
 - Add content to the empty `piece`. `made` is how much came before it. Keep anything else in `state`, which starts with what you put in `wire.Pieces`.
 - Every piece but the last needs content. Set `length` in `wire.Pieces` if you know it.
@@ -147,6 +147,21 @@ Use this for a large reply. The server asks for the next piece once the client h
 - Any worker may make the next call. The request no longer has its body. Do not wait for events.
 
 [Tests](../../tests/library/pieces.py).
+
+### Sizing pending responses
+
+Set `max_pending_response_bytes` when a listener needs to serve large downloads while accepting small uploads.
+
+```blood
+let options = wire.ServerOptions {
+    max_body_bytes: 4096, max_buffered_body_bytes: 32768,
+    max_pending_response_bytes: .Some(1048576),
+}
+```
+
+By default, `.None` inherits `max_buffered_body_bytes`, even with a shared `RequestBodyBudget`. The two counters are separate. `.Some(0)` keeps writes on workers.
+
+Count the whole framed reply or current piece, including the prefix already sent. A [64 KiB intermediate chunk](../../tests/server/writer_pressure/mixed/) costs 65,545 bytes. Include headers on the first piece and any closing framing and trailers on the last. A larger write keeps its worker. Under aggregate pressure the listener can close waiting replies. The target excludes active writes, application storage and socket queues. A host serving a socket directly manages its own scheduling.
 
 ## Taking an upload in pieces
 

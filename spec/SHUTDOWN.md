@@ -208,6 +208,22 @@ Neither establishes the clock at which every live connection retires.
 
 The [Lean sample](../conformance/ShutdownAdapter.lean) uses an absolute clock, fresh exchange IDs and an admitted set. Neither its step laws nor the model's atomic actions have been proved against the implementation. The model omits phase failures and abstracts cancellation as immediate at expiry. A restart on the same binary leaves rollout, rollback and external resource ownership open.
 
+## Can an early timer end grace?
+
+A timer wake asks the listener to recheck elapsed time. Under a working
+monotonic clock, cancelling admitted work for grace expiry requires
+elapsed time at least equal to the original timeout. If time remains,
+request the remainder rounded up to a whole millisecond. Keep the original
+start instant across every wake. A server whose last slot retires before
+expiry can still drain immediately.
+
+The [C# listener](../src/csharp/Server.cs) implements that rule with one
+timer per graceful listener. The [controlled clock](../tests/server/writer_pressure/mixed/csharp/EarlyGrace.cs)
+exercises two early callbacks. The [mixed stop schedule](../tests/server/writer_pressure/mixed/#does-the-next-listener-get-the-upload-credit-back)
+checks the observable lower bound, the two-second stop target, cancellation
+counts and reservation return on all three servers. The time the client
+sees a stop report is an upper bound on when cancellation happened.
+
 ## How can a timed-out writer miss the stop budget?
 
 [The .NET 11 trace](../tests/server/shutdown/README.md#did-socket-disposal-consume-the-missing-time) follows a paused reader by TCP port from the end of the pending transport write through session exit, disposal, worker release, join and the client's stop observation. A producer continuation can run concurrently with buffer cleanup. A late report alone can make a timely listener look late. A separate delayed-release control shows how the same symptom can occur before the listener returns.

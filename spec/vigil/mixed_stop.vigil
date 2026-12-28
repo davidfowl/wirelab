@@ -1,0 +1,55 @@
+-- #4, #10. A process reuses one budget through listener replacement.
+-- Ordinal ticks separate observations. The driver checks wall time, bytes,
+-- socket identity and the exact outcome buckets for each generation.
+tick 1ms
+policy stops = 16
+policy capacity = 4
+policy readers = 2
+
+mutant replace "start with fresh credit after failing to return the previous grant"
+mutant forget "report the upload cancellation but omit one writer"
+mutant leak "leave a socket open across replacement"
+
+proc Listener()
+  free = capacity
+  for id in 1..stops
+    mark ready(id, free)
+    sleep 1ms
+    -- A full POST succeeds. Another reserves all four bytes and stalls.
+    free = free - capacity
+    mark held(id, free, readers)
+    sleep 1ms
+    free = if broken replace then 0 else capacity
+    mark expired(id, free, if broken forget then readers else readers + 1)
+    sleep 1ms
+    mark retired(id, if broken leak then 1 else 0)
+    sleep 1ms
+    if broken replace
+      free = capacity
+  mark ready(stops + 1, free)
+  sleep 1ms
+  mark drained(free)
+
+always order: count(ready) >= count(held) and count(held) >= count(expired) and count(expired) >= count(retired) and count(retired) + 1 >= count(ready)
+always admission: count(ready) == 0 or seen(ready, count(ready), capacity)
+always pressure: count(held) == 0 or seen(held, count(held), 0, readers)
+always refund: count(expired) == 0 or seen(expired, count(expired), capacity, readers + 1)
+always release: count(retired) == 0 or seen(retired, count(retired), 0)
+always last: count(drained) == 0 or count(ready) == stops + 1
+finally complete: count(ready) == stops + 1 and count(held) == stops and count(expired) == stops and count(retired) == stops and count(drained) == 1 and seen(drained, capacity)
+
+scenario "sixteen expirations and one clean drain"
+  spawn Listener()
+  expect holds
+
+scenario "replacement masks a missing refund" with replace
+  spawn Listener()
+  expect violates refund
+
+scenario "one cancellation went missing" with forget
+  spawn Listener()
+  expect violates refund
+
+scenario "previous generation still owns a socket" with leak
+  spawn Listener()
+  expect violates release

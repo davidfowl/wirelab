@@ -119,9 +119,41 @@ launch. A clock that throws while arming preparation must report the
 exception and trigger ordinary stop. Running the new test on the
 [earlier Server.cs](https://github.com/davidfowl/wirelab/blob/0c30a37e/src/csharp/Server.cs)
 timed out in `RefusedTimer`. The [revised implementation](https://github.com/davidfowl/wirelab/blob/25db35d2/src/csharp/Server.cs)
-passed. The host clock must still deliver timers and support grace.
+passed. A clock that refuses to arm grace must cancel the handler and
+report the error on the listener task.
 The [TLA+ model](model/) separates timer eligibility from callback
 delivery and checks what happens on either side of admission.
+
+### What if the preparation timer wakes early?
+
+At 10 ms, [the manual clock](../../../library/csharp/ManualClock.cs)
+can deliver the 40 ms callback without advancing to its due time. On
+[823f9c94](https://github.com/davidfowl/wirelab/blob/823f9c94/src/csharp/Server.cs)
+this started grace 30 ms early. The held handler was already cancelled
+at the check one tick before 140 ms. With the fix the listener requests
+the remaining 30 ms. The test also repeats the explicit stop at 20 ms
+and requires the handler to be cancelled at 120 ms.
+
+A second test catches the failure even without a handler in flight.
+[FinishPreparedHead](Program.cs) leaves a GET one blank line short,
+delivers the timer callback one 100 ns tick before expiry, then sends
+the blank line on the same socket. The old listener lost the request.
+The new listener returns one complete 200 response and EOF. The manual
+clock stays put through admission. Real scheduling can still delay a GET
+past the stop signal.
+
+In six failure cases the clock either throws or returns false when
+arming preparation, rearming it, or starting grace. During the rearm
+test the server must close its sending side first, then finish the
+RFC 9112 §9.6 drain when the silent peer closes.
+The listener task must report the clock failure. A test that waited for
+listener exit before closing the peer timed out because its manual clock
+never advanced through the separate drain timeout.
+
+[Lean](../../writer_pressure/mixed/Grace.lean) checks the shared rearm
+calculation for arbitrary elapsed ticks. The [TLA+ model](model/) checks
+early preparation and grace callbacks as separate transitions. Neither
+proves the .NET timer implementation or measures delivery lag.
 
 ## Compare immediate stop with 25 ms of preparation
 

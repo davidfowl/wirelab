@@ -35,6 +35,11 @@ pub struct ServerOptions {
     pub max_body_bytes: u64 = MAX_BODY_BYTES,
     /// Listener-wide limit on reserved decoded request bytes.
     pub max_buffered_body_bytes: u64 = 134217728, // 128 MiB
+    /// Target for framed replies waiting without a worker. None inherits
+    /// max_buffered_body_bytes even when RequestBodyBudget supplies upload
+    /// credit. Some(0) keeps writes on workers. Active writes and application
+    /// allocations are outside this per-listener target.
+    pub max_pending_response_bytes: Option<u64> = .None,
     pub header_timeout_ms: u64 = 10000,
     /// The body earns one more second for every 64 KiB of content received,
     /// so the longest a body can take is this plus max_body_bytes / 64 KiB

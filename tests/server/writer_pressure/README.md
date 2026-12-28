@@ -33,6 +33,13 @@ The clocks have different origins. The first column must be at least
 seconds. These are observer bounds on a local run. They do not measure
 the exact instant that an application saw cancellation.
 
+## Can an upload progress with two downloads paused?
+
+[Run the mixed workload](mixed/). Blood and native Rattle can give pending
+replies their own allowance. The test holds all upload credit, checks a
+competing refusal and then reuses that credit before reading either
+download. C# runs the same wire sequence using its async writer.
+
 ## How can the check fail?
 
 The first version of the observer ran out of expected pattern bytes

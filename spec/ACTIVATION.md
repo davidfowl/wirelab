@@ -91,11 +91,27 @@ accepting. A host can skip or interrupt preparation with `stopping`.
 That signal and preparation expiry start ordinary shutdown at most
 once. Neither a repeated signal nor a late timer can restart grace.
 A pipelined request whose head has yet to pass admission at actual
-stop cannot run. The clock starts at the server callback, so timer
-and cancellation delivery delays still matter. A host clock that throws
-while arming preparation triggers ordinary shutdown and reports the error
-to the caller of cancellation. The ordinary shutdown machinery still
-needs a functioning grace timer. No timer can preempt synchronous handlers.
+stop cannot run.
+
+The listener measures preparation and grace separately on the configured
+monotonic clock. Each interval starts in the corresponding server
+callback. A timer wake is a chance to check elapsed time.
+With a working clock it cannot end either interval early. A positive
+remainder requests another wake, rounded up to the next whole millisecond.
+The original start stays fixed. For example, a callback at 10 ms of a
+40 ms preparation requests 30 ms more. A host stop at 20 ms still starts
+grace immediately and the pending preparation timer cannot restart it.
+
+A late callback can delay the transition. The C# admission gate observes
+the stop signal, so crossing the nominal preparation deadline alone does
+not establish that admission has closed.
+
+A clock can reject a timer by throwing or returning false.
+If the initial preparation timer is rejected, ordinary stop begins and
+the caller of cancellation sees the exception. A later failure to rearm
+preparation starts shutdown. A failure to arm or rearm grace cancels
+active work. In these latter cases the listener task reports the failure
+after cleanup. No timer can preempt synchronous handlers.
 
 [The model](../tests/server/shutdown/handover/model/) checks both
 ownership and admission. The [live schedules](../tests/server/shutdown/handover/)
@@ -193,13 +209,29 @@ A second control changes only how Rattle acquires its shutdown descriptor. The a
 
 In [TLA+](../tla/README.md#who-serves-the-queued-request-during-a-restart) a reset is terminal. Removing just `PreserveQueue` lets that same fault satisfy the other safety and progress checks. The bounded model also checks double admission, which a wire trace alone cannot exclude. Neither Lean nor Rattle currently proves the host descriptor lifecycle.
 
-A finite backlog can fill. Client deadlines can expire. Overlapping processes need capacity for both generations. These checks use loopback, cooperative workers and a surviving supervisor. A and B identify processes running development builds. The [separate cross-version trials](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) use 24 clients and a listener backport on the older build. Overload and failure during an active request remain open.
+A finite backlog can fill. Client deadlines can expire. Overlapping processes need capacity for both generations. These checks use loopback, cooperative workers and a surviving supervisor. A and B identify processes running development builds. The [separate cross-version trials](../bench/rollout/README.md#what-changes-when-the-supervisor-owns-the-port) use 24 clients and a listener backport on the older build. The queue and failure tests below use a separate development pair.
 
 ## What if the supervisor exits between workers?
 
 A system that promises to preserve queued connections must keep a reference to the original listening socket across the gap and pass it to the replacement. Test that promise by reading replies on the original connections without retrying. A successful connection to the same address only establishes that the new worker can accept fresh work.
 
 In the [Linux experiment](../tests/library/activation/failover), a standby kept the socket through 32 supervisor exits. Both waiting clients got replies in each run. Closing the last copy reset both clients in all 32 controls. A fresh GET succeeded in every run. The [bounded model](../tla/activation_loss) shows why holding a copy also needs a progress condition. A standby that never hands it on leaves the clients waiting.
+
+## What if the queue fills before the supervisor exits?
+
+Once a client has received 100 Continue, the accepting worker still
+owes that exchange a decision. Losing the supervisor need not interrupt
+the upload. A queued connection depends on the original listening
+socket. A client still connecting has no such place in the queue.
+
+In [32 Linux upgrades and rollbacks](../tests/library/activation/failover/#what-survives-a-full-queue-and-a-supervisor-exit-during-a-post)
+the primary exited during drain. All admitted uploads finished and
+every fresh GET succeeded. A standby preserved all 32 queued GETs in
+its trials. Closing the last copy reset all 32 in the controls.
+[The bounded model](../tla/activation_loss/pressure/) checks both orders
+in which the primary and worker can drop the listener. The observation
+window for the additional connection ended before stop. These tests
+cannot tell us when that client would have connected.
 
 ## What did the native run cover?
 
