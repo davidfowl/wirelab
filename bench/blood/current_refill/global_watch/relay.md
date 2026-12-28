@@ -36,6 +36,8 @@ for all 81 recorded helper visits. Of these, 49 came from successor
 hints. A worker can ask for more help and consume its own message
 when it loops back. This test establishes that the new path ran. It
 does not establish parallel service or a throughput gain.
+The [independent repeat](relay_route.md#results) used three helpers
+with a peak of two overlapping visits on the same binary.
 
 [The instrumented build](relay_marks.py) records the parent's budget
 with each hint, then emits the helper, room, seat, parent, budget,

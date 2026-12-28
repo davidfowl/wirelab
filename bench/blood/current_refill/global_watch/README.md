@@ -1,4 +1,7 @@
 # Which idle connection can leave a shared listener?
+[One inbox per helper](relay_route.md) checked the four-worker route
+in isolation. No successor visit appeared in the first socket burst.
+
 [Relaying a request for help](relay.md) reached a helper, but one
 worker consumed all the recorded follow-up work in a staged burst.
 

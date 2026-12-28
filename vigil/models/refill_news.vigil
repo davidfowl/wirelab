@@ -710,3 +710,60 @@ scenario "a successor must use its donor's room" with relay_wrong
   spawn Report()
   spawn RelayFirst(0)
   expect violates relay_route
+
+-- Helper three in room three has taken one guest. Worker zero may
+-- already have a message even while three other inboxes are empty.
+policy inbox_size = 1
+policy last_worker = 3
+var pending_zero = 0
+mutant to_self "deliver the last worker's relay to itself"
+mutant overwrite_hint "overwrite an earlier offer addressed to zero"
+mutant drop_on_busy "skip service on refusal by the clockwise neighbor"
+
+proc SendToZero()
+  if pending_zero < inbox_size
+    pending_zero = pending_zero + 1
+    mark first_zero(1)
+
+proc LastWorker()
+  mark took_last(1)
+  yield
+  if pending_zero < inbox_size or broken overwrite_hint
+    pending_zero = pending_zero + 1
+    mark routed(if broken to_self then last_worker else 0)
+  else
+    if broken drop_on_busy
+      done
+  yield
+  mark finished_last(1)
+
+always zero_only: count(routed) == 0 or seen(routed, 0)
+always one_pending_zero: count(routed) + count(first_zero) <= inbox_size
+finally last_obligation: count(took_last) == count(finished_last)
+
+scenario "only one message fits but the helper keeps its guest"
+  spawn Worker()
+  spawn Report()
+  spawn SendToZero()
+  spawn LastWorker()
+  expect holds
+
+scenario "worker three may not notify itself" with to_self
+  spawn Worker()
+  spawn Report()
+  spawn LastWorker()
+  expect violates zero_only
+
+scenario "the neighbor already has a message" with overwrite_hint
+  spawn Worker()
+  spawn Report()
+  spawn SendToZero()
+  spawn LastWorker()
+  expect violates one_pending_zero
+
+scenario "a busy neighbor is no excuse to discard the guest" with drop_on_busy
+  spawn Worker()
+  spawn Report()
+  spawn SendToZero()
+  spawn LastWorker()
+  expect violates last_obligation
