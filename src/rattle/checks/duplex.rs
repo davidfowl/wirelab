@@ -39,7 +39,7 @@ fn outcomes(metrics: &ServerMetrics) -> Response {
     Response::new(200, counts.join(" ").into_bytes())
 }
 
-fn handle<T: TimedRead>(request: Request, body: &mut RequestBody<'_, T>, metrics: &ServerMetrics) -> Response {
+fn handle<T: ServerTransport>(request: Request, body: &mut RequestBody<'_, T>, metrics: &ServerMetrics) -> Response {
     let path = request.path().to_owned();
     if path == "/next" { return Response::new(204, Vec::new()); }
     if path == "/outcomes" { return outcomes(metrics); }

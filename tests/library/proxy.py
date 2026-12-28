@@ -4,6 +4,7 @@ The test adapter is a server that forwards every request to one origin. This fil
 client on one side and the origin on the other. It compares whole messages, byte for byte
 where the rule is about bytes, so a field that should be gone cannot hide under another name."""
 from concurrent.futures import ThreadPoolExecutor
+import os
 import socket
 import subprocess
 import sys
@@ -611,8 +612,10 @@ def main():
     if not __debug__:
         raise SystemExit("Run without -O")
     failed = False
-    for name in sys.argv[1:] or ["csharp"]:
-        found = failures(STREAMING[name])
+    # "rust" is a rustc build of the Rattle checks. It carries no native verdict.
+    commands = dict(STREAMING, rust=[os.environ.get("RUST_CHECKS", "")])
+    for name in sys.argv[1:] or ["csharp", "rattle"]:
+        found = failures(commands[name])
         failed |= bool(found)
         print(name, *found, sep="\n  ") if found else print(name, len(CASES), "proxy cases passed", flush=True)
     raise SystemExit(failed)

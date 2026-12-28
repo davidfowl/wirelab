@@ -86,7 +86,7 @@ pub fn run() -> io::Result<()> {
                 if empty { write!(out, "-")?; }
             }
             Err(e) if retired && e.kind() == io::ErrorKind::NotConnected => write!(out, "blocked {fetched} -")?,
-            Err(e) if e.kind() == io::ErrorKind::InvalidData => write!(out, "failed {fetched} -")?,
+            Err(e) if matches!(e.kind(), io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof) => write!(out, "failed {fetched} -")?,
             Err(e) => return Err(e),
         }
         assert!(trace.dropped.get());
@@ -117,7 +117,7 @@ pub fn tunnel(proxy: &str, destination: &str, allow_connect_close: bool) -> io::
             assert_eq!(batch(&mut client), (2, true));
             println!("invalid");
         }
-        Err(e) if e.kind() == io::ErrorKind::InvalidData && !client.can_send() => println!("refused"),
+        Err(e) if matches!(e.kind(), io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof) && !client.can_send() => println!("refused"),
         Err(e) => return Err(e),
     }
     Ok(())
@@ -228,7 +228,7 @@ pub fn retirement() -> io::Result<()> {
             Err(e) => match e.kind() {
                 io::ErrorKind::BrokenPipe => "write",
                 io::ErrorKind::ConnectionReset => "read",
-                io::ErrorKind::InvalidData => "refused",
+                io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => "refused",
                 _ => return Err(e),
             }
         };

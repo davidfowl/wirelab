@@ -14,6 +14,7 @@ from tests.library import proxy
 
 BUILDS = importlib.import_module("evidence.check-client-pool").BUILDS
 PROXY, REPLY = "src/csharp/Proxy.cs", "src/csharp/ClientReply.cs"
+RATTLE = "src/rattle/src/proxy.rs"
 # What is broken, the case that must fail, the file, its text and the altered text.
 CHANGES = {
     "csharp": [
@@ -47,6 +48,38 @@ CHANGES = {
         ("close after a reply without content", "a reply to HEAD", REPLY, "&& content) stop.Cancel();", ") stop.Cancel();"),
         ("end a short reply well", "a reply cut short never looks whole", PROXY, "await using (reply) await reply.CopyToAsync(new Sink(body));", "await using (reply) try { await reply.CopyToAsync(new Sink(body)); } catch (Exception) { }"),
         ("keep a reply that nobody reads", "a client that leaves gives its connection up", REPLY, "await destination.WriteAsync(bytes, cancellation);", "try { await destination.WriteAsync(bytes, cancellation); } catch (Exception) { }"),
+    ],
+    # A rustc build of the Rattle source. It carries no native verdict.
+    "rust": [
+        ("keep what Connection names", "fields that Connection names go", RATTLE, 'known.starts_with("x-forwarded-") || named.contains(&known) { continue; }', 'known.starts_with("x-forwarded-") { continue; }'),
+        ("keep a known field for one connection", "fields for one connection go", RATTLE, '"keep-alive", "te", "trailer"', '"te", "trailer"'),
+        ("pass our login on", "fields for one connection go", RATTLE, ', "proxy-authorization",\n', ",\n"),
+        ("believe a client's address", "a client cannot fake our fields", RATTLE, 'known.starts_with("x-forwarded-") || named', "named"),
+        ("believe a field of our own", "a client cannot fake our fields", RATTLE, "WRITTEN.contains(&known.as_str()) || self.own.contains(&known)", "WRITTEN.contains(&known.as_str())"),
+        ("overlook an underscore", "a client cannot fake our fields with an underscore", RATTLE, "name.replace('_', \"-\").to_ascii_lowercase()", "name.to_ascii_lowercase()"),
+        ("remove what the client named at the end", "a client cannot name our fields away", RATTLE, "        Ok(Outgoing { headers,", "        headers.retain(|(name, _)| !named.contains(&fold(name)));\n        Ok(Outgoing { headers,"),
+        ("replace Via", "Via grows", RATTLE, "match via { None => ours, Some(before) => [&before[..], b\", \", &ours].concat() }", "ours"),
+        ("do not notice a loop", "a loop is refused", RATTLE, "if mentions(value, &self.options.name) { return refuse(508); }", ""),
+        ("let Connection hide a loop", "a loop that Connection hides is refused", RATTLE, "if mentions(value, &self.options.name)", "if !named.contains(&known) && mentions(value, &self.options.name)"),
+        ("leave Max-Forwards alone", "Max-Forwards of OPTIONS goes down by one", RATTLE, "(more - 1).min(", "more.min("),
+        ("forward at zero", "Max-Forwards of OPTIONS ends here", RATTLE, "if hops == Some(0) { return Err(allow(200)); }\n        if let Some(more) = hops {", "if let Some(more) = hops.map(|left| left.max(1)) {"),
+        ("forward TRACE", "TRACE is refused", RATTLE, '"CONNECT" | "TRACE")', '"CONNECT")'),
+        ("allow a parent segment", "an encoded parent segment", RATTLE, '.replace("%2e", ".")', ""),
+        ("ask for / instead of *", "OPTIONS for the whole server", "src/rattle/src/target.rs", 'path.is_empty() && method == "OPTIONS"', 'path == "*" && method == "OPTIONS"'),
+        ("keep hop fields of a reply", "fields of a reply", RATTLE, 'if HOP.contains(&known.as_str()) || matches!(known.as_str(), "content-length"', 'if matches!(known.as_str(), "content-length"'),
+        ("keep what a reply's Connection names", "fields of a reply", RATTLE, '"content-length" | "date") || named.contains(&known)', '"content-length" | "date")'),
+        ("call a value we cannot write a success", "a value that we cannot write", RATTLE, "\n            || !value.iter().all(|&c| c == 9 || (32..=126).contains(&c)) { return None; }", " { return None; }"),
+        ("forget the length of a reply to HEAD", "a reply to HEAD", RATTLE, "if head { stated(&headers) } else { reply.content_length() }", "reply.content_length()"),
+        ("do not say that content is expected", "the origin allows the content", RATTLE, "sent.expect_continue = outgoing.expect;", ""),
+        ("grant the content at once", "the origin allows the content", "src/rattle/src/lib.rs", "let later = expects && !buffer && self.options.continue_on_read;", "let later = false;"),
+        ("never grant the content", "the origin allows the content", "src/rattle/src/request_body.rs", "let Some((write, body)) = self.grant.take()", "let Some((write, body)) = self.grant.take().filter(|_| false)"),
+        ("wait for content that nobody wants", "a refusal does not wait for the content", RATTLE, "&|| { let _ = (&bell).write(&1u64.to_le_bytes()); })", "&|| {})"),
+        ("take a timeout for a bad reply", "an origin that never answers", RATTLE, "ClientPoolError::Failed { fault: ClientFault::TimedOut, .. } => 504,\n", ""),
+        ("take a full pool for a bad reply", "no place in the pool", RATTLE, "ClientPoolError::Full | ClientPoolError::Closed => 503,\n", ""),
+        ("give a reply up although it has no content", "a reply to HEAD", "src/rattle/src/connection.rs", "h.mode == Mode::Empty || h.mode == Mode::Fixed && (h.size == 0 ||", "h.mode == Mode::Fixed && (h.size == 0 ||"),
+        ("end a short reply well", "a reply cut short never looks whole", RATTLE, "Err(_) => Err(io::ErrorKind::BrokenPipe.into()) }", "Err(_) => Ok(()) }"),
+        ("keep a reply that nobody reads", "a client that leaves gives its connection up", RATTLE, "        self.0.write(bytes)?;\n", "        let _ = self.0.write(bytes);\n"),
+        ("free the place before the content", "a client that leaves gives its connection up", "src/rattle/src/client_pool.rs", "lease: left.map(|_| lease) })", "lease: None })"),
     ],
 }
 

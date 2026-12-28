@@ -43,7 +43,7 @@ BODIES = {
     "return capacity early": (
         "    reservation.keep();\n", "", bodies.budget),
     "ask for the body again": (
-        "if upload.is_none() && h.expect", "if h.expect", bodies.expected),
+        "let expects = upload.is_none() && h.expect", "let expects = h.expect", bodies.expected),
 }
 REPLIES = {
     "keep the worker": (

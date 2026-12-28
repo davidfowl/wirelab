@@ -101,6 +101,18 @@ pub(super) fn poll_read(fd: i32, millis: u32) -> isize {
     result
 }
 
+/// Wait for input, an end or an error on either of two descriptors.
+pub(super) fn poll_either(first: i32, second: i32, millis: u32) -> isize {
+    let [a, b, c, d] = first.to_le_bytes();
+    let [e, f, g, h] = second.to_le_bytes();
+    let mut entries = [a, b, c, d, POLLIN, 0, 0, 0, e, f, g, h, POLLIN, 0, 0, 0];
+    #[cfg(feature = "contracts")]
+    let result = linux::poll(&mut entries, 2, millis);
+    #[cfg(not(feature = "contracts"))]
+    let result = linux::wait(&mut entries, millis);
+    result
+}
+
 /// std asks for 128 waiting clients. A burst of reconnects overflows that,
 /// and each client turned away retries only after a second. The kernel caps
 /// this at net.core.somaxconn.

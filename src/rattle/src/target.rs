@@ -111,7 +111,10 @@ fn resolve_target(method: &str, raw: &str, host: &str) -> Option<(String, String
     if !component(path.as_bytes(), true) {
         return None;
     }
-    let target = if path.starts_with('/') {
+    // RFC 9112 §3.2.4. Without a path OPTIONS asks about the server, not about "/".
+    let target = if path.is_empty() && method == "OPTIONS" {
+        "*".to_string()
+    } else if path.starts_with('/') {
         path.to_string()
     } else {
         format!("/{}", path)

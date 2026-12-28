@@ -7,9 +7,10 @@ pub fn fcntl_getfl(fd: u32, op: u32) -> isize {
     // SAFETY: F_GETFL takes only these two integers.
     unsafe { fcntl(fd as i32, op as i32) as isize }
 }
-pub fn wait(entry: &mut [u8; 8], millis: u32) -> isize {
-    // SAFETY: a single initialized Linux pollfd, live for the call.
-    unsafe { poll(entry.as_mut_ptr(), 1, millis as i32) as isize }
+pub fn wait(entries: &mut [u8], millis: u32) -> isize {
+    assert!(entries.len() % 8 == 0);
+    // SAFETY: initialized Linux pollfds, live for the call.
+    unsafe { poll(entries.as_mut_ptr(), entries.len() / 8, millis as i32) as isize }
 }
 unsafe extern "C" {
     #[link_name = "listen"] fn c_listen(fd: i32, queue: i32) -> i32;

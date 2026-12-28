@@ -1,4 +1,4 @@
--- Linux poll expects one unanswered eight-byte entry. The descriptor
+-- Linux poll expects unanswered eight-byte entries. The descriptor
 -- bytes vary, but the two revents bytes must start at zero.
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -10,3 +10,9 @@ pub shutdown-poll_read-poll-result-requires-clause-buffer_1_form :
     needs.shutdown-poll_read-poll-result-requires-clause-buffer_1_form-goal
 shutdown-poll_read-poll-result-requires-clause-buffer_1_form _ =
     next_entry no_entries
+
+-- The same for the two entries of a wait that a bell can end.
+pub shutdown-poll_either-poll-result-requires-clause-buffer_1_form :
+    needs.shutdown-poll_either-poll-result-requires-clause-buffer_1_form-goal
+shutdown-poll_either-poll-result-requires-clause-buffer_1_form _ =
+    next_entry (next_entry no_entries)
