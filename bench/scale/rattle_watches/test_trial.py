@@ -138,3 +138,26 @@ class Replay(unittest.TestCase):
         with redirect_stdout(StringIO()) as changed:
             self.assertEqual(full.replay([json.dumps(row)], variant="retain", large=True), 1)
         self.assertIn("exact False", changed.getvalue())
+
+    def test_refill_replays_need_the_same_deadline_and_owner(self):
+        for suffix in ("", "-repeat"):
+            rows = (HERE / ("refill-burst" + suffix + ".jsonl")).read_text().splitlines()
+            with redirect_stdout(StringIO()):
+                self.assertEqual(full.replay(rows, "refill", True), 0)
+                row = json.loads(rows[0])
+                row["closed"][-1] = 65
+                self.assertEqual(full.replay([json.dumps(row)], "refill", True), 1)
+                row = json.loads(rows[0])
+                row["stamps"][0][2] = row["stamps"][0][0] + 1_000_000_000
+                self.assertEqual(full.replay([json.dumps(row)], "refill", True), 1)
+
+    def test_serialized_admission_keeps_stock_failure(self):
+        for name in ("serial", "release"):
+            burst = (HERE / (name + "-burst.jsonl")).read_text().splitlines()
+            normal = (HERE / (name + "-full.jsonl")).read_text().splitlines()
+            with redirect_stdout(StringIO()):
+                self.assertEqual(full.replay(burst, name, True), 0)
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(full.replay(normal, name), 1)
+            self.assertEqual([line.split()[:2] for line in output.getvalue().splitlines()
+                              if not line.endswith("pass")], [["stock", "8"]])

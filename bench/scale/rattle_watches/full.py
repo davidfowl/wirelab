@@ -94,7 +94,7 @@ if __name__ == "__main__":
     parser.add_argument("path", type=Path)
     parser.add_argument("--capture", type=Path)
     modes = parser.add_mutually_exclusive_group()
-    for name in ("oldest", "commit", "balance", "retain", "refill"):
+    for name in ("oldest", "commit", "balance", "retain", "refill", "serial", "release"):
         modes.add_argument("--" + name, dest="variant", action="store_const", const=name)
     parser.set_defaults(variant="sibling")
     parser.add_argument("--burst", action="store_true")

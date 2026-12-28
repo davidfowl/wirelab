@@ -20,9 +20,9 @@ def ratios(groups, size, arm, control):
 
 if __name__ == "__main__":
     print("file clients arm control wins rate CPU exchange end-PSS")
-    for name in ("guarded", "reverse", "oldest", "balance", "retain"):
+    for name in ("guarded", "reverse", "oldest", "balance", "retain", "release"):
         with (HERE / (name + ".jsonl")).open() as stream:
-            variant = name if name in ("oldest", "balance", "retain") else "sibling"
+            variant = name if name in ("oldest", "balance", "retain", "release") else "sibling"
             groups = read(stream, reverse=name == "reverse", variant=variant)
         for size in (100, 1000):
             for arm in WATCHES:

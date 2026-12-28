@@ -12,6 +12,8 @@ from bench.scale.active import report, run
 from bench.scale.run import pool
 
 PINS = {
+    "release": "e4890e57fe5d9422de2e26b2726aa907464347aa2192c3873cd5930d52d7a6b8",
+    "serial": "e8eaaa82de00972705fbfec4aea48f2460b471e45527969d14b58cee403ef2c8",
     "refill": "b43615074d1f19f68d1496ec0bcb755fdaaffc12657a38d7ec26298fb72e9a91",
     "retain": "2f31b7aedb3bbed3ad6bee164acaa12e99b8f3775fc67ed0940a4f77b5a8d4b7",
     "balance": "6a9ecc3a5b4ef679fe8d82499c9ff647c7f3091bd129370ea3a7c04586d9b77d",
@@ -162,7 +164,7 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--direct", action="store_true")
     parser.add_argument("--reverse", action="store_true")
-    for name in ("oldest", "commit", "balance", "retain"):
+    for name in ("oldest", "commit", "balance", "retain", "release"):
         modes.add_argument("--" + name, dest="variant", action="store_const", const=name)
     parser.set_defaults(variant="sibling")
     parser.add_argument("--capture", type=Path, nargs=3, metavar=("BIN", "ACTIVE", "HYPER"))

@@ -433,3 +433,100 @@ for suffix in "" "-repeat"; do
   python -B -m "$m.full" "$b/refill-full$suffix.jsonl" --refill
 done
 ```
+
+### Close the gap around a promised departure
+
+Apply [serial.patch](serial.patch) on top of refill.patch. One producer
+per room holds a turn mutex across the nonblocking accept loop.
+A second listener event cannot spend the same last waiting place.
+An arriving socket goes behind any outstanding local line, even if
+a slot freed during accept. Before an active reply volunteers to close,
+check again under the room lock and install its claim there. Voluntary
+handover now requires a real held client. An indication from the kernel
+queue alone is insufficient.
+
+The independent review by admission_model found a reverse race in
+this intermediate change. Room::leave cleared the claim before
+locking the room. A keeper could observe demand and close an extra
+incumbent in between. This requires an incumbent old enough for the
+longer quiet interval after a voluntary departure. The 300 ms idle
+settle in these captures does not force that case.
+
+[release.patch](release.patch) follows serial.patch. Take the same
+lock before clearing the claim and keep it through promotion or
+return of the slot. [Turn.tla](Turn.tla) covers 60 states for a
+single remaining queue place. It rejects two producers, bypassing
+a promised vacancy and installing a stale claim. [Leave.tla](Leave.tla)
+compares atomic release and promotion against the earlier split,
+assuming the claim stays live. A separate control allows expiry.
+It **still admits an extra retirement** if the worker loses its
+100 ms claim before promotion. This is an abstraction of a delayed
+departure with a sufficiently old eligible peer. The code retains
+expiry. There is no proof of mixed-traffic replacement policy,
+shutdown, liveness, or equivalence to the native executable.
+
+The first Turn model draft left a disjunction ungrouped in a
+mutation. TLC displayed a null value, and the witness checker
+rejected that result. Grouping the expression made the mutation
+produce the required Boolean witness.
+
+For a clean source check, extract 441d535b into a new temporary
+directory and apply each patch with zero fuzz. Stop after serial
+to build the intermediate control. Use the two native store
+publications and matching verdicts under the names serial and
+release. Neither uses retain.patch. The name release here refers
+to the worker's claim release.
+
+```bash
+src=$(mktemp -d)
+git archive 441d535b src/rattle | tar -x -C "$src"
+for name in store sibling oldest commit balance refill serial release; do
+  patch --fuzz=0 -p1 -d "$src" < "$b/$name.patch"
+done
+for name in serial release; do
+  python -B -m "$m.full" "$b/$name-burst.jsonl" "--$name" --burst
+  python -B -m "$m.full" "$b/$name-full.jsonl" "--$name"
+done
+python -B -m "$m.trial" "$b/release.jsonl" --release
+```
+
+[Serial](serial-full.jsonl) and [release](release-full.jsonl)
+passed every patched 0/1/8 case. The stock eight-arrival control
+still missed time on both. Four rooms and eight waiters took
+195 and 204 ms respectively. At 65 both closed exactly clients
+0–64 and verified replies on 512 connections.
+
+| Four rooms, 65 waiters | Last send ms | Worst ms | Late | Server CPU ms | End PSS KiB |
+|---|---:|---:|---:|---:|---:|
+| [Serial](serial-burst.jsonl) | 3.83 | 359.71 | 0 | 14.34 | 2,152 |
+| [Release](release-burst.jsonl) | 9.01 | 346.28 | 0 | 24.33 | 2,156 |
+
+Only the last variant ran the active comparison in this step.
+The admission runs are one observation per case for these final
+revisions. Independent timing above covered their predecessor.
+
+### Final active comparison
+
+All [792,000 replies](release.jsonl) passed across 72 launches.
+Each entry is the median of six rotating launches on the same host.
+
+| Clients | Arm | GET/s | CPU µs/GET | Dispatch p99 ms | Exchange p99 ms | End PSS KiB |
+|---|---|---:|---:|---:|---:|---:|
+| 100 | Stock | 107,122 | 11.54 | 1.25 | 1.27 | 1,646 |
+| 100 | Four | 135,307 | 10.44 | 0.79 | 0.94 | 1,844 |
+| 100 | Eight | 121,552 | 10.51 | 0.86 | 0.88 | 2,008 |
+| 100 | Hyper | 133,619 | 8.49 | 0.61 | 1.33 | 2,589 |
+| 1,000 | Stock | 80,925 | 11.91 | 6.40 | 12.88 | 2,010 |
+| 1,000 | Four | 124,969 | 10.38 | 7.82 | 7.68 | 2,250 |
+| 1,000 | Eight | 119,105 | 11.69 | 10.21 | 9.50 | 2,448 |
+| 1,000 | Hyper | 122,957 | 11.39 | 16.32 | 13.08 | 15,535 |
+
+Four rooms led Hyper in four out of six pairs at **each** load,
+with paired median rate ratios 1.1078 and 1.0971. The standalone
+medians differ by only 1.3% and 1.6%. Four rooms beat stock in
+five and six pairs. CPU per reply against Hyper was higher at 100
+(paired ratio 1.2887) and lower at 1,000 (0.8658). PSS omits kernel
+socket memory. Hyper's workers and internal buffering policy are its
+own. One host, one launch order and twenty waves do not establish a
+repeatable general advantage. The admission tests and warmed active
+tests exercise different paths. Keep this adapter experimental.
