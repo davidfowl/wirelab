@@ -37,10 +37,10 @@ Enter(i) ==
 Receive(i) ==
     /\ pc[i] = "recv"
     /\ result' \in {"data", "EOF", "WouldBlock", "error"}
-    /\ IF result' = "data"
-          THEN /\ length' \in {1, Block}
-               /\ capacity' \in {Block, Block + 1}
-          ELSE /\ length' = 0 /\ capacity' = capacity
+    /\ IF result' = "data" THEN length' \in {1, Block} ELSE length' = 0
+    \* recv_upto can grow an empty buffer before discovering EOF.
+    /\ capacity' \in IF result' = "data" THEN {Block, Block + 1}
+                     ELSE {capacity, Block, Block + 1}
     /\ reads' = reads + 1 /\ pc' = [pc EXCEPT ![i] = "clear"]
     /\ UNCHANGED <<owner, waited, mismatch>>
 

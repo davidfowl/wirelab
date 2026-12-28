@@ -153,3 +153,16 @@ class Drain(unittest.TestCase):
             self.assertIn("wire:checked", log)
             line, = [n for n, text in enumerate(wrong.splitlines(), 1) if "assert grows" in text]
             self.assertIn(f"scratch.blood:{line}", log)
+
+    def test_oversized(self):
+        # Force spare capacity above the cap after every real receive,
+        # even at WouldBlock and EOF. Both park and vacancy must drop it.
+        code = program(drain.reuse(source()), 24, 0)
+        code = change(code, "        table.discard.clear()", """        table.discard.reserve(IO_BLOCK_BYTES + 1)
+        table.discard.clear()""")
+        code = code.replace("if table.discard.len() != 0", "if table.discard.cap() != 0")
+        status, log = test_storage.native(code)
+        self.assertEqual(status, 0, log)
+        status, log = test_storage.native(change(code, "table.discard.cap() > IO_BLOCK_BYTES", "false"))
+        self.assertEqual(status, 1, log)
+        self.assertIn("wire:checked", log)

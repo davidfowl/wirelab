@@ -1,4 +1,8 @@
 # Which idle connection can leave a shared listener?
+[Reusing drain storage](drain_scratch.md) cut 16 buffer growths
+to one in the native fixture and retained 8 KiB per used table.
+Eleven of 24 admission waits still missed their deadline.
+
 [Dispatch on four CPUs](dispatch_width.md) shows four Blood helpers
 can enter one controlled batch together. All four staged HTTP bursts
 still missed the same-batch overlap check.
