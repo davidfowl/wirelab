@@ -76,3 +76,11 @@ m=bench.soak.rattle.worker_recovery.first_nodelay
 python -B -m unittest "$m.test_probe"
 flock ../scratch/wire/timing.lock python -B -m "$m.probe" "$app"
 ```
+
+Reviewer `root` rebuilt the pinned native target independently in a
+second checkout at d4b0690d using the same audited graph and cached
+components. The digest and verdict matched. Both first POSTs gave
+`[0, 0, 77, 16461, 32845]`, both after a GET gave `[0, 0]`. The two
+mutation tests passed. A repeat after merging 6ab0028d again lacked
+the offset 77 call on the last first POST. Only the calls after the
+two credit markers were consistent across these first POSTs.
