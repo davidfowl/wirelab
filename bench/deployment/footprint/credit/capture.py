@@ -60,7 +60,7 @@ def command(proc, name):
     return json.loads(base.run.line(proc))
 
 
-def wave(proc, ids, clock, size, encoding):
+def wave(proc, ids, clock, size, encoding, *, observe=None):
     def sample(name="sample"):
         point = command(proc, name)
         point.update(cpu_ns=clock(), pss=base.pss(ids), wall_ns=time.monotonic_ns() - origin)
@@ -76,6 +76,8 @@ def wave(proc, ids, clock, size, encoding):
     throttles = pace.throttling()
     origin = time.monotonic_ns()
     initial = sample()
+    if observe:
+        observe("initial", initial)
     marks = [["initial", initial["free"]]]
     with ExitStack() as stack:
         clients = []
@@ -85,6 +87,8 @@ def wave(proc, ids, clock, size, encoding):
             clients.append((peer, reader))
             marks.append(["admitted", i, command(proc, "sample")["free"]])
         heads = sample()
+        if observe:
+            observe("heads", heads)
         for _ in range(size // BLOCK):
             for (peer, _reader), data in zip(clients, blocks, strict=True):
                 peer.sendall(data)
@@ -109,9 +113,15 @@ def wave(proc, ids, clock, size, encoding):
         marks.append(["completed", len(clients)])
     returned = sample("free")
     marks.append(["returned", returned["free"]])
+    if observe:
+        observe("returned", returned)
     retained.drained(ids)
+    if observe:
+        observe("drained", None)
     time.sleep(QUIET_NS / 1e9)
     quiet = sample()
+    if observe:
+        observe("quiet", quiet)
     require(proc.poll() is None and base.identity(proc.pid) == ids, "process changed")
     delta = pace.throttling()
     delta.subtract(throttles)
@@ -119,8 +129,9 @@ def wave(proc, ids, clock, size, encoding):
                 returned=returned, quiet=quiet, refusal_ns=refusal_ns)
 
 
-def launch(size, encoding, diagnostic):
-    args = ["taskset", "-c", "0,1", "dotnet", (diagnostic or BIN) / "Credit.dll", str(base.PORT), str(size)]
+@contextmanager
+def session(size, folder):
+    args = ["taskset", "-c", "0,1", "dotnet", folder / "Credit.dll", str(base.PORT), str(size)]
     with base.port_lock(base.PORT), base.run.child(args) as proc:
         equal(base.run.line(proc), "ready", "listener")
         ids = base.identity(proc.pid)
@@ -131,20 +142,29 @@ def launch(size, encoding, diagnostic):
             finish(*health, 200)
         retained.drained(ids)
         command(proc, "sample")
+        yield proc, ids, clock
+        proc.stdin.close()
+        require(proc.wait(timeout=35) == 0, "graceful stop failed")
+
+
+def launch(size, encoding, diagnostic):
+    with session(size, diagnostic or BIN) as (proc, ids, clock):
         waves = [wave(proc, ids, clock, size, encoding) for _ in range(WAVES)]
         result = {"waves": waves}
         if diagnostic:
             # Only the separate instrumented process gets a request for GC.
             result["lifetime"] = dict(command(proc, "lifetime"), pss=base.pss(ids))
-        proc.stdin.close()
-        require(proc.wait(timeout=35) == 0, "graceful stop failed")
         return result
 
 
-def capture(path, diagnostic):
+def placement():
     require(os.sched_getaffinity(0) == {4} and os.getenv("DOTNET_PROCESSOR_COUNT") == "2", "CPU placement")
     require(not any(k.upper().startswith(("DOTNET_GC", "COMPLUS_", "DOTNET_EVENTPIPE", "LD_PRELOAD"))
                     for k in os.environ), "runtime overrides")
+
+
+def capture(path, diagnostic):
+    placement()
     pins = builds(diagnostic or BIN)
     with path.open("x") as out:
         print(json.dumps(pins), file=out, flush=True)

@@ -40,9 +40,9 @@ def lifetime(row):
             last["pss"]["Pss"] / 1024, sample["pss"]["Pss"] / 1024)
 
 
-def check(rows, diagnostic=False):
+def check(rows, diagnostic=False, *, plan_for=schedule):
     groups, seen = [], set()
-    for row, plan in zip(rows, schedule(), strict=True):
+    for row, plan in zip(rows, plan_for(), strict=True):
         require((row["batch"], row["size"], row["encoding"]) == plan and "failed" not in row, "order")
         require(len(row["waves"]) == WAVES, "wave count")
         require(("lifetime" in row) == diagnostic, "wrong measurement mode")

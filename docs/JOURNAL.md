@@ -10779,3 +10779,16 @@ For the large chunked case in that build, median managed heap fell
 from 239 to 10 MiB. PSS was still 275 MiB. This leaves a question
 for #296. How much of that footprint serves the next wave without
 new allocation, and how much goes back to the system during idle?
+
+## 800 · Does a high idle footprint buy reuse?
+
+After two waves of eight 16 MiB requests, [four C# processes](../bench/deployment/footprint/credit/idle/)
+gave up only 4 to 32 KiB of PSS between one and fifteen seconds of
+quiet. No collection ran during the pause. In separate observer runs
+the next chunked wave rented 127.5 MiB of large byte arrays, but only
+10.125 and 13 MiB of that volume was reused. Most returns were dropped
+while serving the waves. None were trimmed during the pause.
+
+A process can keep pages even when the pool gives up the arrays.
+The counts tell us how much volume was reused. They cannot establish
+which objects or pages survived between waves. #296 remains open.
