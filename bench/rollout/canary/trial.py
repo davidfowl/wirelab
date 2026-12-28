@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 from http.client import HTTPConnection
 import json
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -46,19 +47,23 @@ def stop(proc):
 
 
 @contextmanager
-def edge(nginx, origin, *, all_requests=False):
+def edge(nginx, origin, *, all_requests=False, template=None):
     with TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "logs").mkdir()
         flag = root / "enabled"
         port = free_port()
-        text = (HERE / "nginx.conf.in").read_text()
+        text = (HERE / "nginx.conf.in").read_text() if template is None else template
         if all_requests:
             text = text.replace("1%  1;\n        *   0;", "*   1;")
         config = root / "nginx.conf"
         config.write_text(text.replace("EDGE_PORT", str(port)).replace("ORIGIN_PORT", str(origin))
                           .replace("FLAG_PATH", str(flag)))
         cmd = [nginx.resolve(), "-e", "stderr", "-p", directory + "/", "-c", config]
+        if os.geteuid() == 0:
+            # Otherwise the worker runs as nobody, cannot look inside this
+            # private directory and never sees the flag.
+            cmd += ["-g", "user root;"]
         subprocess.run([*cmd, "-t", "-q"], check=True)
         proc = subprocess.Popen(cmd)
         try:

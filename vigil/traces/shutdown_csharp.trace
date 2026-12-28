@@ -1,0 +1,145 @@
+-- Marks of vigil/models/shutdown.vigil recorded from the C# library on .NET 11 by
+-- tests/server/shutdown/vigil/run.py. Times are ns on CLOCK_MONOTONIC.
+-- Server marks: started, cut, stop_began, stopped. Client marks: asked,
+-- answered (a 200), told (any other reply, or the connection closed or refused).
+-- The control's handler ignores cancellation for 3,000 ms.
+
+trace "stop 1, the listener returned TimedOut"
+  from scenario 2 seed 0
+  asked(1) 323417965786
+  started(1) 323453170422
+  asked(2) 323517986303
+  started(2) 323518807583
+  stop_began 323618227650
+  asked(3) 323817978981
+  told(3) 323818191824
+  answered(1) 324059262488
+  told(2) 324619414834
+  stopped 324620979140
+  cut(2) 324623548364
+
+trace "control, handler ignores cancellation 1, the listener returned TimedOut"
+  from scenario 2 seed 0
+  expect violates gone_in_time
+  asked(1) 324775403224
+  started(1) 324806348025
+  asked(2) 324875413651
+  started(2) 324876531249
+  stop_began 324975776295
+  asked(3) 325175405048
+  told(3) 325175621606
+  answered(1) 325412711175
+  told(2) 327877984010
+  stopped 327879545715
+
+trace "stop 2, the listener returned TimedOut"
+  from scenario 2 seed 0
+  asked(1) 328026447258
+  started(1) 328058236250
+  asked(2) 328126479035
+  started(2) 328127508653
+  stop_began 328226837104
+  asked(3) 328426420371
+  told(3) 328427202440
+  answered(1) 328666001256
+  told(2) 329230404400
+  stopped 329232110237
+  cut(2) 329234312676
+
+trace "control, handler ignores cancellation 2, the listener returned TimedOut"
+  from scenario 2 seed 0
+  expect violates gone_in_time
+  asked(1) 329376039483
+  started(1) 329404489185
+  asked(2) 329476064575
+  started(2) 329477206333
+  stop_began 329576432248
+  asked(3) 329775902313
+  told(3) 329776163127
+  answered(1) 330009604940
+  told(2) 332478729052
+  stopped 332480651807
+
+trace "stop 3, the listener returned TimedOut"
+  from scenario 2 seed 0
+  asked(1) 332626472832
+  started(1) 332661829075
+  asked(2) 332726449690
+  started(2) 332727402829
+  stop_began 332826731027
+  asked(3) 333026482020
+  told(3) 333026755574
+  answered(1) 333270111294
+  told(2) 333830914644
+  stopped 333832498268
+  cut(2) 333834589679
+
+trace "control, handler ignores cancellation 3, the listener returned TimedOut"
+  from scenario 2 seed 0
+  expect violates gone_in_time
+  asked(1) 333978148460
+  started(1) 334011784720
+  asked(2) 334078248478
+  started(2) 334079292302
+  stop_began 334178581018
+  asked(3) 334378123624
+  told(3) 334378392260
+  answered(1) 334616972587
+  told(2) 337081028135
+  stopped 337082566843
+
+trace "stop 4, the listener returned TimedOut"
+  from scenario 2 seed 0
+  asked(1) 337231310593
+  started(1) 337265622154
+  asked(2) 337331296795
+  started(2) 337332395308
+  stop_began 337431644083
+  asked(3) 337631270268
+  told(3) 337631483675
+  answered(1) 337871988972
+  told(2) 338437550105
+  stopped 338439780839
+  cut(2) 338442698575
+
+trace "control, handler ignores cancellation 4, the listener returned TimedOut"
+  from scenario 2 seed 0
+  expect violates gone_in_time
+  asked(1) 338585616687
+  started(1) 338620476144
+  asked(2) 338685628364
+  started(2) 338686601395
+  stop_began 338786073383
+  asked(3) 338985670527
+  told(3) 338985888230
+  answered(1) 339228140047
+  told(2) 341688740448
+  stopped 341691541531
+
+trace "stop 5, the listener returned TimedOut"
+  from scenario 2 seed 0
+  asked(1) 341834179961
+  started(1) 341867107441
+  asked(2) 341934233518
+  started(2) 341935406803
+  stop_began 342034562894
+  asked(3) 342234137518
+  told(3) 342234376696
+  answered(1) 342473508962
+  told(2) 343038139479
+  stopped 343039814986
+  cut(2) 343042011099
+
+trace "control, handler ignores cancellation 5, the listener returned TimedOut"
+  from scenario 2 seed 0
+  expect violates gone_in_time
+  asked(1) 343187378556
+  started(1) 343219844323
+  asked(2) 343287382708
+  started(2) 343288444105
+  stop_began 343387675579
+  asked(3) 343587324486
+  told(3) 343587533830
+  answered(1) 343827617770
+  told(2) 346290635832
+  stopped 346293003698

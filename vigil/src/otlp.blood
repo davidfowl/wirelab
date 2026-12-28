@@ -196,7 +196,7 @@ fn trace_id(run: u64, n: u64) -> str { "${hex(run, 16)}${hex(n, 16)}" }
 
 fn span_id(run: u64, n: u64) -> str { "${hex(run >> 32, 8)}${hex(n, 8)}" }
 
-fn attr(key: str, value: str) -> str { "{\"key\":\"$key\",\"value\":{\"stringValue\":${show(Val.Str(value.clone()))}}}" }
+fn attr(key: str, value: str) -> str { "{\"key\":\"$key\",\"value\":{\"stringValue\":${json(Val.Str(value.clone()))}}}" }
 
 // The start of a run in real time, as nanoseconds since 1970: the second given
 // with --epoch, or 1 January 2026 so that the same run writes the same bytes.
@@ -227,7 +227,7 @@ pub fn otlp_json(m: Model, spans: Vec<Span>, seed: u64, epoch: i64) -> str {
             first = false
             out.push_str("{\"traceId\":\"${trace_id(run, s.ctx.trace)}\",\"spanId\":\"${span_id(run, s.ctx.span)}\",")
             if s.parent != 0 { out.push_str("\"parentSpanId\":\"${span_id(run, s.parent)}\",") }
-            out.push_str("\"name\":${show(Val.Str(s.name.clone()))},\"kind\":1,")
+            out.push_str("\"name\":${json(Val.Str(s.name.clone()))},\"kind\":1,")
             out.push_str("\"startTimeUnixNano\":\"${epoch + s.start * tick_ns}\",\"endTimeUnixNano\":\"${epoch + s.end * tick_ns}\",")
             out.push_str("\"attributes\":[${attr("vigil.process", s.who)},${attr("vigil.kind", s.kind)}")
             if s.on != "" { out.push_str(",${attr("vigil.on", s.on)}") }
@@ -236,12 +236,12 @@ pub fn otlp_json(m: Model, spans: Vec<Span>, seed: u64, epoch: i64) -> str {
                 out.push_str(",\"events\":[")
                 for n in 0..s.notes.len() {
                     if n > 0 { out.push_str(",") }
-                    out.push_str("{\"timeUnixNano\":\"${epoch + s.notes[n].t * tick_ns}\",\"name\":${show(Val.Str(s.notes[n].name.clone()))}}")
+                    out.push_str("{\"timeUnixNano\":\"${epoch + s.notes[n].t * tick_ns}\",\"name\":${json(Val.Str(s.notes[n].name.clone()))}}")
                 }
                 out.push_str("]")
             }
             if s.link.span != 0 { out.push_str(",\"links\":[{\"traceId\":\"${trace_id(run, s.link.trace)}\",\"spanId\":\"${span_id(run, s.link.span)}\"}]") }
-            if s.error != "" { out.push_str(",\"status\":{\"code\":2,\"message\":${show(Val.Str(s.error.clone()))}}") }
+            if s.error != "" { out.push_str(",\"status\":{\"code\":2,\"message\":${json(Val.Str(s.error.clone()))}}") }
             out.push_str("}")
         }
         out.push_str("]}]}")
@@ -275,7 +275,7 @@ fn point(mut series: Vec<Point>, t: i64, v: i64) {
 }
 
 fn gauge(mut out: std.bytes.Bytes, name: str, about: str, unit: str, labels: Vec<str>, key: str, all: Vec<Vec<Point>>, epoch: i64, tick_ns: i64) {
-    out.push_str("{\"name\":\"$name\",\"description\":${show(Val.Str(about.clone()))},\"unit\":\"$unit\",\"gauge\":{\"dataPoints\":[")
+    out.push_str("{\"name\":\"$name\",\"description\":${json(Val.Str(about.clone()))},\"unit\":\"$unit\",\"gauge\":{\"dataPoints\":[")
     let first = true
     for s in 0..all.len() {
         for p in all[s] {

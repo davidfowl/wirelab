@@ -1,0 +1,12 @@
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000a\u000d\u000a"],"out":0}
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000acontent-length: 0\u000d\u000a\u000d\u000a"],"out":0}
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000acontent-length: 5\u000d\u000a\u000d\u000a"],"out":5}
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000acontent-length: 11\u000d\u000ahost: a\u000d\u000a\u000d\u000a"],"out":11}
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000acontent-length: 0012\u000d\u000a\u000d\u000a"],"out":12}
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000acontent-length: 1000\u000d\u000a\u000d\u000a"],"out":1000}
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000ax-content-length: 7\u000d\u000a\u000d\u000a"],"out":0}
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000ax: content-length: 7\u000d\u000acontent-length: 3\u000d\u000a\u000d\u000a"],"out":3}
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000acontent-length: 5x\u000d\u000a\u000d\u000a"],"out":-1}
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000acontent-length: +5\u000d\u000a\u000d\u000a"],"out":-1}
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000acontent-length: \u000d\u000a\u000d\u000a"],"out":-1}
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000acontent-length: 5\u000d\u000acontent-length: 6\u000d\u000a\u000d\u000a"],"out":-1}

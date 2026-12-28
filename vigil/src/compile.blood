@@ -417,7 +417,7 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
     let policy_from: Vec<str> = []
     let chan_from: Vec<str> = []
     let prop_names: Vec<str> = []
-    let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], funcs: [], procs: [], props: [], scenarios: [] }
+    let prog = Program { path: path.clone(), tick_us: tree.tick_us, policy: [], pools: [], fifo: [], chans: [], vars: [], maps: [], mutants: [], funcs: [], vectors: [], procs: [], props: [], scenarios: [] }
     let names = Names { globals: [], maps: [], pools: [], chans: [], procs: [], fixed: [], routines: [] }
     // Declarations first, so a proc may come before the things it uses.
     for n in tree.top {
@@ -504,6 +504,14 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
             f.body = p.expr()?
             p.end()?
             prog.funcs.push(move f)
+        } else if head == "vector" {
+            let call = p.expr()?
+            p.end()?
+            if call is .Call { name, args } {
+                prog.vectors.push(Vector { fun: name.clone(), args: args.clone(), line: n.line })
+            } else {
+                fail p.bad("`vector` takes a call of a function, such as `vector size(\"abc\")`")
+            }
         } else if head == "routine" {
             let r = Routine { name: p.ident()?, params: [], body: n.kids.clone(), line: n.line }
             for known in names.routines { if known.name == r.name { fail p.bad("routine ${r.name} is already declared") } }
@@ -631,6 +639,15 @@ fn lint(prog: Program) -> () fails { Bad } {
             if !marks.contains(pr.a) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.a}, which no proc records") }
             if !marks.contains(pr.b) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.b}, which no proc records") }
         }
+    }
+    for v in prog.vectors {
+        let known = false
+        for f in prog.funcs {
+            if f.name != v.fun { continue }
+            known = true
+            if f.params.len() != v.args.len() { errors.push("line ${v.line}: fn ${v.fun} takes ${f.params.len()} arguments, got ${v.args.len()}") }
+        }
+        if !known { errors.push("line ${v.line}: no fn named ${v.fun}") }
     }
     for sc in prog.scenarios {
         for m in sc.broken {

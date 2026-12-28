@@ -170,8 +170,10 @@ echo "48 C# policy outputs agree with Lean"
 (cd comparison/blood-http && blood check && blood test coding_tests.blood && blood lint main.blood exchange.blood stream.blood transport.blood policy.blood coding_table.blood coding_tests.blood && blood build -o wire)
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example :activation :duplex_progress)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :wire :hello :store :handler_checks :client_example :activation :duplex_progress :framing_marks :shutdown_marks)
   cmp src/rattle/bazel-bin/activation.verdict src/rattle/bazel-bin/activation
+  cmp src/rattle/bazel-bin/framing_marks.verdict src/rattle/bazel-bin/framing_marks
+  cmp src/rattle/bazel-bin/shutdown_marks.verdict src/rattle/bazel-bin/shutdown_marks
   cmp src/rattle/bazel-bin/client_example.verdict src/rattle/bazel-bin/client_example
   cmp src/rattle/bazel-bin/handler_checks.verdict src/rattle/bazel-bin/handler_checks
   cmp src/rattle/bazel-bin/duplex_progress.verdict src/rattle/bazel-bin/duplex_progress
@@ -290,6 +292,13 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-response-deadline.py
   tests/library/blood/checks --response-writes
   python -u evidence/check-late-read.py
+  dotnet build tests/framing/marks/csharp -c Release --verbosity quiet
+  (cd tests/framing/marks/blood && blood build -o marks)
+  tests/framing/marks/c17/build.sh
+  python -u -m tests.framing.marks.run ../scratch/framing.trace
+  vigil/bin/vigil judge vigil/models/framing.vigil ../scratch/framing.trace --unit ns > /dev/null
+  python -u evidence/check-framing-marks.py
+  python -u -m tests.framing.vectors.run vigil/vectors/body_len.jsonl
   python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control

@@ -24,6 +24,7 @@ The same program runs three ways.
 | `simulate` | Many seeded schedules of a large one | A workload: hundreds of clients, distributions of waits |
 | `observe` | One schedule, accounted for exactly | Seeing where every millisecond went, and why |
 | `judge` | Marks recorded from a real run | Holding a real server to the same properties |
+| `vectors` | What a function of the spec returns for the inputs the file lists | Asking the spec from an implementation's own tests |
 
 **The goal is verification.** A Vigil file is a specification that runs. It says what a system must do while things wait, and each scenario states the outcome it expects. Anyone can then write the real thing in the language of their choice and hold it to the same file.
 
@@ -31,7 +32,7 @@ There are three layers, and only the first is fixed.
 
 | Layer | What it is | Can it be replaced? |
 | --- | --- | --- |
-| The language | Processes, `wait` with its five answers, queues, counted pools, a clock, properties | No. About 3,700 lines of [Blood](src), no packages beyond Blood's standard library. |
+| The language | Processes, `wait` with its five answers, queues, counted pools, a clock, properties | No. About 4,700 lines of [Blood](src), no packages beyond Blood's standard library. |
 | [std](std) | Facts written in Vigil: what a processor is, what a thread per connection means, what an event loop means, an HTTP listener | Yes. Each is a module. Use another file, or supply a routine of the same name. |
 | [models](models) | Clients, policies and scenarios with expected outcomes | They are yours. |
 
@@ -41,9 +42,9 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood --release   # 55 tests
+blood test src/vigil_tests.blood --release   # 61 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 103 scenarios, about 8 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 109 scenarios, about 8 s
 ```
 
 ## How do we use it in WireLab?
@@ -53,17 +54,17 @@ Alongside the others. [Lean](../lean) and [Rattle's contracts](../evidence/NATIV
 | WireLab asks | In | Vigil scenario | Checked against a build? |
 | --- | --- | --- | --- |
 | When must a reader stop, on whose clock? | [SHUTDOWN.md](../spec/SHUTDOWN.md), [reader_clock](../tests/server/shutdown/reader_clock/README.md) | [clocks.vigil](models/clocks.vigil) | Yes: 27 recorded .NET trials |
-| What is each client owed when a server stops? | [SHUTDOWN.md](../spec/SHUTDOWN.md) | [shutdown.vigil](models/shutdown.vigil) | Yes: [five recorded stops of the C17 listener](../tests/server/shutdown/vigil/README.md), and five controls |
+| What is each client owed when a server stops? | [SHUTDOWN.md](../spec/SHUTDOWN.md) | [shutdown.vigil](models/shutdown.vigil) | Yes: [five recorded stops each of C17, Blood, C# and Rattle](../tests/server/shutdown/vigil/README.md), and five controls each. |
 | Which request survives when the listener fills up? | [CONNECTIONS.md](../spec/CONNECTIONS.md), [first_accept](../tests/server/admission/handover/window/first_accept/README.md) | [ninth.vigil](models/ninth.vigil), [slow.vigil](models/slow.vigil), [workload.vigil](models/workload.vigil) | Compared with two traced Blood runs |
 | How much body may a listener admit, and does the memory come back? | [CONNECTIONS.md](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) | [credit.vigil](models/credit.vigil) | No |
 | Who sends the next byte? | [ContinuePipeline.md](../tla/ContinuePipeline.md) | [continue.vigil](models/continue.vigil) | No |
-| Where does a request end, and whose reply is this? | [FRAMING.md](../spec/FRAMING.md), [PIPELINING.md](../spec/PIPELINING.md), [REQUEST-END.md](../spec/REQUEST-END.md) | [framing.vigil](models/framing.vigil), [reuse.vigil](models/reuse.vigil) | No |
+| Where does a request end, and whose reply is this? | [FRAMING.md](../spec/FRAMING.md), [PIPELINING.md](../spec/PIPELINING.md), [REQUEST-END.md](../spec/REQUEST-END.md) | [framing.vigil](models/framing.vigil), [reuse.vigil](models/reuse.vigil) | Framing: [every cut, in C#, Blood, Rattle and C17](../tests/framing/marks/README.md). Reuse: no. |
 | Who holds a worker while a client is slow to take a large reply? | [CONNECTIONS.md](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) | [pieces.vigil](models/pieces.vigil) | No |
 | Who holds a worker while a handler takes a slow upload? | [CONNECTIONS.md](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives) | [uploads.vigil](models/uploads.vigil) | No |
 | Is the last worker available again? | [WORKER-RECOVERY.md](../spec/WORKER-RECOVERY.md) | [crash.vigil](models/crash.vigil), [restart.vigil](models/restart.vigil) | No |
 | When can a client send again? | [CLIENT-EOF.md](../spec/CLIENT-EOF.md), [CLIENT-POOL.md](../spec/CLIENT-POOL.md) | [retry.vigil](models/retry.vigil) | No |
 
-The scenarios were written from [the 27 December report](../docs/reports/2026-12-27/README.md), not derived from those pages line by line. Their policies have round numbers where the pages have WireLab's own limits. Bringing each scenario's policies into line with its page, and recording marks from a build so that the last column says yes, is the work that makes this evidence about WireLab's servers and not only about the design.
+The scenarios were written from [the 27 December report](../docs/reports/2026-12-27/README.md), not derived from those pages line by line. The connection scenarios (`ninth`, `slow`, `credit`, `workload`) now carry the limits of [CONNECTIONS.md](../spec/CONNECTIONS.md), or say why a number differs. The others still have round numbers in places. Bringing those into line, and recording marks from a build so that the last column says yes, is the work that makes this evidence about WireLab's servers and not only about the design.
 
 ## How do I write my first scenario?
 
@@ -232,7 +233,7 @@ The same broken server passes the scenario where the client sends everything in 
 | 2. Several dimensions | [ninth.vigil](models/ninth.vigil), [turns.vigil](models/turns.vigil) | Every reply is correct and one client waits 111 ms outside. A busy client keeps the only worker while another is overtaken. |
 | 3. Unspecified policy | every `policy` line | Places, budgets, who is evicted and how long a worker stays are named values. A scenario changes one and reruns. |
 | 4. Keep-alive | [reuse.vigil](models/reuse.vigil), [slow.vigil](models/slow.vigil) | Three broken builds pass identical GETs. Each is caught by exactly one changed field or write boundary. Reversed eviction passes a count of survivors and fails on who survived. |
-| 5. Ownership | [credit.vigil](models/credit.vigil) | All upload credit is back while resident memory is over the ceiling. Gating on resident memory fixes that and makes the next upload wait 190 ms. |
+| 5. Ownership | [credit.vigil](models/credit.vigil) | All upload credit is back while resident memory is over the ceiling. Gating on resident memory fixes that and refuses the next burst. |
 | 6. Verification limits | [continue.vigil](models/continue.vigil) | Neither side sends the next byte. With a client that gives up after a second, the exchange completes and still misses its deadline tenfold. |
 
 Two things came out of the tool that we did not put in. The first draft of the `100 Continue` client waited only for `100`, so a `408` left it waiting forever, and the check said so. In `turns.vigil`, limiting a worker to two requests per connection did not stop the overtaking: the busy connection handed the worker back and took it again before the waiting one ran. It needed the pool to serve waiters in arrival order (`fifo`).
@@ -248,7 +249,8 @@ Two things came out of the tool that we did not put in. The first draft of the `
 - **Arms are tried top to bottom.** When a process wakes late and both its data and its deadline are ready, the first one listed wins. That ordering is a policy, and here it is written down.
 - **Resources are counted.** A process takes from a `pool` only in a wait and must `give` back what it took. At every wait the tool compares what the process holds with what the wait declares. Ending with something in hand is a `leak`.
 - **`check` is exhaustive within the scenario.** It explores breadth first, so a counterexample is a shortest one. `run --seed N` follows one sampled schedule instead. A scenario that says `sample N` is too large to explore, and `check` runs `N` seeds of it.
-- **Exhaustive search does not scale with symmetric clients.** Five processes that all act at the same instant already have too many orders. `simulate` handles 600 processes; `check` is for a handful, arriving apart.
+- **Identical processes are interchangeable, when the model lets them be.** If a scenario starts processes that differ only in a whole number, `check` tries one of the orders that differ only in which is which, and prints how many ids it treated so. It makes those numbers opaque first. A model that calculates with one, orders them or compares one with a plain number is searched in every order instead. Five clients of the thread-per-connection design at one instant take 1,381 states, and 140,003 without this.
+- **Exhaustive search is still for a handful.** Each further client multiplies the states by about four in the models we tried. `simulate` handles 600 processes.
 
 ## What does a correctness spec look like?
 
@@ -280,13 +282,14 @@ Every one of these states its fix as a scenario that must hold and its mistake a
 
 Yes. An implementation is somebody else's to write, in whatever language they choose. The spec is where the hard decisions are written down once and held to more invariants than a test suite would think to check.
 
-[framing.vigil](models/framing.vigil) writes two requests with bodies on one connection and delivers the bytes in two pieces, cut at every one of the 94 places: inside a header name, inside the blank line, inside a body, exactly between the requests. Where a message ends ([RFC 9112 §6](https://www.rfc-editor.org/rfc/rfc9112#section-6)) is written as functions:
+[framing.vigil](models/framing.vigil) writes two requests with bodies on one connection and delivers the bytes in two pieces, cut at every one of the 112 places: inside a header name, inside the blank line, inside a body, exactly between the requests. Where a message ends ([RFC 9112 §6](https://www.rfc-editor.org/rfc/rfc9112#section-6)) is written as functions:
 
 ```
 fn after(text, marker) = slice(text, find(text, marker) + len(marker), len(text))
 fn line(text) = slice(text, 0, find(text, "\r\n"))
 fn head_len(buf) = if find(buf, "\r\n\r\n") < 0 then -1 else find(buf, "\r\n\r\n") + 4
-fn body_len(head) = if find(head, "content-length: ") < 0 then 0 else num(line(after(head, "content-length: ")))
+fn body_len(head) = if find(head, "\r\ncontent-length: ") < 0 then 0 else if find(after(head, "\r\ncontent-length: "), "\r\ncontent-length: ") >= 0 then -1 else num(line(after(head, "\r\ncontent-length: ")))
+fn whole(buf, head) = if not well_formed(head) then len(head) else if len(buf) < len(head) + body_len(head) then -1 else len(head) + body_len(head)
 ```
 
 and the same run is held to five invariants at once:
@@ -375,7 +378,7 @@ proc Owned(id) daemon
 | [event_loop.vigil](std/event_loop.vigil) | Nobody owns a thread; events queue for a few loops |
 | [crash.vigil](std/crash.vigil) | A process stops where it is; what it held is taken back, or is gone |
 | [supervisor.vigil](std/supervisor.vigil) | Something looks every so often and starts again what is not running |
-| [http.vigil](std/http.vigil) | A listener with places, workers, an idle timeout and a head timeout |
+| [http.vigil](std/http.vigil) | A listener with places, workers, idle, head and write timeouts, and a memory limit on replies that wait for a slow client. The numbers are the defaults of WireLab's servers. |
 
 Each module carries its own scenarios, marked `local` along with the procs they need, so `check std/*.vigil` verifies the library itself.
 
@@ -627,18 +630,18 @@ These are the outputs to look at, from strongest to weakest.
 | Evidence | What it shows | Where |
 | --- | --- | --- |
 | A queue with a known answer | One worker, arrivals every 3 ms, 5 ms of service: client `k` must wait exactly `2k` ms. Each of 100 clients asserts its own number, under every seed. | [queue.vigil](models/classics/queue.vigil) |
-| Sampling against exhaustive search | For every scenario small enough to explore (82), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
+| Sampling against exhaustive search | For every scenario small enough to explore (86), 40 sampled runs each: no sampled run reports a violation the exhaustive search rules out, and every clean sampled run ends in a state the search also reached. | `vigil_tests.blood` |
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
-| Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. Five recorded stops of the C17 listener meet the shutdown scenario and five controls miss its budget. | `judge` |
-| Broken simulators | Five deliberate breaks of the tool, each caught by the tests: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. | by hand; not automated |
+| Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. Five recorded stops each of the C17, Blood, C# and Rattle servers meet the shutdown scenario, and five controls of each miss its budget. C#, Blood, Rattle and C17 meet the framing scenario at all 112 cuts. | `judge` |
+| Broken simulators | Twelve deliberate breaks of the tool, each caught by the tests. Five are of the simulator: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. Seven are of the search for interchangeable processes: five that let a model tell two ids apart unnoticed, one that gives every id the same name, and one that forgets the order of marks within an instant. | by hand; not automated |
 | Broken models | Two mutants of the workload model are caught in every scenario by sampling. | `mutants` |
-| The reduction switched off | All 82 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
+| The reductions switched off | 97 of the 98 explored scenarios give the same verdicts and worst cases with `--no-reduce`, and the last does when run by hand. The two with five clients at one instant are compared with four, to save time. | `vigil_tests.blood` |
 | A second implementation | Byte-identical output from the Blood build and the removed Python prototype on the seven report models, before and after the property checker was rewritten for speed. | by hand |
 
 The ninth-client agreement is not a prediction. The model's 41 rounds and 30 ms pause were read from the experiment's description, so the match shows the model computes that arithmetic correctly and that nothing else contributed much.
 
-What none of this shows: that a model matches a server's code. A model is only as faithful as its author made it. The check on that is `judge`, on marks recorded from the real thing, and today that covers the clock model only.
+What none of this shows: that a model matches a server's code. A model is only as faithful as its author made it. The check on that is `judge`, on marks recorded from the real thing, and today that covers the clock, shutdown and framing models.
 
 ## What can a property say?
 
@@ -714,7 +717,9 @@ ok   stop 1, wl_serve returned 1: every property holds
 ok   control, handler ignores cancellation 1, wl_serve returned 1: violates gone_in_time (as recorded)
 ```
 
-In all five stops the request in hand got its 200, the one that could not finish was cut at the end of the grace period and its client told, the late client was refused, and nobody was left waiting. The listener reported 1,050 ms after stop with a 1,000 ms grace, each time. That is inside the 1,000 ms allowance of [SHUTDOWN.md](../spec/SHUTDOWN.md) and outside the model's own figure of exactly the grace period, which is why the allowance is now a named policy. Two things are not shown: that no worker was left behind, which is the pool property `judge` cannot ask, and that nothing started after stop under schedules other than this one.
+In all five stops the request in hand got its 200, the one that could not finish was cut at the end of the grace period and its client told, the late client was refused, and nobody was left waiting. The listener reported 1,050 ms after stop with a 1,000 ms grace, each time. That is inside the 1,000 ms allowance of [SHUTDOWN.md](../spec/SHUTDOWN.md) and outside the model's own figure of exactly the grace period, which is why the allowance is now a named policy. [The same host exists for Blood and C#](../tests/server/shutdown/vigil/README.md), and their stops meet the scenario too, returning 1 to 8 ms after the grace period. Two things are not shown: that no worker was left behind, which is the pool property `judge` cannot ask, and that nothing started after stop under schedules other than this one.
+
+A third holds servers to a scenario that is about bytes. [This driver](../tests/framing/marks/README.md) sends the two requests of [framing.vigil](models/framing.vigil) to our C#, Blood, Rattle and C17 servers, cut at each of the 112 places. `judge` asks for the order of the replies, both of them, and an empty buffer. The two properties that read the model's variables are not judged. The driver covers what they and the client's `assert` say by comparing the method, target and body that each handler saw.
 
 ## How does it compare with other verification languages?
 
@@ -782,14 +787,31 @@ The two meet at one decision. [grant.step](../src/rattle/grant/src/lib.rt) decid
 
 So they do not compete. A Rattle contract is the stronger statement about a decision. Vigil is a statement about what happens around decisions. A natural join, not built: let a Vigil process call a Rattle total function for its decisions, so the model and the server share that code and its proof.
 
+## Can an implementation's tests ask the spec?
+
+Yes, for a function that depends only on its arguments and policies. The file lists inputs, and `vectors` prints what the function returns for each.
+
+```
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\ncontent-length: 5x\r\n\r\n")
+```
+
+```
+$ bin/vigil vectors models/framing.vigil --fn body_len
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000acontent-length: 5x\u000d\u000a\u000d\u000a"],"out":-1}
+```
+
+Each line is one JSON object, and the same file always gives the same bytes. A function that reads marks, pools, maps, variables or the clock is refused, because it has no one answer. Policies have the values of the first scenario, or of `--scenario N`.
+
+[A test](../tests/framing/vectors/run.py) sends the 12 heads for `body_len` to our C#, Blood and Rattle servers, and each reads the body the spec says or answers 400. It then alters every expected value, and each altered one fails. This checks 12 inputs. It proves nothing about others.
+
 ## What does this establish?
 
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
-- **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 55 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 1,745 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 61 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
-- **Connected.** Two scenarios, through `judge`: the clock deadlines to 27 recorded .NET trials, and the shutdown scenario to five recorded stops of the C17 listener on one machine and one schedule. The other models are not connected to any build. They restate designs and add no evidence about C#, Blood, Rattle or C17.
+- **Connected.** Three scenarios, through `judge`: the clock deadlines to 27 recorded .NET trials, and the shutdown scenario to five recorded stops each of the C17, Blood, C# and Rattle servers on one machine and one schedule. The third is the framing scenario, to C#, Blood, Rattle and C17 at each of its cuts, once each. The other models are not connected to any build. They restate designs and add no evidence about C#, Blood, Rattle or C17.
 
 Built and run here with Blood 0.0.19 and Clang 18.1.3 on Linux x64. The repository pins Clang 19.
 
@@ -798,7 +820,7 @@ Known limits:
 - `owner` is a label. It appears in reports and in `waiting(label)`. Nothing checks it.
 - Holdings are checked in the states a scenario reaches, not by a type system.
 - Lag and delay take the listed values and ranges only.
-- State reduction is slight. The search treats two worlds that differ only in which process was created first as one state, and when a step touches nothing but its own process's variables it tries no other order from there. Over the explored scenarios that removes about a sixth of the states, and `--no-reduce` gives the same verdicts and worst cases without it. It does not help with several identical clients acting at the same instant, which still exhausts the state limit at five. That needs partial-order reduction over what each step reads and writes, which is not built.
+- State reduction has limits. The search treats two worlds that differ only in which process was created first as one state. When a step touches nothing but its own process's variables it tries no other order from there. Interchangeable processes are tried in one order. Over the 91 explored scenarios outside `designs.vigil`, `--no-reduce` visits 22,580 states and the reduced search 14,694. Only 11 of the 98 have interchangeable processes: clients that arrive apart, or ask for different things, gain nothing. That needs partial-order reduction over what each step reads and writes, which is not built.
 - `credit.vigil` treats the allocator as a fixed delay. `turns.vigil` treats a handoff as a fixed cost.
 - No model here takes the measurements' place. A model can say that a spare place removes the wait. Only the run on Blood says what the wait was.
 
@@ -833,6 +855,7 @@ proc NAME(params) [daemon]                 -- a daemon may still be waiting when
     within D [since expr]                  -- or: forever "reason"
 
 fn NAME(params) = expr                     -- a function: reads, computes, changes nothing
+vector NAME(args)                          -- an input for `vigil vectors --fn NAME`
 
 deadline NAME: from MARK[(args)] to MARK within D
 order    NAME: from MARK to MARK           -- per first argument, in the same order
@@ -849,7 +872,7 @@ scenario "title" [with MUTANT, ...]
 
 Values are integers, booleans, strings, `none` and tuples. `now` is the current time. Functions: `free`, `held`, `cap` and `mine` for pools; `size`, `has`, `oldest` and `newest` for maps; `count(mark)`, `seen(mark, args)`, `waiting(owner)`, `pending(chan)`, `alive(proc, args)`, `min`, `max`; `len`, `slice`, `find`, `num`, `str` and `item` for text and tuples. Expressions also have `if C then A else B`, `forall x in M: e` and `exists x in M: e`, and `+` joins text and tuples. Comments start with `--`. A string may escape `\r`, `\n`, `\t`, `\"` and `\\`.
 
-Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--trace OUT`, `--otlp OUT`, `--otlp-metrics OUT`, `--epoch SECONDS`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
+Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for every wait), `mutants`, `judge` and `vectors`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--trace OUT`, `--otlp OUT`, `--otlp-metrics OUT`, `--epoch SECONDS`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`, `--fn NAME`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
 
 | Source | Contents |
 | --- | --- |

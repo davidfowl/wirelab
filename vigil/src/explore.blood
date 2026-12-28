@@ -52,7 +52,7 @@ pub fn intervals(m: Model, marks: Vec<Mark>, pr: Prop) -> Vec<i64> fails { Bad }
     }
     let ends: Vec<Grouped> = []
     for s in marks {
-        if s.name != pr.a || (filtered && s.args != want) { continue }
+        if s.name != pr.a || (filtered && !same_all(m, s.args, want)?) { continue }
         let n = s.args.len()
         let gi: i64 = -1
         for i in 0..ends.len() { if ends[i].n == n { gi = i.to_i64() } }
@@ -66,11 +66,33 @@ pub fn intervals(m: Model, marks: Vec<Mark>, pr: Prop) -> Vec<i64> fails { Bad }
     out
 }
 
+// The marks a property pairs up are matched by how their arguments read. That
+// is the same for every id only if no argument is an id in one mark and an
+// equal number in another.
+fn one_kind(m: Model, marks: Vec<Mark>, pr: Prop) -> () fails { Bad } {
+    let ids: Vec<bool> = []
+    let numbers: Vec<bool> = []
+    for mk in marks {
+        if mk.name != pr.a && mk.name != pr.b { continue }
+        for i in 0..mk.args.len() {
+            if i >= ids.len() { ids.push(false); numbers.push(false) }
+            match mk.args[i] {
+                .Id(_) => { ids[i] = true },
+                .Int(n) => { if is_id(m, n) { numbers[i] = true } },
+                .Tup(_) => { if holds_id(mk.args[i]) { fail Bad { msg: APART } } },
+                _ => {},
+            }
+            if ids[i] && numbers[i] { fail Bad { msg: APART } }
+        }
+    }
+}
+
 // Deadline, fairness and leads-to over a set of marks.
 pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: Vec<i64>) -> Vec<Viol> fails { Bad } {
     let out: Vec<Viol> = []
     for pi in 0..m.prog.props.len() {
         let pr = m.prog.props[pi]
+        if m.alike.len() > 0 && pr.a != "" { one_kind(m, marks, pr)? }
         if pr.kind == "order" {
             // For each first argument (a connection, say): the second marks come in
             // the order of the first ones. The third reply is to the third request.
@@ -95,7 +117,7 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
                         break
                     }
                     let due = marks[firsts[k]]
-                    if got.args.len() < due.args.len() || prefix(got.args, due.args.len()) != due.args {
+                    if got.args.len() < due.args.len() || !same_all(m, prefix(got.args, due.args.len()), due.args)? {
                         out.push(Viol { name: pr.name.clone(), text: "${pr.b}${shown_key(got.args)} at ${fmt(m, got.t)} came where ${pr.b}${shown_key(due.args)} was due", since: -1 })
                         break
                     }
@@ -119,7 +141,7 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
         let last_start: Vec<i64> = []
         if pr.kind == "fair" {
             for s in marks {
-                if s.name != pr.a || (filtered && s.args != want) { continue }
+                if s.name != pr.a || (filtered && !same_all(m, s.args, want)?) { continue }
                 let k = show(Val.Tup(s.args.clone()))
                 match started_at.lookup(k) {
                     .Some(i) => { if s.t > last_start[i] { last_start[i] = s.t } },
@@ -132,7 +154,7 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
             }
         }
         for s in marks {
-            if s.name != pr.a || (filtered && s.args != want) { continue }
+            if s.name != pr.a || (filtered && !same_all(m, s.args, want)?) { continue }
             let n = s.args.len()
             let gi: i64 = -1
             for i in 0..ends.len() { if ends[i].n == n { gi = i.to_i64() } }
@@ -292,6 +314,7 @@ pub struct Outcome {
     parent: Vec<i64>,
     evs: Vec<Vec<Ev>>,
     finals: Vec<str>,
+    alike: u64 = 0,   // processes' ids treated as interchangeable
 }
 
 pub fn Outcome.names(r: Outcome) -> Vec<str> {
@@ -310,8 +333,30 @@ fn record(mut r: Outcome, bad: Vec<Viol>, id: u64, w: World) {
 
 struct Item { w: World, id: u64 }
 
-// Breadth first over every schedule, so each counterexample is a shortest one.
+// Every schedule. Processes that differ only in their id are tried in one
+// order instead of all, if the model never tells the ids apart. That is not
+// assumed. The ids are made opaque, and a step or a property that calculates
+// with one, orders them or compares one with a number ends the attempt. Then
+// the search starts again with ordinary numbers.
 pub fn explore(m: Model, max_states: u64) -> Outcome fails { Bad } {
+    if m.reduce {
+        if with_ids(m) is .Some(opaque) {
+            let tried = try search(opaque, max_states)
+            match tried {
+                .Ok(r) => {
+                    let out = r.clone()
+                    for set in opaque.alike { out.alike = out.alike + set.len() }
+                    return out
+                },
+                .Err(e) => { if e.msg != APART { fail Bad { msg: e.msg.clone() } } },
+            }
+        }
+    }
+    search(m, max_states)?
+}
+
+// Breadth first, so each counterexample is a shortest one.
+fn search(m: Model, max_states: u64) -> Outcome fails { Bad } {
     let r = Outcome { found: [], states: 0, runs: 0, worst: [], capped: false, parent: [-1], evs: [[]], finals: [] }
     for p in m.prog.props { r.worst.push(-1) }
     let w0 = initial(m)?
@@ -440,7 +485,8 @@ pub fn report(m: Model, r: Outcome, full: bool, mut out: std.bytes.Bytes) -> boo
     let expectation = if m.expect.len() > 0 { "expected to violate ${std.text.join(m.expect, ", ")}" } else { "expected to hold" }
     let capped = if r.capped { "; STOPPED at the state limit" } else { "" }
     out.push_str("$verdict $name\n")
-    out.push_str("     ${r.states} states, ${r.runs} final states; $expectation$capped\n")
+    let alike = if r.alike > 0 { ", ${r.alike} interchangeable ids" } else { "" }
+    out.push_str("     ${r.states} states, ${r.runs} final states$alike; $expectation$capped\n")
     for pi in 0..m.prog.props.len() {
         let pr = m.prog.props[pi]
         if pr.kind == "deadline" && r.worst[pi] >= 0 {

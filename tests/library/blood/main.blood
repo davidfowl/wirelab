@@ -399,6 +399,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             if args.len() == 4 { options.body_timeout_ms = std.num.parse_u64(args[3]) ?? 0 }
             return shutdown_probe(options, std.num.parse_u64(args[2]) ?? 0)
         }
+        if args.len() == 2 && args[0] == "--receive-owned" { accept_uploads(args[1])?; return 0 }
         if args.len() == 2 && args[0] == "--receive" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }
             wire.listen(wire.ServerOptions { port }, Taker {})?

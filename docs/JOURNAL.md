@@ -9170,3 +9170,173 @@ Twenty clients that stopped reading 24 MiB downloads kept four workers
 free, and a new client waited 1 ms. Uploads that a handler reads itself
 still hold a worker ([#356](https://github.com/davidfowl/wirelab/issues/356)).
 See [#291](https://github.com/davidfowl/wirelab/issues/291).
+
+## 708 · Do Blood and C# stop the way the scenario says?
+
+[Entry 706](#706--does-the-c17-listener-stop-the-way-the-scenario-says)
+held the C17 listener to the shutdown scenario. The
+[same host](../tests/server/shutdown/vigil/README.md) now exists for
+Blood and C#. Five recorded stops of each meet every judged property.
+Blood returned 1 ms after its 1,000 ms grace period and C# 3 to 8 ms
+after, beside 50 ms for C17. No handler started for the late client in
+any run.
+
+The first controls passed when they should have failed. A Blood handler
+waiting on a flag has its wait ended at expiry. A C# handler awaiting a
+delay that ignores its token is abandoned. A handler holds either
+listener only by keeping its thread, so the controls now spin and block.
+Each then returns 2,900 ms after stop and fails `gone_in_time`.
+
+A C# host that lent the library its own listening socket left the late
+client unanswered until the host closed it. The recorded runs let the
+library open the listener. A Blood handler has no clock, so a watcher
+stamps its marks up to 200 microseconds late. Rattle is not run yet.
+
+## 709 · Does a real server find the end of each request at every cut?
+
+Yes, for the scenario's two requests. [framing.vigil](../vigil/models/framing.vigil)
+cuts them at every place. We [sent the same pieces](../tests/framing/marks/README.md)
+to C#, Blood and Rattle, and `vigil judge` accepts all 112 cuts of each.
+A driver that swaps the two replies is refused. So is each server when
+altered to take a body to be one byte short, at every cut.
+
+The scenario needed a correction first. Its requests had no `Host`
+field, so a correct server must refuse them. With one there are 112 cuts
+in place of 94.
+
+The altered servers also corrected the driver. A byte left from a body
+joined the next method, and `oPOST` is a valid name. The driver compared
+only targets and bodies, so it called the buffer empty. It now compares
+methods too. #352.
+
+## 710 · Do the connection scenarios describe our servers?
+
+Two of the four did not. They were written from a report, and
+[CONNECTIONS.md](../spec/CONNECTIONS.md) says something else.
+
+- [credit.vigil](../vigil/models/credit.vigil) let an upload wait up to
+  five seconds for body credit. The page says 503 at once. The model now
+  refuses, and waiting is one of its mistakes. So the scenario that gates
+  on resident memory now refuses the second burst where it used to delay
+  it by 190 ms.
+- [slow.vigil](../vigil/models/slow.vigil) ended a slow reader when the
+  listener had no free place. The page ends the oldest waiting reply when
+  those replies pass 128 MiB. The model now does that, and its
+  expectations stand.
+
+[ninth.vigil](../vigil/models/ninth.vigil) and
+[workload.vigil](../vigil/models/workload.vigil) take our 10 s deadlines
+from [the listener module](../vigil/std/http.vigil) and gave the same
+results to the millisecond. Each number that still differs from a
+server's default says why. The rule for slow readers is in the module too.
+
+[pieces.vigil](../vigil/models/pieces.vigil) called 10 s the default write
+deadline of both servers. It is 30 s. These are still models. Nothing
+here was run against a build. #353.
+
+## 711 · Can a server's tests ask the scenario?
+
+Now they can. `vigil vectors` prints what one function of a scenario
+returns for the inputs its file lists. We gave it `body_len` from
+[framing.vigil](../vigil/models/framing.vigil) and
+[sent its 12 heads](../tests/framing/vectors/run.py) to C#, Blood and
+Rattle. All three agree with it, and none agrees with an altered value.
+
+The scenario was wrong first. It looked for `content-length: ` anywhere
+in the head, so `x-content-length: 7` promised seven bytes. It also took
+the first of two different lengths, which
+[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) makes
+an error. Its own two requests never showed either.
+
+Writing the lines as JSON showed that `observe --trace` did not. It left
+line ends inside strings, so 20 lines of the framing trace could not be
+read. Both now use one writer. #355.
+
+## 712 · Can Vigil search five clients that act at once?
+
+Yes. Five clients of the thread-per-connection design at one instant took
+140,003 states and now take 1,381. Our listener module with five did not
+finish in 400,000 and now takes 4,356. When processes differ only in a
+number, `vigil check` tries one of the orders that differ only in which
+is which.
+
+That is wrong for a model that can tell the numbers apart. So the search
+makes them opaque and starts again without the shortcut if the model
+calculates with one, orders them or compares one with a plain number.
+Fifteen small models that do so are
+[tests](../vigil/src/vigil_tests.blood). Five breaks of that rule are
+caught. All 98 explored scenarios keep their verdicts and worst cases.
+
+The work found an older mistake. Two requests marked at one instant were
+kept in one order only, so an `order` property could miss a violation.
+The search now keeps both. No scenario here changed its verdict.
+[credit.vigil](../vigil/models/credit.vigil) starts its uploads from one
+process now, which took its unreduced search from 21 s to under a second.
+#354.
+
+## 713 · Does Rattle stop the way the scenario says?
+
+Yes, in five recorded stops of the native build. The request that could
+finish got its 200. The one that could not was cut when the 1,000 ms
+grace ended and its client was told. The late client was refused within
+0.9 ms, and the listener returned within 1.4 ms of the grace period.
+
+Five controls whose handler sleeps through the stop hold the listener
+for 2.9 s and [miss the budget](../tests/server/shutdown/vigil/README.md).
+A Rattle handler has a thread of its own and has to look at the shutdown
+handle. All four servers now have this trace, on one machine and one
+schedule. #357.
+
+## 714 · Does nginx reuse its connection to our servers?
+
+Not with our canary settings, which send `Connection: close`. With one
+kept connection it does. In [three loopback runs](../bench/rollout/canary/reuse/README.md)
+each of C#, Blood and native Rattle answered all 12 to 28 sampled GETs
+on one socket, with no fallback and nothing forwarded after the switch
+went off. The older trials could not show this. They kept the browser's
+connection open and never looked at ours.
+
+An origin that closes each time and an nginx that keeps no connection
+past one GET both send correct replies, and both fail the check.
+
+Running as root hid the switch from nginx and nothing was sampled. The
+driver handles that now and the README says so. Codex wrote the check
+and could not run it. We reviewed it and ran it. #349.
+
+## 715 · Does the C17 server find the end of each request at every cut?
+
+The [framing scenario](../vigil/models/framing.vigil) had been sent to
+C#, Blood and Rattle. A [small server](../tests/framing/marks/c17/marks.c)
+on the C17 library's public API now takes the same 112 cuts.
+`vigil judge` accepts the marks of each, and the first request was
+answered between the pieces in all 60 cuts that leave it whole.
+
+Two controls fail as they should. Swapping the two replies in the driver
+breaks `replies_in_request_order`. A copy of the library altered to take
+each body to be one byte short is refused at all 112 cuts. This is one
+run of each cut on one machine, with a build at `-O2` and not the release
+flags. #358.
+
+## 716 · Did replies in pieces slow anything down?
+
+No sign of it. In a new [run of all servers](../bench/scale/README.md#all-servers-at-33f09d0b-with-replies-in-pieces)
+Rattle, Blood and C# with Native AOT beat one nginx process on throughput
+and CPU in every round with 1,000 connections open. So did all four
+servers with 1 MiB replies. C# spent 13% to 40% less CPU than nginx on
+small replies. The machine was unsteady, so only differences that hold
+in every round count.
+
+## 717 · Can a handler read a slow upload without keeping a worker?
+
+Yes, in Blood and Rattle, if it takes the upload
+[one piece at a time](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives).
+The server calls it with what has arrived. With 160 unfinished uploads
+on eight workers, a new client got its reply within 60 ms of the first
+one. A handler that reads in its own loop still holds a worker.
+
+The tests found two mistakes before this landed. Blood told the handler
+that a chunked upload was whole when only the trailers were missing, if
+the client paused there. Rattle kept the end of a chunk back until the
+next chunk began, on a socket that the caller accepts itself. Both are
+now [altered builds](../evidence/check-slow-requests.py) that must fail.
+#356.

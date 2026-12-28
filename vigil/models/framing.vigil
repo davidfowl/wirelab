@@ -24,15 +24,35 @@ mutant one_byte_short "a body is taken to be one byte shorter than it says"
 fn after(text, marker) = slice(text, find(text, marker) + len(marker), len(text))
 fn line(text) = slice(text, 0, find(text, "\r\n"))
 fn head_len(buf) = if find(buf, "\r\n\r\n") < 0 then -1 else find(buf, "\r\n\r\n") + 4
-fn body_len(head) = if find(head, "content-length: ") < 0 then 0 else num(line(after(head, "content-length: ")))
+-- The body's length from a head. -1 if the head must be refused: the value is
+-- not a number, or there are two fields. RFC 9110 §8.6 lets a server accept two
+-- equal ones. Names are in lower case here, though HTTP ignores case.
+fn body_len(head) = if find(head, "\r\ncontent-length: ") < 0 then 0 else if find(after(head, "\r\ncontent-length: "), "\r\ncontent-length: ") >= 0 then -1 else num(line(after(head, "\r\ncontent-length: ")))
 fn target(head) = slice(line(head), find(head, " ") + 1, find(head, " HTTP/1.1"))
 -- How many bytes the first whole message in buf takes; -1 if it is not all here yet.
-fn message_len(buf) = if head_len(buf) < 0 then -1 else if not well_formed(slice(buf, 0, head_len(buf))) then head_len(buf) else if len(buf) < head_len(buf) + body_len(buf) then -1 else head_len(buf) + body_len(buf)
+fn message_len(buf) = if head_len(buf) < 0 then -1 else whole(buf, slice(buf, 0, head_len(buf)))
+fn whole(buf, head) = if not well_formed(head) then len(head) else if len(buf) < len(head) + body_len(head) then -1 else len(head) + body_len(head)
 
 -- A head this server understands; anything else is answered 400 and the connection closed.
-fn well_formed(head) = find(head, "POST /") == 0 and find(head, " HTTP/1.1\r\n") > 0 and body_len(head) >= 0
+-- RFC 9112 §3.2: without a Host field that includes one the server must refuse.
+fn well_formed(head) = find(head, "POST /") == 0 and find(head, " HTTP/1.1\r\n") > 0 and find(head, "\r\nhost: ") > 0 and body_len(head) >= 0
 
-fn request(path, body) = "POST " + path + " HTTP/1.1\r\ncontent-length: " + str(len(body)) + "\r\n\r\n" + body
+fn request(path, body) = "POST " + path + " HTTP/1.1\r\nhost: a\r\ncontent-length: " + str(len(body)) + "\r\n\r\n" + body
+
+-- Heads for `vigil vectors --fn body_len`. tests/framing/vectors sends each one
+-- to the real servers.
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\n\r\n")
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\ncontent-length: 0\r\n\r\n")
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\ncontent-length: 5\r\n\r\n")
+vector body_len("POST /a HTTP/1.1\r\ncontent-length: 11\r\nhost: a\r\n\r\n")
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\ncontent-length: 0012\r\n\r\n")
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\ncontent-length: 1000\r\n\r\n")
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\nx-content-length: 7\r\n\r\n")
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\nx: content-length: 7\r\ncontent-length: 3\r\n\r\n")
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\ncontent-length: 5x\r\n\r\n")
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\ncontent-length: +5\r\n\r\n")
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\ncontent-length: \r\n\r\n")
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\ncontent-length: 5\r\ncontent-length: 6\r\n\r\n")
 
 -- ── the server ──
 
@@ -107,7 +127,7 @@ finally  every_byte_accounted_for: consumed == len(request("/a", "hello")) + len
 finally  nothing_left_in_the_buffer: seen(left_over, 1, 0)
 always   each_request_seen_whole:  forall n in answered_with: len(item(answered_with[n], 1)) == (if n == 1 then 5 else 11)
 
-scenario "two requests, cut at every one of the 94 places"
+scenario "two requests, cut at every one of the 112 places"
   spawn Server(1)
   spawn Client(1)
   expect holds

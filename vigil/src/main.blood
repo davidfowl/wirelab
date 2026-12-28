@@ -1,4 +1,4 @@
-// vigil check | run | explain | mutants | judge | marks
+// vigil check | run | explain | mutants | judge | vectors
 namespace vigil
 
 struct Options {
@@ -17,6 +17,7 @@ struct Options {
     epoch: u64,
     max_states: u64,
     unit: str,
+    fun: str,
 }
 
 const USAGE: str = "usage: vigil COMMAND FILE... [options]
@@ -33,6 +34,8 @@ const USAGE: str = "usage: vigil COMMAND FILE... [options]
   mutants FILE...            which scenario catches which broken build
   judge   FILE TRACES        marks recorded from a real run against the same properties
                              (--unit ns|us|ms|s|tick)
+  vectors FILE --fn NAME     what a function returns for each input the file lists with
+                             `vector NAME(...)`, one JSON object a line
 options: --scenario N  --seed S  --seeds N  --broken NAME  -D POLICY=TICKS  --full  --max-states N
          --no-reduce (try every order, including those that cannot differ)
 "
@@ -42,11 +45,11 @@ fn number(text: str, what: str) -> u64 fails { Bad } {
 }
 
 fn options(args: Vec<str>) -> Options fails { Bad } {
-    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", otlp_metrics: "", epoch: 0, max_states: 400000, unit: "ns" }
+    let o = Options { command: "", files: [], scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", otlp_metrics: "", epoch: 0, max_states: 400000, unit: "ns", fun: "" }
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
-        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--trace" || a == "--otlp" || a == "--otlp-metrics" || a == "--epoch" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit"
+        let takes = a == "--scenario" || a == "--seed" || a == "--seeds" || a == "--trace" || a == "--otlp" || a == "--otlp-metrics" || a == "--epoch" || a == "--broken" || a == "-D" || a == "--define" || a == "--max-states" || a == "--unit" || a == "--fn"
         if takes && i + 1 >= args.len() { fail Bad { msg: "$a needs a value" } }
         if a == "--scenario" { o.scenario = number(args[i + 1], a)? }
         else if a == "--seed" { o.seed = number(args[i + 1], a)? }
@@ -57,6 +60,7 @@ fn options(args: Vec<str>) -> Options fails { Bad } {
         else if a == "--epoch" { o.epoch = number(args[i + 1], a)? }
         else if a == "--max-states" { o.max_states = number(args[i + 1], a)? }
         else if a == "--broken" { o.broken.push(args[i + 1].clone()) }
+        else if a == "--fn" { o.fun = args[i + 1].clone() }
         else if a == "--unit" { o.unit = args[i + 1].clone() }
         else if a == "-D" || a == "--define" {
             let parts = args[i + 1].split("=")
@@ -102,7 +106,7 @@ fn gather(path: str, mut seen: Vec<str>, root: bool) -> Tree needs { std.sys.Fs 
             let module = gather(target, mut seen, false)?
             if module.tick_us != tree.tick_us { fail p.bad("$name counts time in a different tick; both files must say the same `tick`") }
             for m in module.top { out.top.push(m.clone()) }
-        } else if (head == "scenario" || head == "local") && !root {
+        } else if (head == "scenario" || head == "vector" || head == "local") && !root {
             continue
         } else if head == "local" {
             // `local` keeps a declaration out of the files that use this one.
@@ -508,6 +512,95 @@ fn marks_only(prog: Program, e: Expr) -> bool {
     }
 }
 
+// Does this expression depend on nothing but its parameters, policies and
+// literals? `path` holds the functions being looked into.
+fn stateless(prog: Program, params: Vec<str>, path: Vec<str>, e: Expr) -> bool {
+    match e {
+        .Lit(_) => true,
+        .Now => false,
+        .Broken(_) => false,
+        .Name(n) => params.contains(n) || find_named(prog.policy, n) >= 0,
+        .Bin { op, a, b } => stateless(prog, params, path, a) && stateless(prog, params, path, b),
+        .Not(a) => stateless(prog, params, path, a),
+        .Neg(a) => stateless(prog, params, path, a),
+        .Tup(items) => { for i in items { if !stateless(prog, params, path, i) { return false } }; true },
+        .Index { name, at } => false,
+        .Call { name, args } => {
+            for a in args { if !stateless(prog, params, path, a) { return false } }
+            for f in prog.funcs {
+                if f.name != name { continue }
+                if path.contains(name) { return true }
+                let deeper = path.clone()
+                deeper.push(name.clone())
+                return stateless(prog, f.params, deeper, f.body)
+            }
+            name == "len" || name == "slice" || name == "find" || name == "num" || name == "str" || name == "item" || name == "min" || name == "max"
+        },
+        .If { cond, yes, no } => stateless(prog, params, path, cond) && stateless(prog, params, path, yes) && stateless(prog, params, path, no),
+        .Each { name, over, upto, body, some } => {
+            if !stateless(prog, params, path, over) { return false }
+            if upto is .Some(hi) { if !stateless(prog, params, path, hi) { return false } }
+            let inner = params.clone()
+            inner.push(name.clone())
+            stateless(prog, inner, path, body)
+        },
+    }
+}
+
+fn json(v: Val) -> str {
+    match v {
+        .None => "null",
+        .Bool(b) => if b { "true" } else { "false" },
+        .Int(n) => "$n",
+        .Id(n) => "$n",
+        .Tup(items) => "[${std.text.join([json(i) for i in items], ",")}]",
+        .Str(s) => {
+            let out = std.bytes.Bytes.new()
+            let hex = "0123456789abcdef"
+            out.push_byte(34)
+            for i in 0..s.len() {
+                let c = s.byte(i)
+                if c == 34 || c == 92 { out.push_byte(92); out.push_byte(c) }
+                else if c < 32 {
+                    out.push_str("\\u00")
+                    out.push_byte(hex.byte((c / 16).to_u64()))
+                    out.push_byte(hex.byte((c % 16).to_u64()))
+                } else { out.push_byte(c) }
+            }
+            out.push_byte(34)
+            out.to_str() ?? ""
+        },
+    }
+}
+
+// What a function of the file returns for the inputs the file lists, so that
+// an implementation's own tests can ask the spec.
+fn cmd_vectors(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    if o.files.len() != 1 || o.fun == "" { fail Bad { msg: "vectors takes one file and --fn NAME" } }
+    vectors(load(o.files[0])?, o, mut out)?
+}
+
+fn vectors(prog: Program, o: Options, mut out: std.bytes.Bytes) -> bool fails { Bad } {
+    let known = false
+    for f in prog.funcs { if f.name == o.fun { known = true } }
+    if !known { fail Bad { msg: "${prog.path} has no fn named ${o.fun}" } }
+    if prog.scenarios.len() == 0 { fail Bad { msg: "${prog.path} needs a scenario to fix its policies" } }
+    let m = Model.new(prog, chosen(prog, o)?, [], o.defines)?
+    let count: u64 = 0
+    for v in prog.vectors {
+        if v.fun != o.fun { continue }
+        let call = Expr.Call { name: v.fun.clone(), args: v.args.clone() }
+        if !stateless(prog, [], [], call) { fail Bad { msg: "line ${v.line}: ${v.fun} reads more than its arguments and policies, so it has no one answer" } }
+        let given: Vec<Val> = []
+        for a in v.args { given.push(ev(m, World.empty(), -1, [], [], a)?) }
+        let answer = ev(m, World.empty(), -1, [], [], call) catch { Bad { msg } => fail Bad { msg: "line ${v.line}: $msg" } }
+        out.push_str("{\"fn\":${json(Val.Str(v.fun.clone()))},\"in\":${json(Val.Tup(move given))},\"out\":${json(answer)}}\n")
+        count = count + 1
+    }
+    if count == 0 { fail Bad { msg: "${prog.path} lists no `vector ${o.fun}(...)`" } }
+    true
+}
+
 fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
     if o.command == "" || o.files.len() == 0 { fail Bad { msg: USAGE } }
     if o.command == "check" { cmd_check(o, mut out)? }
@@ -517,6 +610,7 @@ fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } f
     else if o.command == "explain" { cmd_explain(o, mut out)? }
     else if o.command == "mutants" { cmd_mutants(o, mut out)? }
     else if o.command == "judge" { cmd_judge(o, mut out)? }
+    else if o.command == "vectors" { cmd_vectors(o, mut out)? }
     else { fail Bad { msg: USAGE } }
 }
 

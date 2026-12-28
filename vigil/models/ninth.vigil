@@ -7,19 +7,20 @@
 -- listener had eight places and eight workers; three keep the state space
 -- small and the answer is the same.
 --
--- The listener and its connections come from std/http.vigil.
+-- The listener, its connections and its 10 s deadlines come from
+-- std/http.vigil. The deadlines come nowhere near deciding this.
+--
+-- The policy: spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot
 
 tick 1ms
 
 use "../std/http.vigil"
 
-policy places  = 3               -- restated: a small listener
-policy workers = 3
+policy places  = 3               -- not the default of 128 or 512: what matters is that it is full
+policy workers = 3               -- as many as places. The second scenario has the default of 8.
 policy owners  = 3               -- clients that each hold a place with a started head
 policy service_min = 0ms         -- the handler's time is not the question here
 policy service_max = 0ms
-policy head_budget = 1s
-policy idle_budget = 5s
 policy rounds  = 4               -- replies each owner still wants
 policy pause   = 30ms            -- between the first byte of a GET and the rest
 

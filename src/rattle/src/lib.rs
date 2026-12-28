@@ -1533,10 +1533,12 @@ impl ServerProtocol {
                 let mut piece = Vec::new();
                 response = loop {
                     piece.clear();
-                    let fine = cursor.collect_piece(&mut source, &mut piece);
-                    // The rest is slow. Hand over what came first.
-                    let slow = idle.map(|(slot, _)| slot).filter(|slot| slot.parted(index));
-                    if !fine && slow.is_none() {
+                    if !cursor.collect_piece(&mut source, &mut piece) {
+                        if let Some((slot, _)) = idle && slot.parted(index) {
+                            exchange.observer = None;
+                            leave(slot, index, whole, room::Stage::Pieces(take, cursor.pause(source.partial())), permits, reservation);
+                            return None;
+                        }
                         if let Some(failure) = source.phase.read_failure(ExchangeOutcome::BodyTimeout) {
                             exchange.outcome = failure;
                             return None;
@@ -1544,19 +1546,9 @@ impl ServerProtocol {
                         exchange.outcome = ExchangeOutcome::Rejected;
                         return self.reject(reader.get_mut(), cursor.failure().unwrap_or("400 Bad Request"));
                     }
-                    if !piece.is_empty() || cursor.is_complete() {
-                        if let Some(reply) = take(UploadPiece { content: &piece, trailers: cursor.trailers() }) {
-                            if let Some(slot) = slow { slot.stay(); }
-                            break reply;
-                        }
-                        if cursor.is_complete() { return self.reject(reader.get_mut(), "500 Internal Server Error"); }
-                        if worker.is_some_and(|slot| slot.cancelled()) { return None; }
-                    }
-                    if let Some(slot) = slow {
-                        exchange.observer = None;
-                        leave(slot, index, whole, room::Stage::Pieces(take, cursor.pause(source.partial())), permits, reservation);
-                        return None;
-                    }
+                    if let Some(reply) = take(UploadPiece { content: &piece, trailers: cursor.trailers() }) { break reply; }
+                    if cursor.is_complete() { return self.reject(reader.get_mut(), "500 Internal Server Error"); }
+                    if worker.is_some_and(|slot| slot.cancelled()) { return None; }
                 };
                 input = RequestBody::new(source.done(), cursor);
                 if response.needs_upload() {

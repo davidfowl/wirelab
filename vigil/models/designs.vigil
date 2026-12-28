@@ -16,6 +16,7 @@ policy threads = 3               -- restated
 policy cores   = 4
 policy cpu     = 2ms             -- processor time for an ordinary request
 policy heavy   = 40ms            -- and for a heavy one
+policy crowd   = 5               -- connections that act at the same instant
 
 -- What a request costs, for whichever design is asked to handle it.
 routine handle(id, what)
@@ -88,6 +89,19 @@ scenario "threads: the same heavy request delays nobody else"
   spawn Client(2, 2ms, 1, 0ms, "GET")
   spawn Client(3, 3ms, 1, 0ms, "GET")
   expect violates answered
+
+scenario "threads: five connections at the same instant, three threads"
+  for i in 1..crowd
+    spawn Client(i, 0ms, 1, 20ms, "GET")
+  expect violates admitted
+
+scenario "loop: the same five at the same instant, one thread"
+  let design = 2
+  let threads = 1
+  spawn Loop(1)
+  for i in 1..crowd
+    spawn Client(i, 0ms, 1, 20ms, "GET")
+  expect holds
 
 scenario "threads: 300 connections that mostly think, on 32 threads"
   sample 5

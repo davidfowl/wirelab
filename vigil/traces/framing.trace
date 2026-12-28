@@ -1,0 +1,3741 @@
+-- Marks of vigil/models/framing.vigil recorded by tests/framing/marks/run.py.
+-- Times are ns on CLOCK_MONOTONIC. The server's handler gives the time of `handled`.
+-- `left_over(1, 0)` means that a third request on the connection was read correctly.
+
+-- csharp: request 1 was handled before the second piece was sent in 60 of the
+-- 60 cuts that leave it whole in the first piece.
+
+trace "csharp, cut 1"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695854254843
+  sent(1, 2) 695854254843
+  handled(1, 1) 695860216301
+  handled(1, 2) 695860301884
+  answered(1, 1) 695860361122
+  answered(1, 2) 695860364754
+  left_over(1, 0) 695860639566
+
+trace "csharp, cut 2"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695854744475
+  sent(1, 2) 695854744475
+  handled(1, 1) 695860410740
+  handled(1, 2) 695860421617
+  answered(1, 1) 695860730364
+  answered(1, 2) 695860733071
+  left_over(1, 0) 695861441486
+
+trace "csharp, cut 3"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695854349062
+  sent(1, 2) 695854349062
+  handled(1, 1) 695859973249
+  handled(1, 2) 695860015428
+  answered(1, 1) 695860030904
+  answered(1, 2) 695860036297
+  left_over(1, 0) 695860084365
+
+trace "csharp, cut 4"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695854013202
+  sent(1, 2) 695854013202
+  handled(1, 1) 695859815353
+  handled(1, 2) 695859904106
+  answered(1, 1) 695859920590
+  answered(1, 2) 695859931631
+  left_over(1, 0) 695860500846
+
+trace "csharp, cut 5"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695854520112
+  sent(1, 2) 695854520112
+  handled(1, 1) 695860332048
+  handled(1, 2) 695860386119
+  answered(1, 1) 695860400000
+  answered(1, 2) 695860417244
+  left_over(1, 0) 695860784974
+
+trace "csharp, cut 6"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695855228617
+  sent(1, 2) 695855228617
+  handled(1, 1) 695860697052
+  handled(1, 2) 695860738659
+  answered(1, 1) 695861044557
+  answered(1, 2) 695861046782
+  left_over(1, 0) 695861407638
+
+trace "csharp, cut 7"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695855991335
+  sent(1, 2) 695855991335
+  handled(1, 1) 695861928076
+  handled(1, 2) 695861971636
+  answered(1, 1) 695862134794
+  answered(1, 2) 695862137373
+  left_over(1, 0) 695862428355
+
+trace "csharp, cut 8"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695856077302
+  sent(1, 2) 695856077302
+  handled(1, 1) 695862263048
+  handled(1, 2) 695862276848
+  answered(1, 1) 695862402712
+  answered(1, 2) 695862406021
+  left_over(1, 0) 695862572032
+
+trace "csharp, cut 9"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695860207543
+  sent(1, 2) 695860207543
+  handled(1, 1) 695865480115
+  handled(1, 2) 695865533532
+  answered(1, 1) 695865649870
+  answered(1, 2) 695865653706
+  left_over(1, 0) 695865772495
+
+trace "csharp, cut 10"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695860570142
+  sent(1, 2) 695860570142
+  handled(1, 1) 695865844881
+  answered(1, 1) 695865905310
+  handled(1, 2) 695866065658
+  answered(1, 2) 695866144683
+  left_over(1, 0) 695866235192
+
+trace "csharp, cut 11"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695861651946
+  sent(1, 2) 695861651946
+  handled(1, 1) 695867379739
+  handled(1, 2) 695867397722
+  answered(1, 1) 695867464993
+  answered(1, 2) 695867467917
+  left_over(1, 0) 695867744777
+
+trace "csharp, cut 12"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695861496872
+  sent(1, 2) 695861496872
+  handled(1, 1) 695867014926
+  answered(1, 1) 695867064557
+  handled(1, 2) 695867077369
+  answered(1, 2) 695867086879
+  left_over(1, 0) 695867121987
+
+trace "csharp, cut 13"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695862103974
+  sent(1, 2) 695862103974
+  handled(1, 1) 695867388927
+  handled(1, 2) 695867491286
+  answered(1, 1) 695867585298
+  answered(1, 2) 695867588081
+  left_over(1, 0) 695867689384
+
+trace "csharp, cut 14"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695862265673
+  sent(1, 2) 695862265673
+  handled(1, 1) 695867483129
+  answered(1, 1) 695867508865
+  handled(1, 2) 695867511321
+  answered(1, 2) 695867534505
+  left_over(1, 0) 695867669626
+
+trace "csharp, cut 15"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695862740415
+  sent(1, 2) 695862740415
+  handled(1, 1) 695868086600
+  answered(1, 1) 695868116438
+  handled(1, 2) 695868117895
+  answered(1, 2) 695868138956
+  left_over(1, 0) 695868194127
+
+trace "csharp, cut 16"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695862989292
+  sent(1, 2) 695862989292
+  handled(1, 1) 695868152441
+  handled(1, 2) 695868165850
+  answered(1, 1) 695868389878
+  answered(1, 2) 695868392684
+  left_over(1, 0) 695868510851
+
+trace "csharp, cut 17"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695865949397
+  sent(1, 2) 695865949397
+  handled(1, 1) 695871211891
+  handled(1, 2) 695871264153
+  answered(1, 1) 695871283132
+  answered(1, 2) 695871285080
+  left_over(1, 0) 695871380041
+
+trace "csharp, cut 18"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695866354244
+  sent(1, 2) 695866354244
+  handled(1, 1) 695871636560
+  answered(1, 1) 695871662475
+  handled(1, 2) 695871662765
+  answered(1, 2) 695871684451
+  left_over(1, 0) 695871740656
+
+trace "csharp, cut 19"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695867325863
+  sent(1, 2) 695867325863
+  handled(1, 1) 695872524032
+  handled(1, 2) 695872577718
+  answered(1, 1) 695872583637
+  answered(1, 2) 695872590691
+  left_over(1, 0) 695872665387
+
+trace "csharp, cut 20"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695867996447
+  sent(1, 2) 695867996447
+  handled(1, 1) 695873098443
+  handled(1, 2) 695873135299
+  answered(1, 1) 695873139157
+  answered(1, 2) 695873173978
+  left_over(1, 0) 695873348446
+
+trace "csharp, cut 21"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695867962292
+  sent(1, 2) 695867962292
+  handled(1, 1) 695873158156
+  handled(1, 2) 695873169477
+  answered(1, 1) 695873246223
+  answered(1, 2) 695873248998
+  left_over(1, 0) 695873380216
+
+trace "csharp, cut 22"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695868039365
+  sent(1, 2) 695868039365
+  handled(1, 1) 695873180491
+  handled(1, 2) 695873186939
+  answered(1, 1) 695873275397
+  answered(1, 2) 695873277523
+  left_over(1, 0) 695873846765
+
+trace "csharp, cut 23"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695868270994
+  sent(1, 2) 695868270994
+  handled(1, 1) 695873825706
+  handled(1, 2) 695873857960
+  answered(1, 1) 695873965172
+  answered(1, 2) 695873967587
+  left_over(1, 0) 695874160603
+
+trace "csharp, cut 24"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695868726512
+  sent(1, 2) 695868726512
+  handled(1, 1) 695874306466
+  handled(1, 2) 695874346816
+  answered(1, 1) 695874366530
+  answered(1, 2) 695874372787
+  left_over(1, 0) 695874422843
+
+trace "csharp, cut 25"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695871612722
+  sent(1, 2) 695871612722
+  handled(1, 1) 695876887520
+  handled(1, 2) 695876969119
+  answered(1, 1) 695877003633
+  answered(1, 2) 695877006078
+  left_over(1, 0) 695877103606
+
+trace "csharp, cut 26"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695871845853
+  sent(1, 2) 695871845853
+  handled(1, 1) 695876996334
+  handled(1, 2) 695877020787
+  answered(1, 1) 695877031856
+  answered(1, 2) 695877050898
+  left_over(1, 0) 695877275181
+
+trace "csharp, cut 27"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695872790940
+  sent(1, 2) 695872790940
+  handled(1, 1) 695877902544
+  handled(1, 2) 695877964721
+  answered(1, 1) 695877973103
+  answered(1, 2) 695877980619
+  left_over(1, 0) 695878070674
+
+trace "csharp, cut 28"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695873769113
+  sent(1, 2) 695873769113
+  handled(1, 1) 695878961651
+  handled(1, 2) 695878987181
+  answered(1, 1) 695879130170
+  answered(1, 2) 695879133420
+  left_over(1, 0) 695879322198
+
+trace "csharp, cut 29"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695873670216
+  sent(1, 2) 695873670216
+  handled(1, 1) 695878891341
+  handled(1, 2) 695878938031
+  answered(1, 1) 695879046503
+  answered(1, 2) 695879050441
+  left_over(1, 0) 695880062251
+
+trace "csharp, cut 30"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695874037289
+  sent(1, 2) 695874037289
+  handled(1, 1) 695879540480
+  handled(1, 2) 695879574592
+  answered(1, 1) 695879820271
+  answered(1, 2) 695879822831
+  left_over(1, 0) 695880446458
+
+trace "csharp, cut 31"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695874409828
+  sent(1, 2) 695874409828
+  handled(1, 1) 695879625499
+  handled(1, 2) 695879666330
+  answered(1, 1) 695879667103
+  answered(1, 2) 695879740265
+  left_over(1, 0) 695880786499
+
+trace "csharp, cut 32"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695874622058
+  sent(1, 2) 695874622058
+  handled(1, 1) 695880186436
+  handled(1, 2) 695880248790
+  answered(1, 1) 695880522608
+  answered(1, 2) 695880525120
+  left_over(1, 0) 695880740266
+
+trace "csharp, cut 33"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695877625272
+  sent(1, 2) 695877625272
+  handled(1, 1) 695882973181
+  handled(1, 2) 695883029731
+  answered(1, 1) 695883113921
+  answered(1, 2) 695883116443
+  left_over(1, 0) 695883212256
+
+trace "csharp, cut 34"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695877756526
+  sent(1, 2) 695877756526
+  handled(1, 1) 695883065806
+  handled(1, 2) 695883092890
+  answered(1, 1) 695883164397
+  answered(1, 2) 695883166823
+  left_over(1, 0) 695883247716
+
+trace "csharp, cut 35"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695878218153
+  sent(1, 2) 695878218153
+  handled(1, 1) 695883590012
+  handled(1, 2) 695883624298
+  answered(1, 1) 695883806694
+  answered(1, 2) 695883808794
+  left_over(1, 0) 695883872210
+
+trace "csharp, cut 36"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695880270086
+  sent(1, 2) 695880270086
+  handled(1, 1) 695886014594
+  handled(1, 2) 695886066817
+  answered(1, 1) 695886086479
+  answered(1, 2) 695886125142
+  left_over(1, 0) 695886217218
+
+trace "csharp, cut 37"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695881171903
+  sent(1, 2) 695881171903
+  handled(1, 1) 695886866000
+  handled(1, 2) 695886886961
+  answered(1, 1) 695886972574
+  answered(1, 2) 695886975159
+  left_over(1, 0) 695887574667
+
+trace "csharp, cut 38"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695881092159
+  sent(1, 2) 695881092159
+  handled(1, 1) 695886514710
+  handled(1, 2) 695886534953
+  answered(1, 1) 695887040952
+  answered(1, 2) 695887050022
+  left_over(1, 0) 695887395636
+
+trace "csharp, cut 39"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695881239371
+  sent(1, 2) 695881239371
+  handled(1, 1) 695886616546
+  handled(1, 2) 695886651638
+  answered(1, 1) 695886705574
+  answered(1, 2) 695886708476
+  left_over(1, 0) 695887255271
+
+trace "csharp, cut 40"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695881293205
+  sent(1, 2) 695881293205
+  handled(1, 1) 695886903848
+  handled(1, 2) 695886910845
+  answered(1, 1) 695887188360
+  answered(1, 2) 695887190803
+  left_over(1, 0) 695887539502
+
+trace "csharp, cut 41"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695883542876
+  sent(1, 2) 695883542876
+  handled(1, 1) 695888757191
+  handled(1, 2) 695888806629
+  answered(1, 1) 695888806842
+  answered(1, 2) 695888831966
+  left_over(1, 0) 695888955768
+
+trace "csharp, cut 42"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695883784549
+  sent(1, 2) 695883784549
+  handled(1, 1) 695888960664
+  handled(1, 2) 695888977440
+  answered(1, 1) 695889077361
+  answered(1, 2) 695889080310
+  left_over(1, 0) 695889153509
+
+trace "csharp, cut 43"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695883962432
+  sent(1, 2) 695883962432
+  handled(1, 1) 695889303446
+  handled(1, 2) 695889335961
+  answered(1, 1) 695889367485
+  answered(1, 2) 695889370293
+  left_over(1, 0) 695889547641
+
+trace "csharp, cut 44"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695887140965
+  sent(1, 2) 695887140965
+  handled(1, 1) 695892527984
+  handled(1, 2) 695892591780
+  answered(1, 1) 695892652995
+  answered(1, 2) 695892655745
+  left_over(1, 0) 695892755913
+
+trace "csharp, cut 45"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695887746806
+  sent(1, 2) 695887746806
+  handled(1, 1) 695893030873
+  handled(1, 2) 695893066205
+  answered(1, 1) 695893072252
+  answered(1, 2) 695893077896
+  left_over(1, 0) 695893146009
+
+trace "csharp, cut 46"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695888041631
+  sent(1, 2) 695888041631
+  handled(1, 1) 695893676000
+  handled(1, 2) 695893692213
+  answered(1, 1) 695893739878
+  answered(1, 2) 695893742749
+  left_over(1, 0) 695893804784
+
+trace "csharp, cut 47"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695887804187
+  sent(1, 2) 695887804187
+  handled(1, 1) 695893374506
+  handled(1, 2) 695893422612
+  answered(1, 1) 695893524350
+  answered(1, 2) 695893626714
+  left_over(1, 0) 695893831467
+
+trace "csharp, cut 48"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695888099268
+  sent(1, 2) 695888099268
+  handled(1, 1) 695893993399
+  handled(1, 2) 695894031010
+  answered(1, 1) 695894253686
+  answered(1, 2) 695894257005
+  left_over(1, 0) 695894378313
+
+trace "csharp, cut 49"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695889342399
+  sent(1, 2) 695889342399
+  handled(1, 1) 695894688381
+  handled(1, 2) 695894767528
+  answered(1, 1) 695894793948
+  answered(1, 2) 695894796441
+  left_over(1, 0) 695894861654
+
+trace "csharp, cut 50"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695889493494
+  sent(1, 2) 695889493494
+  handled(1, 1) 695894791104
+  handled(1, 2) 695894815880
+  answered(1, 1) 695894829174
+  answered(1, 2) 695894834790
+  left_over(1, 0) 695895001190
+
+trace "csharp, cut 51"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695889633954
+  sent(1, 2) 695889633954
+  handled(1, 1) 695895012842
+  handled(1, 2) 695895032347
+  answered(1, 1) 695895186339
+  answered(1, 2) 695895188561
+  left_over(1, 0) 695895416555
+
+trace "csharp, cut 52"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695892946664
+  sent(1, 2) 695892946664
+  handled(1, 1) 695898169817
+  handled(1, 2) 695898236975
+  answered(1, 1) 695898242998
+  answered(1, 2) 695898248517
+  left_over(1, 0) 695898308780
+
+trace "csharp, cut 53"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695893292153
+  sent(1, 2) 695893292153
+  handled(1, 1) 695893534912
+  answered(1, 1) 695898592185
+  handled(1, 2) 695898623554
+  answered(1, 2) 695898651284
+  left_over(1, 0) 695898693733
+
+trace "csharp, cut 54"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695893928703
+  sent(1, 2) 695893928703
+  handled(1, 1) 695894002655
+  answered(1, 1) 695899043602
+  handled(1, 2) 695899054351
+  answered(1, 2) 695899082207
+  left_over(1, 0) 695899163146
+
+trace "csharp, cut 55"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695894069152
+  sent(1, 2) 695894069152
+  handled(1, 1) 695894143275
+  answered(1, 1) 695899379532
+  handled(1, 2) 695899401875
+  answered(1, 2) 695899433013
+  left_over(1, 0) 695899590923
+
+trace "csharp, cut 56"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695894597937
+  sent(1, 2) 695894597937
+  handled(1, 1) 695894711509
+  answered(1, 1) 695899798013
+  handled(1, 2) 695899819224
+  answered(1, 2) 695899864298
+  left_over(1, 0) 695899920533
+
+trace "csharp, cut 57"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695895289990
+  sent(1, 2) 695895289990
+  handled(1, 1) 695895343251
+  answered(1, 1) 695900394288
+  handled(1, 2) 695900447294
+  answered(1, 2) 695900506826
+  left_over(1, 0) 695900570461
+
+trace "csharp, cut 58"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695895324210
+  sent(1, 2) 695895324210
+  handled(1, 1) 695895393942
+  answered(1, 1) 695900438738
+  handled(1, 2) 695900738614
+  answered(1, 2) 695900822926
+  left_over(1, 0) 695900874344
+
+trace "csharp, cut 59"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695895625913
+  sent(1, 2) 695895625913
+  handled(1, 1) 695896025432
+  answered(1, 1) 695900727351
+  handled(1, 2) 695900734128
+  answered(1, 2) 695900845605
+  left_over(1, 0) 695901007114
+
+trace "csharp, cut 60"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695898477650
+  sent(1, 2) 695898477650
+  handled(1, 1) 695898557017
+  answered(1, 1) 695904450461
+  handled(1, 2) 695904598038
+  answered(1, 2) 695904771898
+  left_over(1, 0) 695904959081
+
+trace "csharp, cut 61"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695898903961
+  sent(1, 2) 695898903961
+  handled(1, 1) 695899019677
+  answered(1, 1) 695904122208
+  handled(1, 2) 695904136571
+  answered(1, 2) 695904169572
+  left_over(1, 0) 695904231239
+
+trace "csharp, cut 62"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695899342015
+  sent(1, 2) 695899342015
+  handled(1, 1) 695899405289
+  handled(1, 2) 695904511585
+  answered(1, 1) 695904639587
+  answered(1, 2) 695904644448
+  left_over(1, 0) 695904734509
+
+trace "csharp, cut 63"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695899838072
+  sent(1, 2) 695899838072
+  handled(1, 1) 695899899126
+  answered(1, 1) 695905177124
+  handled(1, 2) 695905254359
+  answered(1, 2) 695905371137
+  left_over(1, 0) 695905535017
+
+trace "csharp, cut 64"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695900119544
+  sent(1, 2) 695900119544
+  handled(1, 1) 695900222193
+  answered(1, 1) 695905308860
+  handled(1, 2) 695905352301
+  answered(1, 2) 695905400972
+  left_over(1, 0) 695905506924
+
+trace "csharp, cut 65"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695900774509
+  sent(1, 2) 695900774509
+  handled(1, 1) 695900853371
+  answered(1, 1) 695905876690
+  handled(1, 2) 695905932230
+  answered(1, 2) 695905955116
+  left_over(1, 0) 695906107062
+
+trace "csharp, cut 66"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695901293975
+  sent(1, 2) 695901293975
+  handled(1, 1) 695901372682
+  answered(1, 1) 695906471584
+  handled(1, 2) 695906525087
+  answered(1, 2) 695906546397
+  left_over(1, 0) 695906611002
+
+trace "csharp, cut 67"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695901333854
+  sent(1, 2) 695901333854
+  handled(1, 1) 695901389002
+  answered(1, 1) 695906418776
+  handled(1, 2) 695906452459
+  answered(1, 2) 695906492437
+  left_over(1, 0) 695906632238
+
+trace "csharp, cut 68"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695904369874
+  sent(1, 2) 695904369874
+  handled(1, 1) 695904451090
+  answered(1, 1) 695909591591
+  handled(1, 2) 695909700172
+  answered(1, 2) 695909777343
+  left_over(1, 0) 695909848555
+
+trace "csharp, cut 69"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695905330516
+  sent(1, 2) 695905330516
+  handled(1, 1) 695905341325
+  answered(1, 1) 695910515890
+  handled(1, 2) 695910536811
+  answered(1, 2) 695910581138
+  left_over(1, 0) 695910635887
+
+trace "csharp, cut 70"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695905263797
+  sent(1, 2) 695905263797
+  handled(1, 1) 695905315999
+  answered(1, 1) 695910406555
+  handled(1, 2) 695910449039
+  answered(1, 2) 695910531014
+  left_over(1, 0) 695910604165
+
+trace "csharp, cut 71"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695905822986
+  sent(1, 2) 695905822986
+  handled(1, 1) 695905901851
+  handled(1, 2) 695911103884
+  answered(1, 1) 695911178912
+  answered(1, 2) 695911181074
+  left_over(1, 0) 695911331355
+
+trace "csharp, cut 72"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695905790068
+  sent(1, 2) 695905790068
+  handled(1, 1) 695905908265
+  handled(1, 2) 695911497731
+  answered(1, 1) 695911562356
+  answered(1, 2) 695911595021
+  left_over(1, 0) 695911920352
+
+trace "csharp, cut 73"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695906257338
+  sent(1, 2) 695906257338
+  handled(1, 1) 695906357516
+  handled(1, 2) 695911824830
+  answered(1, 1) 695912159461
+  answered(1, 2) 695912162004
+  left_over(1, 0) 695912306383
+
+trace "csharp, cut 74"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695906942392
+  sent(1, 2) 695906942392
+  handled(1, 1) 695907091943
+  answered(1, 1) 695912527037
+  handled(1, 2) 695912530936
+  answered(1, 2) 695912926392
+  left_over(1, 0) 695913312540
+
+trace "csharp, cut 75"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695906975495
+  sent(1, 2) 695906975495
+  handled(1, 1) 695907005496
+  handled(1, 2) 695912249549
+  answered(1, 1) 695912673829
+  answered(1, 2) 695912675539
+  left_over(1, 0) 695913034109
+
+trace "csharp, cut 76"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695910015064
+  sent(1, 2) 695910015064
+  handled(1, 1) 695910121578
+  answered(1, 1) 695915160768
+  handled(1, 2) 695915302172
+  answered(1, 2) 695915379093
+  left_over(1, 0) 695915468101
+
+trace "csharp, cut 77"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695911812229
+  sent(1, 2) 695911812229
+  handled(1, 1) 695911865230
+  answered(1, 1) 695917205640
+  handled(1, 2) 695917237052
+  answered(1, 2) 695917304759
+  left_over(1, 0) 695917405054
+
+trace "csharp, cut 78"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695911240546
+  sent(1, 2) 695911240546
+  handled(1, 1) 695911317976
+  answered(1, 1) 695916660170
+  handled(1, 2) 695916747891
+  answered(1, 2) 695916816859
+  left_over(1, 0) 695916902663
+
+trace "csharp, cut 79"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695911874975
+  sent(1, 2) 695911874975
+  handled(1, 1) 695912076531
+  answered(1, 1) 695917354765
+  handled(1, 2) 695917439078
+  answered(1, 2) 695917626529
+  left_over(1, 0) 695917695989
+
+trace "csharp, cut 80"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695912881101
+  sent(1, 2) 695912881101
+  handled(1, 1) 695912942049
+  handled(1, 2) 695918411546
+  answered(1, 1) 695918515468
+  answered(1, 2) 695918517670
+  left_over(1, 0) 695918677300
+
+trace "csharp, cut 81"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695912955981
+  sent(1, 2) 695912955981
+  handled(1, 1) 695913014329
+  answered(1, 1) 695918195863
+  handled(1, 2) 695918262941
+  answered(1, 2) 695918298399
+  left_over(1, 0) 695918391674
+
+trace "csharp, cut 82"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695913410878
+  sent(1, 2) 695913410878
+  handled(1, 1) 695913560028
+  answered(1, 1) 695918728476
+  handled(1, 2) 695918764860
+  answered(1, 2) 695918838238
+  left_over(1, 0) 695918952350
+
+trace "csharp, cut 83"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695913814109
+  sent(1, 2) 695913814109
+  handled(1, 1) 695913918055
+  answered(1, 1) 695919061064
+  handled(1, 2) 695919089413
+  answered(1, 2) 695919164340
+  left_over(1, 0) 695919361767
+
+trace "csharp, cut 84"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695915653992
+  sent(1, 2) 695915653992
+  handled(1, 1) 695915718521
+  answered(1, 1) 695920784872
+  handled(1, 2) 695920850448
+  answered(1, 2) 695920920159
+  left_over(1, 0) 695920993911
+
+trace "csharp, cut 85"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695917017094
+  sent(1, 2) 695917017094
+  handled(1, 1) 695917128782
+  answered(1, 1) 695922205042
+  handled(1, 2) 695922248391
+  answered(1, 2) 695922293272
+  left_over(1, 0) 695922364745
+
+trace "csharp, cut 86"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695917496320
+  sent(1, 2) 695917496320
+  handled(1, 1) 695917549671
+  answered(1, 1) 695922663565
+  handled(1, 2) 695922686976
+  answered(1, 2) 695922724585
+  left_over(1, 0) 695922805345
+
+trace "csharp, cut 87"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695917886117
+  sent(1, 2) 695917886117
+  handled(1, 1) 695917943365
+  answered(1, 1) 695923030111
+  handled(1, 2) 695923064851
+  answered(1, 2) 695923091433
+  left_over(1, 0) 695923137203
+
+trace "csharp, cut 88"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695918646631
+  sent(1, 2) 695918646631
+  handled(1, 1) 695918724745
+  answered(1, 1) 695923803724
+  handled(1, 2) 695923925772
+  answered(1, 2) 695923968986
+  left_over(1, 0) 695924061948
+
+trace "csharp, cut 89"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695919031732
+  sent(1, 2) 695919031732
+  handled(1, 1) 695919090055
+  handled(1, 2) 695924214546
+  answered(1, 1) 695924271855
+  answered(1, 2) 695924274864
+  left_over(1, 0) 695924343662
+
+trace "csharp, cut 90"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695919607197
+  sent(1, 2) 695919607197
+  handled(1, 1) 695919642182
+  answered(1, 1) 695924773366
+  handled(1, 2) 695924787326
+  answered(1, 2) 695924829000
+  left_over(1, 0) 695924887853
+
+trace "csharp, cut 91"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695919556804
+  sent(1, 2) 695919556804
+  handled(1, 1) 695919625682
+  answered(1, 1) 695924718731
+  handled(1, 2) 695924736124
+  answered(1, 2) 695924794527
+  left_over(1, 0) 695924867743
+
+trace "csharp, cut 92"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695921140485
+  sent(1, 2) 695921140485
+  handled(1, 1) 695921335932
+  handled(1, 2) 695926517962
+  answered(1, 1) 695926520062
+  answered(1, 2) 695926558511
+  left_over(1, 0) 695926641225
+
+trace "csharp, cut 93"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695922542767
+  sent(1, 2) 695922542767
+  handled(1, 1) 695922723355
+  answered(1, 1) 695927761555
+  handled(1, 2) 695927851238
+  answered(1, 2) 695927949191
+  left_over(1, 0) 695928114893
+
+trace "csharp, cut 94"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695922994557
+  sent(1, 2) 695922994557
+  handled(1, 1) 695923096972
+  handled(1, 2) 695928370174
+  answered(1, 1) 695928399658
+  answered(1, 2) 695928408249
+  left_over(1, 0) 695928610592
+
+trace "csharp, cut 95"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695923264125
+  sent(1, 2) 695923264125
+  handled(1, 1) 695923322968
+  answered(1, 1) 695928446269
+  handled(1, 2) 695928595553
+  answered(1, 2) 695928757056
+  left_over(1, 0) 695928978844
+
+trace "csharp, cut 96"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695924322494
+  sent(1, 2) 695924322494
+  handled(1, 1) 695924423303
+  answered(1, 1) 695929430543
+  handled(1, 2) 695929436929
+  answered(1, 2) 695929483037
+  left_over(1, 0) 695929550399
+
+trace "csharp, cut 97"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695924508560
+  sent(1, 2) 695924508560
+  handled(1, 1) 695924556873
+  handled(1, 2) 695929691908
+  answered(1, 1) 695929721735
+  answered(1, 2) 695929727841
+  left_over(1, 0) 695930045102
+
+trace "csharp, cut 98"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695925291141
+  sent(1, 2) 695925291141
+  handled(1, 1) 695925346537
+  answered(1, 1) 695930410223
+  handled(1, 2) 695930442750
+  answered(1, 2) 695930510513
+  left_over(1, 0) 695930654376
+
+trace "csharp, cut 99"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695925355367
+  sent(1, 2) 695925355367
+  handled(1, 1) 695925475585
+  answered(1, 1) 695930473474
+  handled(1, 2) 695930536533
+  answered(1, 2) 695930566301
+  left_over(1, 0) 695930616601
+
+trace "csharp, cut 100"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695926796155
+  sent(1, 2) 695926796155
+  handled(1, 1) 695927010749
+  answered(1, 1) 695931992558
+  handled(1, 2) 695932031268
+  answered(1, 2) 695932063691
+  left_over(1, 0) 695932126799
+
+trace "csharp, cut 101"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695928368217
+  sent(1, 2) 695928368217
+  handled(1, 1) 695928451878
+  answered(1, 1) 695933551927
+  handled(1, 2) 695933668904
+  answered(1, 2) 695933741323
+  left_over(1, 0) 695933844012
+
+trace "csharp, cut 102"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695928894608
+  sent(1, 2) 695928894608
+  handled(1, 1) 695929113331
+  handled(1, 2) 695934079461
+  answered(1, 1) 695934089130
+  answered(1, 2) 695934131815
+  left_over(1, 0) 695934209392
+
+trace "csharp, cut 103"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695929225412
+  sent(1, 2) 695929225412
+  handled(1, 1) 695929298088
+  handled(1, 2) 695934575655
+  answered(1, 1) 695934588207
+  answered(1, 2) 695934605351
+  left_over(1, 0) 695934707933
+
+trace "csharp, cut 104"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695930111755
+  sent(1, 2) 695930111755
+  handled(1, 1) 695930163953
+  answered(1, 1) 695935287986
+  handled(1, 2) 695935315626
+  answered(1, 2) 695935344392
+  left_over(1, 0) 695935418578
+
+trace "csharp, cut 105"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695930288498
+  sent(1, 2) 695930288498
+  handled(1, 1) 695930400154
+  handled(1, 2) 695935438249
+  answered(1, 1) 695935540321
+  answered(1, 2) 695935547475
+  left_over(1, 0) 695935690472
+
+trace "csharp, cut 106"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695930988090
+  sent(1, 2) 695930988090
+  handled(1, 1) 695931074156
+  answered(1, 1) 695936184872
+  handled(1, 2) 695936228406
+  answered(1, 2) 695936283039
+  left_over(1, 0) 695936358588
+
+trace "csharp, cut 107"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695931052001
+  sent(1, 2) 695931052001
+  handled(1, 1) 695931109393
+  answered(1, 1) 695936223552
+  handled(1, 2) 695936286043
+  answered(1, 2) 695936315581
+  left_over(1, 0) 695936475200
+
+trace "csharp, cut 108"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695932322649
+  sent(1, 2) 695932322649
+  handled(1, 1) 695932493918
+  answered(1, 1) 695937482387
+  handled(1, 2) 695937513137
+  answered(1, 2) 695937545831
+  left_over(1, 0) 695937621963
+
+trace "csharp, cut 109"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695934055688
+  sent(1, 2) 695934055688
+  handled(1, 1) 695934202982
+  answered(1, 1) 695939318300
+  handled(1, 2) 695939355936
+  answered(1, 2) 695939411292
+  left_over(1, 0) 695939579856
+
+trace "csharp, cut 110"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695934687359
+  sent(1, 2) 695934687359
+  handled(1, 1) 695934729172
+  answered(1, 1) 695939856348
+  handled(1, 2) 695939859704
+  answered(1, 2) 695939898137
+  left_over(1, 0) 695939977214
+
+trace "csharp, cut 111"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695934911526
+  sent(1, 2) 695934911526
+  handled(1, 1) 695935031831
+  handled(1, 2) 695940110534
+  answered(1, 1) 695940114319
+  answered(1, 2) 695940135014
+  left_over(1, 0) 695940195048
+
+trace "csharp, cut 112"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695935647360
+  sent(1, 2) 695935647360
+  handled(1, 1) 695935789253
+  answered(1, 1) 695940836614
+  handled(1, 2) 695940898643
+  answered(1, 2) 695940977393
+  left_over(1, 0) 695941063606
+
+trace "csharp, control, the driver swaps the replies"
+  from scenario 1 seed 0
+  expect violates replies_in_request_order
+  sent(1, 1) 695942054764
+  sent(1, 2) 695942054764
+  handled(1, 1) 695942178486
+  answered(1, 2) 695947224429
+  handled(1, 2) 695947331912
+  answered(1, 1) 695947408059
+  left_over(1, 0) 695947619230
+
+-- blood: request 1 was handled before the second piece was sent in 60 of the
+-- 60 cuts that leave it whole in the first piece.
+
+trace "blood, cut 1"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695977446347
+  sent(1, 2) 695977446347
+  handled(1, 1) 695982834021
+  handled(1, 2) 695982882533
+  answered(1, 1) 695982900575
+  answered(1, 2) 695982906477
+  left_over(1, 0) 695982990184
+
+trace "blood, cut 2"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695979305440
+  sent(1, 2) 695979305440
+  handled(1, 1) 695985654718
+  handled(1, 2) 695985663017
+  answered(1, 1) 695987078395
+  answered(1, 2) 695987080776
+  left_over(1, 0) 695987667635
+
+trace "blood, cut 3"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695979132072
+  sent(1, 2) 695979132072
+  handled(1, 1) 695985617126
+  handled(1, 2) 695985624020
+  answered(1, 1) 695986140155
+  answered(1, 2) 695986143327
+  left_over(1, 0) 695986695770
+
+trace "blood, cut 4"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695980281965
+  sent(1, 2) 695980281965
+  handled(1, 1) 695985672075
+  handled(1, 2) 695985678234
+  answered(1, 1) 695985784404
+  answered(1, 2) 695985787515
+  left_over(1, 0) 695986024790
+
+trace "blood, cut 5"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695980166927
+  sent(1, 2) 695980166927
+  handled(1, 1) 695985555696
+  handled(1, 2) 695985567909
+  answered(1, 1) 695985634395
+  answered(1, 2) 695985657017
+  left_over(1, 0) 695986300871
+
+trace "blood, cut 6"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695979082335
+  sent(1, 2) 695979082335
+  handled(1, 1) 695985291327
+  handled(1, 2) 695985360229
+  answered(1, 1) 695985365867
+  answered(1, 2) 695986055672
+  left_over(1, 0) 695986538929
+
+trace "blood, cut 7"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695980120533
+  sent(1, 2) 695980120533
+  handled(1, 1) 695985439405
+  handled(1, 2) 695985506173
+  answered(1, 1) 695985846408
+  answered(1, 2) 695985889900
+  left_over(1, 0) 695986221809
+
+trace "blood, cut 8"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695980333035
+  sent(1, 2) 695980333035
+  handled(1, 1) 695985591130
+  handled(1, 2) 695985607640
+  answered(1, 1) 695985758357
+  answered(1, 2) 695985759840
+  left_over(1, 0) 695986289756
+
+trace "blood, cut 9"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695983174224
+  sent(1, 2) 695983174224
+  handled(1, 1) 695988272968
+  answered(1, 1) 695988308894
+  handled(1, 2) 695988314043
+  answered(1, 2) 695988343545
+  left_over(1, 0) 695988407529
+
+trace "blood, cut 10"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695987979308
+  sent(1, 2) 695987979308
+  handled(1, 1) 695993507056
+  handled(1, 2) 695993538775
+  answered(1, 1) 695993929350
+  answered(1, 2) 695993931308
+  left_over(1, 0) 695994268192
+
+trace "blood, cut 11"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695987360051
+  sent(1, 2) 695987360051
+  handled(1, 1) 695992708543
+  answered(1, 1) 695992801018
+  handled(1, 2) 695992812678
+  answered(1, 2) 695992844308
+  left_over(1, 0) 695992925791
+
+trace "blood, cut 12"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695987243360
+  sent(1, 2) 695987243360
+  handled(1, 1) 695993010488
+  handled(1, 2) 695993034186
+  answered(1, 1) 695993071683
+  answered(1, 2) 695993073458
+  left_over(1, 0) 695993132853
+
+trace "blood, cut 13"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695988038350
+  sent(1, 2) 695988038350
+  handled(1, 1) 695994282843
+  handled(1, 2) 695994319696
+  answered(1, 1) 695994441871
+  answered(1, 2) 695994444271
+  left_over(1, 0) 695994655503
+
+trace "blood, cut 14"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695987757834
+  sent(1, 2) 695987757834
+  handled(1, 1) 695993186313
+  handled(1, 2) 695993203635
+  answered(1, 1) 695993568270
+  answered(1, 2) 695993569765
+  left_over(1, 0) 695993977269
+
+trace "blood, cut 15"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695987492181
+  sent(1, 2) 695987492181
+  handled(1, 1) 695993048410
+  handled(1, 2) 695993066228
+  answered(1, 1) 695993518446
+  answered(1, 2) 695993520438
+  left_over(1, 0) 695994062350
+
+trace "blood, cut 16"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695988188909
+  sent(1, 2) 695988188909
+  handled(1, 1) 695993739494
+  handled(1, 2) 695993920465
+  answered(1, 1) 695994499181
+  answered(1, 2) 695994621015
+  left_over(1, 0) 695995010465
+
+trace "blood, cut 17"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695988532045
+  sent(1, 2) 695988532045
+  handled(1, 1) 695994072884
+  answered(1, 1) 695994118958
+  handled(1, 2) 695994132540
+  answered(1, 2) 695994241163
+  left_over(1, 0) 695994562155
+
+trace "blood, cut 18"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695993662708
+  sent(1, 2) 695993662708
+  handled(1, 1) 695999216497
+  handled(1, 2) 695999255361
+  answered(1, 1) 695999380500
+  answered(1, 2) 695999382826
+  left_over(1, 0) 695999996033
+
+trace "blood, cut 19"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695993729682
+  sent(1, 2) 695993729682
+  handled(1, 1) 695999052875
+  handled(1, 2) 695999149492
+  answered(1, 1) 695999149946
+  answered(1, 2) 695999440539
+  left_over(1, 0) 695999943143
+
+trace "blood, cut 20"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695994197519
+  sent(1, 2) 695994197519
+  handled(1, 1) 695999579298
+  handled(1, 2) 695999641097
+  answered(1, 1) 695999687839
+  answered(1, 2) 695999751519
+  left_over(1, 0) 696000492154
+
+trace "blood, cut 21"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695994218919
+  sent(1, 2) 695994218919
+  handled(1, 1) 696000196054
+  handled(1, 2) 696000237451
+  answered(1, 1) 696000526749
+  answered(1, 2) 696000528789
+  left_over(1, 0) 696000742187
+
+trace "blood, cut 22"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695994539446
+  sent(1, 2) 695994539446
+  handled(1, 1) 695999906333
+  handled(1, 2) 695999945211
+  answered(1, 1) 696000770743
+  answered(1, 2) 696000772922
+  left_over(1, 0) 696001055464
+
+trace "blood, cut 23"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695994963228
+  sent(1, 2) 695994963228
+  handled(1, 1) 696000360807
+  handled(1, 2) 696000393346
+  answered(1, 1) 696000859058
+  answered(1, 2) 696000861776
+  left_over(1, 0) 696001328973
+
+trace "blood, cut 24"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695995121914
+  sent(1, 2) 695995121914
+  handled(1, 1) 696001912014
+  handled(1, 2) 696001947234
+  answered(1, 1) 696002067798
+  answered(1, 2) 696002069697
+  left_over(1, 0) 696002511618
+
+trace "blood, cut 25"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 695995163734
+  sent(1, 2) 695995163734
+  handled(1, 1) 696000324977
+  handled(1, 2) 696000334762
+  answered(1, 1) 696001078892
+  answered(1, 2) 696001080799
+  left_over(1, 0) 696001890497
+
+trace "blood, cut 26"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696001132220
+  sent(1, 2) 696001132220
+  handled(1, 1) 696006868630
+  answered(1, 1) 696006915596
+  handled(1, 2) 696006960500
+  answered(1, 2) 696007040968
+  left_over(1, 0) 696007308607
+
+trace "blood, cut 27"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696001680118
+  sent(1, 2) 696001680118
+  handled(1, 1) 696007083457
+  handled(1, 2) 696007134392
+  answered(1, 1) 696007138228
+  answered(1, 2) 696007167999
+  left_over(1, 0) 696007262370
+
+trace "blood, cut 28"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696001810779
+  sent(1, 2) 696001810779
+  handled(1, 1) 696007714192
+  handled(1, 2) 696007738966
+  answered(1, 1) 696008966028
+  answered(1, 2) 696008968282
+  left_over(1, 0) 696009786180
+
+trace "blood, cut 29"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696002188415
+  sent(1, 2) 696002188415
+  handled(1, 1) 696007653242
+  handled(1, 2) 696007694341
+  answered(1, 1) 696008361767
+  answered(1, 2) 696008364770
+  left_over(1, 0) 696008994855
+
+trace "blood, cut 30"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696002375743
+  sent(1, 2) 696002375743
+  handled(1, 1) 696007951800
+  handled(1, 2) 696007989881
+  answered(1, 1) 696008204922
+  answered(1, 2) 696008207342
+  left_over(1, 0) 696008411457
+
+trace "blood, cut 31"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696002429399
+  sent(1, 2) 696002429399
+  handled(1, 1) 696008246935
+  handled(1, 2) 696008274194
+  answered(1, 1) 696008903037
+  answered(1, 2) 696008905682
+  left_over(1, 0) 696009484945
+
+trace "blood, cut 32"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696002285444
+  sent(1, 2) 696002285444
+  handled(1, 1) 696008064099
+  handled(1, 2) 696008201728
+  answered(1, 1) 696008519473
+  answered(1, 2) 696008522206
+  left_over(1, 0) 696009201904
+
+trace "blood, cut 33"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696002719619
+  sent(1, 2) 696002719619
+  handled(1, 1) 696008367366
+  handled(1, 2) 696008400828
+  answered(1, 1) 696008687928
+  answered(1, 2) 696008690037
+  left_over(1, 0) 696009509075
+
+trace "blood, cut 34"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696007808040
+  sent(1, 2) 696007808040
+  handled(1, 1) 696013126134
+  answered(1, 1) 696013181162
+  handled(1, 2) 696013234530
+  answered(1, 2) 696013408119
+  left_over(1, 0) 696013792777
+
+trace "blood, cut 35"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696008641175
+  sent(1, 2) 696008641175
+  handled(1, 1) 696014200444
+  handled(1, 2) 696014253189
+  answered(1, 1) 696014269041
+  answered(1, 2) 696014275184
+  left_over(1, 0) 696014352090
+
+trace "blood, cut 36"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696009705920
+  sent(1, 2) 696009705920
+  handled(1, 1) 696015210135
+  handled(1, 2) 696015291074
+  answered(1, 1) 696015313921
+  answered(1, 2) 696015326725
+  left_over(1, 0) 696015620270
+
+trace "blood, cut 37"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696009568821
+  sent(1, 2) 696009568821
+  handled(1, 1) 696015326788
+  answered(1, 1) 696015399607
+  handled(1, 2) 696015407024
+  answered(1, 2) 696015515196
+  left_over(1, 0) 696016320743
+
+trace "blood, cut 38"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696010079415
+  sent(1, 2) 696010079415
+  handled(1, 1) 696015504779
+  handled(1, 2) 696015542588
+  answered(1, 1) 696015553853
+  answered(1, 2) 696015571895
+  left_over(1, 0) 696016106261
+
+trace "blood, cut 39"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696010284725
+  sent(1, 2) 696010284725
+  handled(1, 1) 696015754204
+  handled(1, 2) 696015814455
+  answered(1, 1) 696015960707
+  answered(1, 2) 696015962767
+  left_over(1, 0) 696016644984
+
+trace "blood, cut 40"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696010254594
+  sent(1, 2) 696010254594
+  handled(1, 1) 696015588779
+  handled(1, 2) 696015634659
+  answered(1, 1) 696015649815
+  answered(1, 2) 696015666193
+  left_over(1, 0) 696016222484
+
+trace "blood, cut 41"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696010215152
+  sent(1, 2) 696010215152
+  handled(1, 1) 696015675575
+  handled(1, 2) 696015717039
+  answered(1, 1) 696015881339
+  answered(1, 2) 696015883903
+  left_over(1, 0) 696016585222
+
+trace "blood, cut 42"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696014080693
+  sent(1, 2) 696014080693
+  handled(1, 1) 696019354714
+  handled(1, 2) 696019409515
+  answered(1, 1) 696019424125
+  answered(1, 2) 696019451193
+  left_over(1, 0) 696019607522
+
+trace "blood, cut 43"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696014574439
+  sent(1, 2) 696014574439
+  handled(1, 1) 696019833538
+  answered(1, 1) 696019884970
+  handled(1, 2) 696019888857
+  answered(1, 2) 696019921873
+  left_over(1, 0) 696020081015
+
+trace "blood, cut 44"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696016368829
+  sent(1, 2) 696016368829
+  handled(1, 1) 696021991454
+  answered(1, 1) 696022046575
+  handled(1, 2) 696022047324
+  answered(1, 2) 696022087412
+  left_over(1, 0) 696022280671
+
+trace "blood, cut 45"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696016844261
+  sent(1, 2) 696016844261
+  handled(1, 1) 696022495721
+  handled(1, 2) 696022561728
+  answered(1, 1) 696022632293
+  answered(1, 2) 696022634130
+  left_over(1, 0) 696023183635
+
+trace "blood, cut 46"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696017173561
+  sent(1, 2) 696017173561
+  handled(1, 1) 696022821955
+  handled(1, 2) 696022911142
+  answered(1, 1) 696022996856
+  answered(1, 2) 696022999956
+  left_over(1, 0) 696024399753
+
+trace "blood, cut 47"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696017312005
+  sent(1, 2) 696017312005
+  handled(1, 1) 696023067724
+  handled(1, 2) 696023222976
+  answered(1, 1) 696023602851
+  answered(1, 2) 696023604436
+  left_over(1, 0) 696023759779
+
+trace "blood, cut 48"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696017262361
+  sent(1, 2) 696017262361
+  handled(1, 1) 696022731518
+  answered(1, 1) 696022831544
+  handled(1, 2) 696022864486
+  answered(1, 2) 696023094191
+  left_over(1, 0) 696023558829
+
+trace "blood, cut 49"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696017445419
+  sent(1, 2) 696017445419
+  handled(1, 1) 696023016730
+  handled(1, 2) 696023140708
+  answered(1, 1) 696023638653
+  answered(1, 2) 696023640119
+  left_over(1, 0) 696024166657
+
+trace "blood, cut 50"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696019790453
+  sent(1, 2) 696019790453
+  handled(1, 1) 696024969878
+  answered(1, 1) 696025009535
+  handled(1, 2) 696025017583
+  answered(1, 2) 696025050595
+  left_over(1, 0) 696025167737
+
+trace "blood, cut 51"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696020211469
+  sent(1, 2) 696020211469
+  handled(1, 1) 696025318110
+  answered(1, 1) 696025361757
+  handled(1, 2) 696025403410
+  answered(1, 2) 696025437098
+  left_over(1, 0) 696025577890
+
+trace "blood, cut 52"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696023151727
+  sent(1, 2) 696023151727
+  handled(1, 1) 696028598160
+  answered(1, 1) 696028651995
+  handled(1, 2) 696028665215
+  answered(1, 2) 696028704576
+  left_over(1, 0) 696028870879
+
+trace "blood, cut 53"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696024079433
+  sent(1, 2) 696024079433
+  handled(1, 1) 696024183495
+  answered(1, 1) 696029395620
+  handled(1, 2) 696029494169
+  answered(1, 2) 696029537746
+  left_over(1, 0) 696029777822
+
+trace "blood, cut 54"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696024699483
+  sent(1, 2) 696024699483
+  handled(1, 1) 696024815970
+  handled(1, 2) 696030060081
+  answered(1, 1) 696030253463
+  answered(1, 2) 696030255363
+  left_over(1, 0) 696030534736
+
+trace "blood, cut 55"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696024742139
+  sent(1, 2) 696024742139
+  handled(1, 1) 696024878880
+  handled(1, 2) 696029986403
+  answered(1, 1) 696030163788
+  answered(1, 2) 696030166261
+  left_over(1, 0) 696031073514
+
+trace "blood, cut 56"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696024332445
+  sent(1, 2) 696024332445
+  handled(1, 1) 696024436145
+  answered(1, 1) 696029592348
+  handled(1, 2) 696029599978
+  answered(1, 2) 696029633861
+  left_over(1, 0) 696029756933
+
+trace "blood, cut 57"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696024785859
+  sent(1, 2) 696024785859
+  handled(1, 1) 696024844468
+  handled(1, 2) 696030708961
+  answered(1, 1) 696031479879
+  answered(1, 2) 696031481720
+  left_over(1, 0) 696031836525
+
+trace "blood, cut 58"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696025273129
+  sent(1, 2) 696025273129
+  handled(1, 1) 696025367930
+  handled(1, 2) 696030605751
+  answered(1, 1) 696031242715
+  answered(1, 2) 696031244863
+  left_over(1, 0) 696031741213
+
+trace "blood, cut 59"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696025683861
+  sent(1, 2) 696025683861
+  handled(1, 1) 696025763552
+  handled(1, 2) 696031031440
+  answered(1, 1) 696031131004
+  answered(1, 2) 696031133098
+  left_over(1, 0) 696031653597
+
+trace "blood, cut 60"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696029011877
+  sent(1, 2) 696029011877
+  handled(1, 1) 696029124570
+  answered(1, 1) 696034227900
+  handled(1, 2) 696034295186
+  answered(1, 2) 696034496197
+  left_over(1, 0) 696034601699
+
+trace "blood, cut 61"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696031027883
+  sent(1, 2) 696031027883
+  handled(1, 1) 696031080587
+  answered(1, 1) 696036418691
+  handled(1, 2) 696036548480
+  answered(1, 2) 696036721488
+  left_over(1, 0) 696036949760
+
+trace "blood, cut 62"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696030699769
+  sent(1, 2) 696030699769
+  handled(1, 1) 696030771082
+  answered(1, 1) 696036035595
+  handled(1, 2) 696036053808
+  answered(1, 2) 696036097587
+  left_over(1, 0) 696036202278
+
+trace "blood, cut 63"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696031400987
+  sent(1, 2) 696031400987
+  handled(1, 1) 696031630949
+  answered(1, 1) 696036924260
+  handled(1, 2) 696036980406
+  answered(1, 2) 696037115967
+  left_over(1, 0) 696037330474
+
+trace "blood, cut 64"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696031627652
+  sent(1, 2) 696031627652
+  handled(1, 1) 696031681936
+  handled(1, 2) 696037218444
+  answered(1, 1) 696037262592
+  answered(1, 2) 696037264730
+  left_over(1, 0) 696037863390
+
+trace "blood, cut 65"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696032342895
+  sent(1, 2) 696032342895
+  handled(1, 1) 696032375016
+  handled(1, 2) 696037534742
+  answered(1, 1) 696037561895
+  answered(1, 2) 696037661874
+  left_over(1, 0) 696038085766
+
+trace "blood, cut 66"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696032218421
+  sent(1, 2) 696032218421
+  handled(1, 1) 696032268336
+  handled(1, 2) 696037682450
+  answered(1, 1) 696038048059
+  answered(1, 2) 696038050391
+  left_over(1, 0) 696038369112
+
+trace "blood, cut 67"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696032307264
+  sent(1, 2) 696032307264
+  handled(1, 1) 696032338875
+  handled(1, 2) 696037634479
+  answered(1, 1) 696037908374
+  answered(1, 2) 696037910388
+  left_over(1, 0) 696038650214
+
+trace "blood, cut 68"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696034765412
+  sent(1, 2) 696034765412
+  handled(1, 1) 696034791715
+  answered(1, 1) 696039891482
+  handled(1, 2) 696039981398
+  answered(1, 2) 696040037629
+  left_over(1, 0) 696040109510
+
+trace "blood, cut 69"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696036341174
+  sent(1, 2) 696036341174
+  handled(1, 1) 696036478477
+  answered(1, 1) 696041491558
+  handled(1, 2) 696041541692
+  answered(1, 2) 696041601384
+  left_over(1, 0) 696041682884
+
+trace "blood, cut 70"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696038228801
+  sent(1, 2) 696038228801
+  handled(1, 1) 696038789436
+  answered(1, 1) 696044203079
+  handled(1, 2) 696044405171
+  answered(1, 2) 696044483414
+  left_over(1, 0) 696044723503
+
+trace "blood, cut 71"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696037967385
+  sent(1, 2) 696037967385
+  handled(1, 1) 696038038838
+  answered(1, 1) 696043270402
+  handled(1, 2) 696043291977
+  answered(1, 2) 696043322594
+  left_over(1, 0) 696043394786
+
+trace "blood, cut 72"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696038574330
+  sent(1, 2) 696038574330
+  handled(1, 1) 696038675586
+  answered(1, 1) 696044239449
+  handled(1, 2) 696044483165
+  answered(1, 2) 696044522978
+  left_over(1, 0) 696044786572
+
+trace "blood, cut 73"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696038923140
+  sent(1, 2) 696038923140
+  handled(1, 1) 696038983130
+  answered(1, 1) 696044155504
+  handled(1, 2) 696044336072
+  answered(1, 2) 696044401189
+  left_over(1, 0) 696044663235
+
+trace "blood, cut 74"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696038989781
+  sent(1, 2) 696038989781
+  handled(1, 1) 696039031264
+  answered(1, 1) 696044312945
+  handled(1, 2) 696044587588
+  answered(1, 2) 696044623031
+  left_over(1, 0) 696045114241
+
+trace "blood, cut 75"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696039051845
+  sent(1, 2) 696039051845
+  handled(1, 1) 696039137403
+  answered(1, 1) 696044290688
+  handled(1, 2) 696044536495
+  answered(1, 2) 696044568865
+  left_over(1, 0) 696045147847
+
+trace "blood, cut 76"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696040272403
+  sent(1, 2) 696040272403
+  handled(1, 1) 696040300631
+  handled(1, 2) 696045510791
+  answered(1, 1) 696045760817
+  answered(1, 2) 696045763199
+  left_over(1, 0) 696045864612
+
+trace "blood, cut 77"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696041848184
+  sent(1, 2) 696041848184
+  handled(1, 1) 696041878167
+  answered(1, 1) 696046988252
+  handled(1, 2) 696047101365
+  answered(1, 2) 696047166657
+  left_over(1, 0) 696047255248
+
+trace "blood, cut 78"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696043528248
+  sent(1, 2) 696043528248
+  handled(1, 1) 696043560052
+  answered(1, 1) 696048679537
+  handled(1, 2) 696048849168
+  answered(1, 2) 696048949637
+  left_over(1, 0) 696049097818
+
+trace "blood, cut 79"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696044765964
+  sent(1, 2) 696044765964
+  handled(1, 1) 696044913829
+  answered(1, 1) 696050289371
+  handled(1, 2) 696050346945
+  answered(1, 2) 696050407615
+  left_over(1, 0) 696050609297
+
+trace "blood, cut 80"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696045390895
+  sent(1, 2) 696045390895
+  handled(1, 1) 696045474198
+  answered(1, 1) 696050593510
+  handled(1, 2) 696050601340
+  answered(1, 2) 696050630079
+  left_over(1, 0) 696050804737
+
+trace "blood, cut 81"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696045595434
+  sent(1, 2) 696045595434
+  handled(1, 1) 696045763543
+  handled(1, 2) 696050976593
+  answered(1, 1) 696051498428
+  answered(1, 2) 696051500541
+  left_over(1, 0) 696052060679
+
+trace "blood, cut 82"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696045704308
+  sent(1, 2) 696045704308
+  handled(1, 1) 696045797935
+  answered(1, 1) 696051013273
+  handled(1, 2) 696051032074
+  answered(1, 2) 696051410905
+  left_over(1, 0) 696051963100
+
+trace "blood, cut 83"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696045611265
+  sent(1, 2) 696045611265
+  handled(1, 1) 696045717182
+  handled(1, 2) 696050961898
+  answered(1, 1) 696051896986
+  answered(1, 2) 696051899108
+  left_over(1, 0) 696052513382
+
+trace "blood, cut 84"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696046038288
+  sent(1, 2) 696046038288
+  handled(1, 1) 696046092511
+  handled(1, 2) 696051287305
+  answered(1, 1) 696051302050
+  answered(1, 2) 696051440218
+  left_over(1, 0) 696051699334
+
+trace "blood, cut 85"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696047405959
+  sent(1, 2) 696047405959
+  handled(1, 1) 696047473098
+  answered(1, 1) 696054128597
+  handled(1, 2) 696054334504
+  answered(1, 2) 696054363213
+  left_over(1, 0) 696054426010
+
+trace "blood, cut 86"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696049218028
+  sent(1, 2) 696049218028
+  handled(1, 1) 696049296794
+  answered(1, 1) 696054415225
+  handled(1, 2) 696054448986
+  answered(1, 2) 696054565035
+  left_over(1, 0) 696054707846
+
+trace "blood, cut 87"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696051381089
+  sent(1, 2) 696051381089
+  handled(1, 1) 696051437744
+  answered(1, 1) 696056788141
+  handled(1, 2) 696056848019
+  answered(1, 2) 696057082112
+  left_over(1, 0) 696057235699
+
+trace "blood, cut 88"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696051659416
+  sent(1, 2) 696051659416
+  handled(1, 1) 696051722558
+  handled(1, 2) 696057489306
+  answered(1, 1) 696057549895
+  answered(1, 2) 696057625760
+  left_over(1, 0) 696057827829
+
+trace "blood, cut 89"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696052439186
+  sent(1, 2) 696052439186
+  handled(1, 1) 696052515988
+  answered(1, 1) 696057683020
+  handled(1, 2) 696057813137
+  answered(1, 2) 696057941320
+  left_over(1, 0) 696058222068
+
+trace "blood, cut 90"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696054076251
+  sent(1, 2) 696054076251
+  handled(1, 1) 696054221631
+  answered(1, 1) 696059226847
+  handled(1, 2) 696059304019
+  answered(1, 2) 696059338594
+  left_over(1, 0) 696059530966
+
+trace "blood, cut 91"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696052387044
+  sent(1, 2) 696052387044
+  handled(1, 1) 696052448229
+  handled(1, 2) 696057699854
+  answered(1, 1) 696057713787
+  answered(1, 2) 696057778510
+  left_over(1, 0) 696058136238
+
+trace "blood, cut 92"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696052665562
+  sent(1, 2) 696052665562
+  handled(1, 1) 696052691587
+  answered(1, 1) 696057757720
+  handled(1, 2) 696057872019
+  answered(1, 2) 696057993705
+  left_over(1, 0) 696058541364
+
+trace "blood, cut 93"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696054618678
+  sent(1, 2) 696054618678
+  handled(1, 1) 696054690047
+  handled(1, 2) 696059739940
+  answered(1, 1) 696059752423
+  answered(1, 2) 696059765312
+  left_over(1, 0) 696059893619
+
+trace "blood, cut 94"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696054915837
+  sent(1, 2) 696054915837
+  handled(1, 1) 696054989842
+  answered(1, 1) 696060085945
+  handled(1, 2) 696060152411
+  answered(1, 2) 696060186359
+  left_over(1, 0) 696060316943
+
+trace "blood, cut 95"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696057416257
+  sent(1, 2) 696057416257
+  handled(1, 1) 696057599271
+  answered(1, 1) 696062636943
+  handled(1, 2) 696062703174
+  answered(1, 2) 696062756676
+  left_over(1, 0) 696062861894
+
+trace "blood, cut 96"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696058319943
+  sent(1, 2) 696058319943
+  handled(1, 1) 696058415759
+  answered(1, 1) 696063699497
+  handled(1, 2) 696063753622
+  answered(1, 2) 696063797240
+  left_over(1, 0) 696063991280
+
+trace "blood, cut 97"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696058745627
+  sent(1, 2) 696058745627
+  handled(1, 1) 696058845729
+  handled(1, 2) 696063982239
+  answered(1, 1) 696064197848
+  answered(1, 2) 696064199805
+  left_over(1, 0) 696064424002
+
+trace "blood, cut 98"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696058822790
+  sent(1, 2) 696058822790
+  handled(1, 1) 696058926050
+  handled(1, 2) 696064382964
+  answered(1, 1) 696064672029
+  answered(1, 2) 696064674111
+  left_over(1, 0) 696065081330
+
+trace "blood, cut 99"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696058803901
+  sent(1, 2) 696058803901
+  handled(1, 1) 696058964809
+  handled(1, 2) 696064250805
+  answered(1, 1) 696064270299
+  answered(1, 2) 696064375418
+  left_over(1, 0) 696064748484
+
+trace "blood, cut 100"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696059644599
+  sent(1, 2) 696059644599
+  handled(1, 1) 696059769835
+  handled(1, 2) 696064977981
+  answered(1, 1) 696065129742
+  answered(1, 2) 696065131751
+  left_over(1, 0) 696065611658
+
+trace "blood, cut 101"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696060042430
+  sent(1, 2) 696060042430
+  handled(1, 1) 696060111547
+  handled(1, 2) 696065688819
+  answered(1, 1) 696065971104
+  answered(1, 2) 696065972706
+  left_over(1, 0) 696066230302
+
+trace "blood, cut 102"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696060471902
+  sent(1, 2) 696060471902
+  handled(1, 1) 696060506971
+  handled(1, 2) 696065854113
+  answered(1, 1) 696066114612
+  answered(1, 2) 696066116612
+  left_over(1, 0) 696066315018
+
+trace "blood, cut 103"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696063081642
+  sent(1, 2) 696063081642
+  handled(1, 1) 696063161588
+  answered(1, 1) 696068219274
+  handled(1, 2) 696068352291
+  answered(1, 2) 696068394482
+  left_over(1, 0) 696068556757
+
+trace "blood, cut 104"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696064528070
+  sent(1, 2) 696064528070
+  handled(1, 1) 696064630346
+  answered(1, 1) 696070046409
+  handled(1, 2) 696070104072
+  answered(1, 2) 696070144537
+  left_over(1, 0) 696070277188
+
+trace "blood, cut 105"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696065366621
+  sent(1, 2) 696065366621
+  handled(1, 1) 696065917544
+  answered(1, 1) 696070941123
+  handled(1, 2) 696071092451
+  answered(1, 2) 696071162545
+  left_over(1, 0) 696071256139
+
+trace "blood, cut 106"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696065572793
+  sent(1, 2) 696065572793
+  handled(1, 1) 696065799648
+  answered(1, 1) 696071111763
+  handled(1, 2) 696071153650
+  answered(1, 2) 696071203361
+  left_over(1, 0) 696071345172
+
+trace "blood, cut 107"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696066415876
+  sent(1, 2) 696066415876
+  handled(1, 1) 696066529266
+  handled(1, 2) 696071799666
+  answered(1, 1) 696071902707
+  answered(1, 2) 696071905422
+  left_over(1, 0) 696072166918
+
+trace "blood, cut 108"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696066145122
+  sent(1, 2) 696066145122
+  handled(1, 1) 696066251033
+  handled(1, 2) 696071384238
+  answered(1, 1) 696071498396
+  answered(1, 2) 696071500622
+  left_over(1, 0) 696072051875
+
+trace "blood, cut 109"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696066340674
+  sent(1, 2) 696066340674
+  handled(1, 1) 696066395350
+  answered(1, 1) 696071666565
+  handled(1, 2) 696071745652
+  answered(1, 2) 696071787399
+  left_over(1, 0) 696072083748
+
+trace "blood, cut 110"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696066583021
+  sent(1, 2) 696066583021
+  handled(1, 1) 696066633257
+  handled(1, 2) 696071736543
+  answered(1, 1) 696071758205
+  answered(1, 2) 696071983145
+  left_over(1, 0) 696072316521
+
+trace "blood, cut 111"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696068734846
+  sent(1, 2) 696068734846
+  handled(1, 1) 696068836749
+  answered(1, 1) 696073908910
+  handled(1, 2) 696074029739
+  answered(1, 2) 696074080286
+  left_over(1, 0) 696074286569
+
+trace "blood, cut 112"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696070405042
+  sent(1, 2) 696070405042
+  handled(1, 1) 696070556318
+  answered(1, 1) 696075536001
+  handled(1, 2) 696075628712
+  answered(1, 2) 696075669524
+  left_over(1, 0) 696075836792
+
+trace "blood, control, the driver swaps the replies"
+  from scenario 1 seed 0
+  expect violates replies_in_request_order
+  sent(1, 1) 696076529428
+  sent(1, 2) 696076529428
+  handled(1, 1) 696076618007
+  answered(1, 2) 696081764180
+  handled(1, 2) 696081836246
+  answered(1, 1) 696081896055
+  left_over(1, 0) 696082197242
+
+-- rattle: request 1 was handled before the second piece was sent in 60 of the
+-- 60 cuts that leave it whole in the first piece.
+
+trace "rattle, cut 1"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696109986644
+  sent(1, 2) 696109986644
+  handled(1, 1) 696115169013
+  handled(1, 2) 696115200913
+  answered(1, 1) 696115209588
+  answered(1, 2) 696115215487
+  left_over(1, 0) 696115267613
+
+trace "rattle, cut 2"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696110783708
+  sent(1, 2) 696110783708
+  handled(1, 1) 696116094265
+  handled(1, 2) 696116122858
+  answered(1, 1) 696116129149
+  answered(1, 2) 696116144967
+  left_over(1, 0) 696116197774
+
+trace "rattle, cut 3"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696110535124
+  sent(1, 2) 696110535124
+  handled(1, 1) 696115769201
+  handled(1, 2) 696115822702
+  answered(1, 1) 696115842911
+  answered(1, 2) 696115844574
+  left_over(1, 0) 696115894796
+
+trace "rattle, cut 4"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696110858921
+  sent(1, 2) 696110858921
+  handled(1, 1) 696116248787
+  handled(1, 2) 696116268291
+  answered(1, 1) 696116316790
+  answered(1, 2) 696116319238
+  left_over(1, 0) 696116503973
+
+trace "rattle, cut 5"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696111311566
+  sent(1, 2) 696111311566
+  handled(1, 1) 696116808447
+  handled(1, 2) 696116837882
+  answered(1, 1) 696116855013
+  answered(1, 2) 696116857413
+  left_over(1, 0) 696116906513
+
+trace "rattle, cut 6"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696111650111
+  sent(1, 2) 696111650111
+  handled(1, 1) 696117120595
+  handled(1, 2) 696117132097
+  answered(1, 1) 696117228575
+  answered(1, 2) 696117230412
+  left_over(1, 0) 696117294926
+
+trace "rattle, cut 7"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696111856332
+  sent(1, 2) 696111856332
+  handled(1, 1) 696117090878
+  handled(1, 2) 696117104020
+  answered(1, 1) 696117256565
+  answered(1, 2) 696117258545
+  left_over(1, 0) 696117326968
+
+trace "rattle, cut 8"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696112395809
+  sent(1, 2) 696112395809
+  handled(1, 1) 696117640240
+  handled(1, 2) 696117649576
+  answered(1, 1) 696117762354
+  answered(1, 2) 696117764564
+  left_over(1, 0) 696117822150
+
+trace "rattle, cut 9"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696115402413
+  sent(1, 2) 696115402413
+  handled(1, 1) 696120552737
+  handled(1, 2) 696120600184
+  answered(1, 1) 696120620659
+  answered(1, 2) 696120622861
+  left_over(1, 0) 696120680973
+
+trace "rattle, cut 10"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696116021939
+  sent(1, 2) 696116021939
+  handled(1, 1) 696121206793
+  handled(1, 2) 696121255958
+  answered(1, 1) 696121268987
+  answered(1, 2) 696121270887
+  left_over(1, 0) 696121315355
+
+trace "rattle, cut 11"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696116433338
+  sent(1, 2) 696116433338
+  handled(1, 1) 696121700447
+  handled(1, 2) 696121748669
+  answered(1, 1) 696121887966
+  answered(1, 2) 696121890859
+  left_over(1, 0) 696122034032
+
+trace "rattle, cut 12"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696116710623
+  sent(1, 2) 696116710623
+  handled(1, 1) 696121906898
+  handled(1, 2) 696121922936
+  answered(1, 1) 696121998482
+  answered(1, 2) 696122000667
+  left_over(1, 0) 696122173702
+
+trace "rattle, cut 13"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696117192932
+  sent(1, 2) 696117192932
+  handled(1, 1) 696122444630
+  handled(1, 2) 696122494442
+  answered(1, 1) 696122541428
+  answered(1, 2) 696122543654
+  left_over(1, 0) 696122610998
+
+trace "rattle, cut 14"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696117726911
+  sent(1, 2) 696117726911
+  handled(1, 1) 696122930024
+  handled(1, 2) 696122955811
+  answered(1, 1) 696123006619
+  answered(1, 2) 696123008764
+  left_over(1, 0) 696123216148
+
+trace "rattle, cut 15"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696117534188
+  sent(1, 2) 696117534188
+  handled(1, 1) 696122892099
+  handled(1, 2) 696122937905
+  answered(1, 1) 696122957806
+  answered(1, 2) 696122975875
+  left_over(1, 0) 696123056045
+
+trace "rattle, cut 16"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696117951876
+  sent(1, 2) 696117951876
+  handled(1, 1) 696123117205
+  handled(1, 2) 696123134470
+  answered(1, 1) 696123174746
+  answered(1, 2) 696123176732
+  left_over(1, 0) 696123508018
+
+trace "rattle, cut 17"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696120792013
+  sent(1, 2) 696120792013
+  handled(1, 1) 696126008447
+  handled(1, 2) 696126064939
+  answered(1, 1) 696126156349
+  answered(1, 2) 696126159415
+  left_over(1, 0) 696126261701
+
+trace "rattle, cut 18"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696121397333
+  sent(1, 2) 696121397333
+  handled(1, 1) 696126640376
+  handled(1, 2) 696126683976
+  answered(1, 1) 696126697674
+  answered(1, 2) 696126703876
+  left_over(1, 0) 696126754191
+
+trace "rattle, cut 19"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696122224187
+  sent(1, 2) 696122224187
+  handled(1, 1) 696127541405
+  handled(1, 2) 696127579805
+  answered(1, 1) 696127601028
+  answered(1, 2) 696127602649
+  left_over(1, 0) 696127646249
+
+trace "rattle, cut 20"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696122512987
+  sent(1, 2) 696122512987
+  handled(1, 1) 696127693539
+  handled(1, 2) 696127720734
+  answered(1, 1) 696127819179
+  answered(1, 2) 696127821918
+  left_over(1, 0) 696128044327
+
+trace "rattle, cut 21"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696122766510
+  sent(1, 2) 696122766510
+  handled(1, 1) 696127951773
+  handled(1, 2) 696127962019
+  answered(1, 1) 696127981333
+  answered(1, 2) 696127983966
+  left_over(1, 0) 696128077339
+
+trace "rattle, cut 22"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696123528921
+  sent(1, 2) 696123528921
+  handled(1, 1) 696128863319
+  handled(1, 2) 696128926323
+  answered(1, 1) 696128954952
+  answered(1, 2) 696128957475
+  left_over(1, 0) 696129136786
+
+trace "rattle, cut 23"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696123664237
+  sent(1, 2) 696123664237
+  handled(1, 1) 696128816436
+  answered(1, 1) 696128849226
+  handled(1, 2) 696128865381
+  answered(1, 2) 696128887441
+  left_over(1, 0) 696128989515
+
+trace "rattle, cut 24"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696123710894
+  sent(1, 2) 696123710894
+  handled(1, 1) 696128963252
+  handled(1, 2) 696128978568
+  answered(1, 1) 696129169447
+  answered(1, 2) 696129172155
+  left_over(1, 0) 696129319599
+
+trace "rattle, cut 25"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696126530566
+  sent(1, 2) 696126530566
+  handled(1, 1) 696131732833
+  handled(1, 2) 696131772935
+  answered(1, 1) 696131779648
+  answered(1, 2) 696131785652
+  left_over(1, 0) 696131839712
+
+trace "rattle, cut 26"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696126952586
+  sent(1, 2) 696126952586
+  handled(1, 1) 696132259215
+  handled(1, 2) 696132302535
+  answered(1, 1) 696132314199
+  answered(1, 2) 696132320644
+  left_over(1, 0) 696132399566
+
+trace "rattle, cut 27"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696127870038
+  sent(1, 2) 696127870038
+  handled(1, 1) 696133110927
+  handled(1, 2) 696133159958
+  answered(1, 1) 696133185126
+  answered(1, 2) 696133187098
+  left_over(1, 0) 696133238532
+
+trace "rattle, cut 28"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696128381558
+  sent(1, 2) 696128381558
+  handled(1, 1) 696133630345
+  handled(1, 2) 696133642603
+  answered(1, 1) 696133670390
+  answered(1, 2) 696133673149
+  left_over(1, 0) 696133730599
+
+trace "rattle, cut 29"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696128347803
+  sent(1, 2) 696128347803
+  handled(1, 1) 696133504047
+  handled(1, 2) 696133523685
+  answered(1, 1) 696133528710
+  answered(1, 2) 696133533931
+  left_over(1, 0) 696133578346
+
+trace "rattle, cut 30"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696129261731
+  sent(1, 2) 696129261731
+  handled(1, 1) 696134825610
+  handled(1, 2) 696134845355
+  answered(1, 1) 696134859519
+  answered(1, 2) 696134867074
+  left_over(1, 0) 696134965497
+
+trace "rattle, cut 31"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696129696890
+  sent(1, 2) 696129696890
+  handled(1, 1) 696135022608
+  handled(1, 2) 696135039411
+  answered(1, 1) 696135049505
+  answered(1, 2) 696135276212
+  left_over(1, 0) 696135426967
+
+trace "rattle, cut 32"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696129631165
+  sent(1, 2) 696129631165
+  handled(1, 1) 696134855912
+  handled(1, 2) 696134880326
+  answered(1, 1) 696134925374
+  answered(1, 2) 696134928392
+  left_over(1, 0) 696135028470
+
+trace "rattle, cut 33"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696132042606
+  sent(1, 2) 696132042606
+  handled(1, 1) 696137225969
+  handled(1, 2) 696137272921
+  answered(1, 1) 696137293212
+  answered(1, 2) 696137294883
+  left_over(1, 0) 696137350984
+
+trace "rattle, cut 34"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696132646570
+  sent(1, 2) 696132646570
+  handled(1, 1) 696137796188
+  handled(1, 2) 696137823461
+  answered(1, 1) 696137838587
+  answered(1, 2) 696137840798
+  left_over(1, 0) 696137889595
+
+trace "rattle, cut 35"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696133375008
+  sent(1, 2) 696133375008
+  handled(1, 1) 696138534143
+  handled(1, 2) 696138563277
+  answered(1, 1) 696138584798
+  answered(1, 2) 696138586143
+  left_over(1, 0) 696138647441
+
+trace "rattle, cut 36"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696133717518
+  sent(1, 2) 696133717518
+  handled(1, 1) 696138855984
+  handled(1, 2) 696138874018
+  answered(1, 1) 696138877659
+  answered(1, 2) 696138881802
+  left_over(1, 0) 696138920241
+
+trace "rattle, cut 37"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696133947275
+  sent(1, 2) 696133947275
+  handled(1, 1) 696139177585
+  handled(1, 2) 696139236581
+  answered(1, 1) 696139256640
+  answered(1, 2) 696139259275
+  left_over(1, 0) 696139317431
+
+trace "rattle, cut 38"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696135346738
+  sent(1, 2) 696135346738
+  handled(1, 1) 696141003552
+  handled(1, 2) 696141016317
+  answered(1, 1) 696141028209
+  answered(1, 2) 696141048179
+  left_over(1, 0) 696141179711
+
+trace "rattle, cut 39"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696135388656
+  sent(1, 2) 696135388656
+  handled(1, 1) 696140670639
+  handled(1, 2) 696140719674
+  answered(1, 1) 696140749316
+  answered(1, 2) 696140751483
+  left_over(1, 0) 696140809512
+
+trace "rattle, cut 40"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696135612269
+  sent(1, 2) 696135612269
+  handled(1, 1) 696140771084
+  handled(1, 2) 696140817261
+  answered(1, 1) 696140910086
+  answered(1, 2) 696140912827
+  left_over(1, 0) 696141138052
+
+trace "rattle, cut 41"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696137527927
+  sent(1, 2) 696137527927
+  handled(1, 1) 696142692097
+  answered(1, 1) 696142735303
+  handled(1, 2) 696142737562
+  answered(1, 2) 696142757245
+  left_over(1, 0) 696142801526
+
+trace "rattle, cut 42"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696138020816
+  sent(1, 2) 696138020816
+  handled(1, 1) 696143278742
+  handled(1, 2) 696143304984
+  answered(1, 1) 696143318371
+  answered(1, 2) 696143325327
+  left_over(1, 0) 696143380001
+
+trace "rattle, cut 43"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696138736791
+  sent(1, 2) 696138736791
+  handled(1, 1) 696143918329
+  handled(1, 2) 696143961919
+  answered(1, 1) 696143996852
+  answered(1, 2) 696143998819
+  left_over(1, 0) 696144068073
+
+trace "rattle, cut 44"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696139011582
+  sent(1, 2) 696139011582
+  handled(1, 1) 696144143596
+  handled(1, 2) 696144176351
+  answered(1, 1) 696144202737
+  answered(1, 2) 696144205089
+  left_over(1, 0) 696144334565
+
+trace "rattle, cut 45"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696139513575
+  sent(1, 2) 696139513575
+  handled(1, 1) 696144635632
+  handled(1, 2) 696144660524
+  answered(1, 1) 696144670864
+  answered(1, 2) 696144677061
+  left_over(1, 0) 696144729841
+
+trace "rattle, cut 46"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696141099998
+  sent(1, 2) 696141099998
+  handled(1, 1) 696147026495
+  handled(1, 2) 696147064614
+  answered(1, 1) 696147220963
+  answered(1, 2) 696147223802
+  left_over(1, 0) 696147526280
+
+trace "rattle, cut 47"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696141678157
+  sent(1, 2) 696141678157
+  handled(1, 1) 696147064834
+  handled(1, 2) 696147074711
+  answered(1, 1) 696147140932
+  answered(1, 2) 696147143548
+  left_over(1, 0) 696147475382
+
+trace "rattle, cut 48"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696141725666
+  sent(1, 2) 696141725666
+  handled(1, 1) 696146967315
+  handled(1, 2) 696147024144
+  answered(1, 1) 696147051058
+  answered(1, 2) 696147053300
+  left_over(1, 0) 696147181990
+
+trace "rattle, cut 49"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696142982306
+  sent(1, 2) 696142982306
+  handled(1, 1) 696148059978
+  handled(1, 2) 696148083592
+  answered(1, 1) 696148089367
+  answered(1, 2) 696148095031
+  left_over(1, 0) 696148141126
+
+trace "rattle, cut 50"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696143565192
+  sent(1, 2) 696143565192
+  handled(1, 1) 696148812452
+  handled(1, 2) 696148838805
+  answered(1, 1) 696148850350
+  answered(1, 2) 696148856882
+  left_over(1, 0) 696148910514
+
+trace "rattle, cut 51"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696144311088
+  sent(1, 2) 696144311088
+  handled(1, 1) 696149518072
+  handled(1, 2) 696149547537
+  answered(1, 1) 696149550171
+  answered(1, 2) 696149556012
+  left_over(1, 0) 696149604660
+
+trace "rattle, cut 52"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696144529795
+  sent(1, 2) 696144529795
+  handled(1, 1) 696149708337
+  handled(1, 2) 696149719382
+  answered(1, 1) 696149775777
+  answered(1, 2) 696149778029
+  left_over(1, 0) 696149844271
+
+trace "rattle, cut 53"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696144870191
+  sent(1, 2) 696144870191
+  handled(1, 1) 696144887842
+  handled(1, 2) 696150007013
+  answered(1, 1) 696150035571
+  answered(1, 2) 696150040959
+  left_over(1, 0) 696150108827
+
+trace "rattle, cut 54"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696147586122
+  sent(1, 2) 696147586122
+  handled(1, 1) 696147752589
+  handled(1, 2) 696153185158
+  answered(1, 1) 696153213416
+  answered(1, 2) 696153232733
+  left_over(1, 0) 696153345687
+
+trace "rattle, cut 55"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696147897777
+  sent(1, 2) 696147897777
+  handled(1, 1) 696147948593
+  answered(1, 1) 696153180075
+  handled(1, 2) 696153207775
+  answered(1, 2) 696153277632
+  left_over(1, 0) 696153593176
+
+trace "rattle, cut 56"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696147981011
+  sent(1, 2) 696147981011
+  handled(1, 1) 696148034811
+  handled(1, 2) 696153307855
+  answered(1, 1) 696153511886
+  answered(1, 2) 696153514198
+  left_over(1, 0) 696153870895
+
+trace "rattle, cut 57"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696148308192
+  sent(1, 2) 696148308192
+  handled(1, 1) 696148361723
+  handled(1, 2) 696153814329
+  answered(1, 1) 696154310877
+  answered(1, 2) 696154313540
+  left_over(1, 0) 696154505882
+
+trace "rattle, cut 58"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696149094112
+  sent(1, 2) 696149094112
+  handled(1, 1) 696149113253
+  handled(1, 2) 696154493274
+  answered(1, 1) 696154569390
+  answered(1, 2) 696154571555
+  left_over(1, 0) 696154708679
+
+trace "rattle, cut 59"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696149821391
+  sent(1, 2) 696149821391
+  handled(1, 1) 696149851927
+  handled(1, 2) 696154946060
+  answered(1, 1) 696154949873
+  answered(1, 2) 696154954324
+  left_over(1, 0) 696154997853
+
+trace "rattle, cut 60"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696150006013
+  sent(1, 2) 696150006013
+  handled(1, 1) 696150037200
+  handled(1, 2) 696155158129
+  answered(1, 1) 696155160385
+  answered(1, 2) 696155165423
+  left_over(1, 0) 696155206287
+
+trace "rattle, cut 61"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696150244331
+  sent(1, 2) 696150244331
+  handled(1, 1) 696150284939
+  answered(1, 1) 696155406060
+  handled(1, 2) 696155422099
+  answered(1, 2) 696155495477
+  left_over(1, 0) 696155550235
+
+trace "rattle, cut 62"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696154269760
+  sent(1, 2) 696154269760
+  handled(1, 1) 696154371714
+  answered(1, 1) 696159570471
+  handled(1, 2) 696159641177
+  answered(1, 2) 696159752329
+  left_over(1, 0) 696159831706
+
+trace "rattle, cut 63"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696154390756
+  sent(1, 2) 696154390756
+  handled(1, 1) 696154436898
+  answered(1, 1) 696159726255
+  handled(1, 2) 696159767977
+  answered(1, 2) 696159797868
+  left_over(1, 0) 696159893354
+
+trace "rattle, cut 64"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696154343593
+  sent(1, 2) 696154343593
+  handled(1, 1) 696154478670
+  answered(1, 1) 696159635357
+  handled(1, 2) 696159719457
+  answered(1, 2) 696160336665
+  left_over(1, 0) 696160903640
+
+trace "rattle, cut 65"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696154745787
+  sent(1, 2) 696154745787
+  handled(1, 1) 696154885337
+  handled(1, 2) 696160148020
+  answered(1, 1) 696160294647
+  answered(1, 2) 696160296985
+  left_over(1, 0) 696160766177
+
+trace "rattle, cut 66"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696154908516
+  sent(1, 2) 696154908516
+  handled(1, 1) 696154928622
+  answered(1, 1) 696160199853
+  handled(1, 2) 696160201935
+  answered(1, 2) 696160236218
+  left_over(1, 0) 696161130723
+
+trace "rattle, cut 67"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696155113410
+  sent(1, 2) 696155113410
+  handled(1, 1) 696155130742
+  handled(1, 2) 696160700884
+  answered(1, 1) 696161305272
+  answered(1, 2) 696161307102
+  left_over(1, 0) 696162009879
+
+trace "rattle, cut 68"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696155293563
+  sent(1, 2) 696155293563
+  handled(1, 1) 696155310692
+  handled(1, 2) 696160711595
+  answered(1, 1) 696161836891
+  answered(1, 2) 696161839314
+  left_over(1, 0) 696161984154
+
+trace "rattle, cut 69"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696155665959
+  sent(1, 2) 696155665959
+  handled(1, 1) 696155685432
+  handled(1, 2) 696161477724
+  answered(1, 1) 696161690207
+  answered(1, 2) 696161692394
+  left_over(1, 0) 696162273855
+
+trace "rattle, cut 70"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696161078739
+  sent(1, 2) 696161078739
+  handled(1, 1) 696161435547
+  answered(1, 1) 696166809137
+  handled(1, 2) 696166824537
+  answered(1, 2) 696166859931
+  left_over(1, 0) 696166958188
+
+trace "rattle, cut 71"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696160851798
+  sent(1, 2) 696160851798
+  handled(1, 1) 696160924873
+  answered(1, 1) 696166158215
+  handled(1, 2) 696166174153
+  answered(1, 2) 696166236421
+  left_over(1, 0) 696166292791
+
+trace "rattle, cut 72"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696161641612
+  sent(1, 2) 696161641612
+  handled(1, 1) 696161692526
+  handled(1, 2) 696166878046
+  answered(1, 1) 696166921467
+  answered(1, 2) 696166923814
+  left_over(1, 0) 696167132291
+
+trace "rattle, cut 73"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696162062587
+  sent(1, 2) 696162062587
+  handled(1, 1) 696162186725
+  handled(1, 2) 696167396310
+  answered(1, 1) 696167406132
+  answered(1, 2) 696167421854
+  left_over(1, 0) 696167539416
+
+trace "rattle, cut 74"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696161815775
+  sent(1, 2) 696161815775
+  handled(1, 1) 696161931138
+  handled(1, 2) 696167580293
+  answered(1, 1) 696167730047
+  answered(1, 2) 696167732639
+  left_over(1, 0) 696168145617
+
+trace "rattle, cut 75"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696162563874
+  sent(1, 2) 696162563874
+  handled(1, 1) 696162629104
+  handled(1, 2) 696167817669
+  answered(1, 1) 696168045637
+  answered(1, 2) 696168047813
+  left_over(1, 0) 696168444299
+
+trace "rattle, cut 76"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696162526303
+  sent(1, 2) 696162526303
+  handled(1, 1) 696162634392
+  handled(1, 2) 696167864504
+  answered(1, 1) 696168110199
+  answered(1, 2) 696168112514
+  left_over(1, 0) 696168523251
+
+trace "rattle, cut 77"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696162580350
+  sent(1, 2) 696162580350
+  handled(1, 1) 696162635527
+  handled(1, 2) 696168020167
+  answered(1, 1) 696168179367
+  answered(1, 2) 696168181727
+  left_over(1, 0) 696168497999
+
+trace "rattle, cut 78"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696166434523
+  sent(1, 2) 696166434523
+  handled(1, 1) 696166451478
+  answered(1, 1) 696171601399
+  handled(1, 2) 696171683213
+  answered(1, 2) 696171756516
+  left_over(1, 0) 696171820532
+
+trace "rattle, cut 79"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696167246319
+  sent(1, 2) 696167246319
+  handled(1, 1) 696167311765
+  answered(1, 1) 696172475437
+  handled(1, 2) 696172476861
+  answered(1, 2) 696172504107
+  left_over(1, 0) 696172557870
+
+trace "rattle, cut 80"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696167503574
+  sent(1, 2) 696167503574
+  handled(1, 1) 696167531046
+  answered(1, 1) 696172846049
+  handled(1, 2) 696172862072
+  answered(1, 2) 696172914698
+  left_over(1, 0) 696172972043
+
+trace "rattle, cut 81"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696168823279
+  sent(1, 2) 696168823279
+  handled(1, 1) 696168925719
+  answered(1, 1) 696174150584
+  handled(1, 2) 696174170742
+  answered(1, 2) 696174223281
+  left_over(1, 0) 696174341075
+
+trace "rattle, cut 82"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696169301779
+  sent(1, 2) 696169301779
+  handled(1, 1) 696169333878
+  handled(1, 2) 696174795921
+  answered(1, 1) 696174850383
+  answered(1, 2) 696174852430
+  left_over(1, 0) 696175176990
+
+trace "rattle, cut 83"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696169214609
+  sent(1, 2) 696169214609
+  handled(1, 1) 696169267127
+  handled(1, 2) 696174515072
+  answered(1, 1) 696174712265
+  answered(1, 2) 696174714723
+  left_over(1, 0) 696174933245
+
+trace "rattle, cut 84"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696169259718
+  sent(1, 2) 696169259718
+  handled(1, 1) 696169303052
+  handled(1, 2) 696174873443
+  answered(1, 1) 696175208106
+  answered(1, 2) 696175210672
+  left_over(1, 0) 696175710497
+
+trace "rattle, cut 85"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696169101519
+  sent(1, 2) 696169101519
+  handled(1, 1) 696169146267
+  answered(1, 1) 696174376965
+  handled(1, 2) 696174377917
+  answered(1, 2) 696174549223
+  left_over(1, 0) 696175248112
+
+trace "rattle, cut 86"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696171984024
+  sent(1, 2) 696171984024
+  handled(1, 1) 696172038003
+  answered(1, 1) 696177130464
+  handled(1, 2) 696177148221
+  answered(1, 2) 696177172738
+  left_over(1, 0) 696177220837
+
+trace "rattle, cut 87"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696172774585
+  sent(1, 2) 696172774585
+  handled(1, 1) 696172802425
+  answered(1, 1) 696178048908
+  handled(1, 2) 696178125303
+  answered(1, 2) 696178195796
+  left_over(1, 0) 696178255407
+
+trace "rattle, cut 88"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696173142570
+  sent(1, 2) 696173142570
+  handled(1, 1) 696173158972
+  answered(1, 1) 696178295571
+  handled(1, 2) 696178305070
+  answered(1, 2) 696178467329
+  left_over(1, 0) 696178620938
+
+trace "rattle, cut 89"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696175474078
+  sent(1, 2) 696175474078
+  handled(1, 1) 696175521386
+  answered(1, 1) 696180741177
+  handled(1, 2) 696180813880
+  answered(1, 2) 696180882174
+  left_over(1, 0) 696180967480
+
+trace "rattle, cut 90"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696175680172
+  sent(1, 2) 696175680172
+  handled(1, 1) 696175800336
+  handled(1, 2) 696181345813
+  answered(1, 1) 696181450167
+  answered(1, 2) 696181453005
+  left_over(1, 0) 696181762769
+
+trace "rattle, cut 91"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696176018614
+  sent(1, 2) 696176018614
+  handled(1, 1) 696176044703
+  handled(1, 2) 696181150148
+  answered(1, 1) 696181225950
+  answered(1, 2) 696181560959
+  left_over(1, 0) 696181942909
+
+trace "rattle, cut 92"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696176060763
+  sent(1, 2) 696176060763
+  handled(1, 1) 696176095899
+  handled(1, 2) 696181371173
+  answered(1, 1) 696181907806
+  answered(1, 2) 696181910352
+  left_over(1, 0) 696182207031
+
+trace "rattle, cut 93"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696176143388
+  sent(1, 2) 696176143388
+  handled(1, 1) 696176182493
+  handled(1, 2) 696181398870
+  answered(1, 1) 696181973454
+  answered(1, 2) 696181976152
+  left_over(1, 0) 696182313634
+
+trace "rattle, cut 94"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696177327008
+  sent(1, 2) 696177327008
+  handled(1, 1) 696177345294
+  handled(1, 2) 696182810366
+  answered(1, 1) 696183084452
+  answered(1, 2) 696183086884
+  left_over(1, 0) 696183156525
+
+trace "rattle, cut 95"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696178545185
+  sent(1, 2) 696178545185
+  handled(1, 1) 696178577040
+  answered(1, 1) 696183692029
+  handled(1, 2) 696183708836
+  answered(1, 2) 696183740404
+  left_over(1, 0) 696183790950
+
+trace "rattle, cut 96"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696178784086
+  sent(1, 2) 696178784086
+  handled(1, 1) 696178811287
+  handled(1, 2) 696184062721
+  answered(1, 1) 696184087304
+  answered(1, 2) 696184089925
+  left_over(1, 0) 696184141863
+
+trace "rattle, cut 97"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696181860411
+  sent(1, 2) 696181860411
+  handled(1, 1) 696181945311
+  answered(1, 1) 696187213303
+  handled(1, 2) 696187262203
+  answered(1, 2) 696187327140
+  left_over(1, 0) 696187410309
+
+trace "rattle, cut 98"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696182524007
+  sent(1, 2) 696182524007
+  handled(1, 1) 696182646508
+  handled(1, 2) 696188165033
+  answered(1, 1) 696188176955
+  answered(1, 2) 696188231732
+  left_over(1, 0) 696188440263
+
+trace "rattle, cut 99"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696182881557
+  sent(1, 2) 696182881557
+  handled(1, 1) 696183011695
+  answered(1, 1) 696188279542
+  handled(1, 2) 696188283474
+  answered(1, 2) 696188536095
+  left_over(1, 0) 696189301359
+
+trace "rattle, cut 100"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696182852015
+  sent(1, 2) 696182852015
+  handled(1, 1) 696182994187
+  answered(1, 1) 696188210364
+  handled(1, 2) 696188227586
+  answered(1, 2) 696188354309
+  left_over(1, 0) 696188815293
+
+trace "rattle, cut 101"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696183143038
+  sent(1, 2) 696183143038
+  handled(1, 1) 696183164707
+  handled(1, 2) 696188277443
+  answered(1, 1) 696188305627
+  answered(1, 2) 696188307684
+  left_over(1, 0) 696189087408
+
+trace "rattle, cut 102"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696183318894
+  sent(1, 2) 696183318894
+  handled(1, 1) 696183337978
+  handled(1, 2) 696188584757
+  answered(1, 1) 696188843344
+  answered(1, 2) 696188845611
+  left_over(1, 0) 696189263126
+
+trace "rattle, cut 103"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696183911131
+  sent(1, 2) 696183911131
+  handled(1, 1) 696183938590
+  handled(1, 2) 696189153307
+  answered(1, 1) 696189353428
+  answered(1, 2) 696189355283
+  left_over(1, 0) 696189815417
+
+trace "rattle, cut 104"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696184278893
+  sent(1, 2) 696184278893
+  handled(1, 1) 696184295075
+  handled(1, 2) 696189597222
+  answered(1, 1) 696190242016
+  answered(1, 2) 696190244080
+  left_over(1, 0) 696190477040
+
+trace "rattle, cut 105"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696187597910
+  sent(1, 2) 696187597910
+  handled(1, 1) 696187618323
+  answered(1, 1) 696192712111
+  handled(1, 2) 696192743539
+  answered(1, 2) 696192791066
+  left_over(1, 0) 696192850416
+
+trace "rattle, cut 106"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696189195038
+  sent(1, 2) 696189195038
+  handled(1, 1) 696189242995
+  answered(1, 1) 696194503894
+  handled(1, 2) 696194571715
+  answered(1, 2) 696194717069
+  left_over(1, 0) 696194830822
+
+trace "rattle, cut 107"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696189731905
+  sent(1, 2) 696189731905
+  handled(1, 1) 696189811948
+  handled(1, 2) 696194944640
+  answered(1, 1) 696194958695
+  answered(1, 2) 696194964947
+  left_over(1, 0) 696195021397
+
+trace "rattle, cut 108"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696190166460
+  sent(1, 2) 696190166460
+  handled(1, 1) 696190330513
+  answered(1, 1) 696195587514
+  handled(1, 2) 696195670290
+  answered(1, 2) 696195953863
+  left_over(1, 0) 696196507930
+
+trace "rattle, cut 109"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696190213446
+  sent(1, 2) 696190213446
+  handled(1, 1) 696190261496
+  answered(1, 1) 696195383383
+  handled(1, 2) 696195398945
+  answered(1, 2) 696195433528
+  left_over(1, 0) 696195524598
+
+trace "rattle, cut 110"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696190343861
+  sent(1, 2) 696190343861
+  handled(1, 1) 696190486758
+  handled(1, 2) 696195738975
+  answered(1, 1) 696195873325
+  answered(1, 2) 696195876053
+  left_over(1, 0) 696196225054
+
+trace "rattle, cut 111"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696190376689
+  sent(1, 2) 696190376689
+  handled(1, 1) 696190517931
+  answered(1, 1) 696195764571
+  handled(1, 2) 696195768023
+  answered(1, 2) 696196043228
+  left_over(1, 0) 696196405050
+
+trace "rattle, cut 112"
+  from scenario 1 seed 0
+  expect holds
+  sent(1, 1) 696190659676
+  sent(1, 2) 696190659676
+  handled(1, 1) 696190680748
+  handled(1, 2) 696196046234
+  answered(1, 1) 696196121757
+  answered(1, 2) 696196124987
+  left_over(1, 0) 696196262966
+
+trace "rattle, control, the driver swaps the replies"
+  from scenario 1 seed 0
+  expect violates replies_in_request_order
+  sent(1, 1) 696197169600
+  sent(1, 2) 696197169600
+  handled(1, 1) 696197193842
+  answered(1, 2) 696202440492
+  handled(1, 2) 696202516041
+  answered(1, 1) 696202591173
+  left_over(1, 0) 696202654423

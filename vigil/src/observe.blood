@@ -261,18 +261,18 @@ pub fn observe(m: Model, events: Vec<Ev>, end: World, mut out: std.bytes.Bytes) 
 
 fn json_event(e: Ev) -> str {
     let parts: Vec<str> = ["\"seq\":${e.seq}", "\"t\":${e.t}"]
-    if e.who != "" { parts.push("\"who\":${show(Val.Str(e.who.clone()))}") }
-    if e.kind != "" { parts.push("\"kind\":${show(Val.Str(e.kind.clone()))}") }
-    if e.obj != "" { parts.push("\"on\":${show(Val.Str(e.obj.clone()))}") }
+    if e.who != "" { parts.push("\"who\":${json(Val.Str(e.who.clone()))}") }
+    if e.kind != "" { parts.push("\"kind\":${json(Val.Str(e.kind.clone()))}") }
+    if e.obj != "" { parts.push("\"on\":${json(Val.Str(e.obj.clone()))}") }
     if e.n != 0 { parts.push("\"n\":${e.n}") }
     if e.dt != 0 { parts.push("\"passes\":${e.dt}") }
     if e.wait != "" {
-        parts.push("\"wait\":${show(Val.Str(e.wait.clone()))}")
+        parts.push("\"wait\":${json(Val.Str(e.wait.clone()))}")
         parts.push("\"waited\":${e.waited}")
     }
     if e.cause >= 0 { parts.push("\"cause\":${e.cause}") }
     if e.age >= 0 { parts.push("\"age\":${e.age}") }
-    parts.push("\"text\":${show(Val.Str(e.text.clone()))}")
+    parts.push("\"text\":${json(Val.Str(e.text.clone()))}")
     "{${std.text.join(parts, ",")}}"
 }
 

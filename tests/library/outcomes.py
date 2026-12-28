@@ -382,9 +382,9 @@ def stopping_upgrade(command):
     return 2
 
 
-def stopping_upload(command):
+def stopping_upload(command, path=b"/ok"):
     """An upload that waited for its client when the stop came may still finish (#291)."""
-    with Server(command) as server, server.connect(POST % b"/ok" + FIXED + EXPECT + b"\r\nab") as peer:
+    with Server(command) as server, server.connect(POST % path + FIXED + EXPECT + b"\r\nab") as peer:
         read_head(peer, 100)
         threading.Event().wait(0.3)
         server.tell("stop")
@@ -469,6 +469,8 @@ def check_mode(command, *, rattle=False, buffered=False):
             lambda: unread_reply(command)]
     if rattle:
         jobs.append(lambda: stopping_upgrade(command))
+    if not buffered:
+        jobs.append(lambda: stopping_upload(command, b"/receive"))
     if not rattle or buffered:
         # Only a buffered upload holds the reservation needed for overload.
         jobs += [lambda: overload(command), lambda: stopping_upload(command), lambda: late_upload(command)]

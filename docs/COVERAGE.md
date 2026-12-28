@@ -28,13 +28,13 @@ HTTP leaves these to the server. Each has a [Vigil scenario](../vigil/README.md#
 | Rule | Scenario | Checked against a build |
 | --- | --- | --- |
 | A reader stops by its deadline, on the server's clock | [clocks](../vigil/models/clocks.vigil) | [27 recorded .NET trials](../tests/server/shutdown/reader_clock/README.md) |
-| At shutdown, work in hand finishes or its client is told | [shutdown](../vigil/models/shutdown.vigil) | [Five recorded stops of the C17 listener and five controls](../tests/server/shutdown/vigil/README.md). C#, Blood and Rattle are open. |
+| At shutdown, work in hand finishes or its client is told | [shutdown](../vigil/models/shutdown.vigil) | [Five recorded stops each of C17, Blood, C# and Rattle, and five controls each](../tests/server/shutdown/vigil/README.md) |
 | A newcomer is admitted when a place can be freed | [ninth](../vigil/models/ninth.vigil), [slow](../vigil/models/slow.vigil), [workload](../vigil/models/workload.vigil) | Compared with [two traced Blood runs](../tests/server/admission/handover/window/first_accept/README.md) |
 | A client that is slow to take a large reply holds no worker | [pieces](../vigil/models/pieces.vigil) | [Socket tests and altered builds](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) in Blood and Rattle, not `vigil judge` |
 | A handler that takes a slow upload holds no worker, and is never told that a cut one is whole | [uploads](../vigil/models/uploads.vigil) | [Socket tests and altered builds](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives) in Blood and Rattle, not `vigil judge` |
 | Body credit returns once, and memory with it | [credit](../vigil/models/credit.vigil) | Open |
 | A server grants `100 Continue` before it waits for the body | [continue](../vigil/models/continue.vigil) | Open |
-| Each request takes exactly its own bytes, and replies keep their order | [framing](../vigil/models/framing.vigil), [reuse](../vigil/models/reuse.vigil) | Open |
+| Each request takes exactly its own bytes, and replies keep their order | [framing](../vigil/models/framing.vigil), [reuse](../vigil/models/reuse.vigil) | [All 112 cuts sent to C#, Blood, Rattle and C17](../tests/framing/marks/README.md) for framing. Reuse is open. |
 | A worker that fails gives back what it held | [crash](../vigil/models/crash.vigil), [restart](../vigil/models/restart.vigil) | Open |
 | A request that changes something is not sent twice | [retry](../vigil/models/retry.vigil) | Open |
 

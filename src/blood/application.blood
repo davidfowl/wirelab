@@ -809,7 +809,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                         return
                     },
                 }
-                data = move upload.data
+                data = std.mem.replace<std.bytes.Bytes>(mut upload.data, std.bytes.Bytes.new())
             } else if !pull {
                 let rate = if fixed is .Some(_) { 0 } else { BODY_RATE_BYTES }
                 status = body_earning(peer, mut rx, mut req, mut data, mut exchange.until, rate, false,

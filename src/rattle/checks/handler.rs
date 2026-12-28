@@ -239,6 +239,7 @@ fn main() -> std::io::Result<()> {
             args.next().map(|arg| arg.parse().unwrap()));
     }
     if port == "--receive" { return receive::listen(&args.next().unwrap()); }
+    if port == "--receive-owned" { return receive::accept(&args.next().unwrap()); }
     if port == "--shared" { return shared::listen(&args.next().unwrap()); }
     if port == "--occupied" { return occupied(&args.next().unwrap(), args.next()); }
     let options = ServerOptions { max_requests: 2, max_body_bytes: 3, max_buffered_body_bytes: 4, ..ServerOptions::default() };

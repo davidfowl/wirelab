@@ -4,7 +4,7 @@
 namespace vigil
 
 fn opts(command: str, files: Vec<str>) -> Options {
-    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", otlp_metrics: "", epoch: 0, max_states: 400000, unit: "ns" }
+    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", otlp_metrics: "", epoch: 0, max_states: 400000, unit: "ns", fun: "" }
 }
 
 fn names_of(src: str, broken: Vec<str>) -> Vec<str> fails { Bad } {
@@ -44,7 +44,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 84
+        assert text.split("\nok  ").len() == 88
     }
 }
 
@@ -61,7 +61,7 @@ test "the workload model meets its expectations" {
 }
 
 test "the two-designs model meets its expectations" {
-    provide { std.sys.Host } { assert all_ok("models/designs.vigil", 8)? }
+    provide { std.sys.Host } { assert all_ok("models/designs.vigil", 10)? }
 }
 
 test "a wrong expectation fails the check" {
@@ -272,7 +272,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
             let prog = load(path)?
             for i in 0..prog.scenarios.len() {
                 let m = Model.new(prog, i, [], [])?
-                let all = explore(m, 400000)?
+                let all = search(m, 400000)?      // every final state, not one for each way to name it
                 let possible = all.names()
                 for seed in 0..40 {
                     let r = sampled(m, seed, false, false)?
@@ -282,7 +282,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
                 }
             }
         }
-        assert runs == 82 * 40
+        assert runs == 86 * 40
     }
 }
 
@@ -290,7 +290,7 @@ test "enough seeds reach every final state the exhaustive search finds" {
     provide { std.sys.Host } {
         let prog = load("models/tour.vigil")?
         let m = Model.new(prog, 1, [], [])?
-        let all = explore(m, 400000)?
+        let all = search(m, 400000)?
         assert all.finals.len() == 8
         let reached: Vec<str> = []
         for seed in 0..200 {
@@ -387,7 +387,7 @@ test "a file that uses a module gets its declarations and not its scenarios" {
     provide { std.sys.Host } {
         let module = load("std/http.vigil")?
         let user = load("models/workload.vigil")?
-        assert module.scenarios.len() == 4
+        assert module.scenarios.len() == 6
         assert user.scenarios.len() == 3
         let conn = false
         for p in user.procs { if p.name == "Conn" { conn = true } }
@@ -437,7 +437,7 @@ test "a module calls a routine that the file using it supplies" {
         // designs.vigil supplies `handle`; each std module has a `local` one for its own checks.
         let designs = load("models/designs.vigil")?
         let own = load("std/event_loop.vigil")?
-        assert designs.scenarios.len() == 8
+        assert designs.scenarios.len() == 10
         assert own.scenarios.len() == 2
         assert explore(Model.new(own, 0, [], [])?, 400000)?.names().len() == 0
     }
@@ -496,11 +496,16 @@ test "skipping orders that cannot differ changes no verdict and no worst case" {
     provide { std.sys.Host } {
         let fewer: u64 = 0
         let more: u64 = 0
-        for path in SMALL {
+        let paths: Vec<str> = [p.clone() for p in SMALL]
+        for p in ["models/designs.vigil", "models/pieces.vigil"] { paths.push(p.clone()) }
+        for path in paths {
             let prog = load(path)?
             for i in 0..prog.scenarios.len() {
-                let reduced = Model.new(prog, i, [], [])?
-                let every = Model.new(prog, i, [], [])?
+                // Every order of five would take most of the time here.
+                let few: Vec<Bind> = if find_named(prog.policy, "crowd") >= 0 { [Bind { name: "crowd", v: Val.Int(4) }] } else { [] }
+                let reduced = Model.new(prog, i, [], few)?
+                if reduced.sample > 0 { continue }
+                let every = Model.new(prog, i, [], few)?
                 every.reduce = false
                 let a = explore(reduced, 400000)?
                 let b = explore(every, 400000)?
@@ -513,6 +518,74 @@ test "skipping orders that cannot differ changes no verdict and no worst case" {
         }
         assert fewer < more
     }
+}
+
+test "five identical clients at one instant are explored, and more of them cost little" {
+    provide { std.sys.Host } {
+        let src = "policy clients = 5\npool worker = 2\nchan up[]\nchan down[]\nproc Server(id) daemon\n  wait request\n    owner server\n    holds nothing\n    on recv up[id] as x\n    forever \"idle\"\n  wait turn\n    owner server\n    holds nothing\n    on take worker\n    forever \"busy\"\n  sleep 1ms\n  give worker\n  send down[id] <- id\nproc Client(id)\n  spawn Server(id)\n  mark asked(id)\n  send up[id] <- \"GET\"\n  wait reply\n    owner client\n    holds nothing\n    on recv down[id] as got\n      assert got == id \"its own reply\"\n      mark told(id)\n    within 1s\ndeadline soon: from asked to told within 2ms\nscenario \"s\"\n  for i in 1..clients\n    spawn Client(i)\n"
+        let prog = parse("test", src)?
+        let r = explore(Model.new(prog, 0, [], [])?, 400000)?
+        assert !r.capped
+        assert r.alike == 5
+        assert r.names() == ["soon"]
+        let four: Vec<Bind> = [Bind { name: "clients", v: Val.Int(4) }]
+        let every = Model.new(prog, 0, [], four)?
+        every.reduce = false
+        let a = explore(Model.new(prog, 0, [], four)?, 400000)?
+        let b = explore(every, 400000)?
+        assert a.names() == b.names()
+        assert a.worst == b.worst
+        assert a.states * 10 < b.states
+    }
+}
+
+// Each of these is broken only when process 2 goes first, and says so in
+// another way. A search that took 1 and 2 for interchangeable would try one
+// order and report that all is well.
+const FIRST: str = "var first = -1\nvar total = 0\nmap turn\nchan box[]\nproc A(id)\n  total = total + 1\n"
+const TWO: str = "\nscenario \"s\"\n  spawn A(1)\n  spawn A(2)\n"
+
+test "a model that can tell two ids apart is searched in every order" {
+    let bodies: Vec<str> = [
+        "  if first == -1\n    first = id\nfinally p: first != 2",
+        "  if first == -1\n    first = id * 10\nfinally p: first < 20",
+        "  if first == -1\n    first = (id, \"x\")\nfinally p: first != (2, \"x\")",
+        "  if total == 1\n    mark one(id)\nfinally p: not seen(one, 2)",
+        "  if total == 1\n    turn[id] = true\nfinally p: not has(turn, 2)",
+        "  if total == 1\n    turn[id] = true\nfinally p: turn[2] == none_yet\npolicy none_yet = 0",
+        "  if total == 1\n    turn[id] = true\nfinally p: forall i in 2..2: not has(turn, i)",
+        "  if total == 1\n    send box[id] <- 1\nproc B\n  wait w\n    owner b\n    holds nothing\n    on recv box[2] as x\n      mark got\n    within 5ms\nfinally p: count(got) == 0",
+        "  turn[id] = now\n  if first == -1\n    first = id\nfinally p: size(turn) < 2 or oldest(turn) == first",
+        "  if total == 1\n    mark one(id)\nproc B\n  sleep 1ms\n  mark two(1)\nleads p: from one to two",
+        "  if total == 1\n    mark one(id)\n    mark two(id)\nproc B\n  sleep 1ms\ndeadline p: from one(2) to three within 1ms\nproc C\n  mark three",
+        "  if total == 1\n    sleep 5ms\nproc B\n  sleep 2ms\n  assert alive(A, 2) == 0 \"p\"",
+        "  if total == 1\n    sleep 5ms\n    mark late\nproc B\n  sleep 2ms\n  stop A(1)\nfinally p: count(late) == 0",
+        "  if first == -1\n    first = str(id)\nfinally p: first != \"2\"",
+        "  if first == -1\n    first = id\nfinally p: max(first, 1) == 1",
+    ]
+    for body in bodies {
+        let b = if body.contains("proc B") { "  spawn B\n" } else { "" }
+        let prog = parse("test", "$FIRST$body$TWO$b")?
+        let every = Model.new(prog, 0, [], [])?
+        every.reduce = false
+        let want = explore(every, 400000)?.names()
+        let r = explore(Model.new(prog, 0, [], [])?, 400000)?
+        let bad = want.len() != 1 || r.names() != want || r.alike != 0
+        assert (if bad { "$body: every order finds [${std.text.join(want, ",")}], the reduced search [${std.text.join(r.names(), ",")}] with ${r.alike} ids" } else { "" }) == ""
+    }
+}
+
+test "interchangeable is not the same: which id comes back still matters" {
+    let src = "var one = -1\nvar two = -1\nproc A(id)\n  if one == -1\n    one = id\n  sleep 1ms\n  if two == -1\n    two = id\nfinally another: one != two\nfinally the_same: one == two\nscenario \"s\"\n  spawn A(1)\n  spawn A(2)\n"
+    let r = explore(Model.new(parse("test", src)?, 0, [], [])?, 400000)?
+    assert r.alike == 2
+    assert r.names() == ["another", "the_same"]
+}
+
+test "two requests at one instant are kept in both orders for an order property" {
+    let src = "proc Asks(n)\n  sleep 1ms\n  mark asked(1, n)\nproc Answers\n  sleep 5ms\n  mark got(1, 1)\n  mark got(1, 2)\norder in_order: from asked to got\nscenario \"s\"\n  spawn Asks(1)\n  spawn Asks(2)\n  spawn Answers\n"
+    let prog = parse("test", src)?
+    assert explore(Model.new(prog, 0, [], [])?, 400000)?.names() == ["in_order"]
 }
 
 test "a pool that serves in order follows the order of arrival, whichever process was created first" {
@@ -725,7 +798,7 @@ test "framing holds at every cut, and each broken parser breaks several invarian
         let prog = load("models/framing.vigil")?
         let clean = explore(Model.new(prog, 0, [], [])?, 400000)?
         assert clean.names().len() == 0
-        assert clean.runs == 94
+        assert clean.runs == 112
         assert explore(Model.new(prog, 0, ["drops_what_it_read_ahead"], [])?, 400000)?.names().len() == 5
         assert explore(Model.new(prog, 0, ["reuses_the_length"], [])?, 400000)?.names() == ["assert", "each_request_seen_whole"]
         assert explore(Model.new(prog, 0, ["one_byte_short"], [])?, 400000)?.names() == ["assert", "each_request_seen_whole"]
@@ -739,6 +812,32 @@ fn shutdown_model() -> Model needs { std.sys.Fs } fails { Bad } {
     m.unit_ns = 1000000
     m.scale = 1
     m
+}
+
+test "vectors print what a function returns for the inputs the file lists" {
+    let src = "policy most = 9\nfn size(s) = if len(s) > most then -1 else len(s)\nfn twin(s) = (s, find(s, \"b\") >= 0)\nfn loud() = count(done_it)\nvector size(\"a\\r\\n\\\"b\\\\\")\nvector twin(\"ab\")\nvector size(\"0123456789\")\nvector loud()\nproc A\n  mark done_it\nscenario \"s\"\n  spawn A\n"
+    let prog = parse("test", src)?
+    let o = opts("vectors", ["test"])
+    o.fun = "size"
+    let out = std.bytes.Bytes.new()
+    assert vectors(prog, o, mut out)?
+    // JSON has no name for every control byte, so all are written as \\u00XX.
+    assert out.to_str()? == "{\"fn\":\"size\",\"in\":[\"a\\u000d\\u000a\\\"b\\\\\"],\"out\":6}\n{\"fn\":\"size\",\"in\":[\"0123456789\"],\"out\":-1}\n"
+    o.fun = "twin"
+    let pair = std.bytes.Bytes.new()
+    assert vectors(prog, o, mut pair)?
+    assert pair.to_str()? == "{\"fn\":\"twin\",\"in\":[\"ab\"],\"out\":[\"ab\",true]}\n"
+    // A function that reads the run has no one answer.
+    o.fun = "loud"
+    let none = std.bytes.Bytes.new()
+    let why = try { let _ = vectors(prog, o, mut none)?; "" } catch { Bad { msg } => msg.clone() }
+    assert why.contains("reads more than its arguments")
+}
+
+test "text with line ends is written as JSON" {
+    let e = Ev { t: 0, who: "A", text: "send \"a\\r\\n\"", dt: 0 }
+    e.text = "a\r\nb"
+    assert json_event(e).ends_with("\"text\":\"a\\u000d\\u000ab\"}")
 }
 
 test "judge asks a recorded run the properties that read only marks, and lists the rest" {
@@ -760,16 +859,18 @@ test "judge asks a recorded run the properties that read only marks, and lists t
     }
 }
 
-test "five recorded stops of the C17 listener meet the shutdown scenario, and five controls miss its budget" {
+test "five recorded stops of each of four servers meet the shutdown scenario, and five controls of each miss its budget" {
     provide { std.sys.Host } {
-        let traces = std.sys.Fs.read_text("traces/shutdown_c17.trace")?
-        let ns = shutdown_model()?
-        ns.unit_ns = 1
-        ns.scale = 1000000
-        let real = std.bytes.Bytes.new()
-        assert judge(ns, traces, mut real)?
-        let text = real.to_str()?
-        assert text.split("every property holds").len() == 6
-        assert text.split("violates gone_in_time (as recorded)").len() == 6
+        for server in ["c17", "blood", "csharp", "rattle"] {
+            let traces = std.sys.Fs.read_text("traces/shutdown_$server.trace")?
+            let ns = shutdown_model()?
+            ns.unit_ns = 1
+            ns.scale = 1000000
+            let real = std.bytes.Bytes.new()
+            assert judge(ns, traces, mut real)?
+            let text = real.to_str()?
+            assert text.split("every property holds").len() == 6
+            assert text.split("violates gone_in_time (as recorded)").len() == 6
+        }
     }
 }

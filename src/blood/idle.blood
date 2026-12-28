@@ -141,6 +141,9 @@ priv struct Upload {
     patience: u64 = UPLOAD_GLANCE_NS,
     // What the handler keeps, if it takes the upload in pieces (#356).
     taking: Option<std.bytes.Bytes> = .None,
+    // The handler had read all of it before it asked. A complete cursor alone
+    // can still wait for the trailers.
+    ended: bool = false,
     // Set once the body is done with and the reply is on its way.
     unsent: Option<Unsent> = .None,
 }

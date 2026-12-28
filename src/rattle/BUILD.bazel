@@ -159,3 +159,21 @@ rattle_binary(
     srcs = ["checks/proxied.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
+
+rattle_binary(
+    proofs = [],
+    name = "framing_marks",
+    proved = True,
+    root = "checks/framing_marks.rs",
+    srcs = ["checks/framing_marks.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
+
+rattle_binary(
+    proofs = [],
+    name = "shutdown_marks",
+    proved = True,
+    root = "checks/shutdown_marks.rs",
+    srcs = ["checks/shutdown_marks.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)

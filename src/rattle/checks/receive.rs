@@ -1,6 +1,7 @@
 // Host for tests/library/received.py. Every upload is taken in pieces.
-use http11::{Request, RequestBody, Response, Server, ServerOptions, UploadPiece};
+use http11::{Request, RequestBody, Response, Server, ServerOptions, ServerProtocol, UploadPiece};
 use std::io::Read;
+use std::net::TcpListener;
 
 fn echo(mut content: Vec<u8>) -> Response {
     Response::receive(move |piece| {
@@ -60,4 +61,14 @@ fn reply(request: Request, input: &mut RequestBody<'_>) -> Response {
 
 pub fn listen(port: &str) -> std::io::Result<()> {
     Server::bind(&format!("127.0.0.1:{port}"), ServerOptions::default())?.serve_streaming(reply)
+}
+
+// The caller accepts and owns each socket, one after the other. Here a slow
+// client keeps the caller's thread.
+pub fn accept(port: &str) -> std::io::Result<()> {
+    let server = ServerProtocol::new(ServerOptions::default())?;
+    for socket in TcpListener::bind(format!("127.0.0.1:{port}"))?.incoming() {
+        let _ = server.serve_transport_streaming(socket?, reply);
+    }
+    Ok(())
 }

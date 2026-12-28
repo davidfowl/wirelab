@@ -41,7 +41,7 @@ impl wire.Handler for Taker {
         if !last { return false }
         if at(req, "/again") { ask(mut res); return true }
         if at(req, "/drained") {
-            res.body.push_str(if piece.len == 0 && state.len() == 1 && state[0] == 2 { "both" } else { "none" })
+            res.body.push_str(if piece.len == 0 && std.bytes.eq(state.view_of(), b"\x02") { "both" } else { "none" })
             return true
         }
         if at(req, "/fields") {
@@ -67,5 +67,18 @@ impl wire.Handler for Taker {
         let next = if size - made > 65536 { 65536u64 } else { size - made }
         piece.resize(next, 100)
         if made + next < size { .More } else { .Last }
+    }
+}
+
+// The caller accepts and owns each socket, one after the other. Here a slow
+// client keeps the caller's thread.
+priv fn accept_uploads(port: str) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let server = wire.ServerProtocol.new(wire.ServerOptions {})?
+    let at = std.sys.SocketAddr.localhost(wire.port_number(port) ?? 0)
+    let listener = std.sys.Net.listen(at, std.sys.ListenOptions { backlog: 16 })?
+    defer { std.sys.Net.close(move listener) ?? () }
+    while true {
+        let peer = std.sys.Net.accept(listener)?
+        let _ = try server.serve_connection(move peer, Taker {}) { true }
     }
 }

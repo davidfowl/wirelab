@@ -8,6 +8,9 @@ loopback only. No real user traffic was sent.
 [Automatic rollback](automatic/) watches upstream results and stops
 sampling on the first observed failure.
 
+[Origin reuse](reuse/) asks whether a second GET used the same connection
+to WireLab. This template closes that connection after each reply.
+
 ## Try the switch
 
 Start any [example server](../../../examples/) on 127.0.0.1 port 8080.
@@ -24,6 +27,10 @@ sed -e 's/EDGE_PORT/18080/g' -e 's/ORIGIN_PORT/8080/g' -e "s|FLAG_PATH|$dir/enab
 "$WIRELAB_NGINX" -p "$dir/" -e stderr -c "$dir/nginx.conf" &
 edge=$!
 ```
+
+Run it as an ordinary user. As root, nginx gives its worker the account
+`nobody`, which cannot see the flag in a private directory. Every reply
+then stays local. Add `-g 'user root;'` for a test on your own machine.
 
 Once nginx is listening, try the route in that same shell. Watch the first
 three log columns for the **route, random selection and upstream status**.

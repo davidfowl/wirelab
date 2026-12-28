@@ -181,10 +181,14 @@ RATTLE_RECEIVED = {
     "keep the worker": (
         "let mut source = Intake::body(payload, idle, partial);\n                let mut piece", "let mut source = Intake::body(payload, None, partial);\n                let mut piece",
         received.slow_bodies.half),
-    "keep what came until more does": (
-        "if !piece.is_empty() || cursor.is_complete() {", "if (!piece.is_empty() && slow.is_none()) || cursor.is_complete() {", received.slow_bodies.splits),
     "wait for a full piece": (
-        "            if !piece.is_empty() && !source.more() { break; }\n", "", received.live),
+        "(self.left == 0 || !source.holds()) { break; }", "false { break; }", received.live),
+    "wait for the next chunk before handing one over": (
+        "(self.left == 0 || !source.holds()) { break; }", "!source.holds() { break; }", received.live),
+    "wait for the rest of a chunk before handing over a part": (
+        "(self.left == 0 || !source.holds()) { break; }", "self.left == 0 { break; }", received.live),
+    "forget part of a chunk line": (
+        "take, cursor.pause(source.partial())", "take, cursor.pause(Vec::new())", received.slow_bodies.splits),
     "call a cut upload whole": (
         "trailers: cursor.trailers() }) {", "trailers: Some(&Vec::new()) }) {", received.slow_bodies.refusals),
     "lose the trailers": (
@@ -208,7 +212,10 @@ BLOOD_RECEIVED = {
     "lose what the handler kept": (
         "    upload.taking = .Some(move state)\n", "    upload.taking = .Some(std.bytes.Bytes.new())\n", received.slow_bodies.splits),
     "call every piece the last": (
-        "        let last = ended\n", "        let last = true\n", received.slow_bodies.refusals),
+        "        let last = upload.ended\n", "        let last = true\n", received.slow_bodies.refusals),
+    "call an upload whole before its trailers": (
+        "        let last = upload.ended\n        if !upload.ended {",
+        "        let last = upload.ended || upload.cursor.complete\n        if !last {", received.slow_bodies.splits),
     "keep the connection after an early answer": (
         "req.close = request_close(req.close, complete) }", "let _ = complete }", received.live),
     "take content beside an upload": (

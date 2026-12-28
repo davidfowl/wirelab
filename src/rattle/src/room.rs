@@ -278,12 +278,6 @@ impl Slot<'_> {
         self.leaving.set(true);
     }
 
-    /// The handler has answered without the rest, so there is no wait.
-    pub(super) fn stay(&self) {
-        self.budget.take();
-        self.leaving.set(false);
-    }
-
     /// Whether the wait ended by handing the connection back after `used`
     /// requests.
     pub(super) fn parted(&self, used: usize) -> bool {
@@ -491,11 +485,7 @@ impl<'a, T: TimedRead> Intake<'a, T> {
         self.at = 0;
     }
 
-    /// Whether bytes, an end or an error are here already.
-    pub(super) fn more(&self) -> bool {
-        !self.phase.reader.buffer().is_empty()
-            || self.idle.is_some_and(|(_, ready)| ready(self.phase.reader.get_ref(), 0))
-    }
+    pub(super) fn holds(&self) -> bool { !self.phase.reader.buffer().is_empty() }
 
     /// The whole body is here.
     pub(super) fn done(self) -> Phase<'a, T> { self.phase }

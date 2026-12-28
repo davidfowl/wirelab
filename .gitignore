@@ -43,3 +43,6 @@ BenchmarkDotNet.Artifacts/
 /private/
 /coverage.json
 /http11-kit.zip
+/tests/framing/marks/blood/marks
+/tests/framing/marks/c17/marks
+/tests/framing/marks/c17/libwirelab.a

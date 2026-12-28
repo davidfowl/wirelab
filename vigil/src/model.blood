@@ -19,6 +19,7 @@ pub struct Proclet {
 
 // `by` is the event that sent it and `sent` when; neither is part of the state.
 pub struct Msg { at: i64, v: Val, by: i64 = -1, sent: i64 = 0 }
+// In a search with interchangeable ids, an id inside `name` has a # before it.
 pub struct Chan { name: str, q: Vec<Msg> }
 pub struct Entry { k: Val, v: Val }
 pub struct Mark { name: str, args: Vec<Val>, t: i64 }
@@ -84,12 +85,51 @@ pub struct Model {
     unit_ns: i64,     // judge: nanoseconds per trace unit; 0 when exploring
     reduce: bool,     // skip orders that cannot differ
     index: u64,       // which scenario of the file this is, from 0
+    alike: Vec<Vec<i64>> = [],   // sets of ids whose processes differ in nothing else
+}
+
+// The model told two ids apart, so their processes are not interchangeable.
+const APART: str = "(tells interchangeable ids apart)"
+
+fn is_id(m: Model, n: i64) -> bool {
+    for set in m.alike { if set.contains(n) { return true } }
+    false
+}
+
+fn holds_id(v: Val) -> bool {
+    match v {
+        .Id(_) => true,
+        .Tup(items) => { for i in items { if holds_id(i) { return true } }; false },
+        _ => false,
+    }
+}
+
+// Equality, except that an id may be compared only with an id. Comparing one
+// with a number it could be is a way to tell it from the others.
+fn same(m: Model, a: Val, b: Val) -> bool fails { Bad } {
+    if a is .Id(x) { if b is .Int(y) { return same_id(m, x, y)? } }
+    if a is .Int(x) { if b is .Id(y) { return same_id(m, y, x)? } }
+    if a is .Tup(s) { if b is .Tup(t) { return same_all(m, s, t)? } }
+    a == b
+}
+
+fn same_id(m: Model, id: i64, n: i64) -> bool fails { Bad } {
+    if m.alike.len() == 0 { return id == n }
+    if is_id(m, n) { fail Bad { msg: APART } }
+    false
+}
+
+pub fn same_all(m: Model, a: Vec<Val>, b: Vec<Val>) -> bool fails { Bad } {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if !same(m, a[i], b[i])? { return false } }
+    true
 }
 
 pub fn truth(v: Val) -> bool {
     match v {
         .Bool(b) => b,
         .Int(n) => n != 0,
+        .Id(_) => true,      // 0 is never made an id
         .None => false,
         .Str(s) => s.len() > 0,
         .Tup(items) => items.len() > 0,
@@ -99,11 +139,13 @@ pub fn truth(v: Val) -> bool {
 pub fn int(v: Val) -> i64 fails { Bad } {
     match v {
         .Int(n) => n,
+        .Id(_) => fail Bad { msg: APART },
         _ => fail Bad { msg: "${show(v)} is not a number" },
     }
 }
 
-fn less(a: Val, b: Val) -> bool {
+fn less(a: Val, b: Val) -> bool fails { Bad } {
+    if holds_id(a) || holds_id(b) { fail Bad { msg: APART } }
     if a is .Int(x) {
         if b is .Int(y) { return x < y }
     }
@@ -229,7 +271,7 @@ pub fn ev(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, e: Expr) ->
             let mi = find(m.prog.maps, name)
             if mi < 0 { fail Bad { msg: "$name is not a declared map" } }
             let k = ev(m, w, pid, loc, x, at)?
-            for entry in w.maps[mi.to_u64()] { if entry.k == k { return entry.v.clone() } }
+            for entry in w.maps[mi.to_u64()] { if same(m, entry.k, k)? { return entry.v.clone() } }
             .None
         },
         .Bin { op, a, b } => {
@@ -237,8 +279,8 @@ pub fn ev(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, e: Expr) ->
             if op == "and" { if !truth(l) { return .Bool(false) } else { return .Bool(truth(ev(m, w, pid, loc, x, b)?)) } }
             if op == "or" { if truth(l) { return .Bool(true) } else { return .Bool(truth(ev(m, w, pid, loc, x, b)?)) } }
             let r = ev(m, w, pid, loc, x, b)?
-            if op == "==" { return .Bool(l == r) }
-            if op == "!=" { return .Bool(l != r) }
+            if op == "==" { return .Bool(same(m, l, r)?) }
+            if op == "!=" { return .Bool(!same(m, l, r)?) }
             if op == "+" {
                 // Text and tuples join end to end.
                 if l is .Str(s) { if r is .Str(t) { return .Str("$s$t") } }
@@ -411,16 +453,16 @@ fn call(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, f: str, args:
         let n: i64 = 0
         for p in w.procs {
             if p.status == 2 || m.prog.procs[p.kind].name != name || p.args.len() < want.len() { continue }
-            let same = true
-            for k in 0..want.len() { if p.args[k] != want[k] { same = false } }
-            if same { n = n + 1 }
+            let alike = true
+            for k in 0..want.len() { if !same(m, p.args[k], want[k])? { alike = false } }
+            if alike { n = n + 1 }
         }
         return .Int(n)
     }
     if f == "size" { return .Int(w.maps[map_arg(m, f, args)?].len().to_i64()) }
     if f == "has" {
         let k = ev(m, w, pid, loc, x, args[1])?
-        for entry in w.maps[map_arg(m, f, args)?] { if entry.k == k { return .Bool(true) } }
+        for entry in w.maps[map_arg(m, f, args)?] { if same(m, entry.k, k)? { return .Bool(true) } }
         return .Bool(false)
     }
     if f == "oldest" || f == "newest" {
@@ -428,7 +470,7 @@ fn call(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, f: str, args:
         if entries.len() == 0 { return .None }
         let best: u64 = 0
         for i in 1..entries.len() {
-            let before = less(entries[i].v, entries[best].v) || (entries[i].v == entries[best].v && less(entries[i].k, entries[best].k))
+            let before = less(entries[i].v, entries[best].v)? || (entries[i].v == entries[best].v && less(entries[i].k, entries[best].k)?)
             if (f == "oldest") == before { best = i }
         }
         return entries[best].k.clone()
@@ -443,7 +485,7 @@ fn call(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, f: str, args:
         let name = name_arg(f, args)?
         let want: Vec<Val> = []
         for i in 1..args.len() { want.push(ev(m, w, pid, loc, x, args[i])?) }
-        for mk in w.marks { if mk.name == name && mk.args == want { return .Bool(true) } }
+        for mk in w.marks { if mk.name == name && same_all(m, mk.args, want)? { return .Bool(true) } }
         return .Bool(false)
     }
     if f == "waiting" {
@@ -457,7 +499,7 @@ fn call(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, f: str, args:
     if f == "pending" {
         let name = match args[0] {
             .Name(n) => n.clone(),
-            .Index { name, at } => "$name[${show(ev(m, w, pid, loc, x, at)?)}]",
+            .Index { name, at } => "$name[${bracket(m, ev(m, w, pid, loc, x, at)?)?}]",
             _ => fail Bad { msg: "pending takes a chan" },
         }
         for c in w.chans { if c.name == name { return .Int(c.q.len().to_i64()) } }
@@ -646,9 +688,31 @@ pub fn wait_of(m: Model, p: Proclet) -> view Wait from { m } {
 }
 
 
+// The part of a chan's name in brackets. A # marks an id, so that `key` can
+// rename it and a number that looks the same is not taken for it.
+fn bracket(m: Model, v: Val) -> str fails { Bad } {
+    if m.alike.len() == 0 { return show(v) }
+    match v {
+        .Id(n) => "#$n",
+        .Int(n) => { if is_id(m, n) { fail Bad { msg: APART } }; "$n" },
+        .Str(s) => { if s.contains("#") { fail Bad { msg: APART } }; show(v) },
+        .Tup(items) => {
+            let parts: Vec<str> = []
+            for i in items { parts.push(bracket(m, i)?) }
+            "(${std.text.join(parts, ", ")})"
+        },
+        _ => show(v),
+    }
+}
+
+// A chan's name as its author would write it.
+fn chan_shown(m: Model, name: str) -> str {
+    if m.alike.len() == 0 { name.clone() } else { name.replace("#", "") }
+}
+
 fn chan_name(m: Model, w: World, pid: u64, loc: Vec<Val>, chan: str, at: Option<Expr>) -> str fails { Bad } {
     match at {
-        .Some(e) => "$chan[${show(ev(m, w, pid.to_i64(), loc, [], e)?)}]",
+        .Some(e) => "$chan[${bracket(m, ev(m, w, pid.to_i64(), loc, [], e)?)?}]",
         .None => chan.clone(),
     }
 }
@@ -850,7 +914,7 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                 let value = pv(m, w, pid, v)?
                 let done = false
                 for i in 0..w.maps[map].len() {
-                    if w.maps[map][i].k == key { w.maps[map][i].v = value.clone(); done = true }
+                    if same(m, w.maps[map][i].k, key)? { w.maps[map][i].v = value.clone(); done = true }
                 }
                 if !done { w.maps[map].push(Entry { k: move key, v: move value }) }
                 w.procs[pid].pc = pc + 1
@@ -859,7 +923,7 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                 w.touched = true
                 let key = pv(m, w, pid, k)?
                 let kept: Vec<Entry> = []
-                for entry in w.maps[map] { if entry.k != key { kept.push(entry.clone()) } }
+                for entry in w.maps[map] { if !same(m, entry.k, key)? { kept.push(entry.clone()) } }
                 w.maps[map] = move kept
                 w.procs[pid].pc = pc + 1
             },
@@ -928,7 +992,7 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                         let w2 = w.clone()
                         deliver(m, mut w2, who, name, v, d)
                         let before = w2.clone()
-                        if (try run(m, move w2, pid, mut out, fuel, mut rng)) is .Err(e) { broke(m, move before, pid, e.msg, mut out) }
+                        if (try run(m, move w2, pid, mut out, fuel, mut rng)) is .Err(e) { broke(m, move before, pid, e.msg, mut out)? }
                     }
                     return
                 }
@@ -968,7 +1032,7 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                         note(mut w2, who, "choose ${plain(proc.locals[slot])} = ${show(v)}")
                         stamp(mut w2, "choose", "", 0)
                         let before = w2.clone()
-                        if (try run(m, move w2, pid, mut out, fuel, mut rng)) is .Err(e) { broke(m, move before, pid, e.msg, mut out) }
+                        if (try run(m, move w2, pid, mut out, fuel, mut rng)) is .Err(e) { broke(m, move before, pid, e.msg, mut out)? }
                     }
                     return
                 }
@@ -1032,9 +1096,9 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                 for a in args { vals.push(pv(m, w, pid, a)?) }
                 for i in 0..w.procs.len() {
                     if i == pid || w.procs[i].status == 2 || w.procs[i].kind != kind { continue }
-                    let same = w.procs[i].args.len() >= vals.len()
-                    for k in 0..vals.len() { if same && w.procs[i].args[k] != vals[k] { same = false } }
-                    if !same { continue }
+                    let hit = w.procs[i].args.len() >= vals.len()
+                    for k in 0..vals.len() { if hit && !same(m, w.procs[i].args[k], vals[k])? { hit = false } }
+                    if !hit { continue }
                     let victim = label(m, w.procs[i])
                     let at = if w.procs[i].status == 1 { " in wait ${wait_of(m, w.procs[i]).name}" } else { "" }
                     let had = held(m, w.procs[i].holds)
@@ -1082,7 +1146,8 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
 // The model itself could not go on from here: a slice out of range, text where
 // a number was needed. That is a finding about this run, with a timeline, and
 // no reason to stop checking the others.
-fn broke(m: Model, move w: World, pid: u64, msg: str, mut out: Vec<World>) {
+fn broke(m: Model, move w: World, pid: u64, msg: str, mut out: Vec<World>) -> () fails { Bad } {
+    if msg == APART { fail Bad { msg: msg.clone() } }      // a question for explore, not a finding
     let who = label(m, w.procs[pid])
     w.viol.push(Viol { name: "error", text: "$who: $msg", since: -1 })
     note(mut w, who, "ERROR $msg")
@@ -1116,6 +1181,7 @@ fn born(m: Model, mut w: World, who: str) {
 }
 
 fn deliver(m: Model, mut w: World, who: str, name: str, v: Val, d: i64) {
+    let shown = chan_shown(m, name)
     let at = chan_at(w, name)
     if at < 0 {
         w.chans.push(Chan { name: name.clone(), q: [] })
@@ -1127,8 +1193,8 @@ fn deliver(m: Model, mut w: World, who: str, name: str, v: Val, d: i64) {
     if n > 0 && w.chans[c].q[n - 1].at > when { when = w.chans[c].q[n - 1].at }
     w.chans[c].q.push(Msg { at: when, v: v.clone(), by: w.evseq, sent: w.now })
     let arrives = if when > w.now { " (arrives ${fmt(m, when)})" } else { "" }
-    note(mut w, who, "send $name <- ${show(v)}$arrives")
-    stamp(mut w, "send", name, 0)
+    note(mut w, who, "send $shown <- ${show(v)}$arrives")
+    stamp(mut w, "send", shown, 0)
 }
 
 fn wake(m: Model, move w: World, pid: u64, mut out: Vec<World>, mut rng: Rng) -> () fails { Bad } {
@@ -1159,7 +1225,7 @@ fn wake(m: Model, move w: World, pid: u64, mut out: Vec<World>, mut rng: Rng) ->
         let c = chan_at(w, name).to_u64()
         let msg = w.chans[c].q[0].v.clone()
         woke_kind = "recv"
-        woke_obj = name.clone()
+        woke_obj = chan_shown(m, name)
         woke_cause = w.chans[c].q[0].by
         woke_age = w.now - w.chans[c].q[0].sent
         if w.chans[c].q.len() == 1 {
@@ -1174,7 +1240,7 @@ fn wake(m: Model, move w: World, pid: u64, mut out: Vec<World>, mut rng: Rng) ->
         let loc = w.procs[pid].loc.clone()
         bind(mut loc, arm, msg)?
         w.procs[pid].loc = move loc
-        what = "recv $name = ${show(msg)}"
+        what = "recv ${chan_shown(m, name)} = ${show(msg)}"
     } else if arm.kind == ArmKind.Take {
         let n = int(pv(m, w, pid, arm.e)?)?
         w.free[arm.pool] = w.free[arm.pool] - n
@@ -1290,7 +1356,7 @@ pub fn successors(m: Model, move w: World) -> Step fails { Bad } {
             let all = Rng.off()
             let mine: Vec<World> = []
             let stepped = if w2.procs[pid].status == 0 { try run(m, move w2, pid, mut mine, 20000, mut all) } else { try wake(m, move w2, pid, mut mine, mut all) }
-            if stepped is .Err(e) { broke(m, w.clone(), pid, e.msg, mut mine) }
+            if stepped is .Err(e) { broke(m, w.clone(), pid, e.msg, mut mine)? }
             // A step that neither read nor changed anything another process can see
             // commutes with every other step, so no other order needs trying from here.
             if m.reduce && mine.len() == 1 && !mine[0].touched { return .Next(mine) }
@@ -1366,7 +1432,7 @@ fn advance(m: Model, move w: World) -> Step fails { Bad } {
             let wt = wait_of(m, p)
             if nt.recv {
                 rank = 1
-                why = "delivery: ${nt.chan} in transit"
+                why = "delivery: ${chan_shown(m, nt.chan)} in transit"
             } else if wt.sleep {
                 rank = 3
                 why = match wt.forever {
@@ -1394,22 +1460,56 @@ fn advance(m: Model, move w: World) -> Step fails { Bad } {
 
 // ── the canonical form of a state ──
 
-// Processes are listed in a fixed order of their own contents, so two worlds
-// that differ only in which process was created first are one state.
-pub fn key(m: Model, w: World) -> str {
-    let b = std.bytes.Bytes.new()
-    b.push_i64(w.now)
-    let procs: Vec<str> = []
+// What to write for each id. Without interchangeable ids there is nothing in it.
+struct IdNames { ids: Vec<i64>, text: Vec<str> }
+
+fn IdNames.of(n: IdNames, id: i64) -> str {
+    for i in 0..n.ids.len() { if n.ids[i] == id { return n.text[i].clone() } }
+    "$id"
+}
+
+fn written(v: Val, names: IdNames) -> str {
+    match v {
+        .Id(n) => names.of(n),
+        .Tup(items) => "(${std.text.join([written(i, names) for i in items], ", ")})",
+        _ => show(v),
+    }
+}
+
+// The same for a chan's name, where an id is a # and digits.
+fn rewritten(name: str, names: IdNames) -> str {
+    if names.ids.len() == 0 { return name.clone() }
+    let parts = name.split("#")
+    let out = std.bytes.Bytes.new()
+    out.push_str(parts[0])
+    for i in 1..parts.len() {
+        let id: i64 = 0
+        let k: u64 = 0
+        while k < parts[i].len() && parts[i].byte(k) >= 48 && parts[i].byte(k) <= 57 {
+            id = id * 10 + (parts[i].byte(k) - 48).to_i64()
+            k = k + 1
+        }
+        out.push_str(names.of(id))
+        out.push_str(parts[i][k..parts[i].len()])
+    }
+    out.to_str() ?? ""
+}
+
+// Everything in a state that can mention an id, one text for each thing. The
+// first letter says what it is, and the order carries no meaning.
+fn pieces(m: Model, w: World, names: IdNames) -> Vec<str> {
+    let out: Vec<str> = []
     for i in 0..w.procs.len() {
         let p = w.procs[i]
         let s = std.bytes.Bytes.new()
+        s.push_str("a")
         s.push_u64(p.kind)
         s.push_str(",")
         s.push_u64(p.pc)
         s.push_str(",")
         s.push_u64(p.status.to_u64())
         for t in [p.wake, p.entered, p.due] { s.push_str(","); s.push_i64(t) }
-        for v in p.loc { s.push_str(";"); s.push_str(show(v)) }
+        for v in p.loc { s.push_str(";"); s.push_str(written(v, names)) }
         s.push_str("/")
         for h in p.holds { s.push_i64(h); s.push_str(",") }
         // Where it stands in line, if it waits for a pool that serves in order.
@@ -1423,34 +1523,133 @@ pub fn key(m: Model, w: World) -> str {
                 s.push_u64(ahead)
             }
         }
-        procs.push(s.to_str() ?? "")
+        out.push(s.to_str() ?? "")
     }
-    procs.sort()
-    for p in procs { b.push_str("|p"); b.push_str(p) }
-    let chans: Vec<str> = []
     for c in w.chans {
         let s = std.bytes.Bytes.new()
-        s.push_str(c.name)
-        for msg in c.q { s.push_str("@"); s.push_i64(msg.at); s.push_str(show(msg.v)) }
-        chans.push(s.to_str() ?? "")
+        s.push_str("c")
+        s.push_str(rewritten(c.name, names))
+        for msg in c.q { s.push_str("@"); s.push_i64(msg.at); s.push_str(written(msg.v, names)) }
+        out.push(s.to_str() ?? "")
     }
-    chans.sort()
-    for c in chans { b.push_str("|c"); b.push_str(c) }
-    b.push_str("|f")
-    for f in w.free { b.push_i64(f); b.push_str(",") }
-    b.push_str("|g")
-    for g in w.glob { b.push_str(show(g)); b.push_str(",") }
-    for entries in w.maps {
-        let items: Vec<str> = []
-        for entry in entries { items.push("${show(entry.k)}=${show(entry.v)}") }
-        items.sort()
-        b.push_str("|m")
-        b.push_str(std.text.join(items, ","))
+    for i in 0..w.glob.len() { out.push("g$i=${written(w.glob[i], names)}") }
+    for i in 0..w.maps.len() {
+        for entry in w.maps[i] { out.push("h$i ${written(entry.k, names)}=${written(entry.v, names)}") }
     }
-    let marks: Vec<str> = []
-    for mk in w.marks { marks.push("${mk.name}${show(Val.Tup(mk.args.clone()))}@${mk.t}") }
-    marks.sort()
-    b.push_str("|k")
-    b.push_str(std.text.join(marks, ","))
+    for mk in w.marks { out.push("k${mk.name}${written(Val.Tup(mk.args.clone()), names)}@${mk.t}") }
+    // An `order` property also depends on which of its marks came first within
+    // one instant.
+    for i in 0..m.prog.props.len() {
+        let pr = m.prog.props[i]
+        if pr.kind != "order" { continue }
+        let groups: Vec<str> = []
+        let lines: Vec<Vec<str>> = []
+        for mk in w.marks {
+            if mk.name != pr.a && mk.name != pr.b { continue }
+            let first = if mk.args.len() > 0 { written(mk.args[0], names) } else { "" }
+            let at = find(groups, first)
+            if at < 0 { groups.push(first.clone()); lines.push([]); at = groups.len().to_i64() - 1 }
+            lines[at.to_u64()].push("${mk.name}${written(Val.Tup(mk.args.clone()), names)}")
+        }
+        for g in 0..groups.len() { out.push("o$i ${groups[g]}: ${std.text.join(lines[g], ">")}") }
+    }
+    out.sort()
+    out
+}
+
+// Which name each interchangeable id gets in this state. Ids are put in the
+// order of what the state says about each, with every other id left out. Two
+// states that differ by a swap of ids then usually read the same. When they do
+// not, the search visits both, which costs time and loses nothing: every
+// choice here is a renaming, so different names never join different states.
+fn canonical(m: Model, w: World) -> IdNames {
+    let names = IdNames { ids: [], text: [] }
+    for set in m.alike {
+        let about: Vec<str> = []
+        for id in set {
+            let only = IdNames { ids: [], text: [] }
+            for other in m.alike { for n in other { only.ids.push(n); only.text.push(if n == id { "\u{1}" } else { "?" }) } }
+            about.push(std.text.join([p.clone() for p in pieces(m, w, only) if p.contains("\u{1}")], "|"))
+        }
+        let order: Vec<u64> = []
+        for i in 0..set.len() {
+            let at: u64 = 0
+            while at < order.len() && about[order[at]] <= about[i] { at = at + 1 }
+            order.insert(at, i) ?? ()
+        }
+        for i in 0..order.len() {
+            names.ids.push(set[order[i]])
+            names.text.push("#${set[i]}")
+        }
+    }
+    names
+}
+
+// Processes are listed in a fixed order of their own contents, so two worlds
+// that differ only in which process was created first are one state. So are
+// two that differ only in which interchangeable process is which.
+pub fn key(m: Model, w: World) -> str {
+    let names = canonical(m, w)
+    let b = std.bytes.Bytes.new()
+    b.push_i64(w.now)
+    for f in w.free { b.push_str(","); b.push_i64(f) }
+    for p in pieces(m, w, names) { b.push_str("|"); b.push_str(p) }
     b.to_str() ?? ""
+}
+
+// ── processes that differ only in their id ──
+
+// The sets of ids that could be interchangeable: whole numbers that are the
+// only difference between processes a scenario starts. Whether the model
+// treats them alike is found out by running it.
+fn alike_ids(m: Model) -> Vec<Vec<i64>> {
+    let sets: Vec<Vec<i64>> = []
+    for i in 0..m.spawns.len() {
+        for at in 0..m.spawns[i].args.len() {
+            let set: Vec<i64> = []
+            let ok = true
+            for j in 0..m.spawns.len() {
+                if !differs_only(m.spawns[i], m.spawns[j], at) { continue }
+                if m.spawns[j].args[at] is .Int(n) {
+                    if n == 0 || set.contains(n) || j < i { ok = false } else { set.push(n) }
+                } else { ok = false }
+            }
+            if !ok || set.len() < 2 { continue }
+            set.sort()
+            // One id may be known to several procs, but then to the whole set.
+            for known in sets {
+                if known == set { ok = false }
+                for n in set { if known.contains(n) && known != set { return [] } }
+            }
+            if ok { sets.push(move set) }
+        }
+    }
+    sets
+}
+
+fn differs_only(a: Spawn, b: Spawn, at: u64) -> bool {
+    if a.proc != b.proc { return false }
+    for k in 0..a.args.len() { if k != at && a.args[k] != b.args[k] { return false } }
+    true
+}
+
+// The same model with those ids made opaque, or None if there are none.
+pub fn with_ids(m: Model) -> Option<Model> {
+    let sets = alike_ids(m)
+    if sets.len() == 0 { return .None }
+    let out = m.clone()
+    for i in 0..m.spawns.len() {
+        for at in 0..m.spawns[i].args.len() {
+            if m.spawns[i].args[at] is .Int(n) {
+                let group: Vec<i64> = []
+                for j in 0..m.spawns.len() {
+                    if differs_only(m.spawns[i], m.spawns[j], at) { if m.spawns[j].args[at] is .Int(k) { group.push(k) } }
+                }
+                group.sort()
+                if sets.contains(group) { out.spawns[i].args[at] = Val.Id(n) }
+            }
+        }
+    }
+    out.alike = move sets
+    .Some(out)
 }

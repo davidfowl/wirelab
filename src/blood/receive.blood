@@ -27,10 +27,11 @@ priv fn begin_receive(mut res: Response, mut cursor: InputCursor, until: u64) ->
     let asked = std.mem.replace<Option<Receive>>(mut res.receive, .None)
     let .Some(found) = move asked else { return .None }
     let receive = move found
+    let ended = cursor.complete
     let fresh = InputCursor { chunked: false, left: 0, remaining: 0 }
     let rest = std.mem.replace<InputCursor>(mut cursor, move fresh)
     rest.rate = BODY_RATE_BYTES
-    .Some(Upload { cursor: move rest, data: std.bytes.Bytes.new(), until,
+    .Some(Upload { cursor: move rest, data: std.bytes.Bytes.new(), until, ended,
         taking: .Some(std.mem.replace<std.bytes.Bytes>(mut receive.state, std.bytes.Bytes.new())) })
 }
 
@@ -49,11 +50,9 @@ priv fn hand_piece<H: ?Discard + Handler>(app: H, req: Request, mut upload: Uplo
 priv fn receive_pieces<H: ?Discard + Handler>(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, app: H,
     mut upload: Upload, mut res: Response, mut exchange: Exchange, listener: Option<view Acceptor>, place: u64) -> ReceiveEnd
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
-    // The handler may have read to the end before it asked for the rest.
-    let ended = upload.cursor.complete
     loop {
-        let last = ended
-        if !ended {
+        let last = upload.ended
+        if !upload.ended {
             if listener is .Some(full) {
                 let result = try collect_body(peer, mut rx, mut req, mut upload, full, place, RECEIVE_BYTES)
                 exchange.until = upload.until

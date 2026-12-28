@@ -52,13 +52,13 @@ def whole(port):
 
 def live(port):
     """The handler gets each part as it comes, and can answer before the end."""
-    for wait in (0, .4):
+    for wait, first, rest in ((0, b"3\r\nabc\r\n", b"1\r\n!\r\n"), (.4, b"3\r\nabc\r\n", b"1\r\n!\r\n"), (.4, b"5\r\nabc", b"!")):
         with connect(port) as peer, peer.makefile("rb") as reader:
-            peer.sendall(request(b"POST", b"/early", CHUNKED) + b"3\r\nabc\r\n")
+            peer.sendall(request(b"POST", b"/early", CHUNKED) + first)
             time.sleep(wait)
             started = time.monotonic()
-            peer.sendall(b"1\r\n!\r\n")
-            assert response(reader, 200, b"early")["Connection"].lower() == "close"
+            peer.sendall(rest)
+            assert (response(reader, 200, b"early")["Connection"] or "").lower() == "close"
             assert reader.read() == b""
             assert time.monotonic() - started < 1
     return "an answer to the second of two parts"
@@ -77,7 +77,7 @@ def misuse(port):
                     peer.sendall(data[-2:] + GET)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
-                assert response(reader, 500, b"")["Connection"].lower() == "close", path
+                assert (response(reader, 500, b"")["Connection"] or "").lower() == "close", path
                 try:
                     assert reader.read() == b"", path
                 except ConnectionResetError:
@@ -107,10 +107,14 @@ TESTS = (whole, live, misuse, left, slow_bodies.half, slow_bodies.splits, slow_b
 
 
 def check(name="blood", command=None, only=None):
-    with server((command or PROGRAMS[name]) + [str(PORT)], PORT):
-        for one in TESTS:
-            if only in (None, one):
-                print(f"{name} {one.__name__}: {one(PORT)}", flush=True)
+    command = command or PROGRAMS[name]
+    # The second program accepts each socket itself and serves one at a time.
+    for own, tests in (("", TESTS), ("-owned", (whole, live, misuse, slow_bodies.refusals, slow_bodies.expected))):
+        tests = [one for one in tests if only in (None, one)]
+        if tests:
+            with server([command[0], command[1] + own, str(PORT)], PORT):
+                for one in tests:
+                    print(f"{name}{own} {one.__name__}: {one(PORT)}", flush=True)
 
 
 if __name__ == "__main__":
