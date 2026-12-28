@@ -9772,3 +9772,34 @@ deliberate breaks of the prover each fail a test. This is not
 writes, both sides are machines, and nothing checks the prover but its
 tests. Facts about unbounded data stay with Lean. Vigil's checks now
 live in `vigil/check.sh` and need nothing outside that folder. #369.
+
+## 746 · Did the reader need help to return 200?
+
+All 16 [loopback runs](../vigil/traces/idle_race.trace) returned 200.
+Eight altered readers needed another wakeup from the test. We made
+the intervention observable. The [Vigil model](../vigil/models/idle_race.vigil)
+now checks the response, order, time and need for help separately.
+
+The new induction support in entry 745 found the same missed wakeup
+as TLC. A stale report wakes the reader, the receive would block,
+a GET arrives and the watch reports it. Discard that report at rearm
+and the reader can sleep with bytes queued. The buffer rule needs a
+different test. A reader can preserve every notification while still
+holding an unused destination. [Both checks](../bench/deployment/footprint/idle/retry/model.md#what-about-repeated-notifications)
+cover 13 reachable states under five events each, for any finite
+sequence before the first successful read. They assume one reader
+and say nothing about when the OS will schedule it.
+
+In a clean export of a442d2e0, `admission_gap_reviewer` reproduced
+the measurements from the archives and checked the compiled inputs.
+Two synthetic traces slipped through. One delayed the answer ten
+seconds and one put the rescue after the answer. On the tree published as 240d981d the
+reviewer confirmed both now fail, all three deliberate changes are
+caught and the 16 regenerated traces match expectations. The review
+replayed evidence without repeating the traffic.
+
+The [shared readiness await](../bench/deployment/footprint/idle/retry/common/)
+still used 120 bytes per suspended JIT read against 104 in stock.
+Paired Native AOT CPU fell 12.34%, within the variation between identical
+builds. Open memory beat both controls in three of six rounds, empty
+memory in four. Keep the shipping reader and #296 open.
