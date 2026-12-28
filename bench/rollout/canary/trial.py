@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 from http.client import HTTPConnection
 import json
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -59,6 +60,10 @@ def edge(nginx, origin, *, all_requests=False, template=None):
         config.write_text(text.replace("EDGE_PORT", str(port)).replace("ORIGIN_PORT", str(origin))
                           .replace("FLAG_PATH", str(flag)))
         cmd = [nginx.resolve(), "-e", "stderr", "-p", directory + "/", "-c", config]
+        if os.geteuid() == 0:
+            # Otherwise the worker runs as nobody, cannot look inside this
+            # private directory and never sees the flag.
+            cmd += ["-g", "user root;"]
         subprocess.run([*cmd, "-t", "-q"], check=True)
         proc = subprocess.Popen(cmd)
         try:

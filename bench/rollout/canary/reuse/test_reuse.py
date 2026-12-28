@@ -6,8 +6,10 @@ from pathlib import Path
 import shutil
 from threading import Thread
 import unittest
+from unittest.mock import patch
 
 from .. import trial
+from . import run
 from .record import Requests
 from .run import pair, summarize
 
@@ -98,6 +100,15 @@ class EdgeTests(unittest.TestCase):
 
     def test_exact_replies_without_reuse(self):
         with example(always_close=True) as (port, accepts):
+            with self.assertRaisesRegex(ValueError, "two GETs on one origin"):
+                pair(Path(NGINX), port, keepalive=True)
+            self.assertEqual(accepts, [["/"], ["/"]])
+
+    def test_edge_that_closes_after_each_get(self):
+        text = run.keepalive_template()
+        changed = text.replace("keepalive 1;", "keepalive 1; keepalive_requests 1;")
+        self.assertNotEqual(changed, text)
+        with patch.object(run, "keepalive_template", return_value=changed), example() as (port, accepts):
             with self.assertRaisesRegex(ValueError, "two GETs on one origin"):
                 pair(Path(NGINX), port, keepalive=True)
             self.assertEqual(accepts, [["/"], ["/"]])

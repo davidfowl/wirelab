@@ -1,6 +1,6 @@
 # Did the second GET use the same connection to WireLab?
 
-**Awaiting a native run.** The [original trial](../automatic/) keeps a
+**Yes, for C#, Blood and native Rattle, once nginx is told to keep it.** The [original trial](../automatic/) keeps a
 client connected to nginx across rollback. Its [configuration](../nginx.conf.in)
 sends `Connection: close` to WireLab. Keeping the browser socket open
 therefore tells us nothing about the next GET on a WireLab connection.
@@ -19,6 +19,30 @@ application.
 The [test origin](test_reuse.py) counts GETs on each accepted connection.
 It can also close every connection after sending the correct reply.
 That change must fail the pooled check even though all four bodies match.
+So must an nginx that keeps a pool but retires each connection after one
+GET.
+
+## What the runs showed
+
+[Three complete runs](results.jsonl) on loopback with nginx 1.31.12 and
+fresh builds of 33663e9f. Both controls came out as in the table above
+for every server, every time. This is the 1% sample with the pool.
+
+| Server | GETs on one origin socket, runs 3 to 5 | Origin sockets | Fallbacks | Selected after disarm | Forwarded after disarm |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C# .NET 11 | 14, 26, 28 | 1 each run | 0 | 22, 23, 14 | 0 |
+| Blood | 24, 12, 22 | 1 each run | 0 | 18, 27, 19 | 0 |
+| Native Rattle | 23, 17, 19 | 1 each run | 0 | 27, 23, 19 | 0 |
+
+All 36,000 edge replies matched. One sequential client and one pooled
+connection explain the single socket. It carried every sampled GET with
+no lost request. That is a light, quiet load and says nothing about the
+busy clients in [#303](https://github.com/davidfowl/wirelab/issues/303).
+
+Runs 1 and 2 failed before any sample. They ran as root, so nginx gave
+its worker the account `nobody`, which could not look inside the private
+directory. The flag was never seen and every reply stayed local. The
+[driver](../trial.py) now keeps the worker on root's account in that case.
 
 ## Run on loopback
 

@@ -9286,3 +9286,19 @@ for 2.9 s and [miss the budget](../tests/server/shutdown/vigil/README.md).
 A Rattle handler has a thread of its own and has to look at the shutdown
 handle. All four servers now have this trace, on one machine and one
 schedule. #357.
+
+## 714 · Does nginx reuse its connection to our servers?
+
+Not with our canary settings, which send `Connection: close`. With one
+kept connection it does. In [three loopback runs](../bench/rollout/canary/reuse/README.md)
+each of C#, Blood and native Rattle answered all 12 to 28 sampled GETs
+on one socket, with no fallback and nothing forwarded after the switch
+went off. The older trials could not show this. They kept the browser's
+connection open and never looked at ours.
+
+An origin that closes each time and an nginx that keeps no connection
+past one GET both send correct replies, and both fail the check.
+
+Running as root hid the switch from nginx and nothing was sampled. The
+driver handles that now and the README says so. Codex wrote the check
+and could not run it. We reviewed it and ran it. #349.
