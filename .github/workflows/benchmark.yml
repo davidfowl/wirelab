@@ -123,7 +123,7 @@ jobs:
           { lscpu | grep 'Model name'; nproc; rustc --version; git rev-parse HEAD; echo "steal, total ticks before: $(steal)"; } | tee "$out/machine.txt"
           if [[ ${{ inputs.what }} == sendfile ]]; then
             # What does it save not to copy the file (#417)? Large replies only.
-            only=(); for name in nginx 'nginx copy' Rattle Blood 'C# AOT' 'C# file' C17; do only+=(--server "$name"); done
+            only=(); for name in nginx 'nginx copy' Rattle Blood 'C# AOT' 'C# file' 'Blood file' 'Rattle file' C17; do only+=(--server "$name"); done
             run warm-medium --trials 5 --warmup 50000 --case "64 KiB" "${only[@]}"
             run warm-large --trials 5 --warmup 10000 --case "1 MiB" "${only[@]}"
           else

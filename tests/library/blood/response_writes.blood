@@ -95,7 +95,7 @@ priv fn check_writes(s: Script, path: str, end: WriteEnd, first: std.bytes.Bytes
 }
 
 priv fn write_case(path: str, width: u64, end: WriteEnd, first: std.bytes.Bytes)
-    needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let data = std.bytes.of_str("GET /$path HTTP/1.1\r\nHost: test\r\nConnection: TE\r\nTE: trailers\r\n\r\nGET /next HTTP/1.1\r\nHost: test\r\n\r\n")
     let cut = write_limit(end)
     let host_timeout = end is .HostTimeout(_)
@@ -123,7 +123,7 @@ priv fn write_case(path: str, width: u64, end: WriteEnd, first: std.bytes.Bytes)
     }
 }
 
-priv fn response_writes() needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn response_writes() needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     for path in ["fixed", "buffered", "stream", "pieces"] {
         let first = std.bytes.Bytes.new()
         first.push_str("HTTP/1.1 200 OK\r\nDate: Thu, 01 Jan 1970 00:00:00 GMT\r\n")
@@ -217,7 +217,7 @@ impl wire.Handler for SegmentApp {
 }
 
 priv fn segment_case(chunked: bool, ms: u64, timely: bool, end: WriteEnd, first: std.bytes.Bytes)
-    needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     segment_trial(chunked, ms, timely, end, first, .None)?
 }
 
@@ -247,7 +247,7 @@ priv fn retry_marks(s: Script, ms: u64, data_first: bool) -> str {
 }
 
 priv fn segment_trial(chunked: bool, ms: u64, timely: bool, end: WriteEnd, first: std.bytes.Bytes, retry: Option<bool>)
-    needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let data = std.bytes.of_str("GET / HTTP/1.1\r\nHost: test\r\n\r\nGET /next HTTP/1.1\r\nHost: test\r\n\r\n")
     let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width: 1024, write_cut: write_limit(end) })
     defer std.sync.Shared.release_mutex<Script>(state)
@@ -283,7 +283,7 @@ priv fn check_segment(s: Script, end: WriteEnd, first: std.bytes.Bytes) {
 }
 
 priv fn serve_cancel_segment(server: wire.ServerProtocol, state: std.sync.Shared<std.sync.Mutex<Script>>, chunked: bool)
-    needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     provide { WindowNet(false, state), ResponseClock(state) } {
         let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
         server.serve_connection(move peer, SegmentApp { state, chunked, timely: false }) {
@@ -295,7 +295,7 @@ priv fn serve_cancel_segment(server: wire.ServerProtocol, state: std.sync.Shared
 // The transport accepted the final bytes before noticing cancellation.
 // A producer that ignores false must not get a successful retry or a tail.
 priv fn cancel_segment(chunked: bool, first: std.bytes.Bytes)
-    needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let data = std.bytes.of_str("GET / HTTP/1.1\r\nHost: test\r\n\r\nGET /next HTTP/1.1\r\nHost: test\r\n\r\n")
     let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width: 1024, cancel_send: .Some(first.len()) })
     defer std.sync.Shared.release_mutex<Script>(state)

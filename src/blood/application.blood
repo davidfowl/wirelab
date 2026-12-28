@@ -24,6 +24,8 @@ pub struct Response {
     pub stream: Option<Stream> = .None,
     /// Content from Handler.next_piece. Not beside any other content.
     pub pieces: Option<Pieces> = .None,
+    /// Send part of a file. Not beside any other content.
+    pub file: Option<FileReply> = .None,
     /// Take the rest of the upload with Handler.receive_piece. Only from
     /// handle_stream, and not beside any content.
     pub receive: Option<Receive> = .None,
@@ -613,7 +615,7 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
     index: u64, mut visit: Visit,
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
-    flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, Relay } fails { std.sys.IoError } {
+    flush: () -> bool) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, Relay } fails { std.sys.IoError } {
     let exchange = Exchange {}
     let result = provide { ApplicationHead } {
         try serve_exchanges(peer, options, app, budget, control, listener, index, mut visit, pair, flush, mut exchange)
@@ -639,7 +641,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool, mut exchange: Exchange)
-    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, SessionHead, Relay } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, SessionHead, Relay } fails { std.sys.IoError } {
     // The start of a head that came earlier, if any.
     let rx = std.mem.replace<std.bytes.Bytes>(mut visit.head, std.bytes.Bytes.new())
     let tx = std.bytes.Bytes.new()
@@ -772,6 +774,28 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 },
                 .Broken => { settle(app, mut exchange, failure(exchange)); return },
                 .Sent => {},
+            }
+            finish_write(exchange.until, flush)?
+            settle(app, mut exchange, .Completed)
+            if rest.close { return }
+            continue
+        }
+        if has_file(unsent) && listener is .Some(full) {
+            begin_phase(mut exchange, .ResponseTimeout, visit.until)
+            let .Some(more) = move unsent else { return }
+            let rest = move more
+            let .Some(file) = visit.file else { return }
+            match send_file(peer, file, mut rest, exchange.until, .Some(full), index, pending_limit)? {
+                .Slow => {
+                    let sent = rest.sent
+                    wait_to_send(mut visit, exchange.until, move rest, sent)
+                    keep_request(mut visit, mut head, taken, rx)
+                    exchange.active = false
+                    parted = true
+                    return
+                },
+                .Broken => { settle(app, mut exchange, failure(exchange)); return },
+                .Sent => close_file(mut visit),
             }
             finish_write(exchange.until, flush)?
             settle(app, mut exchange, .Completed)
@@ -920,6 +944,13 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 }
             }
             if status == 0 && res.echo_body && !take_echo(mut req.request, mut res, pull) { status = 500 }
+            let part: Option<FilePart> = .None
+            if status == 0 && res.file is .Some(_) {
+                part = open_file(mut res, mut visit)
+                if shared is .Some(_) || part is .None { status = 500 }
+                // No such file. The reply is a 404 without content.
+                if visit.file is .None { part = .None }
+            }
             let flow = begin_pieces(mut res)
             if flow is .Some(_) {
                 if res.stream is .Some(_) || res.duplex_mode || res.handoff is .Some(_) { status = 500 }
@@ -974,6 +1005,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 if encoded is .SeparateBody && res.text.len != 0 { res.body.push_str(res.text) }
                 let left = false
                 visit.large = false
+                if !(encoded is .Streaming) { close_file(mut visit) }
                 match encoded {
                     .Invalid => { status = 500 },
                     .Buffered => {
@@ -989,7 +1021,18 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                     },
                     .Streaming => {
                         let .Some(stream) = res.stream else { return }
-                        if flow is .Some(_) {
+                        if part is .Some(whole) {
+                            let rest = frame_file(mut tx, mut tail, whole, req.close)
+                            visit.large = whole.left >= LARGE_REPLY_BYTES
+                            let .Some(file) = visit.file else { return }
+                            let end = send_file(peer, file, mut rest, until, listener, index, pending_limit)?
+                            if end == .Broken { settle(app, mut exchange, failure(exchange)); return }
+                            if end == .Slow {
+                                let sent = rest.sent
+                                wait_to_send(mut visit, until, move rest, sent)
+                                left = true
+                            } else { close_file(mut visit) }
+                        } else if flow is .Some(_) {
                             let .Some(begun) = move flow else { return }
                             let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
                             let rest = Unsent { first: move first, sent: 0, close: req.close, size: 0, flow: .Some(move begun) }
@@ -1058,6 +1101,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             }
         }
         if status != 0 {
+            close_file(mut visit)
             settle(app, mut exchange, refusal(exchange, status))
             reply_start(mut tx, status, true)
             if status == 505 {

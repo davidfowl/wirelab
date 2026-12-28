@@ -47,14 +47,14 @@ impl wire.Handler for Holder {
 }
 
 // Accept as a custom host would, one connection at a time.
-priv fn host(listener: std.os.Fd, server: wire.ServerProtocol, app: Holder) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } {
+priv fn host(listener: std.os.Fd, server: wire.ServerProtocol, app: Holder) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } {
     loop {
         let peer = std.sys.Net.accept_nonblocking(listener) catch { std.sys.IoError { .. } => return }
         let _ = try server.serve_connection(move peer, app, { => true })
     }
 }
 
-priv fn hosted(options: wire.ServerOptions, app: Holder) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn hosted(options: wire.ServerOptions, app: Holder) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(options.port), std.sys.ListenOptions { backlog: 128 })?
     defer { std.sys.Net.close(move listener) ?? () }
     let server = app.budget.protocol(options.clone())?
@@ -62,7 +62,7 @@ priv fn hosted(options: wire.ServerOptions, app: Holder) needs { std.sys.Net, st
 }
 
 // A budget smaller than one request could never admit it.
-priv fn refuses_small(options: wire.ServerOptions, app: Holder) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+priv fn refuses_small(options: wire.ServerOptions, app: Holder) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
     let small = wire.RequestBodyBudget.new(2)
     let control = wire.Shutdown.new()
     let first = try small.listen(options, app)
@@ -77,7 +77,7 @@ priv fn budget_options(port: u16) -> wire.ServerOptions {
 
 // Ports: a listener that can stop, a listener, two hosts, two listeners
 // that keep their own budgets.
-priv fn budget_probe(capacity: u64, ports: [u16]) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+priv fn budget_probe(capacity: u64, ports: [u16]) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
     let app = Holder { budget: wire.RequestBodyBudget.new(capacity) }
     if !refuses_small(budget_options(ports[0]), app) { return 1 }
     let control = wire.Shutdown.new()

@@ -5,6 +5,7 @@ use crate::outbound;
 use crate::{date, message, phase, policy, target, ExchangeOutcome, Response, ServerOptions, TimedRead};
 use std::io::{self, BufReader, Read, Write};
 use std::net::TcpStream;
+use std::os::fd::{AsRawFd, RawFd};
 use std::time::Duration;
 
 /// A duplex transport. Each blocking operation must honor its most recent timeout.
@@ -17,6 +18,10 @@ pub trait ServerTransport: TimedRead + Write {
         Err(io::ErrorKind::Unsupported.into())
     }
 
+    /// Opt in only for direct TCP, with the descriptor of the socket itself.
+    /// The kernel then sends a file to it. Without it the server copies.
+    fn direct(&self) -> Option<RawFd> { None }
+
     /// Release all buffered bytes within the remaining write budget.
     fn flush_with_timeout(&mut self, timeout: Duration) -> io::Result<()> {
         self.write_timeout(timeout)?;
@@ -26,6 +31,8 @@ pub trait ServerTransport: TimedRead + Write {
 
 impl ServerTransport for TcpStream {
     fn parallel_writer(&self) -> io::Result<TcpStream> { self.try_clone() }
+
+    fn direct(&self) -> Option<RawFd> { Some(self.as_raw_fd()) }
 
     fn write_timeout(&self, timeout: Duration) -> io::Result<()> {
         self.set_write_timeout(Some(timeout))

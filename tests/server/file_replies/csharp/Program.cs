@@ -26,7 +26,7 @@ await HttpServer.ListenAsync(new ServerOptions
         case "shared": return HttpResponse.File(shared, offset, length, leaveOpen: true);
         case "status": return HttpResponse.File(Open(), offset, 0, length);
         case "unsendable": return HttpResponse.File(Open(), offset, length, 304);
-        case "closed":
+        case "unusable":
             var gone = Open();
             gone.Dispose();
             return HttpResponse.File(gone, offset, length);

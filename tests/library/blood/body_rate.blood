@@ -61,7 +61,7 @@ impl wire.Handler for RateApp {
     }
 }
 
-priv fn serve_rate(server: wire.ServerProtocol, state: std.sync.Shared<std.sync.Mutex<Script>>, paced: bool) needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn serve_rate(server: wire.ServerProtocol, state: std.sync.Shared<std.sync.Mutex<Script>>, paced: bool) needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     if paced {
         provide { WindowNet(false, state), PacedClock(state) } {
             let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
@@ -79,7 +79,7 @@ priv fn serve_rate(server: wire.ServerProtocol, state: std.sync.Shared<std.sync.
 // of content arrive at time zero and the rest at late_ns. With it, every
 // read of `width` bytes takes late_ns. `size` is the length in hex.
 priv fn rate_case(path: str, chunked: bool, paced: bool, width: u64, total: u64, size: str, early: u64, late_ns: u64, served: bool) -> bool
-    needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let framing = if chunked { "Transfer-Encoding: chunked" } else { "Content-Length: $total" }
     let start = if chunked { "$size\r\n" } else { "" }
     let data = std.bytes.of_str("POST /$path HTTP/1.1\r\nHost: a\r\n$framing\r\n\r\n$start")
@@ -108,7 +108,7 @@ priv fn rate_case(path: str, chunked: bool, paced: bool, width: u64, total: u64,
     false
 }
 
-priv fn body_rates() -> u8 needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn body_rates() -> u8 needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let second: u64 = 1000000000
     let count: u64 = 0
     let ok = true

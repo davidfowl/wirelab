@@ -49,6 +49,8 @@ priv linear struct Guest {
     large: bool = false,
     // Out of the poll set, so that nobody else wakes for it.
     astray: bool = false,
+    // The file that a waiting reply sends (#417).
+    file: Option<std.os.Fd> = .None,
     // Our side is shut. Only the peer's end or the clock is left.
     closing: bool,
 }
@@ -64,6 +66,7 @@ priv linear struct Visit {
     head: std.bytes.Bytes = std.bytes.Bytes.new(),
     large: bool = false,
     astray: bool = false,
+    file: Option<std.os.Fd> = .None,
     // The poll set of a worker that stays, with this connection alone.
     nest: Option<std.sys.Poller> = .None,
     // Time spent waiting there, which is no work.
@@ -160,7 +163,8 @@ priv fn ring(room: view Room) {
 }
 
 priv fn drop_guest(move guest: Guest) needs { std.sys.Net } {
-    let Guest { peer, .. } = move guest
+    let Guest { peer, file, .. } = move guest
+    if move file is .Some(fd) { std.sys.Net.close(move fd) ?? () }
     std.sys.Net.close(move peer) ?? ()
 }
 

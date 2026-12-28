@@ -142,14 +142,21 @@ impl wire.Handler for Store {
     fn handle(_app: Store, _req: wire.Request, mut res: wire.Response) { res.status = 500 }
 }
 
+// Every reply is one file, opened for each GET as nginx does.
+priv struct OneFile { path: str }
+
+impl wire.Handler for OneFile {
+    fn handle(app: OneFile, _req: wire.Request, mut res: wire.Response) { res.file = .Some(wire.FileReply { path: app.path.clone() }) }
+}
+
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args.len() == 0 || args.len() > 3 { return 2 }
+        if args.len() == 0 || args.len() > 4 { return 2 }
         let .Some(port) = wire.port_number(args[0]) else { return 2 }
         let app = open_store()
         defer close_store(move app)
-        // PORT WORKERS CONNECTIONS. The connection benchmark asks for many.
+        // PORT WORKERS CONNECTIONS FILE. The connection benchmark asks for many.
         let options = wire.ServerOptions { port: port }
         if args.len() > 1 {
             let .Some(workers) = wire.port_number(args[1]) else { return 2 }
@@ -159,7 +166,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             let .Some(connections) = wire.port_number(args[2]) else { return 2 }
             options.connections = connections
         }
-        wire.listen(options, app)?
+        if args.len() > 3 { wire.listen(options, OneFile { path: args[3].clone() })? } else { wire.listen(options, app)? }
         0
     }
 }

@@ -11610,3 +11610,32 @@ processor copies slowly. No other change to the program matters.
 We had written that the address does not matter. That test never got slow, so it
 could not tell. An experiment that rules something out must first show the
 problem it is about.
+
+## 855 · Which language finds the leak?
+
+Blood and Rattle [reply with a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file)
+now too. We put the open file beside the client's socket in Blood and asked the
+compiler. It named every place that would have dropped the file without closing
+it, before any test ran. In C# only counting open files shows that.
+
+A Blood handler may not touch the system at all, so it cannot open a file. It
+names one, and the server opens it.
+
+The native Rattle prover refused the change twice. A trait method that takes a
+file or lends out the socket is more than it can follow yet. Handing over the
+socket's number is not.
+
+## 855 · Who goes first in a proxy?
+
+C# and Rattle can hold a connection and hand the head of a reply to the caller.
+Blood's handlers have no access to the network, so there the
+[proxy](../spec/PROXY.md) works the other way round: the handler says yes, and
+the listener does the work. The client calls back with the head before it
+delivers content. All three pass the same 70 cases, and a test notices each of
+the 88 altered versions.
+
+Two of our own mistakes came out. An altered Rattle proxy passed once, because
+the origin refused before the upload had begun to wait. The test now waits for
+that. And a change of ours to the kind of an error had broken the native handoff
+test. No check on GitHub runs the native build, so only a later local run showed
+it.

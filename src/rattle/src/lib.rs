@@ -25,6 +25,8 @@ pub use phase::TimedRead;
 pub(crate) mod codings;
 pub(crate) mod date;
 pub(crate) mod expectations;
+pub(crate) mod file;
+use file::FilePart;
 pub(crate) mod extension_table;
 pub(crate) mod extensions;
 pub(crate) mod guard;
@@ -59,6 +61,7 @@ pub(crate) use lines as line_table;
 #[cfg(not(feature = "contracts"))]
 pub(crate) mod line_table;
 
+use std::fs::File;
 use std::io::{self, BufReader, IoSlice, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -245,6 +248,7 @@ type Producer = Box<dyn FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send>;
 enum Content {
     Stream(Option<usize>, Producer),
     Pieces(Pieces),
+    File(FilePart),
     Receive(Receiver),
     Duplex(DuplexProducer),
     StaticText(&'static str),
@@ -352,6 +356,8 @@ impl Reply {
     }
 
     fn size(&self) -> usize { self.parts().iter().map(|part| part.len()).sum() }
+
+    fn file_waits(&self) -> bool { matches!(&self.response.stream, Some(Content::File(part)) if part.left > 0) }
 }
 
 impl Output<'_> {
@@ -363,7 +369,8 @@ impl Output<'_> {
         slot.handles(total);
         let mut patience = if resumed { 0 } else { phase::PROMPT_NANOS };
         loop {
-            if reply.sent == total {
+            let from_file = reply.sent == total && reply.file_waits();
+            if reply.sent == total && !from_file {
                 if !reply.turn()? { break; }
                 total = reply.size();
             }
@@ -376,7 +383,11 @@ impl Output<'_> {
                 self.socket.write_timeout(wait)?;
                 *armed = nanos;
             }
-            let count = {
+            let count = if from_file && let Some(Content::File(part)) = &mut reply.response.stream {
+                let count = part.send(self.socket);
+                reply.failed = part.broken;
+                count
+            } else {
                 let [first, body, end] = reply.parts();
                 let mut parts = [IoSlice::new(first), IoSlice::new(body), IoSlice::new(end)];
                 let mut pending = &mut parts[..];
@@ -396,9 +407,10 @@ impl Output<'_> {
             };
             // Even a late success must preclude reuse.
             let now = self.budget.wait()?;
-            reply.sent += count;
+            if !from_file { reply.sent += count; }
+            let unsent = if from_file { reply.file_waits() } else { reply.sent < total };
             patience = patience.saturating_sub(left.saturating_sub(now).as_nanos() as u64);
-            if reply.sent < total && count < phase::BODY_RATE_BYTES as usize && (patience == 0 || slot.alone()) {
+            if unsent && count < phase::BODY_RATE_BYTES as usize && (patience == 0 || slot.alone()) {
                 if slot.holds(total) {
                     slot.part(&self.budget);
                     return Ok(false);
@@ -590,6 +602,7 @@ impl Response {
     // Replace the parts that the client has by the next piece and its framing.
     // Returns false if there is none. The first call adds to the head.
     fn turn(&mut self, envelope: &mut Envelope) -> io::Result<bool> {
+        if let Some(Content::File(part)) = &mut self.stream { return part.turn(envelope); }
         let Some(Content::Pieces(pieces)) = &mut self.stream else { return Ok(false); };
         if pieces.done || !envelope.send_body { return Ok(false); }
         // RFC 9112 §7.1. Only the end of the whole reply may hold the zero chunk.
@@ -633,6 +646,7 @@ impl Response {
         } else {
             loop {
                 output.write_parts(&envelope.head, self.payload(), &envelope.end).map_err(|_| output.failure())?;
+                if let Some(Content::File(part)) = &mut self.stream { output.send_file(part)?; }
                 if !self.turn(&mut envelope).map_err(|_| ExchangeOutcome::ApplicationFailed)? { break; }
             }
         }
@@ -670,6 +684,20 @@ impl Response {
                   next: impl FnMut(&mut Vec<u8>) -> io::Result<bool> + Send + 'static) -> Self {
         let mut response = Self::new(status, Vec::new());
         response.stream = Some(Content::Pieces(Pieces { next: Box::new(next), left: length, end: None, done: false }));
+        response
+    }
+
+    /// Reply with `length` bytes of an open file from `offset` (#417). Pass a
+    /// `File`, or an `Arc<File>` to share one between replies. On Linux the
+    /// kernel sends the bytes and the server never reads them. A slow client
+    /// holds no worker. A file that is too short gives a 500. If it shrinks
+    /// later, the reply ends short and the connection closes.
+    ///
+    /// The file closes with the reply. Never open a path from the request
+    /// without checking that it stays in your folder.
+    pub fn file(status: usize, file: impl Into<Arc<File>>, offset: u64, length: usize) -> Self {
+        let mut response = Self::new(status, Vec::new());
+        response.stream = Some(Content::File(FilePart::new(file.into(), offset, length)));
         response
     }
 
@@ -825,6 +853,7 @@ impl Response {
         let length = match &self.stream {
             Some(Content::Stream(length, _)) => *length,
             Some(Content::Pieces(pieces)) => pieces.left,
+            Some(Content::File(part)) => Some(part.left),
             Some(Content::Duplex(_) | Content::Receive(_)) => None,
             _ => Some(self.payload().len()),
         };

@@ -21,12 +21,12 @@ priv fn add_field(mut fields: Vec<wire.Field>, name: str, value: str) {
 }
 
 priv fn proxy_serve(pool: std.sync.Shared<wire.ClientPool<wire.ByName>>, options: wire.ServerOptions, control: wire.Shutdown)
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
     let _ = wire.listen_forwarding(pool, wire.ProxyOptions { name: "wirelab-test", own: ["X-User"] }, options, ProxyApp {}, control, 1000)?
 }
 
 // --proxy ORIGIN MAX LIMIT_MS WAIT_MS. The proxy runs until standard input ends.
-priv fn proxy_probe(origin: u16, maximum: u64, limit: u64, wait: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn proxy_probe(origin: u16, maximum: u64, limit: u64, wait: u64) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let connect = wire.ClientConnect.new("127.0.0.1", origin, wire.ClientConnectOptions {})?
     let pool = std.sync.Shared.new(wire.ClientPool.connecting(move connect, "127.0.0.1:$origin", wire.ClientPoolOptions {
         max_connections: maximum, wait_timeout_ms: wait,

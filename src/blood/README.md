@@ -120,6 +120,20 @@ For an unknown length use `wire.Stream {}`. Leave `res.body` empty. The server v
 
 The [writer](response_stream.blood) borrows the bytes until the call returns. It uses a nonblocking descriptor and waits on poll for capacity. All writes share one deadline. The callback is sequential, and the deadline cannot interrupt computation inside the handler. Return false on failure. Ignoring a failed write still suppresses the last chunk and prevents reuse. The default producer returns false. See the [test application](../../tests/library/blood/main.blood) and [completion proof](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
 
+## Replying with a file
+
+```blood
+struct Page { path: str }
+
+impl wire.Handler for Page {
+    fn handle(app: Page, _req: wire.Request, mut res: wire.Response) {
+        res.file = .Some(wire.FileReply { path: app.path.clone() })
+    }
+}
+```
+
+Handlers are pure, so the server opens the path. That is why listening needs `std.sys.Fs`. Add `offset` and `length` to send a part. A missing file gives a 404. On Linux the kernel sends the file without a copy, and a slow client holds no worker. Never use a path from the request without checking that it stays in your folder. See [the rules](../../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file).
+
 ## Making a reply in pieces
 
 ```blood

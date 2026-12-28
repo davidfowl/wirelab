@@ -142,7 +142,7 @@ priv fn check_listener(metrics: wire.ServerMetrics, result: wire.ListenerOutcome
     if show { std.sys.Stdio.write_out("listener $d $t $f\n") ?? () }
 }
 
-priv fn outcome_probe(options: wire.ServerOptions, grace: u64, late_ms: u64, show: bool) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+priv fn outcome_probe(options: wire.ServerOptions, grace: u64, late_ms: u64, show: bool) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
     let app = Endings { reports: std.sync.Channel.new<Report>(0), late_ns: late_ms * 1000000 }
     defer { app.reports.release() }
     let control = wire.Shutdown.new()

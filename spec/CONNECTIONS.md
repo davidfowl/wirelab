@@ -389,17 +389,17 @@ A [Vigil model](../vigil/models/pieces.vigil) states the rule. With one worker a
 
 ### Can a handler reply with a file?
 
-In C#, yes ([#417](https://github.com/davidfowl/wirelab/issues/417)). The handler opens a file and returns `HttpResponse.File(handle, offset, length)`. Blood and Rattle have no such reply yet.
+Yes ([#417](https://github.com/davidfowl/wirelab/issues/417)). The handler names an open file, an offset and a length. That is `HttpResponse.File(handle, offset, length)` in C# and `Response::file(status, file, offset, length)` in Rattle. A Blood handler is pure and cannot open anything, so it sets `res.file` to a path and the server opens it. C17 has no such reply.
 
-- **On Linux the kernel sends it** with [`sendfile`](https://man7.org/linux/man-pages/man2/sendfile.2.html). The bytes never enter the process. Elsewhere, for a connection that the host accepted itself, or if the kernel refuses, the server copies blocks of 64 KiB.
-- **The server closes the file once,** after the last byte, HEAD, a failure or a client that left. That includes a handler that missed its deadline and returns a file nobody waits for. With `leaveOpen` the application keeps it and can share it between replies, because each has its own place in it.
-- **The length is checked before the head.** A file that is too short gives a 500. If it shrinks later, the reply ends short and the connection closes. The gap is never filled.
-- **One write deadline** covers the head and the file. A client that stops reading holds no thread.
-- **We never open a path.** Turning a target into a file name is the application's job, and so is refusing one that leaves its folder.
+- **On Linux the kernel sends it** with [`sendfile`](https://man7.org/linux/man-pages/man2/sendfile.2.html). The bytes never enter the process. For a connection that the host accepted itself, or if the kernel refuses, the server copies blocks of 64 KiB.
+- **The server closes the file once,** after the last byte, HEAD, a failure or a client that left. In C# that includes a handler that missed its deadline and returns a file nobody waits for. In Blood the compiler refuses code that forgets one. C# with `leaveOpen` and Rattle with an `Arc<File>` can share one file between replies, because each reply has its own place in it.
+- **The length is checked before the head.** A file that is too short gives a 500, and so does a folder. If it shrinks later, the reply ends short and the connection closes. The gap is never filled.
+- **One write deadline** covers the head and the file. A client that stops reading holds no worker, and its reply counts for a few bytes in the limit above.
+- **We never turn a target into a file name.** That is the application's job, and so is refusing one that leaves its folder. In Blood a path with no file gives a 404 without the fields of the reply.
 
 If the file changes while it is sent, the client can get old and new bytes in one reply, as with nginx. Replace files by renaming a new one over them.
 
-[Tests](../tests/server/file_replies/checks.py) compare every byte for nine parts of an 8 MiB file, stop reading 40 replies, reset 30, cut the file during a reply and count open files after each case. They run once with `sendfile` and once copying, and `strace` shows that the server reads none of the file in the first. [Twelve altered builds](../evidence/check-file-replies.py) fail them. A [Vigil scenario](vigil/file_reply.vigil) states who closes the file.
+[Tests](../tests/server/file_replies/checks.py) compare every byte for nine parts of an 8 MiB file, stop reading 40 replies, reset 30, cut the file during a reply and count open files after each case. They run once with `sendfile` and once copying, and `strace` shows that the server reads none of the file in the first. [Altered builds](../evidence/check-file-replies.py) break these rules in all three languages, and the tests catch each one. A [Vigil scenario](vigil/file_reply.vigil) states who closes the file.
 
 ### What if a handler reads its upload as it arrives?
 
@@ -940,6 +940,8 @@ These are measurements at the limits, not proofs. They leave out kernel socket b
 ### How much memory does a server need?
 
 **Blood.** Allow the empty process, 512 KiB per worker and the body budget.
+
+**Native Rattle.** Allow the empty process, 1 MiB per worker and the body budget. With the defaults of 8 workers and a 128 MiB budget, that is about 138 MiB. Rattle needs more per worker than Blood because each one [keeps about 0.7 MB of small blocks](../bench/soak/rattle/worker_recovery/ceiling/README.md#what-did-ten-minutes-of-mixed-traffic-show) for reuse. With 64 workers and a 32 MiB budget the rule gives 98 MiB. The highest peak in ten minutes of mixed traffic was 77.3 MiB, and 77.6 MiB in four [two-minute runs](https://github.com/davidfowl/wirelab/issues/4#issuecomment-8166143116). The [mixed soak](../bench/soak) still holds Rattle to Blood's 512 KiB, and Rattle misses that. This rule comes from measurements, not a proof.
 
 **C#.** Set `DOTNET_GCHeapHardLimit` to 512 KiB per connection plus twice the body budget, and allow 80 MiB of process memory on top. The budget counts twice because the server collects a chunked body in blocks and then copies them into one array. With the defaults of 128 connections and a 128 MiB budget, that is a 320 MiB heap limit and 400 MiB for the process. .NET reads the setting as hexadecimal, so this one is `0x14000000`.
 

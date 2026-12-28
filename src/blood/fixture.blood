@@ -186,9 +186,12 @@ priv fn fixture_request(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incom
 }
 
 priv fn session(peer: std.os.Fd, options: ServerOptions, budget: std.sync.Semaphore)
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let visit = Visit { used: 0, began: std.sys.Clock.now(), since: 0, until: 0 }
-    defer { let Visit { .. } = move visit }
+    defer {
+        let Visit { file, .. } = move visit
+        if move file is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+    }
     let exchange = Exchange {}
     provide { FixtureHead, NoRelay } {
         serve_exchanges(peer, options, FixtureApp {}, budget, .None, .None, 0, mut visit,
@@ -197,7 +200,7 @@ priv fn session(peer: std.os.Fd, options: ServerOptions, budget: std.sync.Semaph
     }
 }
 
-priv fn serve_fixture() needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn serve_fixture() needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     let options = ServerOptions { port: 18095, workers: 4 }
     let budget = RequestBodyBudget.new(options.max_buffered_body_bytes)
     let listener = bind_listener(options, options.max_buffered_body_bytes)?

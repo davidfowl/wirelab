@@ -38,7 +38,7 @@ priv fn stop_listener() -> std.os.Fd needs { std.sys.Net, std.sys.Stdio } fails 
     move fd
 }
 
-priv fn stop_probe() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn stop_probe() -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let app = StopApp {}
     let options = wire.ServerOptions {
         workers: 1, max_body_bytes: 3, upgrade_protocol: .Some("chat/Ab"),

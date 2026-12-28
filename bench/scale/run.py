@@ -35,8 +35,8 @@ C_POOLS = {"C17": None, "C17 x1": 1, "C17 x4": 4}
 NGINX = {"nginx": 1, "nginx x4": 4, "nginx copy": 1}
 # One nginx that copies files through user space. Measured only when asked for by name.
 COPY = "nginx copy"
-# The C# store replying from a file (#417), compiled ahead of time. Also only by name.
-FILE = "C# file"
+# The stores replying from a file (#417), C# compiled ahead of time. Also only by name.
+FILES = {"C# file": "C# AOT", "Blood file": "Blood", "Rattle file": "Rattle"}
 # The .NET stores once more, compiled ahead of time.
 AOT = {"C# AOT": "comparison/boundary/csharp", "Kestrel AOT": "comparison/boundary/kestrel"}
 
@@ -78,12 +78,14 @@ def command(engine, cmd, work, connections):
     if engine in C_POOLS:
         base = [*cmd, str(pool(connections)["connections"])]
         return [*base, str(C_POOLS[engine])] if C_POOLS[engine] else base
+    if engine in FILES:
+        return [*command(FILES[engine], cmd, work, connections), str(work / "content")]
     if engine in ("Blood", "Rattle"):
         # Quiet connections need no worker (#270), so it keeps its default of 8.
         limits = pool(connections)
         return [*cmd, str(limits["workers"]), str(limits["connections"])]
-    if engine in ("C#", "C# AOT", FILE):
-        return [*cmd, str(connections + SPARE), *([str(work)] if engine == FILE else [])]
+    if engine in ("C#", "C# AOT"):
+        return [*cmd, str(connections + SPARE)]
     if engine in NGINX:
         # Its defaults stop at 512 connections and copy files through user space.
         config = work / "nginx.conf"
@@ -126,10 +128,19 @@ def processes(pid):
         return result
 
 
+def content(size):
+    return (bytes(range(256)) * (size // 256 + 1))[:size]
+
+
+def port_of(engine):
+    return PORTS["nginx" if engine in NGINX else FILES.get(engine, engine).removesuffix(" AOT")]
+
+
 def measure(engine, cmd, load, size, connections, warmup, requests):
-    port = PORTS["nginx" if engine in NGINX else engine.removesuffix(" AOT").removesuffix(" file")]
+    port = port_of(engine)
     with server(cmd, port) as proc:
-        store(port, (bytes(range(256)) * (size // 256 + 1))[:size])
+        if engine not in FILES:
+            store(port, content(size))
         pids = processes(proc.pid)
         assert len(pids) == (1 if NGINX.get(engine, 1) == 1 else 1 + NGINX[engine]), pids
         clocks = [process_clock(pid) for pid in pids]
@@ -178,13 +189,13 @@ def main():
         load = str(Path(build) / "load")
         subprocess.run(["go", "build", "-o", load, "bench/scale/main.go"], check=True)
         native = {name: publish(name, Path(build)) for name in AOT if args.aot and name in (args.server or AOT)}
-        if FILE in (args.server or ()):
-            native[FILE] = native.get("C# AOT") or publish("C# AOT", Path(build))
+        if "C# file" in (args.server or ()) and "C# AOT" not in native:
+            native["C# AOT"] = publish("C# AOT", Path(build))
         for trial in range(1, args.trials + 1):
             for case in args.case or CASES:
                 size, connections, warmup, requests = CASES[case]
                 warmup = args.warmup or warmup
-                engines = [*(name for name in NGINX if name != COPY or COPY in (args.server or ())), "Go", "Node", "Kestrel", "C#", "Blood", "Rattle", *native]
+                engines = [*(name for name in NGINX if name != COPY or COPY in (args.server or ())), "Go", "Node", "Kestrel", "C#", "Blood", "Rattle", *native, *(name for name in FILES if name in (args.server or ()))]
                 if args.c17:
                     engines.extend(name for name in C_POOLS if name == "C17" or name in (args.server or ()))
                 engines = [name for name in engines if name in (args.server or engines)]
@@ -195,10 +206,12 @@ def main():
                         work = Path(folder)
                         if engine in C_POOLS:
                             base = [str(args.c17.resolve()), "--scale", str(PORTS[engine])]
-                        elif engine in native:
-                            base = [native[engine], str(PORTS[engine.removesuffix(" AOT").removesuffix(" file")])]
+                        elif FILES.get(engine, engine) in native:
+                            base = [native[FILES.get(engine, engine)], str(port_of(engine))]
                         else:
-                            base = programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else engine]
+                            base = programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else FILES.get(engine, engine)]
+                        if engine in FILES:
+                            (work / "content").write_bytes(content(size))
                         cmd = command(engine, base, work, connections)
                         row = dict(case=case, trial=trial, server=engine, body_bytes=size, connections=connections,
                                    **measure(engine, cmd, load, size, connections, warmup, requests))

@@ -1,6 +1,6 @@
 """Replies made from a file (#417). See "Can a handler reply with a file?" in spec/CONNECTIONS.md.
 
-    python3 -m tests.server.file_replies.checks [PROGRAM ...]
+    python3 -m tests.server.file_replies.checks [C#|Blood|Rattle|PROGRAM]
 """
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -18,7 +18,7 @@ from tests.interop import server
 from tests.library.consumers import request, response
 
 PORT = 18197
-PROGRAM = ["dotnet", "tests/server/file_replies/csharp/bin/Release/net11.0/Files.dll"]
+PROGRAMS = {"C#": ["dotnet", "tests/server/file_replies/csharp/bin/Release/net11.0/Files.dll"], "Blood": ["tests/server/file_replies/blood/files"], "Rattle": ["src/rattle/bazel-bin/files"]}
 DATA = b"".join(hashlib.sha256(b"%d" % n).digest() for n in range(1 << 18))  # 8 MiB
 SMALL = 5000
 # One byte, a page, around the copy's block, and far past the socket buffers.
@@ -39,7 +39,7 @@ def connect(window=None):
 
 
 def held(process, file):
-    """How many times the server has the file open. One is its shared handle."""
+    """How many times the server has the file open."""
     count = 0
     for link in Path(f"/proc/{process.pid}/fd").iterdir():
         try:
@@ -50,9 +50,11 @@ def held(process, file):
 
 
 def given_back(process, file, after):
+    # C# and Rattle keep one open to share. Blood is given a path each time.
+    kept = process.kept
     limit = time.monotonic() + 3
-    while (count := held(process, file)) != 1:
-        assert time.monotonic() < limit, f"{after}: {count - 1} files left open"
+    while (count := held(process, file)) != kept:
+        assert time.monotonic() < limit, f"{after}: {count - kept} files left open"
         time.sleep(.01)
 
 
@@ -90,7 +92,7 @@ def framing(*_):
 def refused(*_):
     """Nothing of a file that cannot be sent whole. The reply is a plain 500."""
     for method, path in [(b"GET", target(b"part", 1, len(DATA))), (b"HEAD", target(b"part", 1, len(DATA))),
-                         (b"GET", target(b"part", len(DATA) + 1, 0)), (b"GET", target(b"closed", 0, 5)),
+                         (b"GET", target(b"part", len(DATA) + 1, 0)), (b"GET", target(b"unusable", 0, 5)),
                          (b"GET", target(b"unsendable", 0, 5)), (b"GET", target(b"field", 0, 5))]:
         with connect() as peer, peer.makefile("rb") as reader:
             peer.sendall(request(method, path))
@@ -101,6 +103,15 @@ def refused(*_):
             assert reader.readline().startswith(b"HTTP/1.1 %d " % status)
             assert "Content-Length" not in parse_headers(reader)
             response(reader, 200, DATA[:5])
+
+
+def missing(*_):
+    """Only Blood opens a path itself. The 404 keeps no field of the reply that failed."""
+    with connect() as peer, peer.makefile("rb") as reader:
+        peer.sendall(request(b"GET", target(b"missing")) + request(b"HEAD", target(b"missing")) + request(b"GET", target(b"rest", 5)))
+        assert "X-Stale" not in response(reader, 404, b"")
+        response(reader, 404, b"", head=True)
+        response(reader, 200, DATA[5:])
 
 
 def shrinks(process, file):
@@ -134,7 +145,7 @@ def slow(process, file):
             peer.sendall(request(b"GET", target(b"part", 0, SMALL)))
             response(reader, 200, DATA[:SMALL])
         assert time.monotonic() - start < .5, "a small reply waited"
-    assert held(process, file) == 41, "the slow clients should still have their files"
+    assert held(process, file) == process.kept + 40, "the slow clients should still have their files"
     given_back(process, file, "write deadline")
     for peer in peers:
         peer.close()
@@ -153,7 +164,7 @@ def leaves(process, file):
 
 
 def late(process, file):
-    """The handler returns its file after the server gave up on it."""
+    """The handler returns its file after the server gave up on it. Only C# gives up on one."""
     with connect() as peer:
         peer.sendall(request(b"GET", target(b"late", 0, SMALL)))
         while peer.recv(100):
@@ -175,7 +186,7 @@ def together(*_):
         list(pool.map(client, range(24)))
 
 
-CASES = whole, framing, refused, shrinks, slow, leaves, late, together
+CASES = whole, framing, refused, shrinks, slow, leaves, late, missing, together
 
 
 def without_copy(program, file):
@@ -197,17 +208,21 @@ def without_copy(program, file):
 
 
 def main():
-    program = sys.argv[1:] or PROGRAM
+    name = sys.argv[1] if len(sys.argv) > 1 else "C#"
+    program = PROGRAMS.get(name, [name])
+    skipped = {"Blood": [late], "Rattle": [late, missing]}.get(name, [missing])
+    cases = [case for case in CASES if case not in skipped]
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder).resolve() / "data"
         file.write_bytes(DATA)
         for mode in [], ["copy"]:
             with server([*program, str(PORT), str(file), *mode], PORT) as process:
-                for case in CASES:
+                process.kept = held(process, file)
+                for case in cases:
                     case(process, file)
                     given_back(process, file, case.__name__)
                 assert process.poll() is None
-            print(f"{'copied' if mode else 'kernel'}: {len(CASES)} cases passed", flush=True)
+            print(f"{'copied' if mode else 'kernel'}: {len(cases)} cases passed", flush=True)
         without_copy(program, file)
     print("sendfile used, and the file never read into the process")
 

@@ -184,6 +184,8 @@ Implement `TimedRead`, `Write` and `ServerTransport`. Honor the latest read or w
 
 The default `ServerTransport::flush_with_timeout` applies the remaining write timeout and calls `flush`. Direct [TCP flush](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/third_party/rust/std/src/net/tcp.rt#L233-L235) returns immediately, so its override skips an extra [socket option call](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/third_party/rust/std/src/net/socket/options.rt#L120-L122). The [test transport](checks/server_handoff.rs) observes the explicit switch flush, limits each read and records the exact position when the callback starts. The [portable server checks](../../conformance#transfer-a-server-connection) run without binding a listener.
 
+If it is a plain TCP socket, return its descriptor from `direct`. Then the kernel can send files to it. Otherwise the server copies them.
+
 ## Client transports
 
 `ClientConnection<T>` owns one duplex byte stream. The default type is `TcpStream`. Existing TCP applications keep using `ClientConnection::new(socket, authority, options)`. The [controlled reader](checks/window.rs) supplies its own stream so a test can choose exactly which bytes the parser sees on each refill.
@@ -248,6 +250,18 @@ fn reply() -> http11::Response {
 Pass `None` for an unknown length. The [writer](src/lib.rs) borrows each slice for the duration of the call. The callback may move owned state into the response. It runs once on the connection's blocking worker, after header validation and commitment. It cannot retain the writer. HEAD skips the callback. An unknown length omits framing fields on HEAD. Use the constructors when creating a response because the producer is a private field.
 
 Each nonempty write produces a chunk when the length is unknown or optional trailers are negotiated. The writer formats the size on the stack and offers it with the borrowed payload and CRLF in a [single vector](../../bench/rattle). A supplied length remains binding in both cases. Empty writes do nothing. If any write fails, propagate the error. A later success cannot undo that failure. The library owns the terminal chunk, trailer section and permission to process another request. See the [test handler](checks/handler.rs) and [proof boundaries](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
+
+## Replying with a file
+
+```rust
+fn page(path: &str) -> std::io::Result<http11::Response> {
+    let file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len() as usize;
+    Ok(http11::Response::file(200, file, 0, size))
+}
+```
+
+On Linux the kernel sends the file without a copy, and a slow client holds no worker. Pass an `Arc<File>` to share one. Never use a path from the request without checking that it stays in your folder. See [the rules](../../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file).
 
 ## Making a reply in pieces
 

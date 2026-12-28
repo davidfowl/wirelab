@@ -67,7 +67,7 @@ CHANGES = {
         ("keep what a reply's Connection names", "fields of a reply", BLOOD, 'same(key, "date") || listed(named, key) { continue }', 'same(key, "date") { continue }'),
         ("forget the length of a reply to HEAD", "a reply to HEAD", BLOOD, 'res.stream = .Some(Stream { length })', 'res.stream = .Some(Stream { length: if head { .None } else { length } })'),
         ("do not say that content is expected", "the origin allows the content", BLOOD, '    sent.expect_continue = turn.waits && source is .Some(_)\n', ''),
-        ("grant the content at once", "the origin allows the content", "src/blood/application.blood", 'if continued && !again && !forwarding {', 'if continued && !again {'),
+        ("grant the content at once", "the origin allows the content", "src/blood/application.blood", "if continued && !again && !forwarding {", "if !again && continued {"),
         ("never grant the content", "the origin allows the content", BLOOD, '    !out.begun && (try send_continue(peer, mut out.tx, until)) is .Ok(_)', '    !out.begun && until > 0'),
         ("wait for content that nobody wants", "a refusal does not wait for the content", "src/blood/client_upload.blood", '            if stop.is_set() {\n                std.tasks.Task.cancel(move writer)\n                return move reply\n            }\n', ''),
         ("take a timeout for a bad reply", "an origin that never answers", BLOOD, 'if fault is .TimedOut { 504 } else { 502 }', '502'),
