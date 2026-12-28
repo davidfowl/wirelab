@@ -85,3 +85,45 @@ scenario "only bounded empty buffers may follow a worker to another peer"
   spawn ReturnBuffer(0, block + 1)
   spawn ReturnBuffer(1, block)
   expect holds
+
+-- A quick batch. A Look token contains no guest. Its receiver and
+-- the returning worker have to take the same watch under one lock.
+policy threshold = 8
+policy batch_size = 9
+var extra_offer = 0
+var remaining = 0
+mutant repeat_offer "send another look on the second quick pop"
+mutant duplicate "let two workers take the last guest"
+policy run_batch = 0
+
+proc QuickBatch()
+  remaining = batch_size
+  if remaining >= threshold
+    extra_offer = 1
+  remaining = remaining - 1
+  if extra_offer == 1
+    mark offer(1)
+    if not broken repeat_offer
+      extra_offer = 0
+  yield
+  if extra_offer == 1 and remaining >= threshold
+    mark offer(1)
+
+proc LastJob()
+  if count(job_taken) == 0
+    if broken duplicate
+      yield
+    mark job_taken(1)
+
+always bounded_offers: count(offer) <= 1
+always unique: count(job_taken) <= 1
+finally prompt_offer: run_batch == 0 or count(offer) == 1
+
+scenario "a quick batch offers its watch once"
+  let run_batch = 1
+  spawn Worker()
+  spawn Report()
+  spawn QuickBatch()
+  spawn LastJob()
+  spawn LastJob()
+  expect holds

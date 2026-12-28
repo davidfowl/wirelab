@@ -587,3 +587,123 @@ and the full, skew and heads commands above with each build. Also run
 python -B -m unittest "$m.test_storage"
 taskset -c 0,1 python -B -m "$m.interleave" "$candidate" --sha256 "$pin"
 ```
+
+### Can one busy watch use spare workers elsewhere?
+
+Use the shared #373 client on the guarded store. Warm 1,000 connections
+and issue 20 waves of 100 GETs on the same selected sockets. Compare
+one concentrated group with an even split over two and four watches.
+Test four and eight total request workers at each width. Hold total
+slots at 1,024 and the request budget at 128 MiB. Compare the one-watch
+eight-worker variant and pinned Hyper. Observe membership before and
+after, outside the timed interval. Require another checked exchange on
+every original socket. A client scheduled late counts in elapsed time.
+
+Expect a busy watch to leave other workers idle when all 100 requests
+are on that watch. A scalable configuration should beat Hyper in
+both shapes, in standalone median and a majority of paired rounds in
+each order. Keep failures, dispatch, exchange, CPU and PSS separately.
+
+### One extra worker per busy poll
+
+In the first uneven run, four watches and eight workers used 0.855
+cores on concentrated work and 1.283 on spread work. Try a single
+extra watch offer when the actual ready list contains at least eight
+quick jobs. Offer after setting the watch aside. Consume the hint
+on the first pop even if nobody is free. A stale offer carries no
+socket. The slow-handler rule and cancellation path stay unchanged.
+Compare the existing guard and the new build at eight workers, both
+traffic shapes, and retain the ordinary gates too.
+
+### What did the uneven trials show?
+
+In [the first order](demand.jsonl) and [independent reverse](demand-reverse.jsonl),
+each launch served 2,000 timed GETs and checked reuse on all 1,000
+original sockets. The same ten arms took every position once across
+both orders. The driver selected actual registered peers, using the
+densest watch in concentrated runs. Equal indices need not identify
+the same active set or time since warmup in two launches. Hyper uses
+the same stride without a watch filter. It does not partition sockets
+by this adapter's rule.
+
+| Watches | Workers | Concentrated GET/s | Spread GET/s |
+|---:|---:|---:|---:|
+| 1 | 8 | 74,088 / 71,590 | Same selection |
+| 2 | 4 | 69,990 / 80,792 | 120,288 / 107,990 |
+| 2 | 8 | 67,066 / 70,366 | 83,261 / 119,000 |
+| 4 | 4 | 76,021 / 82,230 | 114,091 / 125,106 |
+| 4 | 8 | 70,329 / 74,844 | 143,383 / 124,793 |
+| Hyper | 4 Tokio | 141,996 / 109,239 | Same selection |
+
+Four watches with eight workers won seven of ten spread pairs against
+Hyper and only one of ten concentrated pairs. In reverse the spread
+configuration spent 10.76 µs per GET and had dispatch and exchange
+p99 of 0.97 and 2.00 ms, with 3,190 KiB sampled peak PSS. Concentrating
+traffic took 10.58 µs, 1.32 and 1.71 ms, and 3,092 KiB. Hyper took
+10.88 µs, 1.41 and 3.27 ms, and 11,937 KiB. Lower component percentiles
+do not guarantee higher throughput. The driver shared the same four CPUs.
+
+The [extra offer](assist.py) experiment compares the unchanged guard
+and the new rule head to head at eight workers. In [forward](offer.jsonl)
+and [reverse](offer-reverse.jsonl) orders, four watches with help won
+nine of ten concentrated pairs against the guard and two of ten
+against Hyper. Median rate rose from 66,909 / 74,764 to 87,778 / 95,001.
+In reverse the offer cut exchange p99 from 2.18 to 1.35 ms and cost
+10.70 against 10.72 µs per GET. Spread rate fell from 110,134 / 108,601
+to 103,017 / 107,850. Avoid enabling the hint by default. Neither
+variant won both shapes in both orders. All 400,000 timed replies and
+200,000 reuse checks across the two comparisons passed.
+
+[The ordinary gates](assist-full.jsonl) also preserved exact retirement
+and reuse. Eight [vacancy and partial cases](assist-skew.jsonl) and
+84 ordered pairs passed. On [all-active traffic](assist-scale.jsonl)
+four watches won just one of six forward pairs against Hyper, then
+four of six [in reverse](assist-scale-reverse.jsonl). The historical
+CPU and exchange gates still fail.
+
+[Lean](Demand.lean) checks per-watch capacity, the selected counts and
+the number of eligible workers for each of 90 recorded Blood launches.
+It does not measure utilization. The Linux snapshots before and after
+timing cannot detect transient moves. [TLC](Assist.tla) counts pending
+and assigned jobs in a nine-job batch with a free helper. It treats
+the first pop, returning the watch and sending the hint as one step.
+Vigil also checks the last job and a repeated offer. Neither model
+establishes individual job identities, starvation freedom, immediate
+dispatch or the interaction with a watchdog, shutdown or slow workers.
+A stale hint can lose the watch race. The captures do not count offers
+or record which worker ran. They establish the configuration's effect
+on these trials only.
+
+### Repeat the worker and demand comparisons
+
+Use [the #373 driver](https://github.com/davidfowl/wirelab/tree/b0b74c2c5b4d8ad2559db59e8781724a19fe356b/bench/scale/rattle_active_skew)
+and the pinned Hyper binary. The same #373 helpers are on main at
+878db329. When working on this older branch, add those two module
+trees from the exact revision to the module search path. The
+independent builds by scale_driver reproduced both binary digests.
+The builder gained an unrelated assist option during the reverse
+worker sweep. The reviewer checked that difference separately.
+
+```bash
+source env.sh
+m=bench.blood.current_refill.global_watch
+modules=$(mktemp -d)
+git archive b0b74c2c5b4d8ad2559db59e8781724a19fe356b bench/scale/rattle_watches bench/scale/rattle_active_skew | tar -xC "$modules"
+export PYTHONPATH="$modules" GOMAXPROCS=4 TOKIO_WORKER_THREADS=4
+python -B -m "$m.build" --sweep "$out/pool"
+python -B -m "$m.build" --assist "$out/assist"
+python -B -m "$m.build" --guarded "$out/guard"
+taskset -c 0-3 python -B -m "$m.demand" "$out/demand.jsonl" --capture "$out/pool" "$driver" "$hyper"
+taskset -c 0-3 python -B -m "$m.offer" "$out/offer.jsonl" --capture "$out/guard" "$out/assist" "$driver" "$hyper"
+```
+
+Use fresh files for each order. Add `--reverse` to both captures for
+the second order. Preserve exit 1 on misses. With TLC_JAR set, replay
+using the directory containing both orders.
+
+```bash
+python -B -m unittest "$m.test_demand"
+python -B -m "$m.allocation" "$out/demand.jsonl" "$out/demand-reverse.jsonl"
+python -B -m "$m.demand" "$out/demand.jsonl" --pair "$out/demand-reverse.jsonl"
+python -B -m "$m.offer" "$out/offer.jsonl" --pair "$out/offer-reverse.jsonl"
+```

@@ -61,8 +61,8 @@ def candidate(src, first=False):
 
 def build(out, *, check=False, first=False, balanced=False, delayed=False,
           small=False, native_read=False, guarded=False, public=False, news=False, paced=False,
-          incoming=False, scratch=False):
-    if (public or news or paced or incoming or scratch) and not guarded:
+          incoming=False, scratch=False, sweep=False, assist=False):
+    if (public or news or paced or incoming or scratch or sweep or assist) and not guarded:
         raise ValueError("variant requires guarded listener")
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -82,6 +82,11 @@ def build(out, *, check=False, first=False, balanced=False, delayed=False,
         if paced:
             from .pace import pace
             text = pace(text)
+        if assist:
+            from .assist import room as mark_batch, workers as offer
+            text = mark_batch(text)
+            shutdown = root / "src/blood/shutdown.blood"
+            shutdown.write_text(offer(shutdown.read_text()))
         room.write_text(text)
         idle = root / "src/blood/idle.blood"
         text = change(idle.read_text(), "let observed = listener.room.table.with { table => table.departures }",
@@ -114,6 +119,9 @@ def build(out, *, check=False, first=False, balanced=False, delayed=False,
             # No per-address limit in the shared-listener experiment.
             prefix, _ = prefix.split("// Blood 0.0.19 exposes")
             main.write_text(prefix + example())
+        elif sweep:
+            from .pool import pool
+            main.write_text(prefix + pool(adapter()))
         else:
             main.write_text(prefix + adapter())
         db = root / "db"
@@ -135,6 +143,8 @@ if __name__ == "__main__":
     variant.add_argument("--delayed", action="store_true")
     variant.add_argument("--small", action="store_true")
     variant.add_argument("--paced", action="store_true", help="guarded example with fewer idle scans")
+    variant.add_argument("--assist", action="store_true", help="offer a busy watch once")
+    variant.add_argument("--sweep", action="store_true", help="vary workers per watch")
     variant.add_argument("--scratch", action="store_true", help="worker-owned empty receive buffer")
     variant.add_argument("--incoming", action="store_true", help="construct only after await_head")
     variant.add_argument("--news", action="store_true", help="guarded with one read retry")
@@ -144,6 +154,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     build(args.out.resolve(), check=args.check or args.probe_libc, first=args.first,
           balanced=args.balanced, delayed=args.delayed, small=args.small,
-          native_read=args.probe_libc, guarded=args.guarded or args.example or args.news or args.paced or args.incoming or args.scratch,
+          native_read=args.probe_libc, guarded=any((args.guarded, args.example, args.news,
+                                                     args.paced, args.incoming, args.scratch, args.sweep, args.assist)),
           public=args.example or args.paced, news=args.news, paced=args.paced,
-          incoming=args.incoming, scratch=args.scratch)
+          incoming=args.incoming, scratch=args.scratch, sweep=args.sweep, assist=args.assist)
