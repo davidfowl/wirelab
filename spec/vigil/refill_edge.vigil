@@ -347,3 +347,37 @@ scenario "the waiter cannot take an unfinished owner's slot" with partial_releas
 scenario "omitting the timer must preserve request dispatch" with timer_only
   spawn PartialOwner()
   expect violates served_waiter, partial_admission
+
+-- #303. One watch, another worker available. Observe a continuation
+-- stalled before service and a second socket ready just after the skip.
+-- This schedule assumes prompt watchdog and worker execution.
+policy lone_tick = 1ms
+policy lone_pause = 200ms
+policy delayed_guard = 500ms
+mutant miss_watch "the watchdog becomes eligible only after the owner resumes"
+
+proc HoldContinuation()
+  mark lone_hold(1)
+  sleep lone_pause
+  mark lone_resume(1)
+
+proc SecondSocket()
+  sleep lone_tick
+  mark second_ready(1)
+  if broken miss_watch
+    sleep delayed_guard
+  else
+    sleep lone_tick
+  mark second_ok(1)
+
+always independent_reply: count(lone_resume) == 0 or seen(second_ok, 1)
+
+scenario "a second peer completes while the prefix worker is held"
+  spawn HoldContinuation()
+  spawn SecondSocket()
+  expect holds
+
+scenario "a delayed watchdog leaves the second peer waiting" with miss_watch
+  spawn HoldContinuation()
+  spawn SecondSocket()
+  expect violates independent_reply

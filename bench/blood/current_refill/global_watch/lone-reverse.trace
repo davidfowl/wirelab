@@ -1,0 +1,60 @@
+trace "lone watches 4 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 937
+trace "armed watches 4 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 960
+trace "lone watches 4 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 310
+  reused_reply(1) 310
+  next_reply(1) 311
+trace "armed watches 4 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 314
+  reused_reply(1) 314
+  next_reply(1) 314
+trace "lone watches 2 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 943
+trace "armed watches 2 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 971
+trace "lone watches 2 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 310
+  reused_reply(1) 311
+  next_reply(1) 312
+trace "armed watches 2 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 314
+  reused_reply(1) 314
+  next_reply(1) 315
+trace "lone watches 1 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 898
+trace "armed watches 1 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 952
+trace "lone watches 1 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 311
+  reused_reply(1) 312
+  next_reply(1) 312
+trace "armed watches 1 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 314
+  reused_reply(1) 314
+  next_reply(1) 315

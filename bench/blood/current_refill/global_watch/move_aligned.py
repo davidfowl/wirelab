@@ -6,6 +6,7 @@ from . import held_prefix, move_capture as capture, move_replay as check, vacanc
 
 PINS = dict(release=gate.RELEASE_MOVE, aligned=gate.MOVE_ALIGNED)
 BUFFERS = dict(armed=gate.ARMED_MOVE, buffers=gate.WORKER_BUFFERS)
+LONE = dict(armed=gate.ARMED_MOVE, lone=gate.LONE_HEAD)
 
 
 if __name__ == "__main__":
@@ -18,6 +19,7 @@ if __name__ == "__main__":
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--armed-move", dest="pins", action="store_const", const=held_prefix.MOVE)
     variant.add_argument("--worker-buffers", dest="pins", action="store_const", const=BUFFERS)
+    variant.add_argument("--lone-head", dest="pins", action="store_const", const=LONE)
     args = parser.parse_args()
     pins = args.pins or PINS
     if args.capture:

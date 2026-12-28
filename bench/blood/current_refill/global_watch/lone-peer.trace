@@ -1,0 +1,12 @@
+trace "lone normal"
+  expect holds
+  lone_hold(1) 0
+  second_ready(1) 1264091
+  second_ok(1) 1655328
+  lone_resume(1) 200147421
+trace "lone late"
+  expect violates independent_reply
+  lone_hold(1) 0
+  second_ready(1) 94169
+  lone_resume(1) 200114146
+  second_ok(1) 200584525
