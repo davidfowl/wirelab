@@ -1,0 +1,56 @@
+--- a/main.go
++++ b/main.go
+@@ -247,0 +248,19 @@
++// Only after "done": link wave[i] to the server's peer without changing the
++// measured result layout or depending on connection establishment order.
++func encode(out io.Writer, data result, peers []peer) error {
++	ports := make([]int, len(peers))
++	seen := make(map[int]bool, len(peers))
++	for i, p := range peers {
++		addr, ok := p.LocalAddr().(*net.TCPAddr)
++		if !ok || addr.Port < 1 || addr.Port > 65535 || seen[addr.Port] {
++			return fmt.Errorf("invalid or duplicate local port for peer %d", i)
++		}
++		ports[i] = addr.Port
++		seen[addr.Port] = true
++	}
++	return json.NewEncoder(out).Encode(struct {
++		result
++		Ports []int `json:"ports"`
++	}{data, ports})
++}
++
+@@ -325 +344 @@
+-	if err := json.NewEncoder(out).Encode(data); err != nil {
++	if err := encode(out, data, peers); err != nil {
+--- a/main_test.go
++++ b/main_test.go
+@@ -13,0 +14,28 @@
++type localPeer struct {
++	net.Conn
++	port int
++}
++
++func (p localPeer) LocalAddr() net.Addr { return &net.TCPAddr{Port: p.port} }
++
++func TestPeerOrder(t *testing.T) {
++	var out strings.Builder
++	peers := []peer{{Conn: localPeer{port: 17}}, {Conn: localPeer{port: 9}}}
++	if err := encode(&out, result{Wall: 123}, peers); err != nil {
++		t.Fatal(err)
++	}
++	var fields map[string]json.RawMessage
++	if err := json.Unmarshal([]byte(out.String()), &fields); err != nil {
++		t.Fatal(err)
++	}
++	if string(fields["ports"]) != "[17,9]" || string(fields["wall_ns"]) != "123" {
++		t.Fatal("lost peer order or timing")
++	}
++	for _, port := range []int{0, 17, 65536} {
++		peers[1].Conn = localPeer{port: port}
++		if encode(io.Discard, result{}, peers) == nil {
++			t.Fatal("accepted invalid peer identity")
++		}
++	}
++}
++

@@ -196,7 +196,7 @@ a shared pool nor a second descriptor.
   rule after each empty handoff. It saves 6 KiB on the first returning
   visit and 8 KiB on each later visit, or 158 KiB for 20 entirely
   separate repeat visits. A wave is not necessarily a new visit.
-* [Vigil](../../../vigil/models/rattle_reader.vigil) exercises six
+* [Vigil](../../../spec/vigil/rattle_reader.vigil) exercises six
   one-visit scenarios with six deliberate changes. The suffix must
   follow the same socket and the reader cannot change size while
   holding bytes.

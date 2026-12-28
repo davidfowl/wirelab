@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-MODEL = ROOT / "vigil/models/writer_retry.vigil"
-TRACES = ROOT / "vigil/traces"
+MODEL = ROOT / "spec/vigil/writer_retry.vigil"
+TRACES = ROOT / "spec/vigil/traces"
 BINARIES = {
     "rattle": ROOT / "src/rattle/bazel-bin/handler_checks",
     "blood": ROOT / "tests/library/blood/checks",

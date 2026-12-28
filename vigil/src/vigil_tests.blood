@@ -111,6 +111,24 @@ test "each reuse mutant passes identical requests and is caught exactly once" {
     }
 }
 
+test "moving server input earlier hides an expected deadline miss" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        assert cmd_mutants(opts("mutants", ["models/board_progress.vigil"]), mut out)?
+        assert out.to_str()?.contains("caught by   first input hasn't been observed at the deadline: missing input_seen")
+    }
+}
+
+test "an incomplete mutation search cannot establish the absence of a violation" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        let o = opts("mutants", ["models/board_progress.vigil"])
+        o.max_states = 1
+        let why = try { let _ = cmd_mutants(o, mut out)?; "" } catch { Bad { msg } => msg.clone() }
+        assert why.contains("state limit reached")
+    }
+}
+
 test "a count of survivors misses the reversed eviction" {
     provide { std.sys.Host } {
         let prog = load("models/slow.vigil")?
@@ -867,104 +885,6 @@ test "judge asks a recorded run the properties that read only marks, and lists t
     }
 }
 
-test "five recorded stops of each of four servers meet the shutdown scenario, and five controls of each miss its budget" {
-    provide { std.sys.Host } {
-        for server in ["c17", "blood", "csharp", "rattle"] {
-            let traces = std.sys.Fs.read_text("traces/shutdown_$server.trace")?
-            let ns = shutdown_model()?
-            ns.unit_ns = 1
-            ns.scale = 1000000
-            let real = std.bytes.Bytes.new()
-            assert judge(ns, traces, mut real)?
-            let text = real.to_str()?
-            assert text.split("no violations observed (3 of 4 properties judged)").len() == 6
-            assert text.split("violates gone_in_time (as recorded) (3 of 4 properties judged)").len() == 6
-            assert !text.contains("every property holds")
-        }
-    }
-}
-
-test "three servers meet the reuse scenario on its four schedules, and each mistake is refused on its own" {
-    provide { std.sys.Host } {
-        let m = Model.new(load("models/reuse.vigil")?, 0, [], [])?
-        m.unit_ns = 1
-        m.scale = 1000000
-        let out = std.bytes.Bytes.new()
-        assert judge(m, std.sys.Fs.read_text("traces/reuse.trace")?, mut out)?
-        let text = out.to_str()?
-        assert text.split("every property holds").len() == 22
-        assert text.split("(as recorded)").len() == 4
-        // A reply that repeats another request's target is refused.
-        let wrong = "trace \"wrong\"\n  from scenario 2 seed 0\n  reply(1, 1) 0\n  mismatched(1, 2) 10\n  reply(1, 3) 20\n"
-        let two = std.bytes.Bytes.new()
-        assert !judge(m, wrong, mut two)?
-        assert two.to_str()?.contains("no_reply_to_another_request")
-    }
-}
-
-test "a pending reply owns its upload credit even after cancellation" {
-    provide { std.sys.Host } {
-        let m = Model.new(load("models/response_credit.vigil")?, 0, [], [])?
-        m.unit_ns = 1
-        m.scale = 1000000
-        let out = std.bytes.Bytes.new()
-        assert judge(m, std.sys.Fs.read_text("traces/response_credit.trace")?, mut out)?
-        let text = out.to_str()?
-        assert !text.contains("not judged")
-        assert text.split("every property holds").len() == 5
-        assert text.split("(as recorded)").len() == 3
-        for build in ["stock", "step"] {
-            for schedule in ["complete", "cancel"] {
-                assert text.contains("$build, $schedule: every property holds")
-            }
-        }
-        assert text.contains("early, complete: violates held_for_write (as recorded)")
-        assert text.contains("early, cancel: violates cancel_holds, held_for_write (as recorded)")
-
-        // The free count looks right again at the end. The observations
-        // during cancellation expose the early return of credit.
-        let wrong = "trace \"early on cancellation\"\n  from scenario 2 seed 0\n  reading(1) 0\n  writing(1) 1\n  cancelled(4) 2\n  during(200) 3\n  settling(4) 4\n  terminal(0) 5\n  returned(4) 6\n  after(200) 7\n"
-        let negative = std.bytes.Bytes.new()
-        assert !judge(m, wrong, mut negative)?
-        assert negative.to_str()?.contains("violates cancel_holds, held_for_write")
-
-        // Every other mark agrees with a valid completion.
-        let late = "trace \"before settlement\"\n  from scenario 1 seed 0\n  reading(1) 0\n  writing(1) 1\n  during(503) 2\n  settling(4) 3\n  terminal(1) 4\n  returned(4) 5\n  after(200) 6\n"
-        let missed = std.bytes.Bytes.new()
-        assert !judge(m, late, mut missed)?
-        assert missed.to_str()?.contains("violates held_for_write")
-    }
-}
-
-test "a successful retry can still hold a full receive window" {
-    provide { std.sys.Host } {
-        let m = Model.new(load("models/idle_retry.vigil")?, 0, [], [])?
-        m.unit_ns = 1
-        m.scale = 1000000
-        for path in ["traces/idle_retry.trace", "traces/idle_retry_reload.trace", "traces/idle_retry_common.trace"] {
-            let out = std.bytes.Bytes.new()
-            let trace = std.sys.Fs.read_text(path)?
-            assert trace.split("pending(8192)").len() == 4
-            assert trace.split("pending(0)").len() == 4
-            assert judge(m, trace, mut out)?
-            let text = out.to_str()?
-            assert !text.contains("not judged")
-            assert text.split("every property holds").len() == 4
-            assert text.split("(as recorded)").len() == 4
-            for schedule in ["reuse", "eof", "stop"] {
-                assert text.contains("stock, $schedule: violates empty_wait (as recorded)")
-                assert text.contains("retry, $schedule: every property holds")
-            }
-        }
-
-        // The destination is empty, but the next request went unanswered.
-        let wrong = "trace \"lost GET\"\n  from scenario 1 seed 0\n  parked(0) 1\n  report(1) 2\n  pending(0) 3\n  outcome(0) 4\n"
-        let negative = std.bytes.Bytes.new()
-        assert !judge(m, wrong, mut negative)?
-        assert negative.to_str()?.contains("violates peer_result")
-    }
-}
-
 // ── facts for every input ──
 
 fn proved(src: str, broken: Vec<str>, limit: u64) -> Proved fails { Bad } {
@@ -1023,55 +943,6 @@ test "a proof by induction must say all four parts, and check and mutants report
         let m = three.to_str()?
         assert m.contains("PASSES      proof one_action_for_every_byte")
         assert m.split("caught by   proof").len() == 8
-    }
-}
-
-test "a rescued HTTP 200 is not evidence of unaided progress" {
-    provide { std.sys.Host } {
-        let m = Model.new(load("models/idle_race.vigil")?, 0, [], [])?
-        m.unit_ns = 1
-        m.scale = 1000000
-        let out = std.bytes.Bytes.new()
-        let trace = std.sys.Fs.read_text("traces/idle_race.trace")?
-        assert trace.split("queued(27)").len() == 17
-        assert trace.split("outcome(200)").len() == 17
-        assert trace.split("stranded(27)").len() == 9
-        assert trace.split("rescue(1)").len() == 9
-        assert judge(m, trace, mut out)?
-        let text = out.to_str()?
-        assert !text.contains("not judged")
-        assert text.split("every property holds").len() == 9
-        assert text.split("violates unaided (as recorded)").len() == 9
-
-        // A successful reply without the barrier observation proves nothing
-        // about this schedule, even if the driver recorded no intervention.
-        let partial = "trace \"missing barrier\"\n  from scenario 1 seed 0\n  parked(0) 1\n  report(1) 2\n  outcome(200) 3\n  answered(1) 4\n"
-        let missed = std.bytes.Bytes.new()
-        assert !judge(m, partial, mut missed)?
-        assert missed.to_str()?.contains("violates order")
-
-        let late = "trace \"late\"\n  from scenario 1 seed 0\n  parked(0) 1\n  report(1) 2\n  queued(27) 3\n  outcome(200) 10000000000\n  answered(1) 10000000001\n"
-        let delayed = std.bytes.Bytes.new()
-        assert !judge(m, late, mut delayed)?
-        assert delayed.to_str()?.contains("violates observed")
-
-        let reversed = "trace \"reversed\"\n  from scenario 2 seed 0\n  expect violates unaided\n  parked(0) 1\n  report(1) 2\n  queued(27) 3\n  outcome(200) 4\n  stranded(27) 5\n  rescue(1) 6\n  answered(1) 7\n"
-        let wrong = std.bytes.Bytes.new()
-        assert !judge(m, reversed, mut wrong)?
-        assert wrong.to_str()?.contains("violates completion")
-    }
-}
-
-test "the idle reader must remember queued data and release storage independently" {
-    provide { std.sys.Host } {
-        let out = std.bytes.Bytes.new()
-        assert cmd_check(opts("check", ["models/idle_race.vigil"]), mut out)?
-        assert out.to_str()?.split("proved by induction, for input of every length: 13 states, each under 5 inputs").len() == 3
-        let mutants = std.bytes.Bytes.new()
-        assert cmd_mutants(opts("mutants", ["models/idle_race.vigil"]), mut mutants)?
-        let text = mutants.to_str()?
-        assert text.contains("caught by   proof parked_data_has_an_edge: after input \"report\", \"miss\", \"arrive\", \"report\", \"rearm\"")
-        assert text.contains("caught by   proof parked_destination_is_empty: after input \"report\", \"miss\", \"rearm\"")
     }
 }
 
@@ -1134,18 +1005,6 @@ scenario \"shorter\"
     changed.scale = 1000000
     assert !judge(changed, short, mut planned)?
     assert judge(changed, short.replace("25000000", "30000000"), mut planned)?
-}
-
-test "a half-period target used to pass the pacing upper bound" {
-    provide { std.sys.Host } {
-        let m = Model.new(load("models/pacing.vigil")?, 0, [], [])?
-        m.unit_ns = 1
-        m.scale = 1000000
-        let early = "trace \"early\"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n"
-        let out = std.bytes.Bytes.new()
-        assert !judge(m, early, mut out)?
-        assert out.to_str()?.contains("violates fixed\n")
-    }
 }
 
 test "exact deadline spans fail early and late but allow equality" {

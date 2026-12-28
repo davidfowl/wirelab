@@ -1,0 +1,78 @@
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+using Http11;
+
+// One borrowed listener, one connection, one reader. No port probes.
+static class Probe
+{
+    static readonly TaskCompletionSource stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    static readonly List<string> log = new();
+    static int cancelAt, received;
+    static byte[]? lease;
+
+    internal static byte[] Rent(int size)
+    {
+        if (lease != null) throw new InvalidOperationException();
+        log.Add($"rent {size}");
+        return lease = ArrayPool<byte>.Shared.Rent(size);
+    }
+
+    internal static void Return(byte[] bytes, bool clearArray = false)
+    {
+        if (lease != bytes) throw new InvalidOperationException();
+        ArrayPool<byte>.Shared.Return(bytes, clearArray);
+        lease = null;
+        log.Add($"return {clearArray}");
+    }
+
+    internal static async ValueTask<int> Read(Stream stream, Memory<byte> buffer, CancellationToken token)
+    {
+        if (lease == null || !buffer.Equals(lease.AsMemory(0, buffer.Length)))
+            throw new InvalidOperationException();
+        var read = stream.ReadAsync(buffer, token);
+        if (received == cancelAt && !read.IsCompleted) stop.TrySetResult();
+        try
+        {
+            int n = await read;
+            log.Add($"read {buffer.Length} {n}");
+            received += n;
+            if (n == 0) stop.TrySetResult();
+            return n;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            log.Add($"cancel {buffer.Length}");
+            throw;
+        }
+    }
+
+    static async Task Main(string[] args)
+    {
+        AppContext.SetSwitch("Http11.PortableSockets", args[0] == "portable");
+        cancelAt = int.Parse(args[1]);
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var abort = new CancellationTokenSource();
+        // Keep drain expiry beyond the parent process timeout. A missing abort must fail.
+        var options = new ServerOptions { MaxConnections = 1, DrainTimeout = TimeSpan.FromMinutes(1),
+            ConnectionError = e => stop.TrySetException(e), Metrics = new() };
+        var serving = HttpServer.ListenAsync(listener.Server, options,
+            (_, _) => ValueTask.FromResult(HttpResponse.Text("ok")), abort.Token);
+        Console.WriteLine(((IPEndPoint)listener.LocalEndpoint).Port);
+        await stop.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        abort.Cancel();
+        try { await serving; }
+        catch (OperationCanceledException) when (abort.IsCancellationRequested) { }
+        if (lease != null || options.Metrics[ExchangeOutcome.Completed] != 2)
+            throw new InvalidOperationException();
+        foreach (string item in log) Console.WriteLine(item);
+    }
+
+    internal static void Transport(Stream stream) => log.Add(stream.GetType().Name);
+}

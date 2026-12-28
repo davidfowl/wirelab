@@ -23,7 +23,7 @@ whole RFC section. [Direct implementation coverage](../src/README.md) is tracked
 
 ## Rules about waiting
 
-HTTP leaves these to the server. Each has a [Vigil scenario](../vigil/docs/builds.md#how-do-we-use-it-in-wirelab) that names the choice and states the outcome. A scenario is a model. The last column says what ties it to a build.
+HTTP leaves these to the server. Each has a [Vigil scenario](../spec/vigil/README.md#how-do-we-use-it-in-wirelab) that names the choice and states the outcome. A scenario is a model. The last column says what ties it to a build.
 
 | Rule | Scenario | Checked against a build |
 | --- | --- | --- |
@@ -31,9 +31,15 @@ HTTP leaves these to the server. Each has a [Vigil scenario](../vigil/docs/build
 | At shutdown, work in hand finishes or its client is told | [shutdown](../vigil/models/shutdown.vigil) | [Five recorded stops each of C17, Blood, C# and Rattle, and five controls each](../tests/server/shutdown/vigil/README.md) |
 | A newcomer is admitted when a place can be freed | [ninth](../vigil/models/ninth.vigil), [slow](../vigil/models/slow.vigil), [workload](../vigil/models/workload.vigil) | Compared with [two traced Blood runs](../tests/server/admission/handover/window/first_accept/README.md) |
 | A client that is slow to take a large reply holds no worker | [pieces](../vigil/models/pieces.vigil) | [Socket tests and altered builds](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) in Blood and Rattle, not `vigil judge` |
+<<<<<<< HEAD
 | A handler that takes a slow upload holds no worker, and is never told that a cut one is whole | [uploads](../vigil/models/uploads.vigil) | [Socket tests and altered builds](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives) in Blood and Rattle, not `vigil judge` |
 | A socket timeout that the server remembers is the one the kernel has | [timeouts](../vigil/models/timeouts.vigil) | [A unit test that asks the kernel, and three altered builds](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) in Rattle, not `vigil judge` |
 | Memory of large messages goes back within half a second, also while others go on, and no worker waits for it | [large_blocks](../vigil/models/large_blocks.vigil) | [A unit test and a memory test](../bench/soak/rattle/worker_recovery/ceiling/) in Rattle, not `vigil judge` |
+=======
+| A handler that takes a slow upload holds no worker, and is never told that a cut one is whole | [uploads](../spec/vigil/uploads.vigil) | [Socket tests and altered builds](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives) in Blood and Rattle, not `vigil judge` |
+| A socket timeout that the server remembers is the one the kernel has | [timeouts](../spec/vigil/timeouts.vigil) | [A unit test that asks the kernel, and three altered builds](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) in Rattle, not `vigil judge` |
+| Memory of large messages goes back once they stop, and no worker waits for it | [large_blocks](../spec/vigil/large_blocks.vigil) | [A unit test and a memory test](../bench/soak/rattle/worker_recovery/ceiling/) in Rattle, not `vigil judge` |
+>>>>>>> origin/main
 | Body credit returns once, and memory with it | [credit](../vigil/models/credit.vigil) | Open |
 | A server grants `100 Continue` before it waits for the body | [continue](../vigil/models/continue.vigil) | Open |
 | Each request takes exactly its own bytes, and replies keep their order | [framing](../vigil/models/framing.vigil), [reuse](../vigil/models/reuse.vigil) | [All 112 cuts sent to C#, Blood, Rattle and C17](../tests/framing/marks/README.md) for framing. [Four reuse schedules sent to C#, Blood and C17](../tests/framing/reuse/README.md) and [native Rattle](../src/rattle/README.md#checking-connection-reuse). |

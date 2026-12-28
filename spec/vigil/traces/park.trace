@@ -1,0 +1,432 @@
+trace "watch batch 1 group 1"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "watch batch 1 group 2"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "watch batch 1 group 3"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "net batch 1 group 1"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "net batch 1 group 2"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "net batch 1 group 3"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "netSteps batch 1 group 1"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "netSteps batch 1 group 2"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "netSteps batch 1 group 3"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watchSteps batch 1 group 1"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watchSteps batch 1 group 2"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watchSteps batch 1 group 3"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "net batch 2 group 1"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "net batch 2 group 2"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "net batch 2 group 3"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "watchSteps batch 2 group 1"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watchSteps batch 2 group 2"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watchSteps batch 2 group 3"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watch batch 2 group 1"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "watch batch 2 group 2"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "watch batch 2 group 3"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "netSteps batch 2 group 1"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "netSteps batch 2 group 2"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "netSteps batch 2 group 3"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watchSteps batch 3 group 1"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watchSteps batch 3 group 2"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watchSteps batch 3 group 3"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "netSteps batch 3 group 1"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "netSteps batch 3 group 2"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "netSteps batch 3 group 3"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "net batch 3 group 1"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "net batch 3 group 2"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "net batch 3 group 3"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "watch batch 3 group 1"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "watch batch 3 group 2"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "watch batch 3 group 3"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "netSteps batch 4 group 1"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "netSteps batch 4 group 2"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "netSteps batch 4 group 3"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watch batch 4 group 1"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "watch batch 4 group 2"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "watch batch 4 group 3"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "watchSteps batch 4 group 1"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watchSteps batch 4 group 2"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "watchSteps batch 4 group 3"
+  from scenario 2 seed 0
+  expect holds
+  dialed(1000) 0
+  accepted(1000) 1
+  empty(1000) 2
+  admitted(1000) 3
+  opened(1000) 4
+  parked(1000) 5
+  warm(1000) 6
+  checked(1000) 7
+trace "net batch 4 group 1"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "net batch 4 group 2"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3
+trace "net batch 4 group 3"
+  from scenario 1 seed 0
+  expect holds
+  dialed(1000) 0
+  parked(1000) 1
+  warm(1000) 2
+  checked(1000) 3

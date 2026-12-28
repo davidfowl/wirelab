@@ -9705,7 +9705,7 @@ proofs remain tied to the shipping method.
 
 The producer has finished. Its last chunk is still waiting on the
 transport. With three of four bytes reserved, can another connection
-upload two bytes? [Vigil](../vigil/models/response_credit.vigil)
+upload two bytes? [Vigil](../spec/vigil/response_credit.vigil)
 expects 503 until the write settles, then 200 on retry. Asking the
 transport to cancel changes the expected final chunk. It does not
 return the reservation. Ordinary completion missed two of the five
@@ -9734,7 +9734,7 @@ and a private build waited with zero. The same distinction held on EOF
 and graceful stop. These controlled reports can explain how a positive
 wait arises. They do not establish the cause of the earlier snapshots.
 
-[Vigil](../vigil/models/idle_retry.vigil) checks the window separately
+[Vigil](../spec/vigil/idle_retry.vigil) checks the window separately
 from the outcome. The [TLA+ replay](../bench/deployment/footprint/idle/retry/race.py)
 asks what happens if the next GET arrives just before the reader waits.
 We deliberately consumed a fresh notification without checking again.
@@ -9775,9 +9775,9 @@ live in `vigil/check.sh` and need nothing outside that folder. #369.
 
 ## 746 · Did the reader need help to return 200?
 
-All 16 [loopback runs](../vigil/traces/idle_race.trace) returned 200.
+All 16 [loopback runs](../spec/vigil/traces/idle_race.trace) returned 200.
 Eight altered readers needed another wakeup from the test. We made
-the intervention observable. The [Vigil model](../vigil/models/idle_race.vigil)
+the intervention observable. The [Vigil model](../spec/vigil/idle_race.vigil)
 now checks the response, order, time and need for help separately.
 
 The new induction support in entry 745 found the same missed wakeup
@@ -9869,7 +9869,7 @@ It predates entry 747. The shipping server is unchanged.
 The [diagnostic Native AOT runs](../bench/deployment/footprint/residency/pauses/)
 had 30 late waves. Fourteen would have passed if the driver had counted
 from release. In one case the last check came just 15 ms after release,
-84 ms after the scheduled start. The [Vigil rule](../vigil/models/pacing.vigil)
+84 ms after the scheduled start. The [Vigil rule](../spec/vigil/pacing.vigil)
 catches a clock reset when the previous wave stalls.
 
 Only one of 16 first misses overlapped a recorded server GC suspension,
@@ -9890,7 +9890,7 @@ comparisons from a fresh export. The review reused the archived data.
 ## 751 · Can a target be too early?
 
 Entry 750's standalone trace passed because an upper bound permits
-any earlier time. [Vigil now checks exact durations](../vigil/models/pacing.vigil)
+any earlier time. [Vigil now checks exact durations](../spec/vigil/pacing.vigil)
 with `deadline fixed: from origin to target exactly period`. The scheduled
 target is fixed. A reply may still arrive early. We left the independent
 [grid check](../bench/deployment/footprint/residency/pauses/pacing.py)
@@ -10064,7 +10064,7 @@ local to null before waiting dropped that count to zero and reduced
 the collected heap by 472–481 kB. No live descriptor was needed for a
 managed object to stay referenced.
 
-All 16 loaded [Vigil traces](../vigil/traces/previous_peer.trace)
+All 16 loaded [Vigil traces](../spec/vigil/traces/previous_peer.trace)
 distinguish rearming from releasing the reference. The independent
 reviewer `admission_gap_reviewer` reproduced the recount at 56282883,
 then moved stop before rearm. The original final counts still passed.
@@ -10209,7 +10209,7 @@ while setting up its HTTP session. We simulated the second case
 after admission on a listener with one place. A [deliberate change](../bench/deployment/footprint/after_drain/handoff/check.py)
 let the listener retry it like a failed accept. The replacement client
 still got a complete 204. The host lost its error report and the
-listener requested an unnecessary timer. [Vigil](../vigil/models/accept_retry.vigil)
+listener requested an unnecessary timer. [Vigil](../spec/vigil/accept_retry.vigil)
 caught the wrong decision from those two counters.
 
 The [experiment](../bench/deployment/footprint/after_drain/handoff/)
@@ -10526,7 +10526,7 @@ checked that the server still counted a timeout.
 
 The reviewer asked what would happen if an empty retry made later data
 writes fail. Both empty-first scenarios let that [Vigil
-mutant](../vigil/models/writer_retry.vigil) pass. Both data-first
+mutant](../spec/vigil/writer_retry.vigil) pass. Both data-first
 scenarios caught it. Keep both orders. These are bounded observations
 on a scripted transport for [#385](https://github.com/davidfowl/wirelab/issues/385).
 
@@ -10600,7 +10600,153 @@ given write. The memory saving repeated in every pair. The latency result
 still depends on the driver, so [#296](https://github.com/davidfowl/wirelab/issues/296)
 stays open and the example stays unchanged.
 
-## 790 · Why did memory come back in the test and not in the soak?
+## 790 · Can a client finish before the server's write returns?
+
+Yes. In the [task board recordings](../bench/deployment/footprint/board/marks/)
+one client checked the whole response over a millisecond before the server
+resumed from writing it. We can use the instant before the send to constrain
+the clock offset. Using the return instead would rule out a valid exchange.
+
+Of 9,572 late GETs, 7,432 had yet to start writing on the client. Another
+1,617 had a completed server write and an outstanding client check. The
+measurement says where each request was observed. It cannot tell when
+the kernel delivered the bytes. The server stage was uncertain for two
+GETs even with the clock bounds from 16,000 requests per process.
+
+We also caught a mistake in Vigil. Dating input at the start of the client
+write hid a missed deadline. The mutant added no new violations, so the
+tool said it passed. The [scenario](../vigil/models/board_progress.vigil)
+expects that miss. Vigil now reports a missing expected violation too.
+[#296](https://github.com/davidfowl/wirelab/issues/296) stays open. This
+diagnostic build leaves the shipping library and the earlier failed
+latency checks unchanged.
+
+## 791 · Which GETs are in the denominator?
+
+We [compared task board reads with nginx](../bench/deployment/footprint/board/nginx/).
+Both served the same 1 KiB revision. Across six paired rounds, the
+cached board used 12.36% less server CPU per GET in the last group of
+timed reads and 7.50% more when we included all three groups, opening
+the connections, warming them, checking reuse and closing them.
+
+We split each server's CPU time into timed reads, close and everything
+else. The first saving disappeared in the other two columns. Those
+columns also show why counting only the nginx master would be wrong.
+Its workers held all 1,000 connections and did the measured work.
+
+After two replacements nginx held 5.20 MiB, the original board 33.55
+and the cached board 23.81. The gap remained after drain. A file served
+with sendfile and a mutable task board differ in application work. The
+[comparison](https://github.com/davidfowl/wirelab/issues/296) supports
+a choice of where to measure next. It leaves the release gates open.
+
+## 792 · What is Vigil, and what is our use of it?
+
+[vigil](../vigil) held two things: the tool with its library and general
+examples, and the scenarios, traces and tests that are about our
+servers. It is to become a repository of its own, so they are now apart.
+The tool keeps `std`, HTTP included, and the examples its own tests
+need. [spec/vigil](../spec/vigil/README.md) has the 24 scenarios written
+for our servers, the 20 traces recorded from our builds and the vectors.
+
+Seven tests in the tool's test file were evidence about our servers.
+They now [run from our side](../spec/vigil/check.py) against the built
+tool, with the same counts and the same wrong recordings that must not
+pass. `vigil/check.sh` passes with `spec/vigil` moved away. Every
+scenario, proof and recorded run that was checked before is still
+checked. #388.
+
+## 793 · How much CPU goes to a connection before its first GET?
+
+We held the driver until the server owned all 1,000 sockets. In the
+[task board experiment](../bench/deployment/footprint/board/nginx/phases/)
+both .NET 11 Native AOT builds spent more CPU than nginx during
+setup and close in every round. The cached board saved 21.71 µs
+per connection in the 16 paced reads but spent an extra 32.18 µs in
+setup and 15.33 µs in close. The new pause changes the workload.
+
+This narrows what to measure next. It cannot say which operation
+caused the gap. Lean checks how the CPU charges add up and Vigil
+checks the recorded deadlines. Neither can tell us why two runs of
+the same build differed. The cached board also missed the memory
+target in round four. Keep the original and leave #296 open.
+
+## 794 · Can clearing fewer bytes make the server use more memory?
+
+On an immediate EOF the [small first read](../bench/deployment/footprint/board/drain/)
+cut the requested capacity returned for clearing from 8,192 to 256
+bytes. A single late byte reversed the saving. We then needed two
+rentals totalling 8,448 bytes. Lean checked byte counts on 24 successful
+drains. Vigil checked when the listener returned the arrays, including
+eight cancelled reads. A correct total alone would miss an early return.
+
+Close CPU fell 10.94% in the paired comparison. Final open PSS rose
+1.99% and timed CPU rose 1.25%. The experiment failed the original
+gates. An initial late-input run stopped at a client shutdown error.
+The next 28,800 connections completed, leaving its cause unresolved.
+Keep the original listener. The next measurement should isolate the
+cost of accepting and parking sockets before any HTTP bytes arrive.
+
+A reviewer reproduced the listener checks, then changed the recorded
+return from reader 1 to reader 2. Vigil accepted it because the first
+model counted events and checked their order. The new reader rule
+rejects that trace. The fixture still checks array identity in C#.
+
+## 795 · How can a measurement change who waits?
+
+We stopped the [task board](../bench/deployment/footprint/board/park/)
+at several points before receiving any HTTP bytes. In 47 of 48 groups
+the first interval cost the most CPU. In every group the last interval
+allocated the most. Agent `drain_repro` independently replayed the
+archive at eafd6d40 and checked that Vigil rejects a premature release
+and a count of 999. The timing runs were not independently repeated.
+
+The pauses changed the arrivals. Dialing 1,000 peers took over a second
+in 18 of 48 groups without intermediate pauses and only two with them.
+A [separate run](../bench/deployment/footprint/board/park/backlog/)
+kept the server binary fixed and changed the listen backlog. At 128,
+22 of 36 groups took over a second. At 1,024, none of 18 did.
+
+Faster connection establishment also changed when HTTP traffic began.
+The larger queue missed more HTTP deadlines. Most of those requests
+had yet to start writing. Keep the default and test a common release
+time before attributing that difference to the server. #296 stays open.
+
+## 796 · Which clients had even started dialing?
+
+In the [common warmup run](../bench/deployment/footprint/board/park/backlog/release/)
+we timed each of 54,000 calls. At backlog 128, one second into
+each group, 96 calls were active across the 36 groups and 6,377
+were still waiting to start. Four workers opened the sockets.
+Lean proves that when all four are busy, a later dial with positive
+duration must wait for at least one to finish. The replay checks
+that the recorded intervals obey the four-worker bound.
+
+Vigil checked that the driver waited for both permission and the
+three-second target. It caught three ways of getting that wrong.
+We still saw 20 late HTTP waves on one control and none on its
+identical repeat. Neither a common earliest start nor a faster
+connection wave settles how much time the server needs per GET.
+Keep the default and #296 open.
+
+## 797 · How can a correct echo hide a premature upload?
+
+The [100 Continue probe](../spec/vigil/continue/) can send a body
+after reading only the status line in a controlled replay. It still
+gets the right echo. The new Vigil scenario puts the grant at the
+empty line ending the interim response. The partial read now places
+the first body write before the grant, which violates the waiting
+client's rule. TLC allowed the same mistake when we removed just
+the Granted invariant from ContinuePipeline.
+
+All 138 waiting exchanges and 150 no-Expect controls passed on the
+fixture and example for C#, Blood and native Rattle. We select the
+scenario from the request. Selecting it from the reply could let a
+missing grant pass as a no-Expect control. The marks establish order
+at the client. Checking the worker's deadline still needs a server
+observation.
+
+## 798 · Why did memory come back in the test and not in the soak?
 
 This morning's rule returned Rattle's large blocks once uploads had
 stopped for half a second. The test did exactly that: a burst, then small

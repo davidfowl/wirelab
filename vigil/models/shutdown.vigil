@@ -99,7 +99,7 @@ scenario "stop with one request that can finish, one that cannot, and one that c
 -- The same stop at the numbers of the run recorded from the C17 listener
 -- (tests/server/shutdown/vigil): a 1,000 ms grace, as in the shutdown
 -- conformance schedules, and the 1,000 ms scheduling allowance of
--- spec/SHUTDOWN.md. traces/shutdown_c17.trace is judged with these policies.
+-- spec/SHUTDOWN.md. A run recorded from a build is judged with these policies.
 scenario "the recorded run: a 1,000 ms grace, stop at 300 ms"
   let grace = 1000ms
   let allowance = 1000ms

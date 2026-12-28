@@ -30,7 +30,7 @@ def check(work):
         trace = work / f"{name}.trace"
         runner.main(trace, ["c17"])
         judge(name, trace)
-    if vectors.main(VIGIL / "vectors/body_len.jsonl", ["c17"]):
+    if vectors.main(VIGIL.parent / "spec/vigil/vectors/body_len.jsonl", ["c17"]):
         raise SystemExit("C17 body length vectors failed")
     trace = work / "shutdown.trace"
     shutdown.record(trace, "c17", 1)

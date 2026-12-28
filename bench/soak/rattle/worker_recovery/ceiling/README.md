@@ -1,6 +1,6 @@
 # What sets the memory that Rattle keeps after uploads?
 
-[Issue #257](https://github.com/davidfowl/wirelab/issues/257) · [Rule](../../../../../spec/CONNECTIONS.md#does-returning-the-charge-return-the-memory) · [Model](../../../../../vigil/models/large_blocks.vigil) · [Test](../../../../../tests/library/large_messages.py)
+[Issue #257](https://github.com/davidfowl/wirelab/issues/257) · [Rule](../../../../../spec/CONNECTIONS.md#does-returning-the-charge-return-the-memory) · [Model](../../../../../spec/vigil/large_blocks.vigil) · [Test](../../../../../tests/library/large_messages.py)
 
 **The largest amount held at once, not the number of workers.** Rattle's allocator keeps freed blocks above about 256 KiB in [one cache for the whole process](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/heap/src/alloc/kept.rt), up to about 400 MiB. It never returned them on its own.
 

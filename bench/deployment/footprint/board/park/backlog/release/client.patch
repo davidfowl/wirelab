@@ -1,0 +1,72 @@
+--- a/main.go
++++ b/main.go
+@@ -292,0 +293,1 @@
++	dials := make([][2]int64, n)
+@@ -295,1 +296,3 @@
++		dials[i][0] = time.Since(dialStart).Nanoseconds()
+-		conn, err := dial(&dialer, "tcp4", address)
++		conn, err := dial(&dialer, "tcp4", address)
++		dials[i][1] = time.Since(dialStart).Nanoseconds()
+@@ -313,1 +316,4 @@
++	permit := time.Since(dialStart).Nanoseconds()
++	time.Sleep(time.Until(dialStart.Add(3 * time.Second)))
+-	start := time.Now()
++	start := time.Now()
++	released := start.Sub(dialStart).Nanoseconds()
+@@ -328,1 +334,9 @@
+-	if _, err := fmt.Fprintln(out, "ready"); err != nil {
++	marks, err := json.Marshal(struct {
++		Permit   int64      `json:"permit_ns"`
++		Released int64      `json:"released_ns"`
++		Dials    [][2]int64 `json:"dials"`
++	}{permit, released, dials})
++	if err != nil {
++		return err
++	}
++	if _, err := fmt.Fprintf(out, "ready %s\n", marks); err != nil {
+--- a/main_test.go
++++ b/main_test.go
+@@ -16,0 +17,7 @@
++	checkDialBarrier(t, time.Second, time.Second, 3*time.Second)
++	// Late permission also passes the original dial deadline.
++	checkDialBarrier(t, 3*timeout/4, timeout/2, 5*timeout/4)
++}
++
++func checkDialBarrier(t *testing.T, delay, wait, release time.Duration) {
++	t.Helper()
+@@ -18,0 +26,1 @@
++		origin := time.Now()
+@@ -21,1 +29,1 @@
+-			time.Sleep(3 * timeout / 4)
++			time.Sleep(delay)
+@@ -31,1 +39,4 @@
++					if time.Since(origin) < release {
++						t.Error("request before warmup target")
++					}
+-					gets.Add(1)
++					gets.Add(1)
+@@ -56,5 +67,19 @@
+-		expect(fmt.Sprintf("connected %d", (3 * timeout / 4).Nanoseconds()), 0)
+-		// Warmup begins past the dial deadline, still inside the control timeout.
+-		time.Sleep(timeout / 2)
++		expect(fmt.Sprintf("connected %d", delay.Nanoseconds()), 0)
++		time.Sleep(wait)
+-		io.WriteString(commands, "warm\n")
++		io.WriteString(commands, "warm\n")
+-		expect("ready", 4)
++		ready, err := reader.ReadString('\n')
++		var marks struct {
++			Permit   int64      `json:"permit_ns"`
++			Released int64      `json:"released_ns"`
++			Dials    [][2]int64 `json:"dials"`
++		}
++		if err != nil || !strings.HasPrefix(ready, "ready ") || json.Unmarshal([]byte(ready[6:]), &marks) != nil ||
++			marks.Permit != (delay+wait).Nanoseconds() || marks.Released != release.Nanoseconds() ||
++			len(marks.Dials) != 4 || dials.Load() != 4 || gets.Load() != 4 {
++			t.Fatalf("unexpected warmup marks: %q, %v", ready, err)
++		}
++		for _, span := range marks.Dials {
++			if span != [2]int64{0, delay.Nanoseconds()} {
++				t.Fatalf("wrong dial window %v", span)
++			}
++		}

@@ -1,0 +1,17 @@
+--- a/main.go
++++ b/main.go
+@@ -292,0 +293 @@
++	dialStart := time.Now()
+@@ -300,0 +302 @@
++	dialNS := time.Since(dialStart).Nanoseconds()
+@@ -305 +307 @@
+-	if _, err := fmt.Fprintln(out, "connected"); err != nil {
++	if _, err := fmt.Fprintln(out, "connected", dialNS); err != nil {
+--- a/main_test.go
++++ b/main_test.go
+@@ -5,0 +6 @@
++	"fmt"
+@@ -54 +55,2 @@
+-		expect("connected", 0)
++		// Four concurrent dials take one virtual delay, not their sum.
++		expect(fmt.Sprintf("connected %d", (3 * timeout / 4).Nanoseconds()), 0)
