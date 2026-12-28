@@ -161,3 +161,14 @@ class Replay(unittest.TestCase):
                 self.assertEqual(full.replay(normal, name), 1)
             self.assertEqual([line.split()[:2] for line in output.getvalue().splitlines()
                               if not line.endswith("pass")], [["stock", "8"]])
+
+    def test_joint_pairs_reject_a_repeated_forward_block(self):
+        from .pairs import ratios
+        with (HERE / "release.jsonl").open() as stream:
+            forward = trial.read(stream, variant="release")
+        with (HERE / "release-reverse.jsonl").open() as stream:
+            backward = trial.read(stream, reverse=True, variant="release")
+        with self.assertRaisesRegex(ValueError, "block order"):
+            ratios(forward, 1000, "four", "Hyper", reverse=forward)
+        for size, wins in ((100, 5), (1000, 8)):
+            self.assertEqual(ratios(forward, size, "four", "Hyper", reverse=backward)[0], wins)

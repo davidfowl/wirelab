@@ -1,5 +1,16 @@
 # Can one TCP listener feed several independent Rattle watches?
 
+Four watches beat the original store in all 12 pairs at 1,000
+clients and 10 of 12 at 100. Against Hyper the [combined comparison](#reverse-and-combined-results)
+favored four watches at 1,000 but favored Hyper at 100. At 65 queued
+arrivals the last build met the one-second goal with the exact
+oldest set. More accepted sockets are staged, and the independent
+claim expiry still has a counterexample.
+
+All adapters and the stock control use **441d535b**. Main later
+changed Rattle's socket timeout handling in #367. No result here
+measures that change or a combination with it.
+
 For [#368](https://github.com/davidfowl/wirelab/issues/368) keep a
 single kernel accept queue, server, handler map and decoded body limit.
 Each call to Server::serve creates a separate room with its own epoll
@@ -530,3 +541,40 @@ socket memory. Hyper's workers and internal buffering policy are its
 own. One host, one launch order and twenty waves do not establish a
 repeatable general advantage. The admission tests and warmed active
 tests exercise different paths. Keep this adapter experimental.
+
+### Reverse and combined results
+
+admission_model independently ran [the reverse order](release-reverse.jsonl)
+from 8cb62cc5 with the same pinned binaries. All 792,000 additional
+replies passed. Four rooms led Hyper in one of six pairs at 100
+and four of six at 1,000. At 1,000 the paired median ratio was
+1.0394 while standalone medians were 135,802 vs 140,992 GET/s.
+The median of ratios and ratio of medians answer different questions.
+
+| Reverse | Arm | GET/s | CPU µs/GET | Dispatch p99 ms | Exchange p99 ms | End PSS KiB |
+|---|---|---:|---:|---:|---:|---:|
+| 100 | Four | 120,307 | 10.62 | 0.72 | 0.96 | 1,842 |
+| 100 | Hyper | 147,574 | 7.23 | 1.35 | 1.20 | 2,578 |
+| 1,000 | Four | 135,802 | 10.05 | 13.19 | 11.61 | 2,250 |
+| 1,000 | Hyper | 140,992 | 9.56 | 14.36 | 12.40 | 16,022 |
+
+The combined rows use all 12 ratios of four rooms to the named
+control, each paired inside one round of one capture. Higher rate
+is better, lower CPU, exchange time and PSS are better.
+
+| Clients | Control | Rate wins | Rate | CPU | Exchange p99 | End PSS |
+|---:|---|---:|---:|---:|---:|---:|
+| 100 | Stock | 10/12 | 1.2256 | 0.9098 | 0.5900 | 1.1189 |
+| 100 | Hyper | 5/12 | 0.9119 | 1.3583 | 0.7760 | 0.7135 |
+| 1,000 | Stock | 12/12 | 1.6635 | 0.8799 | 0.6363 | 1.1193 |
+| 1,000 | Hyper | 8/12 | 1.0467 | 0.9596 | 0.6981 | 0.1414 |
+
+The gain over stock holds most clearly at 1,000. Four rooms also
+led Hyper on paired rates in both orders there, but the absolute
+lead reversed. At 100 the first lead against Hyper did not repeat.
+The check rejects substitution of a second forward block.
+
+```bash
+python -B -m "$m.trial" "$b/release-reverse.jsonl" --release --reverse
+python -B -m "$m.pairs"
+```
