@@ -10324,3 +10324,21 @@ Scheduled p99 rose 9.12% with four senders and 22.33% with 1,000.
 All 3,456,000 timed replies across the two series passed. Keep the
 shipping configuration. [#296](https://github.com/davidfowl/wirelab/issues/296)
 remains open.
+
+## 773 · Can Rattle finish a second visit on a busy neighbor?
+
+A helper that just finished a borrowed visit can try that room
+once more before polling both rooms. On [one busy room](../bench/rattle/follow/)
+283 of 287 extra checks found work. With eight workers and 1,024
+slots the median paired rate rose 23% over the earlier local probe.
+CPU per reply fell 13% and exchange p99 fell 31%. Client dispatch
+p99 rose 25%. Spreading work across four rooms erased the rate gain.
+
+The independent native rebuild matched the timed executable and
+verdict after the first attempt ran out of scratch space. Both orders
+checked 256,000 replies and 128,000 reuses in total. Rattle reached
+89% of pinned Hyper's rate in both demand patterns while holding
+about a fifth of its end PSS. One extra visit can delay a new home
+arrival. Its duration has no bound in this model. Keep the shipping
+worker unchanged and [#292](https://github.com/davidfowl/wirelab/issues/292)
+open.
