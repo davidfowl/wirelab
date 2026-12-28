@@ -188,6 +188,10 @@ ORDINARY = [
     ("bad pulled chunk", POST % b"/pull" + CHUNKED + b"\r\nx\r\n", "eof", ["entered", "Rejected"]),
     ("large pulled chunk", POST % b"/pull" + CHUNKED + b"\r\n5\r\nabcde\r\n0\r\n\r\n", "eof", ["entered", "Rejected"]),
     ("pull", POST % b"/pull" + FIXED + b"\r\nabcd", "eof", ["entered", "Completed"]),
+    ("received", POST % b"/receive" + FIXED + b"\r\nabcd" + GET % b"/ok", "eof", ["Completed", "Completed"]),
+    ("truncated receive", POST % b"/receive" + FIXED + b"\r\nab", "eof", ["Rejected"]),
+    ("bad received chunk", POST % b"/receive" + CHUNKED + b"\r\n2\r\nab\r\nx\r\n", "eof", ["Rejected"]),
+    ("large received chunk", POST % b"/receive" + CHUNKED + b"\r\n5\r\nabcde\r\n0\r\n\r\n", "eof", ["Rejected"]),
     ("continue", POST % b"/ok" + FIXED + EXPECT + b"\r\nabcd", "eof", ["Completed"]),
     ("misused read", ZERO_READ, "eof", ["entered", "ApplicationFailed"]),
     ("invalid response", GET % b"/invalid", "eof", ["ApplicationFailed"]),
@@ -208,6 +212,7 @@ ORDINARY = [
     ("reset in head", b"GET / HTTP/1.1\r\n", "pause reset", ["TransportFailed"]),
     ("reset in body", POST % b"/ok" + FIXED + EXPECT + b"\r\n", "100 reset", ["TransportFailed"]),
     ("reset in pull", POST % b"/pull" + FIXED + EXPECT + b"\r\n", "100 entered reset", ["TransportFailed"]),
+    ("reset in receive", POST % b"/receive" + FIXED + EXPECT + b"\r\nab", "100 pause reset", ["TransportFailed"]),
     ("reset in response", GET % b"/stream/endless", "200 reset", ["TransportFailed"]),
     ("reset between pieces", GET % b"/pieces/endless", "200 reset", ["TransportFailed"]),
     ("reset, producer claims success", GET % b"/stream/ignore", "200 reset", ["TransportFailed"]),
@@ -257,6 +262,7 @@ DEADLINES = {
         ("body", POST % b"/ok" + FIXED + b"\r\nab", "hold", ["BodyTimeout"]),
         ("continued body", POST % b"/ok" + FIXED + EXPECT + b"\r\n", "hold", ["BodyTimeout"]),
         ("pulled body", POST % b"/pull" + FIXED + b"\r\nab", "hold", ["entered", "BodyTimeout"]),
+        ("received body", POST % b"/receive" + FIXED + b"\r\nab", "hold", ["BodyTimeout"]),
         ("body after a reply", GET % b"/ok" + POST % b"/ok" + CHUNKED + b"\r\n1", "hold", ["Completed", "BodyTimeout"]),
     ],
     "write": [
@@ -454,7 +460,7 @@ def check_mode(command, *, rattle=False, buffered=False):
     if buffered:
         # No reader callback to enter on a buffered listener.
         def without_pull(cases):
-            return [case for case in cases if b"POST /pull" not in case[1]]
+            return [case for case in cases if b"POST /pull" not in case[1] and b"POST /receive" not in case[1]]
 
         ordinary = without_pull(ordinary)
         deadlines = {name: without_pull(cases) for name, cases in deadlines.items()}

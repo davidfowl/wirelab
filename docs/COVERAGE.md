@@ -31,6 +31,7 @@ HTTP leaves these to the server. Each has a [Vigil scenario](../vigil/README.md#
 | At shutdown, work in hand finishes or its client is told | [shutdown](../vigil/models/shutdown.vigil) | [Five recorded stops of the C17 listener and five controls](../tests/server/shutdown/vigil/README.md). C#, Blood and Rattle are open. |
 | A newcomer is admitted when a place can be freed | [ninth](../vigil/models/ninth.vigil), [slow](../vigil/models/slow.vigil), [workload](../vigil/models/workload.vigil) | Compared with [two traced Blood runs](../tests/server/admission/handover/window/first_accept/README.md) |
 | A client that is slow to take a large reply holds no worker | [pieces](../vigil/models/pieces.vigil) | [Socket tests and altered builds](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) in Blood and Rattle, not `vigil judge` |
+| A handler that takes a slow upload holds no worker, and is never told that a cut one is whole | [uploads](../vigil/models/uploads.vigil) | [Socket tests and altered builds](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives) in Blood and Rattle, not `vigil judge` |
 | Body credit returns once, and memory with it | [credit](../vigil/models/credit.vigil) | Open |
 | A server grants `100 Continue` before it waits for the body | [continue](../vigil/models/continue.vigil) | Open |
 | Each request takes exactly its own bytes, and replies keep their order | [framing](../vigil/models/framing.vigil), [reuse](../vigil/models/reuse.vigil) | Open |

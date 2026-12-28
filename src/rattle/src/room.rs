@@ -191,6 +191,8 @@ pub(super) struct Upload {
 pub(super) enum Stage {
     // The content so far of a body that is still arriving.
     Body(Vec<u8>, super::request_body::Paused),
+    // An upload that a handler takes in pieces. It has all that came.
+    Pieces(super::Receiver, super::request_body::Paused),
     // A reply that the client has yet to read.
     Reply(super::Reply),
 }
@@ -198,7 +200,7 @@ pub(super) enum Stage {
 impl Upload {
     fn events(&self) -> u32 {
         // A client that sends more while it reads must not wake a worker.
-        match self.stage { Stage::Body(..) => EPOLLIN | EPOLLRDHUP, Stage::Reply(_) => EPOLLOUT }
+        match self.stage { Stage::Body(..) | Stage::Pieces(..) => EPOLLIN | EPOLLRDHUP, Stage::Reply(_) => EPOLLOUT }
     }
 }
 
@@ -274,6 +276,12 @@ impl Slot<'_> {
     pub(super) fn part(&self, budget: &Budget) {
         self.budget.set(Some(budget.clone()));
         self.leaving.set(true);
+    }
+
+    /// The handler has answered without the rest, so there is no wait.
+    pub(super) fn stay(&self) {
+        self.budget.take();
+        self.leaving.set(false);
     }
 
     /// Whether the wait ended by handing the connection back after `used`
@@ -483,6 +491,12 @@ impl<'a, T: TimedRead> Intake<'a, T> {
         self.at = 0;
     }
 
+    /// Whether bytes, an end or an error are here already.
+    pub(super) fn more(&self) -> bool {
+        !self.phase.reader.buffer().is_empty()
+            || self.idle.is_some_and(|(_, ready)| ready(self.phase.reader.get_ref(), 0))
+    }
+
     /// The whole body is here.
     pub(super) fn done(self) -> Phase<'a, T> { self.phase }
 
@@ -601,7 +615,7 @@ impl Guest {
         if !late && !self.over && budget.as_ref().is_some_and(|it| it.remaining() == 0) {
             budget = Some(Budget::start(match self.upload.as_ref().map(|it| &it.stage) {
                 None => room.rules.header_timeout,
-                Some(Stage::Body(..)) => room.rules.body_timeout,
+                Some(Stage::Body(..) | Stage::Pieces(..)) => room.rules.body_timeout,
                 Some(Stage::Reply(_)) => room.rules.write_timeout,
             }));
             late = true;

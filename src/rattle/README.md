@@ -39,6 +39,30 @@ The handler borrows a [RequestBody](src/request_body.rs) for one call. `Request.
 
 Use `serve_connection_streaming` on an accepted socket or `ServerProtocol::serve_transport_streaming` for a custom transport. Reads are synchronous under one body deadline. Bound work and storage in the callback. This path skips the buffered body reservation. [Executable handler](checks/request_body.rs) · [When a partial read closes the connection](../../spec/REQUEST-END.md).
 
+## Taking an upload in pieces
+
+```rust
+use http11::{Request, RequestBody, Response};
+
+fn count(_request: Request, _body: &mut RequestBody<'_>) -> Response {
+    let mut size = 0;
+    Response::receive(move |piece| {
+        size += piece.content.len();
+        piece.trailers.map(|_| Response::new(200, size.to_string().into_bytes()))
+    })
+}
+```
+
+Return this from a streaming handler. The server calls the callback with what has arrived, and [a slow client does not hold a worker](../../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives) between two calls. Reading from `RequestBody` does.
+
+- Return `None` to go on, or the reply. The last piece has `trailers` and needs a reply. `None` there gives a 500.
+- **Commit nothing before the last piece.** If the upload is cut, late or malformed, the callback is dropped without it.
+- A reply before the end closes the connection.
+- Any worker may make the next call, so the callback must be `Send`. Do not wait for events in it.
+- The final reply may use `pieces`. It cannot be another `receive` or `duplex`.
+
+[Tests](../../tests/library/received.py).
+
 ## Sharing a buffered request budget
 
 Each listener or hosted `ServerProtocol` has its own 128 MiB limit by default. If two listeners and a custom host must fit under one ceiling, clone a single handle into their options.

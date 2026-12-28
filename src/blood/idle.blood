@@ -139,6 +139,8 @@ priv struct Upload {
     // of that wait.
     paid: u64 = 0,
     patience: u64 = UPLOAD_GLANCE_NS,
+    // What the handler keeps, if it takes the upload in pieces (#356).
+    taking: Option<std.bytes.Bytes> = .None,
     // Set once the body is done with and the reply is on its way.
     unsent: Option<Unsent> = .None,
 }
@@ -238,10 +240,11 @@ priv const UPLOAD_WAIT_NS: u64 = 100000000
 // Take what has arrived of a body. None means that more must come first.
 // The rules are those of body_earning, one step at a time, so that a line
 // or a trailer section is only read once all of it is there.
-priv fn collect_body(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut upload: Upload, listener: Acceptor, place: u64) -> Option<u16> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn collect_body(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming, mut upload: Upload, listener: Acceptor, place: u64, most: u64) -> Option<u16> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let judged: u64 = 0
     loop {
         if upload.cursor.left == 0 && !req.chunked { return .Some(0) }
+        if most != 0 && upload.data.len() >= most { return .Some(PIECE_READY) }
         if rx.len() != 0 {
             let status = if upload.cursor.left != 0 { take_content(mut rx, mut upload)? }
                 else { take_framing(peer, mut rx, mut req, mut upload, mut judged)? }
@@ -256,7 +259,10 @@ priv fn collect_body(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming
         match (arrived(peer, mut rx)?) {
             .Some(.End) => return .Some(400),
             .Some(_) => {},
-            .None => { if !linger(peer, mut upload, listener)? { return .None } },
+            .None => {
+                if most != 0 && upload.data.len() != 0 { return .Some(PIECE_READY) }
+                if !linger(peer, mut upload, listener)? { return .None }
+            },
         }
     }
 }
@@ -283,6 +289,8 @@ priv fn linger_for(peer: std.os.Fd, write: bool, until: u64, mut patience: u64, 
 }
 
 priv const CONTINUE_BODY: u16 = 1
+// With a limit, content is here and the next read would wait.
+priv const PIECE_READY: u16 = 2
 
 priv fn take_content(mut rx: std.bytes.Bytes, mut upload: Upload) -> Option<u16> needs { std.sys.Clock } fails { std.sys.IoError } {
     let take = if rx.len() < upload.cursor.left { rx.len() } else { upload.cursor.left }

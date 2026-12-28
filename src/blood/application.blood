@@ -24,6 +24,9 @@ pub struct Response {
     pub stream: Option<Stream> = .None,
     /// Content from Handler.next_piece. Not beside any other content.
     pub pieces: Option<Pieces> = .None,
+    /// Take the rest of the upload with Handler.receive_piece. Only from
+    /// handle_stream, and not beside any content.
+    pub receive: Option<Receive> = .None,
     pub duplex_mode: bool = false,
     pub status: u16 = 200,
     pub handoff: Option<ServerSwitch> = .None,
@@ -504,6 +507,20 @@ pub trait Handler {
     fn handle_stream(_app: Self, _req: Request, mut res: Response, _length: Option<u64>,
         _read: (mut std.bytes.Bytes, BodyRead) -> BodyStep) { res.status = 500 }
 
+    /// Take the next piece of an upload after handle_stream has set
+    /// res.receive. The server calls this with what has arrived, about 64 KiB
+    /// at most. Return false to go on, or set res and return true to reply.
+    /// While the client is slow the upload waits without a worker, unlike one
+    /// read in handle_stream, and any worker may make the next call. Keep
+    /// anything you need in state.
+    ///
+    /// Only a call with last set ends the upload. Then the whole request has
+    /// arrived and is valid, req has any trailers and a reply is due. False
+    /// there gives a 500. A reply before the end closes the connection. A cut,
+    /// late or invalid upload never gets that call, so commit nothing before
+    /// it. The upload keeps its body deadline. Do not wait for events.
+    fn receive_piece(_app: Self, _req: Request, _piece: [u8], _last: bool, mut _state: std.bytes.Bytes, mut _res: Response) -> bool { false }
+
     /// These operations borrow the connection until the callback returns.
     /// Read appends up to the limit. None signals failure, Some(0) signals EOF
     /// for a nonempty read. Write waits for the entire slice.
@@ -713,6 +730,9 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         let data = std.bytes.Bytes.new()
         let continued = req.expect && (req.chunked || req.length > 0)
         let hint_until: Option<u64> = .None
+        // An upload that the handler takes in pieces.
+        let receiving: Option<Upload> = .None
+        let received = false
         if in_pieces(unsent) && listener is .Some(full) {
             begin_phase(mut exchange, .ResponseTimeout, visit.until)
             let .Some(more) = move unsent else { return }
@@ -771,7 +791,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             // application that ignores the body must never inherit a partial read
             // as the next request (CVE-2022-22720, evidence/DRAIN.md).
             if !pull && listener is .Some(full) {
-                let result = try collect_body(peer, mut rx, mut req, mut upload, full, index)
+                let result = try collect_body(peer, mut rx, mut req, mut upload, full, index, 0)
                 exchange.until = upload.until
                 match (result?) {
                     .Some(code) => { status = code },
@@ -795,6 +815,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 status = body_earning(peer, mut rx, mut req, mut data, mut exchange.until, rate, false,
                     |_bytes: [u8]| -> bool { false })?
             }
+            if pull && again { receiving = .Some(move upload) }
             if !pull && status == 0 && (req.chunked || req.length > 0) { require_time(exchange.until)? }
         }
         if status == 0 {
@@ -810,13 +831,38 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
             let prepared = prepared_reply(chosen)
             let shared: Option<std.sync.Shared<std.bytes.Bytes>> = if pull {
-                status = handle_input(peer, mut rx, mut req, app, chosen, mut res, mut cursor, mut exchange)?
+                if receiving is .None {
+                    status = handle_input(peer, mut rx, mut req, app, chosen, mut res, mut cursor, mut exchange)?
+                    if status == 0 { receiving = begin_receive(mut res, mut cursor, exchange.until) }
+                    if receiving is .Some(_) && mixes_content(res) { status = 500 }
+                }
+                if status == 0 && receiving is .Some(_) {
+                    let taken_up = std.mem.replace<Option<Upload>>(mut receiving, .None)
+                    let .Some(found) = move taken_up else { return }
+                    let rest = move found
+                    match (receive_pieces(peer, mut rx, mut req, app, mut rest, mut res, mut exchange, listener, index)?) {
+                        .Replied(complete) => { received = true; req.close = request_close(req.close, complete) },
+                        .Refused(code) => { status = code },
+                        .Slow => {
+                            keep_request(mut visit, mut head, taken, rx)
+                            visit.until = rest.until
+                            visit.since = NEVER
+                            visit.parked = true
+                            visit.upload = .Some(move rest)
+                            exchange.active = false
+                            parted = true
+                            return
+                        },
+                    }
+                }
                 // The upload may have earned time for a duplex reply (#101).
                 body_until = exchange.until
                 .None
             } else if prepared is .None { Handler.handle_shared(app, req.request, chosen, mut res) } else { .None }
             defer release_shared(move shared)
             if shared is .Some(_) && mixes_content(res) { status = 500 }
+            // Nothing is left to receive, or this handler never could.
+            if res.receive is .Some(_) || (received && res.duplex_mode) { status = 500 }
             if std.tasks.scope_cancelled() { return }
             if status == 0 && res.hints {
                 // RFC 9112 §9.2. A 103 keeps this request outstanding. Its

@@ -67,6 +67,7 @@ rattle_binary(
         "checks/hints.rs",
         "checks/outcomes.rs",
         "checks/pipeline.rs",
+        "checks/receive.rs",
         "checks/request_body.rs",
         "checks/server_handoff.rs",
         "checks/shared.rs",

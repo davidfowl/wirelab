@@ -241,10 +241,21 @@ type Producer = Box<dyn FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send>;
 enum Content {
     Stream(Option<usize>, Producer),
     Pieces(Pieces),
+    Receive(Receiver),
     Duplex(DuplexProducer),
     StaticText(&'static str),
     Shared(Arc<Vec<u8>>),
 }
+
+/// Content of an upload that has arrived, for [`Response::receive`].
+pub struct UploadPiece<'a> {
+    /// At most 64 KiB. Empty only in the last piece.
+    pub content: &'a [u8],
+    /// Set in the last piece. Then the whole request has arrived and is valid.
+    pub trailers: Option<&'a Fields>,
+}
+
+type Receiver = Box<dyn FnMut(UploadPiece<'_>) -> Option<Response> + Send>;
 
 // Content that the handler makes one piece at a time (#291). It owns all it
 // needs, so between two pieces the reply can wait without a worker.
@@ -674,6 +685,28 @@ impl Response {
         response
     }
 
+    /// Take the upload one piece at a time (#356). Return this straight from a
+    /// streaming handler. The server calls `take` with what has arrived. Return
+    /// None to go on, or the reply. While the client is slow the upload waits
+    /// without a worker, unlike one read from `RequestBody`. Any worker may
+    /// make the next call. Content that the handler has read itself is not
+    /// repeated.
+    ///
+    /// Only the piece with `trailers` ends the upload, and it needs a reply.
+    /// None there gives a 500. A reply before the end closes the connection.
+    /// A cut, late or invalid upload drops `take` without that last piece, so
+    /// commit nothing before it. The upload keeps its `body_timeout`. Do not
+    /// wait for events in `take`. It would hold a worker. The final reply may
+    /// use `pieces`, but not `receive` or `duplex`.
+    pub fn receive(take: impl FnMut(UploadPiece<'_>) -> Option<Response> + Send + 'static) -> Self {
+        let mut response = Self::new(200, Vec::new());
+        response.stream = Some(Content::Receive(Box::new(take)));
+        response
+    }
+
+    // Only a streaming handler can return these, and only once.
+    fn needs_upload(&self) -> bool { matches!(self.stream, Some(Content::Duplex(_) | Content::Receive(_))) }
+
     fn is_duplex(&self) -> bool { matches!(self.stream, Some(Content::Duplex(_))) }
 
     /// Send `link` in a 103 Early Hints (RFC 8297 §2), flush it, then call
@@ -786,7 +819,7 @@ impl Response {
         let length = match &self.stream {
             Some(Content::Stream(length, _)) => *length,
             Some(Content::Pieces(pieces)) => pieces.left,
-            Some(Content::Duplex(_)) => None,
+            Some(Content::Duplex(_) | Content::Receive(_)) => None,
             _ => Some(self.payload().len()),
         };
         let static_text = matches!(self.stream, Some(Content::StaticText(_)));
@@ -1416,8 +1449,9 @@ impl ServerProtocol {
             if worker.is_some_and(|slot| slot.cancelled()) { return None; }
             let head_only = h.method == "HEAD";
             let nominated = h.nominates(b"te");
-            let (mut body, cursor, partial) = match upload.map(|it| it.stage) {
-                Some(room::Stage::Body(body, state)) => (body, state.cursor, Some(state.partial)),
+            let (mut body, cursor, partial, taking) = match upload.map(|it| it.stage) {
+                Some(room::Stage::Body(body, state)) => (body, state.cursor, Some(state.partial), None),
+                Some(room::Stage::Pieces(take, state)) => (Vec::new(), state.cursor, Some(state.partial), Some(take)),
                 Some(room::Stage::Reply(mut reply)) => {
                     let Some((slot, _)) = idle else { return None; };
                     let mut output = Output::new(reader.get_mut(), self.options.write_timeout);
@@ -1439,14 +1473,15 @@ impl ServerProtocol {
                     slot.recycle(whole);
                     continue;
                 }
-                None => (Vec::new(), Cursor::new(&h, limit), None),
+                None => (Vec::new(), Cursor::new(&h, limit), None, None),
             };
             let payload = Phase::new(reader, self.options.body_timeout);
             let mut trailers = Vec::new();
             let mut input = RequestBody::new(payload, cursor);
+            let mut partial = partial;
             if buffer && !input.is_complete() {
                 let (payload, mut cursor) = input.parts();
-                let mut source = Intake::body(payload, idle, partial);
+                let mut source = Intake::body(payload, idle, partial.take());
                 if cursor.collect_into(&mut source, &mut body) {
                     cursor.swap_trailers(&mut trailers);
                     input = RequestBody::new(source.done(), cursor);
@@ -1472,11 +1507,15 @@ impl ServerProtocol {
             // RFC 9112 §9.3.2. Dispatch is sequential even when a successor
             // is already buffered (spec/PIPELINING.md).
             exchange.outcome = ExchangeOutcome::ApplicationFailed;
-            let response = handler(plan, Request {
-                method: h.method, target: h.target, authority: h.authority,
-                headers: h.fields, body, trailers,
-                upgrade_protocol: if eligible && !tunnel { self.options.upgrade_protocol.clone() } else { None },
-            }, &mut input, matched, &field)?;
+            let mut response = match taking {
+                // The handler has seen this request. Go on with its upload.
+                Some(take) => Response::receive(take),
+                None => handler(plan, Request {
+                    method: h.method, target: h.target, authority: h.authority,
+                    headers: h.fields, body, trailers,
+                    upgrade_protocol: if eligible && !tunnel { self.options.upgrade_protocol.clone() } else { None },
+                }, &mut input, matched, &field)?,
+            };
             drop(field);
             // RFC 9112 §9.3, CVE-2022-22720. A failed drain overrides a
             // handler response. Normal early return must announce closure.
@@ -1488,7 +1527,42 @@ impl ServerProtocol {
                 exchange.outcome = ExchangeOutcome::Rejected;
                 return self.reject(reader.get_mut(), status);
             }
-            let mut response = response;
+            if !buffer && response.body.is_empty() && let Some(Content::Receive(mut take)) = response.stream {
+                let (payload, mut cursor) = input.parts();
+                let mut source = Intake::body(payload, idle, partial);
+                let mut piece = Vec::new();
+                response = loop {
+                    piece.clear();
+                    let fine = cursor.collect_piece(&mut source, &mut piece);
+                    // The rest is slow. Hand over what came first.
+                    let slow = idle.map(|(slot, _)| slot).filter(|slot| slot.parted(index));
+                    if !fine && slow.is_none() {
+                        if let Some(failure) = source.phase.read_failure(ExchangeOutcome::BodyTimeout) {
+                            exchange.outcome = failure;
+                            return None;
+                        }
+                        exchange.outcome = ExchangeOutcome::Rejected;
+                        return self.reject(reader.get_mut(), cursor.failure().unwrap_or("400 Bad Request"));
+                    }
+                    if !piece.is_empty() || cursor.is_complete() {
+                        if let Some(reply) = take(UploadPiece { content: &piece, trailers: cursor.trailers() }) {
+                            if let Some(slot) = slow { slot.stay(); }
+                            break reply;
+                        }
+                        if cursor.is_complete() { return self.reject(reader.get_mut(), "500 Internal Server Error"); }
+                        if worker.is_some_and(|slot| slot.cancelled()) { return None; }
+                    }
+                    if let Some(slot) = slow {
+                        exchange.observer = None;
+                        leave(slot, index, whole, room::Stage::Pieces(take, cursor.pause(source.partial())), permits, reservation);
+                        return None;
+                    }
+                };
+                input = RequestBody::new(source.done(), cursor);
+                if response.needs_upload() {
+                    return self.reject(reader.get_mut(), "500 Internal Server Error");
+                }
+            }
             // spec/DUPLEX-RESPONSE.md. Only the reply a streaming handler
             // returns itself can keep the upload. HEAD has no content and
             // CONNECT has no reply to stream. Those fall through to a 500.
@@ -1556,7 +1630,7 @@ impl ServerProtocol {
             }
             // A duplex reply that could not start above. Its reader has
             // been retired, or the request can have no streamed content.
-            if response.is_duplex() {
+            if response.needs_upload() {
                 return self.output(reader.get_mut(), hinted).refuse("500 Internal Server Error");
             }
             let stopping = worker.is_some_and(|slot| slot.stopping());

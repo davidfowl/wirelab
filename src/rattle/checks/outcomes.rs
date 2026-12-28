@@ -36,6 +36,9 @@ impl Probe {
     }
 
     fn pull(&self, request: Request, input: &mut RequestBody<'_>) -> Response {
+        if request.path() == "/receive" {
+            return Response::receive(|piece| piece.trailers.map(|_| Response::text(200, "ok")));
+        }
         if matches!(request.path(), "/pull" | "/pull/zero") {
             println!("entered");
             if request.path() == "/pull/zero" {
