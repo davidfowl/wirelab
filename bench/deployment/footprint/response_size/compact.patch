@@ -1,0 +1,48 @@
+--- a/src/csharp/Messages.cs
++++ b/src/csharp/Messages.cs
+@@ -69 +68,0 @@
+-        kind = other.kind;
+@@ -85,2 +84,3 @@
+-    enum Kind : byte { Memory, Text, Fill, Stream, Duplex, Hints, Handoff }
+-    readonly Kind kind;
++    // All public lengths are nonnegative. Reserve -1 for an unknown length
++    // so a known empty stream stays distinct from an unbounded one.
++    const int UnknownLength = -1;
+@@ -88,5 +88,3 @@
+-    readonly int? generatedLength;
+-    internal AsyncResponseBodyWriter? Producer =>
+-        kind == Kind.Stream ? (AsyncResponseBodyWriter)source! : null;
+-    internal DuplexResponseWriter? DuplexWriter =>
+-        kind == Kind.Duplex ? (DuplexResponseWriter)source! : null;
++    readonly int generatedLength;
++    internal AsyncResponseBodyWriter? Producer => source as AsyncResponseBodyWriter;
++    internal DuplexResponseWriter? DuplexWriter => source as DuplexResponseWriter;
+@@ -96,11 +94,4 @@
+-        kind = source switch
+-        {
+-            string => Kind.Text,
+-            ResponseBodyWriter => Kind.Fill,
+-            AsyncResponseBodyWriter => Kind.Stream,
+-            DuplexResponseWriter => Kind.Duplex,
+-            Func<CancellationToken, ValueTask<HttpResponse>> => Kind.Hints,
+-            Switch => Kind.Handoff,
+-            _ => throw new ArgumentException("Unknown response source", nameof(source))
+-        };
+-        generatedLength = length;
++        if (source is not (string or ResponseBodyWriter or AsyncResponseBodyWriter or
++            DuplexResponseWriter or Func<CancellationToken, ValueTask<HttpResponse>> or Switch))
++            throw new ArgumentException("Unknown response source", nameof(source));
++        generatedLength = length ?? UnknownLength;
+@@ -111 +102 @@
+-    internal Switch? Handoff => kind == Kind.Handoff ? (Switch)source! : null;
++    internal Switch? Handoff => source as Switch;
+@@ -122 +113 @@
+-        kind == Kind.Hints ? (Func<CancellationToken, ValueTask<HttpResponse>>)source! : null;
++        source as Func<CancellationToken, ValueTask<HttpResponse>>;
+@@ -136 +127,2 @@
+-    public int? ContentLength => kind == Kind.Memory ? Body.Length : generatedLength;
++    public int? ContentLength => source is null ? Body.Length :
++        generatedLength == UnknownLength ? null : generatedLength;
+@@ -171 +163 @@
+-    internal bool GeneratesBody => kind != Kind.Memory;
++    internal bool GeneratesBody => source is not null;

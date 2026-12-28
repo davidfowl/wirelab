@@ -1,0 +1,7 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -110 +110,3 @@
+-                Socket accepted;
++                // Drop the disposed peer before parking this slot on its next
++                // accept. The runtime can spill the previous local into the wait.
++                Socket? accepted = null;

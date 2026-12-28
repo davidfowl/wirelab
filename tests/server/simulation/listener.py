@@ -104,9 +104,10 @@ CONTROLS = (
      "repeated selection during release: 15 retired, expected 1"),
     # #264. The rules for a last reply on a full listener.
     ("IdleSlots.cs", "if (now - slot.Admitted < IntervalMs) return false;", "", "announced before an interval of service"),
-    ("IdleSlots.cs", "if (!HasWaiter() || slot.Peer?.Available > 0", "if (slot.Peer?.Available > 0", "announced with nobody waiting"),
-    ("IdleSlots.cs", "slot.Peer?.Available > 0 || !TryClaim(now)", "!TryClaim(now)", "announced over queued input"),
-    ("Server.cs", "pos == end && idleSlot", "idleSlot", "announced over buffered input"),
+    # After #350 a peer that has had its share can yield even with input ready.
+    ("IdleSlots.cs", "if (!HasWaiter() || !served &&", "if (!served &&", "announced with nobody waiting"),
+    ("IdleSlots.cs", "!served && slot.Peer?.Available > 0 || !TryClaim(now)", "!TryClaim(now)", "announced over queued input"),
+    ("Server.cs", "(served || pos == end) && idleSlot", "idleSlot", "announced over buffered input"),
     ("IdleSlots.cs", "(held == Free || now - held >= IntervalMs)", "(held == Free || now - held >= 0)", "two announcements for one waiter"),
     ("IdleSlots.cs", "(held == Free || now - held >= IntervalMs)", "(held == Free)", "stuck reply held the claim"),
     ("IdleSlots.cs", "Interlocked.CompareExchange(ref claim, Free, slot.Claim);", "", "claim survived its slot"),
@@ -119,6 +120,16 @@ CONTROLS = (
      "deadline.CancelAfter(settings.ShutdownTimeout + TimeSpan.FromMilliseconds(1));",
      "shutdown deadline missed"),
 )
+
+
+def check_sources(folder):
+    missing = []
+    for source, old, _, _ in CONTROLS:
+        count = (folder / source).read_text().count(old)
+        if count != 1:
+            missing.append(f"{source}: expected one {old!r}, found {count}")
+    if missing:
+        raise ValueError("\n".join(missing))
 
 
 def controls(app):
@@ -138,9 +149,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int, default=1000)
     parser.add_argument("--controls", action="store_true", help="also test changed listeners")
+    parser.add_argument("--check-sources", action="store_true", help="check all control references without compiling")
     args = parser.parse_args()
     if args.count < 1:
         parser.error("choose a positive schedule count")
+    if args.check_sources or args.controls:
+        check_sources(ROOT / "src/csharp")
+    if args.check_sources:
+        raise SystemExit(0)
     with tempfile.TemporaryDirectory() as tmp:
         app = prepare(Path(tmp))
         run(app, args.count)

@@ -1,0 +1,19 @@
+--- a/comparison/boundary/csharp/Program.cs
++++ b/comparison/boundary/csharp/Program.cs
+@@ -10 +10,3 @@
+-var listening = HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(Handle(request)));
++using var stop = new CancellationTokenSource();
++var listening = HttpServer.ListenGracefullyAsync(options, (request, _) => ValueTask.FromResult(Handle(request)), stop.Token);
++Console.WriteLine("started");
+@@ -15,0 +18,8 @@
++    if (command == "stop")
++    {
++        stop.Cancel();
++        if (listening is null || await listening != ShutdownResult.Drained) throw new InvalidOperationException("failed to drain");
++        listening = null;
++        Console.WriteLine("stopped");
++        continue;
++    }
+@@ -28 +38 @@
+-await listening;
++if (listening is not null) throw new InvalidOperationException("missing stop");

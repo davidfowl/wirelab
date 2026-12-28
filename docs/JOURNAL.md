@@ -9995,3 +9995,83 @@ The next question is whether workers can share ready work while
 one poll set keeps responsibility for each connection. The measurements
 do not establish which workers actually ran or whether a socket moved
 between the two samples. The production code did not change. #373.
+
+## 756 · Can a smaller upload buffer still leave more memory behind?
+
+Yes. [The Rattle experiment](../bench/soak/rattle/worker_recovery/decoded_steps/)
+allowed growth only after enough decoded bytes arrived. It met the
+capacity bound in all 160 native comparisons, including every earlier
+miss. In the independent reverse rotation the chunked peak fell from
+43,432 to 33,232 KiB. CPU per completed request rose in both orders.
+
+After the same run, quiet resident memory grew from 2,564 to 4,612 KiB.
+Both short mixed runs exceeded their memory plan and the 10% growth
+limit. All 72 rotation waves returned their credit. The capacity of a
+live vector and the credit available for the next request tell us
+different things from the pages the process keeps. We did not measure
+which allocations held those pages. Keep the shipping policy and the
+recovery gate open. #257.
+
+## 757 · What does an eight-byte saving buy on a live server?
+
+[Four C# response factories](../bench/deployment/footprint/response_size/)
+each allocated eight fewer bytes in BenchmarkDotNet. The Native AOT
+store allocated about seven to eight fewer bytes per GET. After collection
+with 1,000 peers, both builds held about 3 MiB of managed data. A smaller
+short-lived response can reduce allocation per request while doing little
+for idle memory.
+
+All 2,156,000 GETs passed. The candidate missed both CPU and both memory
+targets. Its median scheduled p99 looked better in isolation. Comparing
+each launch with the two controls in its own round reversed that result
+to a 24.44% median increase. The independent recount by
+`admission_gap_reviewer` at 12252438 caught this. We now show both views.
+Keep the current library and target objects that survive a quiet period.
+The focused checks caught a deliberate error that confused an
+unknown length with zero. We did not run the full verification suite. #296.
+
+## 758 · Does the saving in Rattle show beside nginx?
+
+Yes, with many connections. In a new [run of all servers](../bench/scale/README.md#all-servers-at-3c4a16e3-with-the-timeouts-kept-in-rattle)
+Rattle used less CPU than one nginx process in every round with 100
+open, where it was level before. With 1,000 open it used 15% to 24%
+less. On small replies over four connections it still needs 17% more.
+C# with Native AOT was ahead with 1,000 open in every round last time
+and is level now, so that lead did not hold. #292, #367.
+
+## 759 · Can we catch stale listener controls before compiling them?
+
+The [simulation](../tests/server/simulation/listener.py) passed 1,000
+schedules, then stopped during its controls. Two source references had
+moved when #350 distinguished a peer that had received its share.
+A third substitution would have left the new condition attached to
+the wrong check. All 27 controls now have the expected result, including
+26 detected changes and one equivalent ordering.
+
+Run `python -B tests/server/simulation/listener.py --check-sources` to
+report every missing or ambiguous reference before rebuilding. The gate
+runs it early and still exercises the compiled controls. This checks
+the source text only. Found during [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 760 · How can a free slot still hold the last client?
+
+[Twenty .NET 11 processes](../bench/deployment/footprint/after_drain/)
+reached zero established connections. After 1,000 clients, the stock
+listener had all 1,024 accepts queued again. The suspended slot methods
+still directly referenced 1,001 disposed sockets including the setup PUT.
+Four peers at a time over 250 groups left the same count. Setting the
+local to null before waiting dropped that count to zero and reduced
+the collected heap by 472–481 kB. No live descriptor was needed for a
+managed object to stay referenced.
+
+All 16 loaded [Vigil traces](../vigil/traces/previous_peer.trace)
+distinguish rearming from releasing the reference. The independent
+reviewer `admission_gap_reviewer` reproduced the recount at 56282883,
+then moved stop before rearm. The original final counts still passed.
+The new sequence invariant catches that order across separate ticks.
+
+All 7,092,000 ordinary GETs passed. Fresh connections used 6.76% less
+paired PSS. With four persistent connections, paired CPU rose 5.86%
+amid wide variation. Keep the candidate experimental and #296 open.
+The Vigil suite and focused C# checks passed. Full verify.sh and
+Native AOT measurements were outside this run.
