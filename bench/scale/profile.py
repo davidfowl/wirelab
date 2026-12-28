@@ -1,8 +1,8 @@
-"""Show where a server spends its CPU on large replies, for processors we do not own.
+"""Show where a server spends its CPU, for processors we do not own.
 
-    python3 -B -m bench.scale.profile NAME COMMAND PORT [ARGUMENT ...]
+    [SIZE=BYTES] python3 -B -m bench.scale.profile NAME COMMAND PORT [ARGUMENT ...]
 
-Stores 1 MiB, reads it over four connections, and prints user and system time,
+Stores 1 MiB or SIZE bytes, reads them over four connections, and prints user and system time,
 page faults, how the kernel holds the content, and a profile if perf is there.
 Compare two builds on one machine only.
 """
@@ -14,7 +14,8 @@ import sys
 import threading
 import time
 
-SIZE, CONNECTIONS, REPLIES = 1 << 20, 4, 1500
+SIZE = int(os.environ.get("SIZE", 1 << 20))
+CONNECTIONS, REPLIES = 4, 1500 if SIZE > 1 << 16 else 25000
 
 
 def spent(pid):
@@ -70,14 +71,14 @@ def main():
         peer.getresponse().read()
         peer.close()
         print(f"== {name}")
-        if os.geteuid() == 0:
+        if os.geteuid() == 0 and SIZE >= 64:  # a shorter one turns up by chance
             place(server.pid, body)
         load(port)
         before = spent(server.pid)
         load(port)
         user, system, faults = (b - a for a, b in zip(before, spent(server.pid)))
         count = REPLIES * CONNECTIONS / 1e6
-        print(f"user {user / count:.0f} us, system {system / count:.0f} us, {faults / count / 1e6:.2f} faults for each reply")
+        print(f"user {user / count:.1f} us, system {system / count:.1f} us, {faults / count / 1e6:.2f} faults for each reply")
         if shutil.which("perf"):
             data = f"/tmp/{name}.perf"
             record = subprocess.Popen(["perf", "record", "-q", "-e", "cpu-clock", "-g", "-o", data, "-p", str(server.pid)])

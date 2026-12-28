@@ -64,6 +64,10 @@ proc Shutdown(at)
     if not broken leaves_silently
       send down[id] <- "closing"
     mark cut(id)
+  -- The server reports that it has stopped once its workers are back. A client
+  -- that was told may hear before that or after it. A recorded stop showed the
+  -- first order, which this model could not produce while the two were one step.
+  yield
   mark stopped
 
 proc Client(id, at, work)

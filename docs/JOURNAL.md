@@ -11625,7 +11625,32 @@ The native Rattle prover refused the change twice. A trait method that takes a
 file or lends out the socket is more than it can follow yet. Handing over the
 socket's number is not.
 
-## 855 · Who goes first in a proxy?
+## 856 · Is a recording a run of the scenario at all?
+
+`vigil judge` asked a recording the properties that read only marks. A
+build could meet each and still do what the scenario forbids, and a
+property that reads the model's state went unasked. A trace that says
+what its recorder `observes` is now
+[replayed](../vigil/docs/builds.md#is-a-recording-a-run-of-the-model-at-all):
+the scenario is searched for the runs that give exactly those marks in
+that order. A handler that starts after stop meets every judged
+property and is refused, with the mark the model could have given.
+
+All 448 recorded framing cuts and all 25 reuse runs are runs of their
+scenarios, and each of 7 controls is refused. Shutdown is not so tidy.
+The scenario reported `stopped` in the step that ended the work, which
+no recording shows. It was corrected. After that C17 and Blood match
+in 5 of 5 stops, Rattle in 3 and C# in none: those two close the
+connection themselves and the handler notices afterwards, in C# 2.1 to
+2.9 ms after the listener has returned. Every property still holds for
+all four. What the scenario should say is [#419](https://github.com/davidfowl/wirelab/issues/419).
+
+A matching run says the marks fit. It does not show the build's
+insides, and time is not compared. Four of five deliberate breaks of
+the search failed a test. The fifth, letting the explorer skip orders,
+changed nothing a test sees. #418.
+
+## 857 · Who goes first in a proxy?
 
 C# and Rattle can hold a connection and hand the head of a reply to the caller.
 Blood's handlers have no access to the network, so there the
@@ -11640,7 +11665,7 @@ that. And a change of ours to the kind of an error had broken the native handoff
 test. No check on GitHub runs the native build, so only a later local run showed
 it.
 
-## 856 · What if the client stops in the middle of a hint?
+## 858 · What if the client stops in the middle of a hint?
 
 The [proxy](../spec/PROXY.md) now passes on a 103. That gives it two writers to
 one client: the upload sends 100 Continue, the reply sends the hints. They take

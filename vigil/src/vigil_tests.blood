@@ -1056,3 +1056,127 @@ scenario \"s\"
     assert json.contains("\"status\":{\"code\":2,\"message\":\"took 2ms; exactly 3ms required\"}")
     assert json.contains("\"status\":{\"code\":2,\"message\":\"took 2ms; exactly 1ms required\"}")
 }
+
+// ── is a recording a run of the model? ──
+
+const OWN_RUN: str = "  asked(1) 5\n  started(1) 5\n  asked(2) 8\n  started(2) 8\n  stop_began 10\n  asked(3) 15\n  told(3) 15\n  answered(1) 25\n  cut(2) 40\n  told(2) 40\n  stopped 40\n"
+const SEES: str = "  observes asked, started, stop_began, told, answered, cut, stopped\n"
+
+fn first_stop() -> Model needs { std.sys.Fs } fails { Bad } {
+    let m = Model.new(load("models/shutdown.vigil")?, 0, [], [])?
+    m.unit_ns = 1000000
+    m.scale = 1
+    m
+}
+
+test "a recording that is a run of the scenario is found, and settles what its marks could not" {
+    provide { std.sys.Host } {
+        let m = first_stop()?
+        // Without `observes` the pool is beyond the marks.
+        let plain = std.bytes.Bytes.new()
+        assert judge(m, "trace \"plain\"\n  from scenario 1 seed 0\n$OWN_RUN", mut plain)?
+        assert plain.to_str()?.contains("no violations observed (3 of 4 properties judged)")
+        assert plain.to_str()?.contains("not judged, reads the model's own state: workers_return")
+        // With it, the recorder could not see `refused`, and the run is found all the same.
+        let out = std.bytes.Bytes.new()
+        assert judge(m, "trace \"replayed\"\n  from scenario 1 seed 0\n$SEES$OWN_RUN", mut out)?
+        let text = out.to_str()?
+        assert text.contains("ok   replayed: every property holds\n")
+        assert text.contains("a run of the scenario: 1 of its runs gives exactly these 11 marks\n       holds on it: workers_return\n")
+        assert !text.contains("not judged")
+        // The client may hear before the server reports it has stopped, or after.
+        let other = OWN_RUN.replace("  told(2) 40\n  stopped 40\n", "  stopped 40\n  told(2) 40\n")
+        let two = std.bytes.Bytes.new()
+        assert judge(m, "trace \"other order\"\n  from scenario 1 seed 0\n$SEES$other", mut two)?
+    }
+}
+
+test "a recording the scenario cannot produce is refused, with how far the model follows and what it could give" {
+    provide { std.sys.Host } {
+        let m = first_stop()?
+        // A handler starts after stop. No judged property mentions it.
+        let late = OWN_RUN.replace("  told(3) 15\n", "  started(3) 15\n  answered(3) 20\n")
+        let plain = std.bytes.Bytes.new()
+        assert judge(m, "trace \"late start\"\n  from scenario 1 seed 0\n$late", mut plain)?
+        let out = std.bytes.Bytes.new()
+        assert !judge(m, "trace \"late start\"\n  from scenario 1 seed 0\n$SEES$late", mut out)?
+        let text = out.to_str()?
+        assert text.contains("FAIL late start: violates conformance")
+        assert text.contains("After 6 of 12 marks the recording has started(3). The model can only give told(3)")
+        // The right marks with a wrong argument.
+        let who = OWN_RUN.replace("  answered(1) 25\n", "  answered(2) 25\n")
+        let wrong = std.bytes.Bytes.new()
+        assert !judge(m, "trace \"wrong client\"\n  from scenario 1 seed 0\n$SEES$who", mut wrong)?
+        assert wrong.to_str()?.contains("After 7 of 11 marks the recording has answered(2). The model can only give answered(1)")
+        // A recording that stops early is not a whole run.
+        let early = "  asked(1) 5\n  started(1) 5\n  asked(2) 8\n  started(2) 8\n  stop_began 10\n"
+        let cut = std.bytes.Bytes.new()
+        assert !judge(m, "trace \"early\"\n  from scenario 1 seed 0\n$SEES$early", mut cut)?
+        assert cut.to_str()?.contains("the model gives all 5 marks and cannot end there. It goes on to asked(3)")
+        // An expected refusal is a pass, as for any property.
+        let known = std.bytes.Bytes.new()
+        assert judge(m, "trace \"known\"\n  from scenario 1 seed 0\n  expect violates conformance\n$SEES$late", mut known)?
+        assert known.to_str()?.contains("violates conformance (as recorded)")
+    }
+}
+
+test "what the marks do not show is asked of every matching run: it holds on each, fails on each, or is not settled" {
+    let hidden = "var kept = 0\nproc A\n  choose x in {0, 1}\n  kept = x\n  mark finished\nalways nothing_kept: kept == 0\nscenario \"s\"\n  spawn A\n"
+    let m = Model.new(parse("test", hidden)?, 0, [], [])?
+    m.unit_ns = 1000000
+    m.scale = 1
+    let out = std.bytes.Bytes.new()
+    assert judge(m, "trace \"hidden\"\n  observes\n  finished 0\n", mut out)?
+    let text = out.to_str()?
+    assert text.contains("a run of the scenario: 2 of its runs give exactly these 1 marks")
+    assert text.contains("not settled by these marks: nothing_kept")
+    assert text.contains("not judged, reads the model's own state: nothing_kept")
+    // Every run that fits has kept something.
+    let both = Model.new(parse("test", hidden.replace("{0, 1}", "{1, 2}"))?, 0, [], [])?
+    both.unit_ns = 1000000
+    both.scale = 1
+    let bad = std.bytes.Bytes.new()
+    assert !judge(both, "trace \"always kept\"\n  observes\n  finished 0\n", mut bad)?
+    assert bad.to_str()?.contains("violates nothing_kept")
+    assert bad.to_str()?.contains("on every run of the model that gives these marks")
+    // When the mark carries the choice, one run fits, and it settles the property either way.
+    let shown = Model.new(parse("test", hidden.replace("mark finished", "mark finished(x)"))?, 0, [], [])?
+    shown.unit_ns = 1000000
+    shown.scale = 1
+    let clean = std.bytes.Bytes.new()
+    assert judge(shown, "trace \"clean\"\n  observes\n  finished(0) 0\n", mut clean)?
+    assert clean.to_str()?.contains("1 of its runs gives exactly these 1 marks\n       holds on it: nothing_kept")
+    let dirty = std.bytes.Bytes.new()
+    assert !judge(shown, "trace \"dirty\"\n  observes\n  finished(1) 0\n", mut dirty)?
+    assert dirty.to_str()?.contains("violates nothing_kept")
+}
+
+test "two marks at one instant are tried in both orders, and a search that does not finish is never a match" {
+    let src = "proc A\n  mark a\nproc B\n  mark b\nscenario \"s\"\n  spawn A\n  spawn B\n"
+    let m = Model.new(parse("test", src)?, 0, [], [])?
+    m.unit_ns = 1000000
+    m.scale = 1
+    for order in ["  a 0\n  b 0\n", "  b 0\n  a 0\n"] {
+        let out = std.bytes.Bytes.new()
+        assert judge(m, "trace \"either\"\n  observes\n$order", mut out)?
+        assert out.to_str()?.contains("a run of the scenario")
+    }
+    let twice = std.bytes.Bytes.new()
+    assert !judge(m, "trace \"twice\"\n  observes a, b\n  a 0\n  a 0\n", mut twice)?
+    assert twice.to_str()?.contains("After 1 of 2 marks the recording has a. The model can only give b")
+    // With no names, the recorder is taken to see only what it recorded. Then b passes unseen.
+    let unseen = std.bytes.Bytes.new()
+    assert !judge(m, "trace \"twice\"\n  observes\n  a 0\n  a 0\n", mut unseen)?
+    assert unseen.to_str()?.contains("After 1 of 2 marks the recording has a. The model can only stop")
+    // A mark the recorder says it cannot see, and marks out of order, are refused as input.
+    assert (try judge(m, "trace \"unseen\"\n  observes a\n  a 0\n  b 0\n", mut twice)) is .Err(_)
+    assert (try judge(m, "trace \"backwards\"\n  observes\n  a 5\n  b 0\n", mut twice)) is .Err(_)
+    // Past its limit the search stops and says so.
+    let rec: Vec<Mark> = [Mark { name: "a", args: [], t: 0 }, Mark { name: "b", args: [], t: 0 }]
+    let c = conform(m, rec, ["a", "b"], [], 1)?
+    assert !c.ok && !c.closed
+    assert divergence(c, rec, 1).starts_with("not decided: the search passed 1 states")
+    let whole = conform(m, rec, ["a", "b"], [], 1000)?
+    assert whole.ok && whole.closed && whole.runs == 1
+}
+

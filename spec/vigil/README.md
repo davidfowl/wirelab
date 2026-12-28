@@ -79,6 +79,24 @@ Alongside the others. [Lean](../../lean) and [Rattle's contracts](../../evidence
 
 The scenarios were written from [the 27 December report](../../docs/reports/2026-12-27/README.md), not derived from those pages line by line. The connection scenarios (`ninth`, `slow`, `credit`, `workload`) now carry the limits of [CONNECTIONS.md](../CONNECTIONS.md), or say why a number differs. The others still have round numbers in places. Bringing those into line, and recording marks from a build so that the last column says yes, is the work that makes this evidence about WireLab's servers and not only about the design.
 
+## Are our recordings runs of their scenarios?
+
+`vigil judge` can [replay a recording](../../vigil/docs/builds.md#is-a-recording-a-run-of-the-model-at-all): is there a run of the scenario that gives exactly these marks in this order? That asks more than the properties do. [check.py](check.py) holds the answers below.
+
+| Scenario | Real runs that are runs of the scenario | Controls refused |
+| --- | --- | --- |
+| [reuse](../../vigil/models/reuse.vigil) | 25 of 25: C#, Blood, C17, Rattle and the control server's passing schedules | 3 of 3, each at the mark that betrays it |
+| [framing](../../vigil/models/framing.vigil) | 448 of 448: every cut of C#, Blood, Rattle and C17 | 4 of 4 swapped replies |
+| [shutdown](../../vigil/models/shutdown.vigil) | C17 5 of 5. Blood 5 of 5. Rattle 3 of 5. C# 0 of 5. | 20 of 20: a handler that never notices is never a run of it |
+
+For framing this settles what the marks could not: `every_byte_accounted_for` and `each_request_seen_whole` hold on each matching run. Reuse has no property that the marks leave unanswered.
+
+**Shutdown is where a scenario and two servers disagree.** The scenario ends the work in hand and then tells its client. C17 and Blood do that: the handler learns of expiry and its reply or the close follows. Rattle and C# close the connection themselves, and the handler notices in its own time. In two Rattle stops the client was told 196 and 653 µs before the handler noticed. In every C# stop the client was told 3.7 to 5.1 ms before, and the handler noticed 2.1 to 2.9 ms after the listener had returned. Every property still holds for all four, and no client was left waiting. What the scenario should say about a handler that outlives its client being told is open in [#419](https://github.com/davidfowl/wirelab/issues/419).
+
+The replay also corrected the scenario. It had the server report `stopped` in the same step as ending the work, so no client could hear in between. Every recorded stop of C17, Blood and Rattle shows the client hearing first.
+
+Only [reuse.trace](traces/reuse.trace) says what it observes in the file. The others are replayed by `check.py`, which adds the line, until #419 settles what `cut` means.
+
 ## What do the recorded runs look like?
 
 A second trace holds a server we wrote to a whole scenario. [A host for the C17 listener](../../tests/server/shutdown/vigil/README.md) records the marks of [shutdown.vigil](../../vigil/models/shutdown.vigil) through the listener's public API, and a trace names the scenario whose policies it ran with.
