@@ -88,7 +88,7 @@ def resident(pids):
     return sum(memory(pid, "smaps_rollup", "Pss") for pid in pids)
 
 
-def measure(proc, load, port, size, engine):
+def measure(proc, load, port, size, engine, *, include_driver=False):
     store(port, bytes(range(3)))
     pids = processes(proc.pid)
     workers = NGINX.get(engine, 1)
@@ -104,6 +104,9 @@ def measure(proc, load, port, size, engine):
                 return dict(status="warmup failed")
             warm = resident(pids)
             samples = []
+            if include_driver:
+                client_clock = process_clock(client.pid)
+                client_start = client_clock()
             start = time.monotonic()
             before = sum(clock() for clock in clocks)
             client.stdin.write("go\n")
@@ -115,6 +118,9 @@ def measure(proc, load, port, size, engine):
             if client.stdout.readline() != "done\n":
                 return dict(status="wave failed")
             spent = sum(clock() for clock in clocks) - before
+            if include_driver:
+                # Read before draining the trace or authorizing the driver to exit.
+                client_cpu = client_clock() - client_start
             end = resident(pids)
             trace = json.loads(client.stdout.readline())
             client.stdin.close()
@@ -124,8 +130,11 @@ def measure(proc, load, port, size, engine):
             if client.poll() is None:
                 client.kill()
                 client.wait()
-    return dict(status="ok", cpu_ns=spent, idle_kib=idle, warm_kib=warm,
-                samples_kib=samples, end_kib=end, **summarize(trace, size, WAVES))
+    result = dict(status="ok", cpu_ns=spent, idle_kib=idle, warm_kib=warm,
+                  samples_kib=samples, end_kib=end, **summarize(trace, size, WAVES))
+    if include_driver:
+        result.update(client_cpu_ns=client_cpu, released_ns=trace["released_ns"])
+    return result
 
 
 def parse_servers(parser):

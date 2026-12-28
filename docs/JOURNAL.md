@@ -10859,3 +10859,17 @@ round. With clients open it occupied more in every round. Releasing the
 leases helped even though process PSS barely moved after drain. The
 same direct-read executable twice gave very different p99 results.
 #296 remains open.
+
+## 805 · Would another three batches change the answer?
+
+Yes. In the [JIT reader repeat](../bench/deployment/footprint/idle/prompt/jit/)
+the first three batches put total server CPU 4.20% above direct reads.
+The next three put it 5.73% below. Each half already put shipping in
+each launch position once. Even the two control labels run the same
+binary. We cannot attribute the swing to launch order.
+
+Together they pass both CPU checks, but omitting one batch can flip
+the result. The first group of 1,000 connections still cost more in
+both halves. Memory after the third group was lower than both controls
+in all six batches. Keep the zero-byte wait and the separate first-group
+results. #296 stays open.

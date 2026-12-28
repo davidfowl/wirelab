@@ -88,6 +88,9 @@ cost of readiness, renting, returning, clearing and retaining buffers.
 It cannot isolate one system call. The two controls are hard links to
 one native file. The portable socket branch stays in both builds.
 
+The [JIT repeat](jit/) uses the original unpaced three-cohort workload,
+with the current reader and both directions of launch order.
+
 The [older JIT run](../../../heap/sustained/) recorded **+2.7% total
 server CPU** and **+14.3% in the first cohort**. That run used three
 cohorts, smaller replies and a different arrival pattern. Keep its
