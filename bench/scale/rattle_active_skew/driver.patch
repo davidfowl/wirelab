@@ -1,0 +1,78 @@
+--- a/main.go
++++ b/main.go
+@@ -1,2 +1,2 @@
+-// client PORT CONNECTIONS WAVES [WARMERS]. Keep one goroutine per warmed socket.
+-// The parent samples the server at ready and done, then sends EOF to release.
++// client PORT CONNECTIONS WAVES. Keep one goroutine per warmed socket.
++// Verify all original sockets again after the parent samples the server.
+@@ -215,2 +215,2 @@
+-	if len(args) != 3 && len(args) != 4 {
+-		return fmt.Errorf("usage: client PORT CONNECTIONS WAVES [WARMERS]")
++	if len(args) != 3 {
++		return fmt.Errorf("usage: client PORT CONNECTIONS WAVES")
+@@ -223 +223 @@
+-	if err != nil || n < 1 {
++	if err != nil || n != 1000 {
+@@ -227 +227 @@
+-	if err != nil || waves < 1 {
++	if err != nil || waves != 20 {
+@@ -234,8 +233,0 @@
+-	var checked []int64
+-	if len(args) == 4 {
+-		limit, err = strconv.Atoi(args[3])
+-		if err != nil || limit < 1 || limit > 64 {
+-			return fmt.Errorf("warmers must be in 1..64")
+-		}
+-		checked = make([]int64, n)
+-	}
+@@ -262,3 +253,0 @@
+-		if checked != nil {
+-			checked[i] = sample[2]
+-		}
+@@ -269,0 +259,7 @@
++	ports := make([]int, n)
++	for i, p := range peers {
++		ports[i] = p.LocalAddr().(*net.TCPAddr).Port
++	}
++	if err := json.NewEncoder(out).Encode(ports); err != nil {
++		return err
++	}
+@@ -270,0 +267,17 @@
++	line, err := input.ReadBytes('\n')
++	if err != nil {
++		return err
++	}
++	var indices []int
++	if err := json.Unmarshal(line, &indices); err != nil || len(indices) != 100 {
++		return fmt.Errorf("expected 100 active indices")
++	}
++	active := make([]peer, len(indices))
++	used := make([]bool, n)
++	for i, index := range indices {
++		if index < 0 || index >= n || used[index] {
++			return fmt.Errorf("invalid or repeated index %d", index)
++		}
++		active[i] = peers[index]
++		used[index] = true
++	}
+@@ -277 +290 @@
+-	data, err := measure(peers, request, waves)
++	data, err := measure(active, request, waves)
+@@ -284,3 +296,0 @@
+-	if checked != nil {
+-		data.gaps(start, checked)
+-	}
+@@ -287,0 +298,13 @@
++		return err
++	}
++	if err := control(input, "reuse\n"); err != nil {
++		return err
++	}
++	until := time.Now().Add(timeout)
++	for i, p := range peers {
++		var sample timing
++		if err := p.exchange(request, start, until, &sample); err != nil {
++			return fmt.Errorf("reuse peer %d: %w", i, err)
++		}
++	}
++	if _, err := fmt.Fprintln(out, len(peers)); err != nil {
