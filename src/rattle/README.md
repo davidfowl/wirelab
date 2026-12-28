@@ -4,6 +4,8 @@ Set [`ClientRequest.forward_authority`](../../examples/client#sending-a-request-
 
 Use [`open_tunnel_to`](../../examples/client#choosing-a-tunnel-destination) to choose a CONNECT destination separately from the connection's default authority. A closing success response is refused by default.
 
+Use [ClientConnection::handshake](../../examples/client#adding-fields-to-a-handshake) to add your own fields to a CONNECT or Upgrade, such as a WebSocket key or a proxy login, and to read the reply if the peer refuses.
+
 The [client API](src/connection.rs) takes a connected TCP stream and accepts a single `ClientRequest` or a [bounded pipeline](../../examples/client#pipeline-a-batch). Use [upload](../../examples/client#stream-a-request-in-rattle) to [stream the request](src/source.rs) from a borrowed reader. A short body write starts a scoped writer so the reader can observe refusals. See the [native client](../../examples/client#native-rattle) and [executable](examples/client_example.rs).
 
 [ClientConnection::download](../../examples/client#download-into-a-destination) writes decoded content into a borrowed `Write` destination. The call is synchronous. Check the final status before publishing the output. A failure can leave a prefix.

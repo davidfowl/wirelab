@@ -18,8 +18,55 @@ public sealed class ClientHandoff : IAsyncDisposable
     public ValueTask DisposeAsync() => Stream.DisposeAsync();
 }
 
+/// <summary>A CONNECT or Upgrade request with the caller's own fields, such as
+/// Proxy-Authorization or Sec-WebSocket-Key. The client writes Host, Connection and Upgrade.</summary>
+public sealed class ClientHandshake
+{
+    ClientHandshake(string? target, string? protocol) => (Target, Protocol) = (target, protocol);
+
+    /// <summary>CONNECT to a destination host:port, or to the connection's own authority.</summary>
+    public static ClientHandshake Tunnel(string? destination = null) => new(destination, null);
+
+    /// <summary>A bodyless GET that offers one protocol, with an optional case-sensitive version.</summary>
+    public static ClientHandshake Upgrade(string target, string protocol)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(protocol);
+        return new(target, protocol);
+    }
+
+    internal string? Target { get; }
+    internal string? Protocol { get; }
+    public List<HttpField> Headers { get; } = [];
+}
+
+/// <summary>Exactly one of the two is set.</summary>
+public sealed class ClientHandshakeResult
+{
+    /// <summary>The peer switched. Use this stream for everything that follows.</summary>
+    public ClientHandoff? Handoff { get; internal init; }
+    /// <summary>The peer's complete final reply. It did not switch, and the connection has ended.</summary>
+    public ClientResponse? Refusal { get; internal init; }
+}
+
 public sealed partial class ClientConnection
 {
+    /// <summary>Send a CONNECT or Upgrade request and return the new stream or the peer's refusal.
+    /// Local validation failure leaves the connection usable. A reply that breaks framing throws.</summary>
+    public async ValueTask<ClientHandshakeResult> HandshakeAsync(ClientHandshake handshake, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(handshake);
+        try
+        {
+            return new() { Handoff = await HandoffAsync(handshake.Target ?? authority, handshake.Protocol, cancellationToken, handshake) };
+        }
+        catch (Wire.SwitchRefused refused) { return new() { Refusal = refused.Response }; }
+        catch (Wire.Rejection ex)
+        {
+            throw new InvalidDataException("Response exceeds the configured limits", ex);
+        }
+    }
+
     /// <summary>Request a tunnel to this connection's authority through the supplied transport.</summary>
     public ValueTask<ClientHandoff> OpenTunnelAsync(CancellationToken cancellationToken = default) =>
         HandoffAsync(authority, null, cancellationToken);
@@ -39,7 +86,9 @@ public sealed partial class ClientConnection
         return HandoffAsync(target, protocol, cancellationToken);
     }
 
-    async ValueTask<ClientHandoff> HandoffAsync(string target, string? protocol, CancellationToken cancellation)
+    // Only a caller with its own handshake gets to read a refusal.
+    async ValueTask<ClientHandoff> HandoffAsync(string target, string? protocol, CancellationToken cancellation,
+        ClientHandshake? custom = null)
     {
         if (Interlocked.CompareExchange(ref state, Busy, Ready) != Ready)
             throw new InvalidOperationException("Connection is busy or closed");
@@ -48,8 +97,9 @@ public sealed partial class ClientConnection
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             timeout.CancelAfter(options.ExchangeTimeout);
-            using var wire = new Wire(transport, timeout.Token);
+            using var wire = new Wire(transport, timeout.Token) { RefusalLimit = custom == null ? null : options.MaxResponseBodyBytes };
             wire.PrepareSwitch(authority, target, protocol);
+            wire.FinishSwitch(protocol, custom?.Headers ?? []);
             timeout.Token.ThrowIfCancellationRequested();
             attempted = true;
             CheckUnread();

@@ -9,29 +9,36 @@ def comparison(modules):
     clocks = []
     operators = set()
     for body in bodies:
-        clock, = re.findall(r"%r_21 = call fastcc i64 @blood\$(std\.sys\.Clock\.Live|checks_checks\.SwitchClock)_", body)
-        clocks.append(clock)
-        slot, = re.findall(r"%r_22 = load i64, ptr (%slot_\d+), align 8", body)
+        # One slot holds the deadline. It is written once, then read for the
+        # send, the reply and the last comparison.
+        slot, = re.findall(r"  store i64 %r_1, ptr (%slot_\d+), align 8\n", body)
         uses = [line.strip() for line in body.splitlines() if re.search(slot + r"\b", line)]
-        if uses != [f"{slot} = alloca i64, align 8", f"store i64 %r_1, ptr {slot}, align 8",
-                    *(f"%r_{i} = load i64, ptr {slot}, align 8" for i in (8, 14, 22))]:
+        reads = [re.fullmatch(r"(%r_\d+) = load i64, ptr " + slot + ", align 8", line) for line in uses[2:]]
+        if (uses[:2] != [f"{slot} = alloca i64, align 8", f"store i64 %r_1, ptr {slot}, align 8"]
+                or len(reads) != 3 or not all(reads)):
             raise ValueError("deadline slot changed")
-        for callee, operand in (("deadline", "i64 %r_0"), ("transmit", "i64 %r_8"), ("accept_switch", "i64 %r_14")):
+        sending, reading, last = (read[1] for read in reads)
+        for callee, operand in (("deadline", "%r_0"), ("transmit", sending), ("accept_switch", reading)):
             call, = [line for line in body.splitlines() if "@blood$wire_wire." + callee + "_" in line]
-            if operand not in call or (callee == "deadline" and "%r_1 = call fastcc i64" not in call):
+            if not re.search(rf"\bi64 {operand}\b", call) or (callee == "deadline" and "%r_1 = call fastcc i64" not in call):
                 raise ValueError(f"unexpected input to {callee}")
         # Read the predicate instead of assuming strict expiry. Check the
         # local branch direction into the shared cancellation/expiry flag.
-        op, = re.findall(
-            r"bb_14:\n  %r_21 = call fastcc i64 [^\n]+\n  %r_22 = load i64, ptr %slot_\d+, align 8\n"
-            r"  %r_23 = icmp (uge|ugt) i64 %r_21, %r_22\n"
-            r"  br i1 %r_23, label %bb_15, label %bb_16\nbb_15:\n  br label %bb_12\n", body)
-        flag, = re.findall(r"bb_12:\n  %bz8_7 = zext i1 true to i8\n  store i8 %bz8_7, ptr (%slot_\d+), align 1\n"
-                           r"  br label %bb_17\n", body)
-        if (f"bb_16:\n  %bz8_8 = zext i1 false to i8\n  store i8 %bz8_8, ptr {flag}, align 1\n"
-                f"  br label %bb_17\nbb_17:\n  %r_26.b8 = load i8, ptr {flag}, align 1," not in body
-                or "  %r_26 = trunc i8 %r_26.b8 to i1\n  br i1 %r_26, label %bb_18, label %bb_19" not in body
-                or not re.search(r"@blood\$std.sys.io_of\$[^\n]+i32 110,", body.split("bb_18:\n")[1].split("bb_19:\n")[0])):
+        test, = re.finditer(
+            r"\nbb_\d+:\n  (?P<now>%r_\d+) = call fastcc i64 @blood\$(?P<clock>std\.sys\.Clock\.Live|checks_checks\.SwitchClock)_[^\n]+\n"
+            rf"  {last} = load i64, ptr {slot}, align 8\n"
+            rf"  (?P<bit>%r_\d+) = icmp (?P<op>uge|ugt) i64 (?P=now), {last}\n"
+            r"  br i1 (?P=bit), label %(?P<yes>bb_\d+), label %(?P<no>bb_\d+)\n(?P=yes):\n  br label %(?P<set>bb_\d+)\n", body)
+        clocks.append(test["clock"])
+        op = test["op"]
+        flags = [re.findall(rf"\n{block}:\n  (%bz8_\d+) = zext i1 {value} to i8\n  store i8 \1, ptr (%slot_\d+), align 1\n"
+                            r"  br label %(bb_\d+)\n", body) for block, value in ((test["set"], "true"), (test["no"], "false"))]
+        if any(len(found) != 1 for found in flags) or flags[0][0][1:] != flags[1][0][1:]:
+            raise ValueError("unexpected timeout flag")
+        _, flag, join = flags[0][0]
+        end = re.search(rf"\n{join}:\n  (%r_\d+)\.b8 = load i8, ptr {flag}, align 1,[^\n]*\n  \1 = trunc i8 \1\.b8 to i1\n"
+                        r"  br i1 \1, label %(bb_\d+), label %(bb_\d+)\n", body)
+        if not end or not re.search(rf"\n{end[2]}:\n(?:(?!\nbb_).)*@blood\$std\.sys\.io_of\$[^\n]+i32 110,", body, re.S):
             raise ValueError("unexpected timeout path")
         operators.add(op)
     if Counter(clocks) != {"std.sys.Clock.Live": 2, "checks_checks.SwitchClock": 1} or len(operators) != 1:

@@ -15,10 +15,10 @@ sealed partial class Wire
     partial void BeginRangeReply();
     partial void ObserveRangeField(string name, string value);
 
-    async Task<(int status, Mode mode, int size, bool close)> Head(bool headOnly)
+    async Task<(int status, Mode mode, int size, bool close)> Head(bool headOnly, string? start = null)
     {
         responseFields?.Clear();
-        string start = await Line();
+        start ??= await Line();
         BeginRangeReply();
         int status = Status(start);
         // RFC 9110 §15.2.2. An ordinary request never offered an upgrade.

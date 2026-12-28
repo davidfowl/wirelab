@@ -11046,3 +11046,20 @@ of using `format!` twice. That [saved the same](../bench/rattle/date/),
 now does that. C# and Blood already did.
 
 Ask what makes the work slow before remembering its answer.
+
+## 817 · Can a caller log in to a proxy and hear why it was refused?
+
+Our clients could open a tunnel or a WebSocket, but not add a field to the
+request, and a refusal was only an error. [#395](https://github.com/davidfowl/wirelab/issues/395)
+adds [one call](../examples/client#adding-fields-to-a-handshake) to each.
+It takes the caller's fields and returns the open stream or the peer's
+whole reply. A broken reply is still an error.
+
+[One script](../tests/library/client_handshake.py) plays the peer for all
+three: 36 bad requests, 32 refusals and 27 broken replies. Sixteen
+deliberate mistakes fail it.
+
+Four checks read the compiled C# around this code, and our first version
+changed what they read. We could have taught them the new shape. Moving
+the new work into its own method left three of them untouched and made
+the code simpler too.

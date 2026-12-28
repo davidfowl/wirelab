@@ -64,6 +64,7 @@ rattle_binary(
         "checks/duplex.rs",
         "checks/eof.rs",
         "checks/handoff.rs",
+        "checks/handshake.rs",
         "checks/hints.rs",
         "checks/outcomes.rs",
         "checks/pipeline.rs",

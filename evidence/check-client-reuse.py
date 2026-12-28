@@ -1,8 +1,8 @@
 """Check that the client tests reject clients with a check or a rule taken out.
 
 Each change is made in a copy of one library. `tests.library.client_reuse`,
-`client_framing`, `client_close`, `client_hold`, `client_shared` or `client_long` must then fail with the
-message the change should cause. The Rattle copies are built with rustc and carry no native
+`client_framing`, `client_close`, `client_hold`, `client_shared`, `client_long` or `client_handshake` must
+then fail with the message the change should cause. The Rattle copies are built with rustc and carry no native
 verdict. `python evidence/check-client-reuse.py csharp` tries one language."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -13,7 +13,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 UNASKED, ENDED = "8192 bytes: the client sent", "('{}', 'extra bytes'"
-REUSE, FRAMING, CLOSE, HOLD, SHARED, LONG = "client_reuse", "client_framing", "client_close", "client_hold", "client_shared", "client_long"
+REUSE, FRAMING, CLOSE, HOLD, SHARED, LONG, SHAKE = "client_reuse", "client_framing", "client_close", "client_hold", "client_shared", "client_long", "client_handshake"
 TE, TRAILER = "bad_fields(): sent", "a framing field in the trailers of a reply"
 UNSAID, AGAIN = "{}, get: wrote b", "{}, {}: reported"
 CS, BL, RS = "src/csharp/", "src/blood/", "src/rattle/src/"
@@ -34,6 +34,12 @@ CHANGES = {
         "leave a retired connection open": (CS + "ClientConnection.cs", "try { await DisposeAsync(); }", "try { if (Interlocked.Exchange(ref state, Closed) < 0) await DisposeAsync(); }", HOLD, "left the connection open"),
         "let the caller set TE": (CS + "Application.cs", '"keep-alive", "te", ', '"keep-alive", ', SHARED, TE),
         "take Authorization in a trailer": (CS + "Trailers.cs", ' or "authorization"', "", SHARED, TRAILER),
+        "drop a caller's handshake fields": (CS + "SwitchReader.cs", '            output.Field(name, value, 0);\n', '', SHAKE, 'csharp, upgrade: sent'),
+        "let a caller write any handshake field": (CS + "SwitchReader.cs", '            if (ReservedHeaders.Contains(name) && !string.Equals(name, "date", StringComparison.OrdinalIgnoreCase))\n                throw new InvalidDataException("Reserved request field");\n', '', SHAKE, "csharp, upgrade, a caller's Host"),
+        "miscount the fields of a handshake": (CS + "SwitchReader.cs", '(protocol == null ? 1 : 3)', '1', SHAKE, 'csharp, one field too many'),
+        "take a tunnel for a refusal": (CS + "SwitchReader.cs", 'if (RefusalLimit != null && status >= 200 && !(connect && status < 300))', 'if (RefusalLimit != null && status >= 200)', SHAKE, "csharp, connect: b''"),
+        "report a refusal without its body": (CS + "SwitchReader.cs", 'throw new SwitchRefused(await CompleteClientReplyAsync(status, mode, size));', 'throw new SwitchRefused(new(status, responseFields!, default, []));', SHAKE, 'csharp, upgrade, a login challenge'),
+        "keep a refused connection": (CS + "ClientHandoff.cs", 'else if (Volatile.Read(ref state) == Busy) await RetireAsync();', 'else if (Volatile.Read(ref state) == Busy) Volatile.Write(ref state, Ready);', SHAKE, 'csharp, upgrade, 97 fields'),
     },
     "blood": {
         "send without looking": (BL + "connection.blood", "if !client_open(mut client) || ms == 0", "if !client.ready || ms == 0", REUSE, UNASKED),
@@ -53,6 +59,11 @@ CHANGES = {
         "take a cut long reply": (BL + "connection.blood", "end - body.len())? == 0 { return .None }", "end - body.len())? == 0 { return .Some(0) }", LONG, "accepted a cut reply"),
         "let the caller set TE": (BL + "request_once.blood", '&& !same(d, "te") ', "", SHARED, TE),
         "take Authorization in a trailer": (BL + "request.blood", '|| same(name, "authorization") ', "", SHARED, TRAILER),
+        "drop a caller's handshake fields": (BL + "client_handoff.blood", ' || !custom_fields(mut tx, headers) {', ' {', SHAKE, 'blood, upgrade: sent'),
+        "let a caller write any handshake field": (BL + "request_once.blood", 'send_token(d) && !same(d, "host")', 'send_token(d)', SHAKE, "blood, upgrade, a caller's Host"),
+        "miscount the fields of a handshake": (BL + "client_handoff.blood", '(if tunnel { 1 } else { 3 })', '1', SHAKE, 'blood, one field too many'),
+        "take a tunnel for a refusal": (BL + "handoff.blood", 'if explain && status >= 200 && !(offer.len == 0 && status < 300) {', 'if explain && status >= 200 {', SHAKE, "blood, connect: b''"),
+        "report a refusal without its body": (BL + "handoff.blood", 'if body_to(peer, mut rx, mut reply, mut body, until, false, |_data: [u8]| -> bool { true })? != 0 || ', 'if ', SHAKE, 'blood, upgrade, a login challenge'),
     },
     "rattle": {
         "never look": (RS + "connection.rs", "{ shutdown::unread(self, 0) }", "{ Ok(false) }", REUSE, UNASKED),
@@ -69,6 +80,11 @@ CHANGES = {
         "believe a promised length": (RS + "connection.rs", "if size / 2 <= filled { size }", "if size >= filled { size }", LONG, "a promise of 16 MiB"),
         "let the caller set TE": (RS + "connection.rs", '"connection", "te", ', '"connection", ', SHARED, TE),
         "take Authorization in a trailer": (RS + "message.rs", ' | "expect" | "authorization"', ' | "expect"', SHARED, TRAILER),
+        "drop a caller's handshake fields": (RS + "client_handoff.rs", '    connection::append_fields(&mut bytes, headers)?;\n', '', SHAKE, 'rattle, upgrade: sent'),
+        "let a caller write any handshake field": (RS + "connection.rs", 'if ["host", "content-length"', 'if ["content-length"', SHAKE, "rattle, upgrade, a caller's Host"),
+        "miscount the fields of a handshake": (RS + "client_handoff.rs", 'if offer.is_some() { 3 } else { 1 }', '1', SHAKE, 'rattle, one field too many'),
+        "take a tunnel for a refusal": (RS + "client_handoff.rs", 'if explain && h.status >= 200 && !(tunnel && h.status < 300)', 'if explain && h.status >= 200', SHAKE, "rattle, connect: b'refused 200"),
+        "report a refusal without its body": (RS + "connection.rs", '    let reply = finish(reader, h, &mut out)?;\n    Some(Response { status: reply.status, headers: reply.headers, body, trailers: reply.trailers,', '    let _ = (reader, &mut out);\n    Some(Response { status: h.status, headers: h.fields, body, trailers: Vec::new(),', SHAKE, 'rattle, upgrade, a login challenge'),
     },
 }
 RUSTC = ["rustc", "--edition=2024", "-A", "dead_code", "-O"]
@@ -111,6 +127,9 @@ with socket.create_server(("127.0.0.1", 0)) as listener:
     elif module == "client_long":
         from tests.library import client_long as test
         test.run(name, checks)
+    elif module == "client_handshake":
+        from tests.library import client_handshake as test
+        for part in (test.sent, test.local, test.refused, test.broken): part(name, listener, checks)
     else:
         from tests.library import client_framing as test
         test.check(listener, name, command)
@@ -136,7 +155,7 @@ def run(name, edit):
             if done.returncode:
                 raise RuntimeError(done.stdout + done.stderr)
         results = []
-        for module in [edit[3]] if edit else [REUSE, FRAMING, CLOSE, HOLD, SHARED, LONG]:
+        for module in [edit[3]] if edit else [REUSE, FRAMING, CLOSE, HOLD, SHARED, LONG, SHAKE]:
             done = subprocess.run([sys.executable, "-c", RUN, str(copy), name, module], cwd=ROOT, text=True, capture_output=True, timeout=300)
             results.append(done.stderr.strip().splitlines()[-1] if done.returncode else "")
         return results
@@ -147,7 +166,7 @@ for name in sys.argv[1:] or CHANGES:
     plain = pool.submit(run, name, None)
     altered = [pool.submit(run, name, edit) for edit in CHANGES[name].values()]
     results = plain.result()
-    assert results == [""] * 6, f"the unchanged {name} copy: {results}"
+    assert results == [""] * 7, f"the unchanged {name} copy: {results}"
     print(f"the unchanged {name} copy passed", flush=True)
     for (change, edit), future in zip(CHANGES[name].items(), altered, strict=True):
         result, = future.result()

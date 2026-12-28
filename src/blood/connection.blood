@@ -79,6 +79,22 @@ priv fn client_open(mut client: ClientConnection) -> bool needs { std.sys.Net } 
     client.ready
 }
 
+// The caller's fields. The client alone writes Host, framing and connection fields.
+priv fn custom_fields(mut tx: std.bytes.Bytes, fields: Vec<Field>) -> bool {
+    for i in 0..fields.len() {
+        let name = fields[i].name.view_of()
+        let value = fields[i].value.view_of()
+        if !response_field_fits(name.len, value.len) || !custom_name(name) { return false }
+        for b in value { if b != 9 && (b < 32 || b > 126) { return false } }
+        tx.push_bytes(name)
+        tx.push_str(": ")
+        tx.push_bytes(value)
+        tx.push_str("\r\n")
+        if tx.len() > MAX_SECTION_BYTES { return false }
+    }
+    true
+}
+
 priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest, source: Option<Stream>, names: Vec<str>, limit: u64) -> bool {
     let method = req.method
     let path = req.target
@@ -123,17 +139,7 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
     if req.forward_authority is .Some(host) { tx.push_str(host) }
     else { tx.push_bytes(authority) }
     tx.push_str("\r\n")
-    for i in 0..req.headers.len() {
-        let name = req.headers[i].name.view_of()
-        let value = req.headers[i].value.view_of()
-        if !response_field_fits(name.len, value.len) || !custom_name(name) { return false }
-        for b in value { if b != 9 && (b < 32 || b > 126) { return false } }
-        tx.push_bytes(name)
-        tx.push_str(": ")
-        tx.push_bytes(value)
-        tx.push_str("\r\n")
-        if tx.len() > MAX_SECTION_BYTES { return false }
-    }
+    if !custom_fields(mut tx, req.headers) { return false }
     if req.close { tx.push_str("Connection: close\r\n") }
     if req.expect_continue { tx.push_str("Expect: 100-continue\r\n") }
     if chunked { tx.push_str("Transfer-Encoding: chunked\r\n") }

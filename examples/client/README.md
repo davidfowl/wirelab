@@ -110,6 +110,47 @@ Keep the setting off unless you have a [known proxy that marks successful tunnel
 
 A malformed destination leaves the previous authority usable. Blood returns the original client in `Invalid`. Once the attempt starts, the old client is spent even if the proxy refuses. After success, read and write only through the new owner.
 
+## Adding fields to a handshake
+
+A WebSocket opening needs `Sec-WebSocket-Key`. A proxy with a login needs `Proxy-Authorization`. Make a handshake, add your fields to its `headers`, and read what came back. It is either the open stream or **the peer's whole refusal**, with its status, fields, body and trailers.
+
+| Library | Offer one protocol | Open a tunnel | Send it |
+|---|---|---|---|
+| C# | `ClientHandshake.Upgrade("/chat", "websocket")` | `ClientHandshake.Tunnel("origin.test:443")` | `await client.HandshakeAsync(handshake, cancellationToken)` |
+| Blood | `wire.ClientHandshake.upgrade("/chat", "websocket")` | `wire.ClientHandshake.tunnel(.Some("origin.test:443"))` | `wire.ClientConnection.handshake(move client, handshake)?` |
+| Native Rattle | `ClientHandshake::upgrade("/chat", "websocket")` | `ClientHandshake::tunnel(Some("origin.test:443"))` | `client.handshake(&handshake)?` |
+
+Without a destination a tunnel goes to the connection's own authority.
+
+**A WebSocket opening in C#.** `key` is 16 random bytes in Base64, new for each connection. You check `Sec-WebSocket-Accept` and speak WebSocket on the stream ([RFC 6455 §4.1](https://www.rfc-editor.org/rfc/rfc6455#section-4.1)). The client only checks the HTTP switch.
+
+```csharp
+var opening = ClientHandshake.Upgrade("/chat", "websocket");
+opening.Headers.Add(new("Sec-WebSocket-Key", key));
+opening.Headers.Add(new("Sec-WebSocket-Version", "13"));
+ClientHandshakeResult result = await client.HandshakeAsync(opening, cancellationToken);
+if (result.Refusal is { } refusal) throw new IOException($"Refused with {refusal.StatusCode}");
+await using ClientHandoff socket = result.Handoff!;
+```
+
+**A proxy login in Rattle.** After a 407, open a new connection to the proxy and try again with credentials for the scheme it named.
+
+```rust
+let mut request = ClientHandshake::tunnel(Some("origin.test:443"));
+request.headers.push(("Proxy-Authorization".into(), credentials));
+match client.handshake(&request)? {
+    ClientHandshakeResult::Switched(channel) => serve(channel),
+    ClientHandshakeResult::Refused(reply) if reply.status == 407 => login(&reply.headers),
+    ClientHandshakeResult::Refused(reply) => fail(reply.status, &reply.body),
+}
+```
+
+- **The client writes `Host`, `Connection` and `Upgrade`.** Your list may not name them, nor a field that frames a body. Such a list, a bad value or too many fields fail before anything is sent, and the connection stays usable. Blood returns it in `Invalid`.
+- **A refusal ends the connection.** Its body counts against the same deadline and [the same limit](#download-into-a-destination) as any other reply. A broken or cut refusal is an error, or `Failed` in Blood, and never a refusal.
+- **An Upgrade can also be ignored.** A server may answer the GET with a 200. That is a refusal too.
+
+[One test](../../tests/library/client_handshake.py) holds all three to these rules.
+
 ## Download into a destination
 
 Use these calls in place of the buffered send in each example. Provide a writable destination separate from the HTTP connection. Keep output private until the call completes and you have checked the status. A 404 can have a body. A framing error can leave [a partial or even full file](../../spec/DOWNLOAD.md).
@@ -186,7 +227,7 @@ For a bodyless GET that proposes one protocol, use `await client.UpgradeAsync("/
 
 Use the returned stream for all protocol bytes. The HTTP reader may have fetched some of them [with the switching head](../../spec/HANDOFF.md#what-if-the-first-byte-has-already-arrived). The stream serves those bytes before reading again. Use one reader and one writer. The exchanged protocol supplies its own deadlines. Neither operation performs TLS negotiation.
 
-The connection stays usable after local validation fails before any attempted write. After writing begins, a refusal or failure retires the connection. This API reports a refusal as an exception and discards its response body. It supports no custom handshake fields, challenge retries or layered upgrades. The caller chooses a protocol that can use this handshake.
+The connection stays usable after local validation fails before any attempted write. After writing begins, a refusal or failure retires the connection. These two methods report a refusal as an exception and discard its response body. To read it, or to send your own fields, use [HandshakeAsync](#adding-fields-to-a-handshake). There are no challenge retries or layered upgrades.
 
 ## Blood
 
@@ -259,7 +300,7 @@ match move result {
 
 If you matched `.Refused` in an earlier version, **change the pattern to `.Refused(cleanup)`**. A `.Some(e)` means the switch was refused and the close also failed. The example propagates that error. A caller that needs both facts should record the refusal first. See [why cleanup is separate](../../spec/SWITCH-FAILURE.md).
 
-This read assumes a peer that speaks first. For a bodyless GET to an origin, use `wire.ClientConnection.upgrade(move client, "/chat", "chat/Ab")?` instead. The offer is one protocol with an optional case-sensitive version. The call consumes the HTTP handle. A transport error closes the descriptor and propagates the error. Refusal closes it and discards the body. On success the [channel](../../src/blood/client_handoff.blood) exposes the status and final headers and drains any read-ahead first.
+This read assumes a peer that speaks first. For a bodyless GET to an origin, use `wire.ClientConnection.upgrade(move client, "/chat", "chat/Ab")?` instead. The offer is one protocol with an optional case-sensitive version. The call consumes the HTTP handle. A transport error closes the descriptor and propagates the error. Refusal closes it and discards the body. To read it, or to send your own fields, use [handshake](#adding-fields-to-a-handshake). On success the [channel](../../src/blood/client_handoff.blood) exposes the status and final headers and drains any read-ahead first.
 
 `read` appends up to the requested limit. A zero limit leaves the channel untouched. `write` sends a byte slice, and `shutdown_write` half-closes the transport. Use one reader and one writer. Each operation gets a fresh `exchange_timeout_ms` budget. See the [concurrent echo](../../tests/library/blood/handoff.blood) for a scoped writer and the [status 299 experiment](../../spec/HANDOFF.md#what-did-841-handoff-tests-miss) for the proof boundary.
 
@@ -318,7 +359,7 @@ channel.read_exact(&mut reply)?;
 
 For CONNECT, supply a stream connected to the proxy and pass the **destination** including its port as the authority to `ClientConnection::new`. Then call `client.open_tunnel()?`. Both methods return [ClientHandoff](../../src/rattle/src/client_handoff.rs) with public `status` and `headers`. The original buffered reader moves into the channel. Use `channel.writer()?` for a separate write handle and `channel.shutdown_write()?` to finish sending. Drop both handles when finished. The configured read timeout applies afresh after the handshake.
 
-An invalid local offer leaves HTTP available. Once writing starts the HTTP connection is consumed, including on refusal. A refused switch returns an error and discards the response. These methods support a single layer, with no challenge retry, custom headers or TLS negotiation.
+An invalid local offer leaves HTTP available. Once writing starts the HTTP connection is consumed, including on refusal. A refused switch returns an error and discards the response. To read it, or to send your own fields, use [handshake](#adding-fields-to-a-handshake). These methods support a single layer, with no challenge retry or TLS negotiation.
 
 ### Bring your own transport
 

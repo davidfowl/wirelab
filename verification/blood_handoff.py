@@ -29,12 +29,12 @@ def close_inputs(modules, parsers):
         if readonly not in signature or calls.count(name) != 1:
             raise ValueError("Unexpected Blood options receiver")
         # Check there is no other entry into the close computation.
-        before, site = parser.split("  %r_153 = select")
-        _, after = site.split("bb_73:")
-        if re.search(r"label %bb_(?:5[7-9]|6[0-9]|7[0-2])\b", before + after):
+        before, site = parser.split("  %r_177 = select")
+        _, after = site.split("bb_89:")
+        if re.search(r"label %bb_(?:7[3-9]|8[0-8])\b", before + after):
             raise ValueError("Unexpected branch into Blood close decision")
-        first, = re.findall(r"%r_161 = icmp uge i64 %r_160, (\d+)", site)
-        limit, = re.findall(r"%r_164 = icmp ult i64 %r_163, (\d+)", site)
+        first, = re.findall(r"%r_185 = icmp uge i64 %r_184, (\d+)", site)
+        limit, = re.findall(r"%r_188 = icmp ult i64 %r_187, (\d+)", site)
         limits.add((int(first), int(limit)))
     if len(limits) != 1:
         raise ValueError("Inconsistent Blood close bounds")

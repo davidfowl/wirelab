@@ -222,6 +222,12 @@ if (args is ["--tunnel" or "--tunnel-compat", var proxyPort, var destination])
     return;
 }
 
+if (args is ["--handshake", _, _, _, _, _, ..])
+{
+    Environment.ExitCode = await HandshakeProbe.Run(args);
+    return;
+}
+
 if (args is ["--handoff"])
 {
     await HandoffProbe.Run();

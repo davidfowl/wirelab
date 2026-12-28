@@ -21,7 +21,7 @@ def extract(assembly):
         return json.loads(subprocess.check_output(["dotnet", INSPECT, method, assembly]))
 
     public = inspect("OpenTunnelToAsync")["rows"]
-    if ([r["name"] for r in public] != "ldarg.1 ldstr call ldarg.0 ldarg.1 ldnull ldarg.2 call ret".split()
+    if ([r["name"] for r in public] != "ldarg.1 ldstr call ldarg.0 ldarg.1 ldnull ldarg.2 ldnull call ret".split()
             or " HandoffAsync(" not in public[-2]["symbol"]):
         raise ValueError("unexpected CONNECT entry point")
     caller = Body(assembly, "HandoffAsync")

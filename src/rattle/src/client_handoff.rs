@@ -13,6 +13,34 @@ pub struct ClientHandoff<T = TcpStream> {
     reader: BufReader<T>,
 }
 
+/// A CONNECT or Upgrade request with the caller's own fields, such as
+/// Proxy-Authorization or Sec-WebSocket-Key. The client writes Host,
+/// Connection and Upgrade.
+pub struct ClientHandshake<'a> {
+    pub(super) destination: Option<&'a str>,
+    pub(super) offer: Option<(&'a str, &'a str)>,
+    pub headers: Fields,
+}
+
+impl<'a> ClientHandshake<'a> {
+    /// CONNECT to a destination host:port, or to the connection's own authority.
+    pub fn tunnel(destination: Option<&'a str>) -> Self {
+        Self { destination, offer: None, headers: Vec::new() }
+    }
+
+    /// A bodyless GET that offers one protocol, with an optional case-sensitive version.
+    pub fn upgrade(target: &'a str, protocol: &'a str) -> Self {
+        Self { destination: None, offer: Some((target, protocol)), headers: Vec::new() }
+    }
+}
+
+pub enum ClientHandshakeResult<T = TcpStream> {
+    /// The peer switched. Use this stream for everything that follows.
+    Switched(ClientHandoff<T>),
+    /// The peer's complete final reply. It did not switch, and the connection has ended.
+    Refused(Response),
+}
+
 // A cloned TCP socket also implements Read. Do not expose that capability:
 // bypassing the BufReader could reorder the first bytes of the new protocol.
 pub struct HandoffWriter<W>(W);
@@ -53,7 +81,7 @@ pub(super) struct Handshake<'a> {
     protocol: Option<message::Protocol<'a>>,
 }
 
-pub(super) fn prepare<'a>(authority: &str, offer: Option<(&str, &'a str)>) -> Option<Handshake<'a>> {
+pub(super) fn prepare<'a>(authority: &str, offer: Option<(&str, &'a str)>, headers: &Fields) -> Option<Handshake<'a>> {
     let (method, path, protocol) = match offer {
         None => ("CONNECT", authority, None),
         Some((path, value)) => {
@@ -71,29 +99,39 @@ pub(super) fn prepare<'a>(authority: &str, offer: Option<(&str, &'a str)>) -> Op
         Response::append_field(&mut bytes, "Connection", b"Upgrade", 0)?;
         Response::append_field(&mut bytes, "Upgrade", value.as_bytes(), 0)?;
     }
+    if headers.len() > message::MAX_FIELDS - if offer.is_some() { 3 } else { 1 } { return None; }
+    connection::append_fields(&mut bytes, headers)?;
     bytes.extend_from_slice(b"\r\n");
     if bytes.len() > message::SECTION { return None; }
     Some(Handshake { bytes, protocol })
 }
 
 pub(super) fn exchange<T: ClientTransport>(
-    mut reader: BufReader<T>, request: Handshake<'_>, options: ClientOptions,
-) -> io::Result<ClientHandoff<T>> {
+    mut reader: BufReader<T>, request: Handshake<'_>, options: ClientOptions, explain: bool,
+) -> io::Result<ClientHandshakeResult<T>> {
     // Finish the request under one deadline before accepting the peer's
     // switch. A partial write or failed flush retires the sole reader.
     connection::write_heads(reader.get_mut(), &request.bytes, options.write_timeout)?;
     let mut phase = phase::Phase::new(&mut reader, options.read_timeout);
-    let head = response(&mut phase, request.protocol, options.max_interim, options.allow_connect_close)
+    let head = response(&mut phase, request.protocol, options.max_interim, options.allow_connect_close, explain)
         .ok_or_else(|| connection::read_failure(&phase))?;
+    let head = match head {
+        Reply::Switched(head) => head,
+        Reply::Refused(head) => return connection::keep_reply(&mut phase, head).map(ClientHandshakeResult::Refused)
+            .ok_or_else(|| connection::read_failure(&phase)),
+    };
     // The last HTTP refill may have armed a nearly exhausted deadline.
     // Restore the configured per-read wait for the protocol stream.
     reader.get_ref().read_timeout(options.read_timeout)?;
-    Ok(ClientHandoff { status: head.status, headers: head.fields, reader })
+    Ok(ClientHandshakeResult::Switched(ClientHandoff { status: head.status, headers: head.fields, reader }))
 }
+
+enum Reply { Switched(message::Head), Refused(message::Head) }
 
 fn response<R: BufRead>(
     reader: &mut R, protocol: Option<message::Protocol<'_>>, mut remaining: usize, allow_close: bool,
-) -> Option<message::Head> {
+    explain: bool,
+) -> Option<Reply> {
     let mut line = Vec::new();
     let tunnel = protocol.is_none();
     let method = if tunnel { "CONNECT" } else { "GET" };
@@ -108,11 +146,14 @@ fn response<R: BufRead>(
             remaining = remaining.checked_sub(1)?;
             continue;
         }
+        // RFC 9112 §6.3. This status cannot switch, whatever its fields say. It
+        // is an ordinary reply, and its body is still to come.
+        if explain && h.status >= 200 && !(tunnel && h.status < 300) { return Some(Reply::Refused(h)); }
         // RFC 9112 §6.3. CONNECT ignores framing on 2xx. A 101 still
         // needs an explicit selection and may not carry framing fields.
         // An advertisement alone cannot switch (CVE-2024-23326).
         let framed = h.fields.iter().any(|(k, _)| k == "content-length" || k == "transfer-encoding");
         let grant = outbound::handoff(tunnel, h.status, closing, h.nominates(b"upgrade"), h.protocols, framed);
-        return (grant == 1).then_some(h);
+        return (grant == 1).then_some(Reply::Switched(h));
     }
 }

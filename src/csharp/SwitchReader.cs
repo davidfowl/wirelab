@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Http11;
@@ -6,6 +7,13 @@ using Http11;
 sealed partial class Wire
 {
     int switchStatus;
+    // With a limit, read a refusal to its end. Without one, fail at its head.
+    internal int? RefusalLimit { get; init; }
+
+    internal sealed class SwitchRefused(ClientResponse response) : Exception
+    {
+        internal ClientResponse Response => response;
+    }
 
     internal void PrepareSwitch(string defaultAuthority, string target, string? protocol)
     {
@@ -40,7 +48,20 @@ sealed partial class Wire
             output.Append("Connection: Upgrade\r\n"u8);
             output.Field("Upgrade", protocol, 0);
         }
+    }
+
+    // The names that PrepareSwitch writes, and those that would frame a body, stay ours.
+    internal void FinishSwitch(string? protocol, List<HttpField> headers)
+    {
+        if (headers.Count > Limits.Fields - (protocol == null ? 1 : 3)) throw new InvalidDataException("Too many fields");
+        foreach (var (name, value) in headers)
+        {
+            if (ReservedHeaders.Contains(name) && !string.Equals(name, "date", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Reserved request field");
+            output.Field(name, value, 0);
+        }
         output.Append("\r\n"u8);
+        if (output.Count > Limits.SectionBytes) throw new InvalidDataException("Request head too large");
     }
 
     internal async Task<ClientHandoff> SwitchAsync(string? protocol, ClientOptions options)
@@ -63,6 +84,14 @@ sealed partial class Wire
         {
             string start = await Line();
             int status = Status(start);
+            // RFC 9112 §6.3. This status cannot switch, whatever its fields say. It is
+            // an ordinary reply, so the ordinary reader takes its fields and its body.
+            if (RefusalLimit != null && status >= 200 && !(connect && status < 300))
+            {
+                clientBodyLimit = RefusalLimit;
+                var (_, mode, size, _) = await Head(false, start);
+                throw new SwitchRefused(await CompleteClientReplyAsync(status, mode, size));
+            }
             var negotiation = new Negotiation();
             bool framing = false;
             int budget = Limits.SectionBytes - start.Length - 2;

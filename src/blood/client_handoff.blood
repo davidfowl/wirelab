@@ -9,6 +9,37 @@ pub enum HandoffResult {
     Switched(ClientHandoff),
 }
 
+// A CONNECT or Upgrade request with the caller's own fields, such as
+// Proxy-Authorization or Sec-WebSocket-Key. The client writes Host,
+// Connection and Upgrade.
+pub struct ClientHandshake {
+    priv tunnel: bool,
+    // The destination of a tunnel. Without one it is the connection's authority.
+    priv target: Option<str>,
+    priv protocol: str,
+    pub headers: Vec<Field>,
+}
+
+pub fn ClientHandshake.tunnel(destination: Option<str>) -> ClientHandshake {
+    ClientHandshake { tunnel: true, target: destination.clone(), protocol: "", headers: [] }
+}
+
+// One protocol, with an optional case-sensitive version.
+pub fn ClientHandshake.upgrade(target: str, protocol: str) -> ClientHandshake {
+    ClientHandshake { tunnel: false, target: .Some(target.clone()), protocol: protocol.clone(), headers: [] }
+}
+
+pub enum HandshakeResult {
+    // Nothing was sent. The connection is as it was.
+    Invalid(ClientConnection),
+    // The peer's complete final reply. It did not switch, and the connection
+    // has ended. A failed close is a separate fact.
+    Refused(Response, Option<std.sys.IoError>),
+    // The peer had closed, or its reply broke the rules.
+    Failed(Option<std.sys.IoError>),
+    Switched(ClientHandoff),
+}
+
 pub struct ClientHandoff {
     pub status: u16,
     pub headers: Vec<Field>,
@@ -17,9 +48,19 @@ pub struct ClientHandoff {
     priv timeout_ms: u64,
 }
 
+pub fn ClientConnection.handshake(move client: ClientConnection, request: ClientHandshake) -> HandshakeResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let tx = std.bytes.Bytes.new()
+    let valid = if request.tunnel {
+        if request.target is .Some(destination) { switch_request(mut tx, destination, true, "", "", request.headers) }
+        else { switch_request(mut tx, client.authority.view_of(), true, "", "", request.headers) }
+    } else { switch_request(mut tx, client.authority.view_of(), false, request.target ?? "", request.protocol, request.headers) }
+    if !valid { return .Invalid(move client) }
+    negotiate(move client, tx, request.protocol, true)?
+}
+
 pub fn ClientConnection.open_tunnel(move client: ClientConnection) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let tx = std.bytes.Bytes.new()
-    if !switch_request(mut tx, client.authority.view_of(), true, "", "") { return .Invalid(move client) }
+    if !switch_request(mut tx, client.authority.view_of(), true, "", "", []) { return .Invalid(move client) }
     start_switch(move client, tx, "")?
 }
 
@@ -27,13 +68,13 @@ pub fn ClientConnection.open_tunnel(move client: ClientConnection) -> HandoffRes
 // without replacing the default on a connection returned after preflight.
 pub fn ClientConnection.open_tunnel_to(move client: ClientConnection, destination: str) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let tx = std.bytes.Bytes.new()
-    if !switch_request(mut tx, destination, true, "", "") { return .Invalid(move client) }
+    if !switch_request(mut tx, destination, true, "", "", []) { return .Invalid(move client) }
     start_switch(move client, tx, "")?
 }
 
 pub fn ClientConnection.upgrade(move client: ClientConnection, target: str, protocol: str) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let tx = std.bytes.Bytes.new()
-    if !switch_request(mut tx, client.authority.view_of(), false, target, protocol) { return .Invalid(move client) }
+    if !switch_request(mut tx, client.authority.view_of(), false, target, protocol, []) { return .Invalid(move client) }
     start_switch(move client, tx, protocol)?
 }
 
@@ -46,7 +87,7 @@ priv fn single_offer(d: [u8]) -> bool {
     send_token(d[i+1..d.len])
 }
 
-priv fn switch_request(mut tx: std.bytes.Bytes, authority: [u8], tunnel: bool, target: str, protocol: str) -> bool {
+priv fn switch_request(mut tx: std.bytes.Bytes, authority: [u8], tunnel: bool, target: str, protocol: str, headers: Vec<Field>) -> bool {
     // RFC 9112 §§3.2.1 and 3.2.3. CONNECT requires a port. The
     // selected authority goes in both the target and Host.
     if authority.len+6 > MAX_LINE_BYTES || !valid_host(authority, tunnel) { return false }
@@ -68,40 +109,46 @@ priv fn switch_request(mut tx: std.bytes.Bytes, authority: [u8], tunnel: bool, t
         tx.push_str("\r\nConnection: Upgrade\r\nUpgrade: ")
         tx.push_str(protocol)
     }
-    tx.push_str("\r\n\r\n")
+    tx.push_str("\r\n")
+    if headers.len() > MAX_FIELDS - (if tunnel { 1 } else { 3 }) || !custom_fields(mut tx, headers) { return false }
+    tx.push_str("\r\n")
     tx.len() <= MAX_SECTION_BYTES
 }
 
-priv fn switch_exchange(peer: std.os.Fd, tx: std.bytes.Bytes, mut rx: std.bytes.Bytes, offer: str, options: ClientOptions) -> Option<SwitchHead> needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+priv fn switch_exchange(peer: std.os.Fd, tx: std.bytes.Bytes, mut rx: std.bytes.Bytes, offer: str, options: ClientOptions, explain: bool) -> SwitchReply needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let until = deadline(options.exchange_timeout_ms)
     std.sys.Net.set_nonblocking(peer, true)?
     transmit(peer, tx, until)?
-    let reply = accept_switch(peer, mut rx, offer, until, options)?
+    let reply = accept_switch(peer, mut rx, offer, until, options, explain)?
     // RFC 9112 §9.5 leaves the deadline local. A recv started in time
     // can still complete late with a valid head and an opaque suffix.
-    if reply is .Some(_) && (std.tasks.scope_cancelled() || std.sys.Clock.now() >= until) {
+    if !(reply is .Broken) && (std.tasks.scope_cancelled() || std.sys.Clock.now() >= until) {
         fail std.sys.io_of(std.os.ETIMEDOUT, "")
     }
     move reply
 }
 
 priv fn start_switch(move client: ClientConnection, tx: std.bytes.Bytes, protocol: str) -> HandoffResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    match negotiate(move client, tx, protocol, false)? {
+        .Invalid(original) => .Invalid(move original),
+        .Refused(_, cleanup) => .Refused(move cleanup),
+        .Failed(cleanup) => .Refused(move cleanup),
+        .Switched(channel) => .Switched(move channel),
+    }
+}
+
+priv fn negotiate(move client: ClientConnection, tx: std.bytes.Bytes, protocol: str, explain: bool) -> HandshakeResult needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let ms = client.options.exchange_timeout_ms
     if !client.ready || ms == 0 || ms > MAX_TIMEOUT_MS { return .Invalid(move client) }
     let idle = client_open(mut client)
     let ClientConnection { peer, options, .. } = move client
-    if !idle { return .Refused((try std.sys.Net.close(move peer)).err()) }
+    if !idle { return .Failed((try std.sys.Net.close(move peer)).err()) }
     let rx = std.bytes.Bytes.new()
-    match (try switch_exchange(peer, tx, mut rx, protocol, options)) {
+    match (try switch_exchange(peer, tx, mut rx, protocol, options, explain)) {
         .Err(e) => { std.sys.Net.close(move peer) ?? (); fail e },
-        .Ok(.None) => {
-            let cleanup: Option<std.sys.IoError> = match (try std.sys.Net.close(move peer)) {
-                .Ok(_) => .None,
-                .Err(e) => .Some(move e),
-            }
-            return .Refused(move cleanup)
-        },
-        .Ok(.Some(head)) => {
+        .Ok(.Broken) => return .Failed((try std.sys.Net.close(move peer)).err()),
+        .Ok(.Refused(response)) => return .Refused(move response, (try std.sys.Net.close(move peer)).err()),
+        .Ok(.Switched(head)) => {
             let SwitchHead { status, headers } = move head
             return .Switched(ClientHandoff {
                 status: status.to_u16(), headers: move headers, peer: move peer,

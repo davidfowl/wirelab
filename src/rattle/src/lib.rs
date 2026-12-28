@@ -15,7 +15,7 @@ pub(crate) mod source;
 pub use source::{ClientTrailers, ClientUpload};
 use source::trailer_name;
 pub(crate) mod client_handoff;
-pub use client_handoff::{ClientHandoff, HandoffWriter};
+pub use client_handoff::{ClientHandoff, ClientHandshake, ClientHandshakeResult, HandoffWriter};
 pub use connection::{ClientConnection, ClientDownload, ClientOptions, ClientRequest, ClientTransport, Interim};
 pub use phase::TimedRead;
 pub(crate) mod codings;

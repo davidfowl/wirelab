@@ -18,6 +18,8 @@ Use [`OpenTunnelToAsync`](../../../examples/client#choosing-a-tunnel-destination
 
 Use [OpenTunnelAsync or UpgradeAsync](../../../examples/client#taking-ownership-of-a-stream) for a protocol switch. On success, use the returned `ClientHandoff.Stream` for all later I/O. On a refused handshake the client closes the connection.
 
+Use [HandshakeAsync](../../../examples/client#adding-fields-to-a-handshake) to add your own fields to a CONNECT or Upgrade, such as a WebSocket key or a proxy login, and to read the reply if the peer refuses.
+
 Reference [Http11.csproj](Http11.csproj) as in the [example](../../../examples/csharp/Example.csproj). Set `<ServerGarbageCollection>true</ServerGarbageCollection>` in your application, as the example does. A library cannot. It [saves memory with a few busy connections and costs some with 1,000](../../../bench/csharp/collector). Set `<PublishAot>true</PublishAot>` too and run what `dotnet publish -c Release -r linux-x64` writes. The server then starts at full speed and [holds much less memory](../../../bench/scale/README.md#c-compiled-ahead-of-time). The library builds without AOT warnings, and [its tests also run on such a build](../../../tests/library/native.py). Native AOT turns off .NET's event tracing unless you set `EventSourceSupport`. Use [HttpServer.ListenAsync](../HttpServer.cs) to start a TCP listener or ServeConnectionAsync to serve a duplex stream. The caller owns the stream and closes it after the task finishes.
 
 The library is compiled with [runtime async](../../../bench/csharp/runtime_async), which .NET 11 still calls a preview feature. Your project needs no setting for it.

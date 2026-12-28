@@ -82,31 +82,55 @@ priv struct SwitchHead {
     headers: Vec<Field>,
 }
 
-priv fn accept_switch(peer: std.os.Fd, mut rx: std.bytes.Bytes, offer: str, until: u64, options: ClientOptions) -> Option<SwitchHead> needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+priv enum SwitchReply {
+    Broken,
+    Switched(SwitchHead),
+    Refused(Response),
+}
+
+// RFC 9112 §6.3. This status cannot switch, whatever its fields say. It is an
+// ordinary reply, so the ordinary reader takes its fields and its body.
+priv fn refused_switch(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut buf: std.bytes.Bytes, status: u64, until: u64) -> SwitchReply needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let reply = Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
+    if response_fields(peer, mut rx, mut reply, mut buf, status, false, until)? == 0 { return .Broken }
+    let body = std.bytes.Bytes.new()
+    if body_to(peer, mut rx, mut reply, mut body, until, false, |_data: [u8]| -> bool { true })? != 0 || !may_publish(status, body.len()) { return .Broken }
+    .Refused(Response {
+        status: status.to_u16(),
+        headers: std.mem.replace<Vec<Field>>(mut reply.request.headers, []),
+        trailers: std.mem.replace<Vec<Field>>(mut reply.request.trailers, []),
+        body: move body,
+    })
+}
+
+priv fn accept_switch(peer: std.os.Fd, mut rx: std.bytes.Bytes, offer: str, until: u64, options: ClientOptions, explain: bool) -> SwitchReply needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
     let buf = std.bytes.Bytes.new()
     let remaining = options.max_interim
     loop {
-        if line(peer, mut rx, mut buf, until)? != 0 { return .None }
+        if line(peer, mut rx, mut buf, until)? != 0 { return .Broken }
         let status = status_code(buf.view_of())
-        if status == 0 { return .None }
+        if status == 0 { return .Broken }
+        if explain && status >= 200 && !(offer.len == 0 && status < 300) {
+            return refused_switch(peer, mut rx, mut buf, status, until)?
+        }
         let final_head = status >= 200 || status == 101
         let msg = Incoming { capture: if final_head { .Headers } else { .None }, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
         let budget = MAX_SECTION_BYTES-buf.len()-2
         for count in 0..(MAX_FIELDS + 1) {
-            if line(peer, mut rx, mut buf, until)? != 0 || buf.len()+2 > budget { return .None }
+            if line(peer, mut rx, mut buf, until)? != 0 || buf.len()+2 > budget { return .Broken }
             budget -= buf.len()+2
             if buf.len() == 0 { break }
-            if count == MAX_FIELDS || !switch_field(buf.view_of(), status, offer, mut msg) { return .None }
+            if count == MAX_FIELDS || !switch_field(buf.view_of(), status, offer, mut msg) { return .Broken }
         }
         if final_head {
             // RFC 9112 §§6.3, 9.6. A closing 2xx can transfer only the
             // tunnel. The original HTTP descriptor cannot return to idle.
             let tunnel = offer.len == 0
             let veto = msg.close && !(options.allow_connect_close && tunnel && status >= 200 && status < 300)
-            if !handoff_gate(tunnel, status, veto, msg.nominated, msg.protocols, msg.sized) { return .None }
-            return .Some(SwitchHead { status, headers: std.mem.replace<Vec<Field>>(mut msg.request.headers, []) })
+            if !handoff_gate(tunnel, status, veto, msg.nominated, msg.protocols, msg.sized) { return .Broken }
+            return .Switched(SwitchHead { status, headers: std.mem.replace<Vec<Field>>(mut msg.request.headers, []) })
         }
-        if msg.close || msg.sized || remaining == 0 { return .None }
+        if msg.close || msg.sized || remaining == 0 { return .Broken }
         remaining -= 1
     }
 }
@@ -142,7 +166,7 @@ priv fn switch_client(kind: str, port: str) -> u8 needs { std.sys.Net, std.sys.C
     }
     transmit(peer, tx, until)?
     let offer = if tunnel { "" } else { "fixture/1" }
-    if accept_switch(peer, mut rx, offer, until, ClientOptions {})? is .None { return 1 }
+    if accept_switch(peer, mut rx, offer, until, ClientOptions {}, false)? is .Broken { return 1 }
     scope {
         let sender = fork { send_opaque(peer, until) ?? false }
         let received = receive_opaque(peer, mut rx, until) ?? false

@@ -1,5 +1,5 @@
 //! One exchange or bounded request pipeline at a time on an owned transport.
-use crate::{client_handoff, message, phase, shutdown, target, ClientHandoff, Fields, Response};
+use crate::{client_handoff, message, phase, shutdown, target, ClientHandoff, ClientHandshake, ClientHandshakeResult, Fields, Response};
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
 use crate::policy::Mode;
@@ -109,6 +109,17 @@ pub struct ClientRequest<'a> {
     pub interim: Option<Interim<'a>>,
 }
 
+// RFC 9112 §§3.2, 6 and 9.6. The client alone writes Host, framing and connection fields.
+pub(super) fn append_fields(head: &mut Vec<u8>, fields: &Fields) -> Option<()> {
+    for (name, value) in fields {
+        if ["host", "content-length", "transfer-encoding", "connection", "te", "trailer",
+            "expect", "upgrade", "keep-alive", "proxy-connection"].iter()
+            .any(|owned| name.eq_ignore_ascii_case(owned)) { return None; }
+        Response::append_field(head, name, value, 0)?;
+    }
+    Some(())
+}
+
 pub type Interim<'a> = &'a dyn Fn(usize, Fields) -> io::Result<()>;
 
 impl<'a> ClientRequest<'a> {
@@ -167,12 +178,7 @@ impl<'a> ClientRequest<'a> {
         head.extend_from_slice(path.as_bytes());
         head.extend_from_slice(b" HTTP/1.1\r\n");
         Response::append_field(head, "Host", authority.as_bytes(), 0)?;
-        for (name, value) in &self.headers {
-            if ["host", "content-length", "transfer-encoding", "connection", "te", "trailer",
-                "expect", "upgrade", "keep-alive", "proxy-connection"].iter()
-                .any(|owned| name.eq_ignore_ascii_case(owned)) { return None; }
-            Response::append_field(head, name, value, 0)?;
-        }
+        append_fields(head, &self.headers)?;
         if self.close {
             Response::append_field(head, "Connection", b"close", 0)?;
         }
@@ -325,29 +331,45 @@ impl<T: ClientTransport> ClientConnection<T> {
 
     pub fn can_send(&self) -> bool { self.reader.is_some() }
 
+    /// Send a CONNECT or Upgrade request. Return the new stream or the peer's
+    /// refusal. Invalid input leaves the connection usable. A reply that breaks
+    /// framing is an error.
+    pub fn handshake(&mut self, request: &ClientHandshake<'_>) -> io::Result<ClientHandshakeResult<T>> {
+        let authority = request.destination.unwrap_or(&self.authority);
+        let prepared = client_handoff::prepare(authority, request.offer, &request.headers);
+        self.negotiate(prepared, true)
+    }
+
     /// CONNECT to the configured authority through the supplied transport.
     pub fn open_tunnel(&mut self) -> io::Result<ClientHandoff<T>> {
-        self.switch(client_handoff::prepare(&self.authority, None))
+        self.switch(client_handoff::prepare(&self.authority, None, &Vec::new()))
     }
 
     /// Request CONNECT to an explicit host:port over this transport.
     /// RFC 9112 §3.2.3. Use the destination for both target and Host.
     /// Invalid input leaves the connection and its default authority intact.
     pub fn open_tunnel_to(&mut self, destination: &str) -> io::Result<ClientHandoff<T>> {
-        self.switch(client_handoff::prepare(destination, None))
+        self.switch(client_handoff::prepare(destination, None, &Vec::new()))
     }
 
     /// Offer one protocol with a bodyless GET to an origin-form target.
     pub fn upgrade(&mut self, target: &str, protocol: &str) -> io::Result<ClientHandoff<T>> {
-        self.switch(client_handoff::prepare(&self.authority, Some((target, protocol))))
+        self.switch(client_handoff::prepare(&self.authority, Some((target, protocol)), &Vec::new()))
     }
 
     fn switch(&mut self, request: Option<client_handoff::Handshake<'_>>) -> io::Result<ClientHandoff<T>> {
+        match self.negotiate(request, false)? {
+            ClientHandshakeResult::Switched(channel) => Ok(channel),
+            ClientHandshakeResult::Refused(_) => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+
+    fn negotiate(&mut self, request: Option<client_handoff::Handshake<'_>>, explain: bool) -> io::Result<ClientHandshakeResult<T>> {
         let request = request.ok_or(io::ErrorKind::InvalidInput)?;
         // After preflight the reader leaves HTTP permanently. Failure drops
         // it. Success transfers the very same buffer to the protocol owner.
         let reader = self.take_reader()?;
-        client_handoff::exchange(reader, request, self.options)
+        client_handoff::exchange(reader, request, self.options, explain)
     }
 
     pub fn send(&mut self, request: &ClientRequest<'_>) -> io::Result<Response> {
@@ -633,6 +655,16 @@ fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, mut h: message::
     }
     let trailers = message::download(reader, &h, out)?;
     Some(ClientDownload { status: h.status, headers: h.fields, bytes_written: out.count, trailers })
+}
+
+// The rest of a reply whose head has been read, kept in memory.
+pub(super) fn keep_reply<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, h: message::Head) -> Option<Response> {
+    let mut body = Vec::new();
+    let stop = AtomicBool::new(false);
+    let mut out = Delivery { stopped: &stop, sink: Sink::Memory(&mut body), count: 0, error: None, interim: None };
+    let reply = finish(reader, h, &mut out)?;
+    Some(Response { status: reply.status, headers: reply.headers, body, trailers: reply.trailers,
+                    stream: None, switch: None, hints: None })
 }
 
 fn receive<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, method: &str, mut remaining: usize,

@@ -248,6 +248,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.client_close
   python -u -m tests.library.client_framing
   python -u -m tests.library.client_long
+  python -u -m tests.library.client_handshake
   python -u -m tests.library.upload_trailers
   python -u evidence/check-upload-trailers.py
   python -u -m tests.library.interim

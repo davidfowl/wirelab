@@ -19,6 +19,8 @@ Use [`open_tunnel_to`](../../examples/client#choosing-a-tunnel-destination) to c
 
 Use [open_tunnel or upgrade](../../examples/client#taking-ownership-in-blood) for a protocol change. The [new owner](client_handoff.blood) takes the descriptor and the unread suffix together. Only local validation failure returns the original client. Match `.Refused(cleanup)` to inspect an optional close error. A successful reply [must arrive before the deadline](../../spec/SWITCH-FAILURE.md). The [decision](handoff.blood) is shared with the direct fixture. [Lean checks the extracted thresholds](../../spec/HANDOFF.md#what-did-841-handoff-tests-miss) against the same rule used for Rattle.
 
+Use [ClientConnection.handshake](../../examples/client#adding-fields-to-a-handshake) to add your own fields to a CONNECT or Upgrade, such as a WebSocket key or a proxy login, and to read the reply if the peer refuses.
+
 To exercise the client without a socket, supply the `std.sys.Net` effect inside `provide`. The [controlled reader](../../tests/library/blood/window.blood) uses a virtual descriptor confined to that layer. It appends at most one scripted block per `recv_upto` and counts bytes written. A read can return zero or fail with an I/O error. The [publication test](../../spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error) checks that distinction through `ClientConnection.send`. It does not exercise the host poller.
 
 The [handler API](application.blood) defines `Request`, `Response` and `Handler`. The [listener](listener.blood) exports `ServerOptions` and `listen`. Start with the [example application](../../examples/blood).

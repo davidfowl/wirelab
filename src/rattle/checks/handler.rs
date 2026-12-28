@@ -8,6 +8,7 @@ mod source;
 mod server_handoff;
 mod window;
 mod handoff;
+mod handshake;
 mod eof;
 mod hints;
 mod duplex;
@@ -193,6 +194,7 @@ fn main() -> std::io::Result<()> {
         return handoff::tunnel(&proxy, &destination, port == "--tunnel-compat");
     }
     if port == "--switch-failure" { return handoff::retirement(); }
+    if port == "--handshake" { return handshake::run(&args.collect::<Vec<_>>()); }
     if port == "--handoff" {
         return match args.next() {
             Some(kind) => handoff::echo(&kind, &args.next().unwrap()),

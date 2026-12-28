@@ -1,0 +1,58 @@
+namespace checks
+
+// One handshake for tests/library/client_handshake.py. It reports what the caller sees.
+priv fn handshake_fields(mut out: std.bytes.Bytes, fields: Vec<wire.Field>) {
+    for i in 0..fields.len() {
+        out.push_bytes(fields[i].name.view_of())
+        out.push_str(":")
+        out.push_bytes(fields[i].value.view_of())
+        out.push_str("\n")
+    }
+    out.push_str("\n")
+}
+
+priv fn handshake_probe(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    let .Some(port) = wire.port_number(args[1]) else { return 2 }
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let options = wire.ClientOptions { exchange_timeout_ms: std.num.parse_u64(args[2]) ?? 0 }
+    let client = wire.ClientConnection.new(move peer, "origin.test", options)
+    let request = if args[3] == "connect" { wire.ClientHandshake.tunnel(.Some(args[4].clone())) } else { wire.ClientHandshake.upgrade(args[4], args[5]) }
+    let i: u64 = 6
+    while i + 1 < args.len() {
+        let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        field.name.push_str(args[i])
+        field.value.push_str(args[i+1])
+        request.headers.push(move field)
+        i += 2
+    }
+    let out = std.bytes.Bytes.new()
+    match move (wire.ClientConnection.handshake(move client, request)?) {
+        .Invalid(original) => {
+            let reply = wire.ClientConnection.send(mut original, wire.ClientRequest { method: "GET", target: "/after" }) ?? .None
+            wire.ClientConnection.close(move original)?
+            let .Some(after) = move reply else { return 1 }
+            out.push_str("invalid then ${after.status}\n")
+        },
+        .Failed(_) => return 1,
+        .Refused(reply, cleanup) => {
+            if cleanup is .Some(e) { fail e }
+            out.push_str("refused ${reply.status}\n")
+            handshake_fields(mut out, reply.headers)
+            handshake_fields(mut out, reply.trailers)
+            out.push_bytes(reply.body.view_of())
+        },
+        .Switched(owner) => {
+            defer { wire.ClientHandoff.close(move owner) ?? () }
+            out.push_str("switched ${owner.status}\n")
+            handshake_fields(mut out, owner.headers)
+            wire.ClientHandoff.write(owner, b"ping")?
+            let answer = std.bytes.Bytes.new()
+            while answer.len() < 4 {
+                if wire.ClientHandoff.read(owner, mut answer, 4 - answer.len())? == 0 { return 1 }
+            }
+            out.push_bytes(answer.view_of())
+        },
+    }
+    std.sys.Stdio.write_out(out.view_of())?
+    0
+}

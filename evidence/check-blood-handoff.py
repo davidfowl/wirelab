@@ -24,8 +24,9 @@ def experiment(work, app, control):
         compile_lean(work, "BloodHandoffAgreement", "refines", "ownerAgreement",
                      "closeAgreement", "effective", "effectiveOwner")
         # Preserve the helper, but drop the selection state at the call.
-        changed = {p: text.replace("i64 %r_176, i1 %r_177)", "i64 1, i1 %r_177)")
+        changed = {p: text.replace("i64 %r_200, i1 %r_201)", "i64 1, i1 %r_201)")
                    for p, text in modules.items()}
+        assert changed != modules, "the original call moved"
         try:
             decision(changed)
         except ValueError as error:
@@ -38,6 +39,7 @@ def experiment(work, app, control):
         altered = {p: text.replace("ptr %arg_3, i64 %r_14, ptr %arg_4",
                                   "ptr %arg_3, i64 %r_14, ptr null")
                    for p, text in modules.items()}
+        assert altered != modules, "the original call moved"
         try:
             decision(altered)
         except ValueError as error:
@@ -49,9 +51,10 @@ def experiment(work, app, control):
 
         # All three pre-optimization callers now stop the exception at 298.
         # The compiled handoff_gate body and its existing proof stay intact.
-        altered = {p: text.replace("%r_164 = icmp ult i64 %r_163, 300",
-                                   "%r_164 = icmp ult i64 %r_163, 299")
+        altered = {p: text.replace("%r_188 = icmp ult i64 %r_187, 300",
+                                   "%r_188 = icmp ult i64 %r_187, 299")
                    for p, text in modules.items()}
+        assert altered != modules, "the original bound moved"
         (work / "HandoffNumbers.lean").write_text(decision(altered))
         compile_lean(work, "HandoffNumbers")
         compile_lean(work, "BloodHandoff")
