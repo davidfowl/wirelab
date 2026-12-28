@@ -1,0 +1,43 @@
+-- #296. One C# ConnectionSlot, one peer. Ticks 0, 1 and 2 index
+-- snapshots at ready, rearm and graceful stop. No elapsed-time claim.
+-- In larger runs started and queued report success across all slots.
+-- previous counts frames with a direct reference, not bytes or live FDs.
+tick 1ms
+policy capacity = 1
+policy retained_target = 0
+mutant keep_previous "the next accept suspends with the disposed socket still in its frame"
+
+proc Slot()
+  frames = 1
+  waiting = true
+  mark started(if frames == capacity then 1 else 0)
+
+  waiting = false
+  peer = true
+  local_socket = 1
+  -- Serve disposes its socket. Releasing the slot clears Peer, but
+  -- that alone does not clear a separate reference in the async frame.
+  peer = false
+  if not broken keep_previous
+    local_socket = 0
+  waiting = true
+  sleep 1ms
+  mark queued(if waiting and not peer then 1 else 0)
+  mark previous(local_socket)
+
+  sleep 1ms
+  frames = frames - 1
+  mark stopped(frames)
+
+finally ready: count(started) == 1 and seen(started, 1)
+finally rearmed: count(queued) == 1 and seen(queued, 1)
+finally no_previous: count(previous) == 1 and seen(previous, retained_target)
+finally joined: count(stopped) == 1 and seen(stopped, 0)
+
+scenario "disconnect, wait for another peer, then stop"
+  spawn Slot()
+  expect holds
+
+scenario "admission recovers while the frame still names its last peer" with keep_previous
+  spawn Slot()
+  expect violates no_previous
