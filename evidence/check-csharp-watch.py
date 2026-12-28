@@ -22,7 +22,7 @@ CHANGES = {
     "forget the bytes behind an empty read": ("(count, error, more) = (0, null, true);", "(count, error, more) = (0, null, false);", "one thread waits and serves"),
     "take a full read to be the last": ("more = count == destination.Length;", "more = count == 0;", "input beyond one read"),
     "forget that the client ended": ("stream.PeerEnded = true;", "{ }", "a client that ends its side at once"),
-    "never ask when a write can go on": ("if (Stream.watch.WatchWrites(Stream)) return false;", "return false;", "a reply larger than the socket takes"),
+    "never ask when a write can go on": ("if (Stream.watch.WatchWrites(Stream)) return false;\n                    status", "return false;\n                    status", "a reply larger than the socket takes"),
     "drop the second part of a write": ("rest = rest[(sent - first)..];", "rest = default;", "a reply larger than the socket takes"),
     "keep the batch from the second thread": ("while (current.Take() is { } side) ThreadPool.UnsafeQueueUserWorkItem(side, preferLocal: false);", "",
         "requests found together"),
