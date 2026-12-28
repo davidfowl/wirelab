@@ -10691,3 +10691,75 @@ A reviewer reproduced the listener checks, then changed the recorded
 return from reader 1 to reader 2. Vigil accepted it because the first
 model counted events and checked their order. The new reader rule
 rejects that trace. The fixture still checks array identity in C#.
+
+## 795 · How can a measurement change who waits?
+
+We stopped the [task board](../bench/deployment/footprint/board/park/)
+at several points before receiving any HTTP bytes. In 47 of 48 groups
+the first interval cost the most CPU. In every group the last interval
+allocated the most. Agent `drain_repro` independently replayed the
+archive at eafd6d40 and checked that Vigil rejects a premature release
+and a count of 999. The timing runs were not independently repeated.
+
+The pauses changed the arrivals. Dialing 1,000 peers took over a second
+in 18 of 48 groups without intermediate pauses and only two with them.
+A [separate run](../bench/deployment/footprint/board/park/backlog/)
+kept the server binary fixed and changed the listen backlog. At 128,
+22 of 36 groups took over a second. At 1,024, none of 18 did.
+
+Faster connection establishment also changed when HTTP traffic began.
+The larger queue missed more HTTP deadlines. Most of those requests
+had yet to start writing. Keep the default and test a common release
+time before attributing that difference to the server. #296 stays open.
+
+## 796 · Which clients had even started dialing?
+
+In the [common warmup run](../bench/deployment/footprint/board/park/backlog/release/)
+we timed each of 54,000 calls. At backlog 128, one second into
+each group, 96 calls were active across the 36 groups and 6,377
+were still waiting to start. Four workers opened the sockets.
+Lean proves that when all four are busy, a later dial with positive
+duration must wait for at least one to finish. The replay checks
+that the recorded intervals obey the four-worker bound.
+
+Vigil checked that the driver waited for both permission and the
+three-second target. It caught three ways of getting that wrong.
+We still saw 20 late HTTP waves on one control and none on its
+identical repeat. Neither a common earliest start nor a faster
+connection wave settles how much time the server needs per GET.
+Keep the default and #296 open.
+
+## 797 · How can a correct echo hide a premature upload?
+
+The [100 Continue probe](../spec/vigil/continue/) can send a body
+after reading only the status line in a controlled replay. It still
+gets the right echo. The new Vigil scenario puts the grant at the
+empty line ending the interim response. The partial read now places
+the first body write before the grant, which violates the waiting
+client's rule. TLC allowed the same mistake when we removed just
+the Granted invariant from ContinuePipeline.
+
+All 138 waiting exchanges and 150 no-Expect controls passed on the
+fixture and example for C#, Blood and native Rattle. We select the
+scenario from the request. Selecting it from the reply could let a
+missing grant pass as a no-Expect control. The marks establish order
+at the client. Checking the worker's deadline still needs a server
+observation.
+
+## 798 · Why did memory come back in the test and not in the soak?
+
+This morning's rule returned Rattle's large blocks once uploads had
+stopped for half a second. The test did exactly that: a burst, then small
+requests. The first full [mixed soak](../bench/soak/rattle/worker_recovery/ceiling#what-did-ten-minutes-of-mixed-traffic-show)
+never stopped uploading. All 4.6 million replies were right, and memory
+peaked at 113 MB against a limit of 67. New uploads kept moving the time.
+
+We changed the rule and wrote a test for steady uploads. The old build
+passed it. A trace of the calls that return memory showed why: a worker
+stays with its client while others are free, and it only noted a large
+message when it left. So the time never moved, and for the same reason
+one client could hold the memory by going on with small requests. Both
+are fixed, and the test now fails on the old build for each.
+
+A test that passes on the broken build was worth more here than the fix.
+Over ten minutes the peak is 79 MB, down by 30% and still over its limit. #4.

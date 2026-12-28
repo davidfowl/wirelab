@@ -3,7 +3,7 @@
 -- Every place is held by a client that has sent the first byte of its next
 -- GET and paused. A connection with a started request is not idle, so it
 -- cannot be retired. A newcomer with a complete GET waits outside
--- (tests/server/admission/handover/window/first_accept). The measured
+-- (WireLab, tests/server/admission/handover/window/first_accept). The measured
 -- listener had eight places and eight workers; three keep the state space
 -- small and the answer is the same.
 --

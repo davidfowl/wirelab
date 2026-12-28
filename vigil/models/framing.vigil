@@ -39,7 +39,7 @@ fn well_formed(head) = find(head, "POST /") == 0 and find(head, " HTTP/1.1\r\n")
 
 fn request(path, body) = "POST " + path + " HTTP/1.1\r\nhost: a\r\ncontent-length: " + str(len(body)) + "\r\n\r\n" + body
 
--- Heads for `vigil vectors --fn body_len`. tests/framing/vectors sends each one
+-- Heads for `vigil vectors --fn body_len`. WireLab's tests/framing/vectors sends each one
 -- to the real servers.
 vector body_len("POST /a HTTP/1.1\r\nhost: a\r\n\r\n")
 vector body_len("POST /a HTTP/1.1\r\nhost: a\r\ncontent-length: 0\r\n\r\n")

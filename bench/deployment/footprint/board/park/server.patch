@@ -1,0 +1,49 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -165,2 +165,7 @@
+                     }
++                    if (ParkControl.Staged)
++                    {
++                        await ParkControl.Current!.Arrive(0);
++                        await ParkControl.Current!.Arrive(1);
++                    }
+                     idle.Take(slot, accepted);
+@@ -169,2 +174,3 @@
+                     socket.NoDelay = true;
++                    if (ParkControl.Staged) await ParkControl.Current!.Arrive(2);
+                     Stream? watched = SocketWatch.TryOpen(socket);
+@@ -172,2 +178,3 @@
+                     using var stream = watched ?? new NetworkStream(socket, ownsSocket: false);
++                    if (ParkControl.Staged) await ParkControl.Current!.Arrive(3);
+                     await RunAsync(stream, settings, createApplication, abort, draining, slot);
+--- a/src/csharp/Wire.cs
++++ b/src/csharp/Wire.cs
+@@ -81,3 +81,11 @@
+                 var ready = transport.ReadAsync(Memory<byte>.Empty, readToken);
+-                if (!ready.IsCompleted) ReleaseBuffers();
++                if (!ready.IsCompleted)
++                {
++                    ReleaseBuffers();
++                    if (!observedFirstWait && ParkControl.Current is { } group)
++                    {
++                        observedFirstWait = true;
++                        group.Waiting(transport is NetworkStream);
++                    }
++                }
+                 await ready;
+--- a/examples/apps/csharp/Program.cs
++++ b/examples/apps/csharp/Program.cs
+@@ -2,2 +2,4 @@
+
++bool portable = args[2] == "net";
++AppContext.SetSwitch("Http11.PortableSockets", portable);
+ var options = new ServerOptions
+@@ -10,3 +12,3 @@
+
+-await HttpServer.ListenAsync(options, (request, body, _) => request.Path switch
++var listening = HttpServer.ListenAsync(options, (request, body, _) => request.Path switch
+ {
+@@ -16 +18,3 @@
+ });
++ParkControl.Run(portable);
++await listening;

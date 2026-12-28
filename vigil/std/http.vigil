@@ -10,7 +10,7 @@
 -- about bytes or sockets: a request is a message, and a connection is a pair
 -- of queues.
 --
--- The limits are the defaults of WireLab's servers, and spec/CONNECTIONS.md
+-- The limits are the defaults of WireLab's servers, and WireLab's spec/CONNECTIONS.md
 -- says where each comes from. HTTP requires none of them. Two rules of that
 -- page are not here. A full listener may close a connection that has been
 -- idle for 100 ms when a client waits. And the servers have one deadline for

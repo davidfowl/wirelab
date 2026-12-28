@@ -1,0 +1,22 @@
+--- a/examples/apps/csharp/Program.cs
++++ b/examples/apps/csharp/Program.cs
+@@ -6,2 +6,3 @@
+     MaxConnections = int.Parse(args[1]),
++    Backlog = int.Parse(args[2]),
+     MaxBodyBytes = 1 << 20
+@@ -11,3 +12,14 @@
+
+-await HttpServer.ListenAsync(options, (request, body, _) => request.Path switch
++// The caller owns this listener. Use the same TcpListener.Start call
++// as Wire.Listen and check its actual queue limit before handing it off.
++using var listener = new System.Net.Sockets.TcpListener(options.Address, options.Port);
++listener.Start(options.Backlog);
++// Linux x64 tcp_info on a LISTEN socket. tcpi_sacked is the maximum
++// accept queue length. Preserve the effective limit, never a peer address.
++byte[] info = new byte[128];
++const int Tcp = 6, TcpInfo = 11, Sacked = 28;
++if (listener.Server.GetRawSocketOption(Tcp, TcpInfo, info) < Sacked + sizeof(uint))
++    throw new System.InvalidOperationException();
++System.Console.WriteLine(System.BitConverter.ToUInt32(info, Sacked));
++await HttpServer.ListenAsync(listener.Server, options, (request, body, _) => request.Path switch
+ {
