@@ -20,8 +20,9 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # The ae4a597 driver checks all quiet readings and requires a clean exit.
 # #391: both adapters now require Drained before reporting stopped.
 # #397: every steady client must progress even without resource columns.
+# #417: the Blood adapter now grants its library file access. Traffic is unchanged.
 # Same 20 x 30 seconds, CSV, budgets and toolchains. Rattle is local only.
-REVIEWED = "acf724f207993782870a1146f7a371c69034ab2f8832a46443dd2e07211cea08"
+REVIEWED = "52927a6ed07f7f22143c79382f463f4001a82b197d6e32f8d98c5258b61e6b43"
 PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
                  "scripts/setup-dotnet.sh")
