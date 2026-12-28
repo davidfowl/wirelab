@@ -10184,3 +10184,20 @@ the original set in three of four pairs at this budget.
 Leave [#296](https://github.com/davidfowl/wirelab/issues/296) open.
 A smaller listener would admit fewer clients and the candidate missed
 the earlier CPU gate.
+
+## 766 · Do fewer empty checks mean less work?
+
+A Rattle worker that just helped its neighbor usually found nothing
+when it looked straight back at home. [Checking immediately only
+after local service](../bench/rattle/local_probe/) cut empty probes
+from 355 to 12 in the concentrated diagnostics. The worker then
+polled both sets more often. That path needs two calls. Across 4,000
+checked replies the calls represented by completed waits rose from
+4,652 to 4,721.
+
+In separate unmarked runs, with 100 active peers among 1,000, the
+new rule beat pinned Hyper in 12 of 16 spread pairs at 5% higher
+CPU per GET. Concentrated on one owner, it won four. It had no
+consistent advantage over the earlier probe. Keep the shipping
+worker unchanged and [#292](https://github.com/davidfowl/wirelab/issues/292)
+open.
