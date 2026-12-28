@@ -10561,3 +10561,81 @@ All twelve recordings passed. They cover two orders of two retries with
 one pipelined successor. The [separate TLC check](../tests/server/segment_deadline/)
 still allows a stop after the final sample. [#387](https://github.com/davidfowl/wirelab/issues/387)
 adds evidence about the public API and leaves the shipping libraries unchanged.
+
+## 788 · Can an application change the server's memory result?
+
+The [task board experiment](../bench/deployment/footprint/board/) held
+the HTTP library and runtime settings constant. Building the response
+when a revision changes and indexing headers saved 221–226 allocated
+bytes per timed GET. With 1,000 connections after two replacements,
+the process used about 21 MiB of proportional resident memory instead
+of 34 MiB. The saving survived the last disconnect in all twelve pairs.
+
+A read-heavy benchmark hides the extra work at PUT. It also hides
+the requirement to leave a shared response untouched. We kept the
+experiment out of the sample. At 1,000 senders scheduled p99 rose 48%
+against paired controls. Of 10,925 late GETs, 5,328 had yet to start
+writing. Vigil checked that a delayed wave still kept its original
+target. Moving the target would erase part of the delay we need to
+understand. [#296](https://github.com/davidfowl/wirelab/issues/296)
+still needs a matched comparison with nginx.
+
+## 789 · Can the load driver change which build passes?
+
+On a [two-CPU task board](../bench/deployment/footprint/board/cpus/)
+we kept the server, client and requests the same. With the driver on one
+CPU, caching passed the final comparison. Allowing the driver a second
+CPU with one Go slot turned a 15.52% improvement in scheduled p99 into
+a 39.34% regression. The two identical controls also varied widely.
+
+Using both Go slots reduced late GETs across the three builds from
+15,960 to 12,287 but cost about 12% more CPU per GET on each side.
+One late reply can delay an entire subsequent wave. Recording both the
+number of times that starts and the number of affected requests explains
+how more episodes can affect fewer requests.
+
+Lean checks the client event ordering at the deadline. Vigil checks
+the schedule across waves. Neither tells us when the server received a
+given write. The memory saving repeated in every pair. The latency result
+still depends on the driver, so [#296](https://github.com/davidfowl/wirelab/issues/296)
+stays open and the example stays unchanged.
+
+## 790 · Can a client finish before the server's write returns?
+
+Yes. In the [task board recordings](../bench/deployment/footprint/board/marks/)
+one client checked the whole response over a millisecond before the server
+resumed from writing it. We can use the instant before the send to constrain
+the clock offset. Using the return instead would rule out a valid exchange.
+
+Of 9,572 late GETs, 7,432 had yet to start writing on the client. Another
+1,617 had a completed server write and an outstanding client check. The
+measurement says where each request was observed. It cannot tell when
+the kernel delivered the bytes. The server stage was uncertain for two
+GETs even with the clock bounds from 16,000 requests per process.
+
+We also caught a mistake in Vigil. Dating input at the start of the client
+write hid a missed deadline. The mutant added no new violations, so the
+tool said it passed. The [scenario](../vigil/models/board_progress.vigil)
+expects that miss. Vigil now reports a missing expected violation too.
+[#296](https://github.com/davidfowl/wirelab/issues/296) stays open. This
+diagnostic build leaves the shipping library and the earlier failed
+latency checks unchanged.
+
+## 791 · Which GETs are in the denominator?
+
+We [compared task board reads with nginx](../bench/deployment/footprint/board/nginx/).
+Both served the same 1 KiB revision. Across six paired rounds, the
+cached board used 12.36% less server CPU per GET in the last group of
+timed reads and 7.50% more when we included all three groups, opening
+the connections, warming them, checking reuse and closing them.
+
+We split each server's CPU time into timed reads, close and everything
+else. The first saving disappeared in the other two columns. Those
+columns also show why counting only the nginx master would be wrong.
+Its workers held all 1,000 connections and did the measured work.
+
+After two replacements nginx held 5.20 MiB, the original board 33.55
+and the cached board 23.81. The gap remained after drain. A file served
+with sendfile and a mutable task board differ in application work. The
+[comparison](https://github.com/davidfowl/wirelab/issues/296) supports
+a choice of where to measure next. It leaves the release gates open.
