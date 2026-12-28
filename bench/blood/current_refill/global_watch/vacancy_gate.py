@@ -18,6 +18,7 @@ PARENT = "877ac6fb1b48d381d1feeba6b3cdabc7f25786b66894a0332bcd0e245a1f66e3"
 RECEIVE = "3a8d9fffb9de8e9cfb8b81d157cf6403ff0906009d2345057dfc15c1f473190d"
 PENDING_LOOK = "eae4feecbadefcd50a99ea7eb1698d81931b06b74977128a5e6706f55367b65f"
 VACANT_PROBE = "a1de3ffb2789ee5bfea7347393bc51bb955c4a95521d6ab3a418f65135e53fe9"
+RELEASE_MOVE = "ce1fee746526327cbd74325604b2926f01e446cb7e7eea783d3cc359720a0574"
 
 
 if __name__ == "__main__":
@@ -38,6 +39,7 @@ if __name__ == "__main__":
     variant.add_argument("--receive-spare", dest="pin", action="store_const", const=RECEIVE)
     variant.add_argument("--pending-look", dest="pin", action="store_const", const=PENDING_LOOK)
     variant.add_argument("--vacant-probe", dest="pin", action="store_const", const=VACANT_PROBE)
+    variant.add_argument("--release-move", dest="pin", action="store_const", const=RELEASE_MOVE)
     args = parser.parse_args()
     pin = args.pin or PIN
     if args.binary:

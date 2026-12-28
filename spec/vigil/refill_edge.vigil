@@ -252,3 +252,61 @@ scenario "timer release cannot claim a read" with invent_end
 scenario "every credited release needs a branch" with forget_end
   spawn Drain(0)
   expect violates prior_end
+
+-- #303. B becomes idle after A offers a closing response. A still
+-- holds the seat until its matching departure. Other seats have
+-- incomplete requests. B either returns at 350 ms or remains silent.
+policy middle_return = 350ms
+policy drain_gap = 35ms
+mutant offer_only "use only the time the first reply volunteered"
+mutant unrelated_move "treat an unrelated vacancy as the volunteer leaving"
+
+proc MidDrain(match_owner, returns)
+  -- Offer at 0, idle at 1, matching release at 36.
+  changed = 0ms
+  sleep 1ms
+  idle_time = 1ms
+  sleep drain_gap
+  if (match_owner == 1 and not broken offer_only) or broken unrelated_move
+    changed = idle_time + drain_gap
+  if match_owner == 0
+    if changed >= idle_time
+      mark wrongly_protected(1)
+    done
+  mark next_wait(1)
+  age = if changed >= idle_time then protect else interval
+  if returns == 1 and middle_return < age + grace
+    sleep middle_return - drain_gap
+    mark comes_back(1)
+    mark reused_reply(1)
+    mark next_reply(1)
+  else
+    sleep age + grace - drain_gap
+    mark next_reply(1)
+    if returns == 1
+      sleep middle_return - age - grace
+      mark comes_back(1)
+
+finally keep_return: count(comes_back) == count(reused_reply)
+always matching_owner: count(wrongly_protected) == 0
+deadline next_admission: from next_wait to next_reply within target - 1ms
+
+scenario "the second owner returns after the donor leaves"
+  spawn MidDrain(1, 1)
+  expect holds
+
+scenario "the silent second owner confirms at 975 ms idle"
+  spawn MidDrain(1, 0)
+  expect holds
+
+scenario "a different departure cannot extend protection"
+  spawn MidDrain(0, 0)
+  expect holds
+
+scenario "protecting only at offer loses the intermediate peer" with offer_only
+  spawn MidDrain(1, 1)
+  expect violates keep_return
+
+scenario "a superseded donor cannot update the clock" with unrelated_move
+  spawn MidDrain(0, 0)
+  expect violates matching_owner

@@ -1,0 +1,114 @@
+trace "new_marked watches 4 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 922
+trace "new watches 4 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 956
+trace "old_marked watches 4 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 114
+trace "old watches 4 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 116
+trace "new_marked watches 4 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 313
+  reused_reply(1) 323
+  next_reply(1) 324
+trace "new watches 4 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 304
+  reused_reply(1) 305
+  next_reply(1) 305
+trace "old_marked watches 4 return 350"
+  expect violates keep_return
+  next_wait(1) 0
+  next_reply(1) 115
+  comes_back(1) 314
+trace "old watches 4 return 350"
+  expect violates keep_return
+  next_wait(1) 0
+  next_reply(1) 115
+  comes_back(1) 319
+trace "new_marked watches 2 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 939
+trace "new watches 2 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 952
+trace "old_marked watches 2 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 114
+trace "old watches 2 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 116
+trace "new_marked watches 2 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 271
+  reused_reply(1) 279
+  next_reply(1) 282
+trace "new watches 2 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 313
+  reused_reply(1) 313
+  next_reply(1) 314
+trace "old_marked watches 2 return 350"
+  expect violates keep_return
+  next_wait(1) 0
+  next_reply(1) 115
+  comes_back(1) 314
+trace "old watches 2 return 350"
+  expect violates keep_return
+  next_wait(1) 0
+  next_reply(1) 146
+  comes_back(1) 297
+trace "new_marked watches 1 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 940
+trace "new watches 1 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 936
+trace "old_marked watches 1 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 115
+trace "old watches 1 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 149
+trace "new_marked watches 1 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 311
+  reused_reply(1) 312
+  next_reply(1) 312
+trace "new watches 1 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 314
+  reused_reply(1) 314
+  next_reply(1) 315
+trace "old_marked watches 1 return 350"
+  expect violates keep_return
+  next_wait(1) 0
+  next_reply(1) 110
+  comes_back(1) 307
+trace "old watches 1 return 350"
+  expect violates keep_return
+  next_wait(1) 0
+  next_reply(1) 115
+  comes_back(1) 314

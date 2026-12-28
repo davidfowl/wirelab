@@ -1,5 +1,10 @@
 # Which idle connection can leave a shared listener?
 
+[Remembering when the donor actually leaves](release_move.md)
+saved all 12 returning GETs lost by the old shared directory.
+All 48 second waiters met the deadline. Two separate untraced
+split waits still missed.
+
 [Recording the actual drain decision](release_clock.md) distinguished
 six prompt EOFs from six expirations. With a first possible suffix
 at 925 ms and all other slots protected, the full 100 ms drain
