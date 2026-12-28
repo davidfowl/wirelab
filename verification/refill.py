@@ -109,7 +109,7 @@ class Sample:
 READER, LIMIT, PATIENCE = Address("phase", 8), Address("phase", 16), Address("phase", 48)
 # The timeout the socket has now, in nanoseconds, or zero if unknown.
 ARMED = Address("phase", 64)
-FLAGS = {0: "timed_out", 40: "saw_byte", 41: "expired", 56: "ready", 72: "read_error"}
+FLAGS = {0: "timed_out", 40: "saw_byte", 41: "expired", 56: "ready", 72: "read_error", 73: "ended"}
 CAP, WAIT, SET = "patience", "min(remaining, patience)", "armed"
 KEPT = ("rbx", "rbp", "rsp", "r12", "r13", "r14", "r15")
 
