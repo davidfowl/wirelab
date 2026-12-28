@@ -11423,3 +11423,17 @@ handshake fields and the count of waiting replies, had broken a proof
 and a recorded source hash. We had run the checks we thought they
 touched, and missed `verification/prove.sh`. It now also checks the new
 place where Blood can refuse a 205 with content.
+
+## 842 · Which leads came back?
+
+A new [run of all servers](../bench/scale/README.md#all-servers-at-2b71bc0e-with-separate-reply-limits-and-a-cheaper-date) followed a day of
+changes to C#, Blood and Rattle. We compared it with the run before and
+asked only one thing of each lead: did every round of both show it?
+
+C# still answers small replies on less CPU than nginx, and Rattle and
+Blood still serve far more at 64 KiB. Other leads did not come back. C# was
+ahead with 1,000 clients last time and is level now, as it was before that.
+Blood lost one round of five on small replies.
+
+One line in our architecture document was too strong. It put Rattle and
+Blood ahead of every server on CPU at 1 MiB. Node is level with both.
