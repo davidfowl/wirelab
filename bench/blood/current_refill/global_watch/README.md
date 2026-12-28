@@ -255,3 +255,49 @@ byte order and progress, not sustained rates or allocation counts.
 ```bash
 taskset -c 0,1 python -B -m "$m.heads" "$candidate" --sha256 "$pin"
 ```
+
+## Can four concurrent drains meet the burst deadline?
+
+Cross-check #368's 65-waiter recording against #303's matching
+512-place case. Require the same original sockets, rank order and
+one-second deadline. Bound total available time from the first start
+to the last start plus one second. If every departure occupies a place
+for 100 ms and at most four can drain at once, 65 departures require
+more time than is available. Also check what changes if grace and
+drain share a reservation, or if a peer finishes draining early.
+
+Rattle's [four-room capture](https://github.com/davidfowl/wirelab/blob/8447a6c0079a34598c18f4b9b8db7aa25fe373a2/bench/scale/rattle_watches/retain-burst.jsonl)
+spread the 65 starts over 16.241097 ms. Allow the last start its
+entire second. Each concurrent drain can contribute at most 1,016.241097 ms
+of work by that deadline. The [native constants](https://github.com/davidfowl/wirelab/blob/8447a6c0079a34598c18f4b9b8db7aa25fe373a2/src/rattle/src/phase.rs#L10)
+give a 100 ms drain timeout. If every incumbent needs all of it, the
+6,500 ms of work requires at least **seven simultaneous drains**.
+With the [50 ms grace](https://github.com/davidfowl/wirelab/blob/8447a6c0079a34598c18f4b9b8db7aa25fe373a2/src/rattle/src/room.rs#L1062-L1065)
+included in the same reservation, total work requires at least ten.
+If each reservation stays on one lane for its entire 150 ms, at most
+six fit per lane. That raises the minimum to **eleven**. A lane here
+means a sequence of non-overlapping waits. It needs no dedicated thread.
+
+[Lean](Burst.lean) proves these necessary bounds given the service
+and packing assumptions. A timeout is an upper limit, so the full
+100 ms assumption needs care. The [driver](../../../../tests/server/admission/handover/window/watch/batch/run.py)
+keeps all incumbents open until every newcomer has replied. It does
+not record individual server drain times. If all those drains finished
+immediately, the same arithmetic permits four parallel grace intervals.
+No bound proves sufficiency or applies to a design that reuses a place
+before drain completion. Extra held sockets also consume descriptors
+and memory. Include those costs when comparing designs.
+
+[Replay](burst.py) pins the Rattle recording, checks both exact closure
+lists and all 512 reused connections, and reads the two constants
+from the recorded revision. Rattle missed 52 deadlines, worst
+4,961.111 ms. [Balanced Blood](balanced-full.jsonl) missed none,
+worst 273.649 ms with starts spanning 2.520197 ms. Timing runs were
+separate. The clients measure through reply verification. No per-call
+attribution or production capacity follows. The replay preserves exit 1
+for Rattle. Pass a checkout containing the pinned Git object.
+
+```bash
+git fetch origin wirelab-rattle-watches
+python -B -m "$m.burst" .
+```

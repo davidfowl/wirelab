@@ -99,3 +99,15 @@ class Checks(unittest.TestCase):
             log = run.stderr + run.stdout
             self.assertIn("package does not declare capability `.Ffi`", log)
             self.assertIn("wire.head_read", log)
+
+    def test_burst_capacity(self):
+        from .burst import bounds, measure
+        self.assertEqual(bounds(16_241_097, 50_000_000, 100_000_000), [7, 10])
+        self.assertEqual(bounds(16_241_097, 50_000_000, 0), [0, 4])
+        row = rows("balanced-full.jsonl")[-1]
+        self.assertEqual(measure(row)[1], 0)
+        row["stamps"][0][2] = row["stamps"][0][0] + 1_000_000_000
+        self.assertEqual(measure(row)[1], 1)
+        row["closed"][-1] += 1
+        with self.assertRaisesRegex(ValueError, "identity"):
+            measure(row)
