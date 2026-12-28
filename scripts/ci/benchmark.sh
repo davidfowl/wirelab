@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build every server that bench.scale.run compares, on a hosted Linux x64 runner.
+# Build every server that bench.scale.run compares, on a hosted Linux x64 runner,
+# except the native Rattle. The workflow builds that once for all machines.
 # Run after setup-dotnet.sh and scripts/ci/tools.sh blood, from the repository root.
 set -euo pipefail
 source env.sh
@@ -21,5 +22,3 @@ dotnet build comparison/boundary/csharp -c Release -p:UseSharedCompilation=false
 dotnet build comparison/boundary/kestrel -c Release -p:UseSharedCompilation=false
 (cd comparison/boundary/blood && blood build -o store)
 src/c/build.sh
-# The native compiler has no download yet (docs/guide.md), so these come from rustc.
-scripts/ci/rattle-rustc.sh

@@ -32,8 +32,50 @@ env:
   PYTHONDONTWRITEBYTECODE: 1
 
 jobs:
+  rattle:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    name: Native Rattle
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned compiler
+        run: |
+          mkdir -p ../.tools
+          ln -s "${RUSTUP_HOME:-$HOME/.rustup}" ../.tools/rustup
+          ln -s "${CARGO_HOME:-$HOME/.cargo}" ../.tools/cargo
+          scripts/ci/tools.sh rattle
+
+      - name: Build and check the servers
+        run: |
+          source env.sh
+          cd src/rattle
+          bazel build --lockfile_mode=error :store :soak
+          mkdir "$RUNNER_TEMP/rattle"
+          for name in store soak; do
+            cmp "bazel-bin/$name" "bazel-bin/$name.verdict"
+            cp "bazel-bin/$name" "bazel-bin/$name.verdict" "$RUNNER_TEMP/rattle"
+          done
+          sha256sum "$RUNNER_TEMP/rattle"/*
+
+      - name: Hand them to the machines
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rattle-native
+          path: ${{ runner.temp }}/rattle
+          if-no-files-found: error
+          retention-days: 7
+
   compare:
-    if: inputs.what != 'soak' && github.ref == 'refs/heads/main'
+    needs: rattle
+    if: inputs.what != 'soak'
+    permissions: &results
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
@@ -42,10 +84,7 @@ jobs:
         machine: ${{ fromJSON(inputs.what == 'sendfile' && '[1, 2, 3, 4, 5, 6]' || '[1, 2, 3]') }}
     name: All servers, machine ${{ matrix.machine }}
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
 
       - &compilers
         name: Install the pinned compilers
@@ -55,6 +94,17 @@ jobs:
           ln -s "${RUSTUP_HOME:-$HOME/.rustup}" ../.tools/rustup
           ln -s "${CARGO_HOME:-$HOME/.cargo}" ../.tools/cargo
           scripts/ci/tools.sh blood
+
+      - &native
+        name: Fetch the native Rattle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name rattle-native --dir src/rattle/bazel-bin
+          for name in store soak; do
+            cmp "src/rattle/bazel-bin/$name" "src/rattle/bazel-bin/$name.verdict"
+            chmod +x "src/rattle/bazel-bin/$name"
+          done
 
       - name: Build every server
         run: scripts/ci/benchmark.sh "$RUNNER_TEMP/build"
@@ -100,9 +150,7 @@ jobs:
     needs: compare
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
+    permissions: *results
     steps:
       - *checkout
       - name: Fetch the results of every machine
@@ -111,11 +159,12 @@ jobs:
         run: gh run download "$GITHUB_RUN_ID" --pattern 'machine-*' --dir "$RUNNER_TEMP/machines"
       - name: Say which leads held on every machine
         run: |
-          { echo "Rattle here is built with rustc, not its native compiler."; echo
-            python3 -B -m bench.scale.summary "$RUNNER_TEMP"/machines/machine-*; } | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -B -m bench.scale.summary "$RUNNER_TEMP"/machines/machine-* | tee -a "$GITHUB_STEP_SUMMARY"
 
   soak:
-    if: inputs.what == 'soak' && github.ref == 'refs/heads/main'
+    needs: rattle
+    if: inputs.what == 'soak'
+    permissions: *results
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     strategy:
@@ -129,6 +178,7 @@ jobs:
     steps:
       - *checkout
       - *compilers
+      - *native
 
       - name: Build the soak server
         run: |
@@ -136,7 +186,6 @@ jobs:
           case ${{ matrix.id }} in
             csharp) dotnet build bench/soak/csharp -c Release ;;
             blood) (cd bench/soak/blood && blood build -o soak) ;;
-            rattle) scripts/ci/rattle-rustc.sh ;;
           esac
 
       - name: Run 120 periods of 30 seconds an hour on one process
@@ -145,8 +194,6 @@ jobs:
           SERVER: ${{ matrix.server }}
         run: |
           source env.sh
-          # rustc uses glibc's allocator, whose pools hid our own memory (bench/soak/README.md).
-          if [[ $SERVER == Rattle ]]; then export MALLOC_ARENA_MAX=1; fi
           python3 -u -m bench.soak.hour "$SERVER" "$RUNNER_TEMP/periods.csv" --periods $((HOURS * 120))
 
       - name: Keep the periods
