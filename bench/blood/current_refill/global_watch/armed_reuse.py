@@ -20,23 +20,40 @@ def order(reverse):
                 yield watches, (block, case, name)
 
 
+def sample(app, binary, watches, point):
+    block, case, name = point
+    os.sched_setaffinity(0, {0})
+    try:
+        row = run.execute(app, block, case, name)
+    except (AssertionError, OSError, ValueError, RuntimeError) as error:
+        row = dict(failure=repr(error))
+    row.update(block=block, case=case, policy=name, sha256=sha256(binary.read_bytes()).hexdigest(),
+               watches=watches, slots=8)
+    return row
+
+
 def capture(path, binary, reverse):
     affinity = os.sched_getaffinity(0)
     with public.hosts(binary.resolve(), PIN) as apps, path.open("x") as stream:
         try:
             for watches, point in order(reverse):
-                block, case, name = point
-                os.sched_setaffinity(0, {0})
-                try:
-                    row = run.execute(apps[watches], block, case, name)
-                except (AssertionError, OSError, ValueError, RuntimeError) as error:
-                    row = dict(failure=repr(error))
-                row.update(block=block, case=case, policy=name, sha256=sha256(binary.read_bytes()).hexdigest(),
-                           watches=watches, slots=8)
+                row = sample(apps[watches], binary, watches, point)
                 print(json.dumps(row), file=stream, flush=True)
-                print(watches, case, row.get("failure", row.get("error")), flush=True)
+                print(watches, row["case"], row.get("failure", row.get("error")), flush=True)
         finally:
             os.sched_setaffinity(0, affinity)
+
+
+def audit(row, watches, point, pins):
+    require("failure" not in row and row["slots"] == 8 and row["watches"] == watches,
+            "capacity, watch order or incomplete case")
+    original.check_run(row, point, pins)
+    case = row["case"]
+    failed = not run.passed(case, row) or row["cut"] != 0
+    total = sum(row["done"]) if case == "cost" else row["batches"]
+    print(watches, row["policy"], case, total, row["lost"], row["noticed"], row["lost_new"],
+          row.get("error"), round(row["server_ns"] / 1e6, 3), round(row["client_ns"] / 1e6, 3))
+    return failed
 
 
 def replay(path, reverse=False):
@@ -44,14 +61,7 @@ def replay(path, reverse=False):
     with path.open() as stream:
         for line, (watches, point) in zip(stream, order(reverse), strict=True):
             row = json.loads(line)
-            require("failure" not in row and row["slots"] == 8 and row["watches"] == watches,
-                    "capacity, watch order or incomplete case")
-            original.check_run(row, point, {"armed": PIN})
-            case = row["case"]
-            failed |= not run.passed(case, row) or row["cut"] != 0
-            total = sum(row["done"]) if case == "cost" else row["batches"]
-            print(watches, case, total, row["lost"], row["noticed"], row["lost_new"],
-                  row.get("error"), round(row["server_ns"] / 1e6, 3), round(row["client_ns"] / 1e6, 3))
+            failed |= audit(row, watches, point, {"armed": PIN})
     return int(failed)
 
 

@@ -1932,3 +1932,53 @@ scenario "a clean reply alone does not make the worker reusable" with early_reus
   spawn FinishBuffers()
   spawn StartGuest()
   expect violates clean_leaf
+
+-- #303. A watch may already have released its queue registration
+-- when it closes. A detached watch can also go straight to drop_watch.
+-- Model successful open and close. The main poller is separate.
+mutant skip_detached "discard a detached watch without releasing its queue registration"
+mutant close_again "close a registration already returned on retirement"
+
+proc EndWatch(registered, handback)
+  if registered == 1
+    mark pressure_open(1)
+  if handback == 1 and registered == 1
+    mark pressure_close(1)
+    yield
+  if registered == 1
+    if (handback == 0 and not broken skip_detached) or (handback == 1 and broken close_again)
+      mark pressure_close(1)
+  mark watch_end(1)
+
+always pressure_owned: count(pressure_open) <= registrations and count(pressure_close) <= count(pressure_open)
+always pressure_released: count(watch_end) == 0 or count(pressure_close) == count(pressure_open)
+
+scenario "discard a watch that never checked the queue"
+  spawn Worker()
+  spawn Report()
+  spawn EndWatch(0, 0)
+  expect holds
+
+scenario "release the queue registration on detached discard"
+  spawn Worker()
+  spawn Report()
+  spawn EndWatch(1, 0)
+  expect holds
+
+scenario "close after handback finds no queue registration"
+  spawn Worker()
+  spawn Report()
+  spawn EndWatch(1, 1)
+  expect holds
+
+scenario "dropping an occupied option loses its explicit close" with skip_detached
+  spawn Worker()
+  spawn Report()
+  spawn EndWatch(1, 0)
+  expect violates pressure_released
+
+scenario "close after retirement cannot release twice" with close_again
+  spawn Worker()
+  spawn Report()
+  spawn EndWatch(1, 1)
+  expect violates pressure_owned, pressure_released
