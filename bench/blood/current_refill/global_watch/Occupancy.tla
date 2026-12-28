@@ -14,7 +14,7 @@ Change(i) ==
     /\ phase # "done"
     /\ (i = 2 \/ phase = "first" \/ Mode = "unlock")
     /\ hole' = [hole EXCEPT ![i] = 1 - @]
-    /\ count' = IF Mode = "skip" /\ hole[i] = 0 THEN count ELSE hole'
+    /\ count' = IF Mode = "skip" /\ hole[i] = 0 THEN count ELSE [count EXCEPT ![i] = hole'[i]]
     /\ everFull' = (everFull \/ Full(hole'))
     /\ UNCHANGED <<phase, answer>>
 
@@ -26,5 +26,8 @@ ReadB == /\ phase = "second" /\ phase' = "done"
          /\ UNCHANGED <<hole, count, everFull>>
 
 Next == (\E i \in Rooms : Change(i)) \/ ReadA \/ ReadB \/ (phase = "done" /\ UNCHANGED vars)
-Goal == phase # "done" \/ (IF answer THEN everFull ELSE ~Full(hole))
+\* Demand equality at the decision for the real implementation.
+\* For each mutant seek even a positive with no full state at all.
+Goal == phase # "done" \/ (IF Mode = "safe" THEN answer = Full(hole)
+                              ELSE IF answer THEN everFull ELSE ~Full(hole))
 ============================================================================

@@ -1,5 +1,12 @@
 # Which idle connection can leave a shared listener?
 
+[Counting vacancies](occupancy.md) lets a reply check four room
+counts instead of up to 1,024 slots. The election still checks
+every timestamp. The split deadline remains open.
+
+[One arrival without a replacement](one_arrival.md) drew exactly
+one closing reply in all six checks on the earlier watchdog build.
+
 [Separate client processes](client_process.md) still missed four
 of six waits, as did the original threads. Reconnects can already
 have completed before a second client sends its final request.
