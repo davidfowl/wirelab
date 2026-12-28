@@ -9666,3 +9666,18 @@ nonempty destination. Keep the wait. The stock misses were one array
 each in two different processes. This bounds the observed cost at
 those samples, without explaining the rest of the footprint. The
 zero-retention check still fails and #296 stays open.
+
+## 741 · Can a decoded prefix predict the last chunk?
+
+[Two reservation thresholds](../bench/soak/rattle/worker_recovery/chunk_stage/)
+reduced peak resident memory on both eight-upload rotations. At the
+first threshold a 24 KiB body could finish with 384 KiB reserved.
+Across 126 paired completions the guard met every capacity bound and
+the candidate missed 17. Lean located both ranges where the explicit
+request alone is too large.
+
+All 72 waves restored credit. In the first order quiet memory still
+rose from 2,264 to 2,564 KiB before falling back. The independent
+reverse passed, and the CPU direction reversed. Both short mixed
+peaks broke their plans. Leave the native reader unchanged and keep
+#257 open.
