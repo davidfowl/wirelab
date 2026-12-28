@@ -26,6 +26,13 @@ RATTLE = {
     "keep the worker": (
         "                slot.part(&self.budget);\n            }\n            break Err(error);",
         "                continue;\n            }\n            break Err(error);", quiet.many),
+    # The value is right, so only the number of calls shows it (#367).
+    "set a read timeout that the socket has": (
+        "src/phase.rs", "if self.armed != wait {", "{", quiet.timeout_calls),
+    "set a write timeout that the socket has": (
+        "src/lib.rs", "if *armed != nanos {", "{", quiet.timeout_calls),
+    "forget the timeouts with the connection": (
+        "timers: slot.timers.take(), over", "timers: Timers::default(), over", quiet.timeout_calls),
 }
 # These stay invisible until a client is slow, so a unit test compares what
 # the server believes with what the kernel says (#367).
@@ -77,10 +84,11 @@ def rattle(work, change):
     for part in ("src", "checks", "examples"):
         shutil.copytree(ROOT / "src/rattle" / part, work / part)
     if change:
-        old, new, _ = change
-        text = (work / ROOM).read_text()
+        *other, old, new, _ = change
+        file = work / (other[0] if other else ROOM)
+        text = file.read_text()
         assert text.count(old) == 1, f"the original text moved: {old}"
-        (work / ROOM).write_text(text.replace(old, new))
+        file.write_text(text.replace(old, new))
     subprocess.run([*RUSTC, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs", "-o", "libhttp11.rlib"], cwd=work, check=True)
     subprocess.run([*RUSTC, "--extern", "http11=libhttp11.rlib", "checks/handler.rs", "-o", "handler"], cwd=work, check=True)
     return lambda port, *limit: [str(work / "handler"), "--occupied", port, *limit]
