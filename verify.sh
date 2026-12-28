@@ -278,6 +278,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.shutdown.handover.process
   (cd tests/server/shutdown/handover/blood && mkdir -p bin && blood check && blood lint && blood build -o bin/host)
   python -u -m tests.server.shutdown.handover.blood.run tests/server/shutdown/handover/blood/bin/host
+  python -u -m tests.server.shutdown.blood_start.check
   python -u -m tests.server.shutdown.slot_start.run Start
   python -u -m tests.server.shutdown.slot_start.run Live
   python -u -m tests.server.shutdown.slot_start.run Join

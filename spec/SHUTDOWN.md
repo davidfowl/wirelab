@@ -101,6 +101,33 @@ During a native run we saw three workers launch before a fourth stack reservatio
 
 The [native check](../tests/library/rattle_startup.py) keeps the host alive at the error boundary and waits for the OS task list to shrink to the caller. It also checks each worker's exit call before allowing the process to finish. Denying the second stack replays the shortest TLC deadlock schedule. The [six-host check](../tests/library/startup.py) covers a different failure, an occupied address, in C#, Blood and Rattle. It does not establish a worker launch guarantee for the C# async slots or Blood fork tree.
 
+### Can a Blood listener accept with a missing worker?
+
+A supervisor has a GET queued on a listening socket. It lends a duplicate to a process with two request workers. Both enter, but the task that watches the connections has yet to run. Should the host send traffic to this generation?
+
+With [`Shutdown.with_startup`](../src/blood/shutdown.blood), **all three tasks must enter first**. The default `Shutdown.new` still reports listener setup. This is a host policy outside RFC 9112 §§9.3 and 9.6.
+
+| First decision | What the host observes | Who can take the GET? |
+| --- | --- | --- |
+| Last arrival samples the clock before the deadline and wins the decision | `wait_bound()` succeeds | This generation may accept |
+| Deadline reached while waiting | Startup fails with `ETIMEDOUT` | The supervisor can give its queued socket to a replacement |
+| Stop, preparation or observed scope cancellation wins during startup | Startup fails with `EAGAIN` | Same as expiry |
+
+One monotonic deadline starts after socket setup. Every worker leaf and the guard signals entry once. Only the last arrival can publish success. A single atomic decision prevents a late arrival from reversing failure. A waiter can expire the attempt even if the runtime [runs a fork inline](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/std/tasks.blood#L1987) before the coordinator gets to wait. The clock sample and the atomic decision are separate operations. Scheduling can delay publication after the sample.
+
+On failure the three readiness, preparation and drain waits return false. The generation skips poll registration and accepts nothing. The serving call still joins its tasks before releasing its descriptor. The supervisor must keep its own descriptor open to preserve the queue.
+
+**What remains unknown?** Blood 0.0.19 exposes [no recoverable task creation error](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/std/tasks.blood#L453-L480) on this fork. Entry says nothing about successful poll registration, dedicated OS threads or continued service. The deadline requires a runnable observer. A stalled runtime can delay both notification and join.
+
+The [Vigil model](vigil/blood_start.vigil) explores two workers, a guard, one queued GET and a four-tick deadline. It treats the last clock check and decision as one step. Six schedules include a tie at expiry. The checks reject dropping the guard, allowing the tie, reversing failure and taking the GET after failure. This is a bounded model without a recorded runtime trace.
+
+The [native check](../tests/server/shutdown/blood_start/check.py) queues a GET before launch. In a temporary build it holds the guard or one worker before entry, then checks the queue at failure and after join. A replacement must serve the very same connection. Lowering the required arrivals by one makes the test see a false ready signal. Run both checks from the repository root.
+
+```sh
+scripts/ci/vigil.sh
+python -u -m tests.server.shutdown.blood_start.check
+```
+
 ## Where the RFC ends
 
 [RFC 9112 §9.3.2](https://www.rfc-editor.org/rfc/rfc9112#section-9.3.2) orders pipelined responses. [Section 9.6](https://www.rfc-editor.org/rfc/rfc9112#section-9.6) requires closure after sending a close option and prohibits processing subsequent requests on that connection. [Sections 7.1 and 8](https://www.rfc-editor.org/rfc/rfc9112#section-8) distinguish complete chunked output from a truncated message. A process shutdown signal, request admission point and grace duration are host choices.

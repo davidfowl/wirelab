@@ -1,0 +1,117 @@
+-- #394. Opted-in Blood startup on a borrowed listener. Two workers
+-- (1, 2) and the watch guard (0). One atomic decision per generation.
+-- The timer and stop observer run when due. Task creation, runtime
+-- failure, cleanup and time to return to the host are outside this model.
+tick 1ms
+policy cutoff = 4ms
+policy second = 1ms
+policy missing_guard = false
+policy stop_at = 0ms               -- zero disables the stop request
+var outcome = "pending"
+chan listener
+
+mutant skip_guard "start with just the two workers"
+mutant inclusive "admit the last task exactly at the cutoff"
+mutant reopen "a late task overwrites the abort"
+mutant steal "take the queued GET even after abort"
+
+proc Task(id, delay)
+  sleep delay
+  mark arrived(id)
+  if outcome != "pending" and not broken reopen
+    done
+  if not seen(arrived, 1) or not seen(arrived, 2) or (not seen(arrived, 0) and not broken skip_guard)
+    done
+  if now < cutoff or (broken inclusive and now == cutoff) or broken reopen
+    outcome = "started"
+    mark started(now)
+
+proc Abort(at)
+  sleep at
+  if outcome == "pending"
+    outcome = "aborted"
+    mark aborted(now)
+
+proc Host()
+  send listener <- "GET"
+  spawn Abort(cutoff)
+  if stop_at > 0ms
+    spawn Abort(stop_at)
+  spawn Task(1, 1ms)
+  spawn Task(2, second)
+  if not missing_guard
+    spawn Task(0, 1ms)
+  wait decision
+    owner host
+    holds nothing
+    on when outcome != "pending"
+    forever "the cutoff task resolves an incomplete rendezvous"
+  if outcome == "started"
+    mark ready
+  else
+    if not broken steal
+      done
+  wait accept
+    owner listener
+    holds nothing
+    on recv listener as request
+      mark accepted(request)
+    forever "one GET was queued before starting the tasks"
+
+always participants: count(started) == 0 or (seen(arrived, 0) and seen(arrived, 1) and seen(arrived, 2))
+always immutable: count(started) + count(aborted) <= 1
+always admission: count(ready) <= count(started) and count(accepted) <= count(started)
+finally decision: count(started) + count(aborted) == 1
+finally strict: count(started) == (if not missing_guard and max(second, 1ms) < cutoff and (stop_at == 0ms or second < stop_at) then 1 else 0)
+finally abort_time: count(aborted) == 0 or seen(aborted, if stop_at > 0ms then min(stop_at, cutoff) else cutoff)
+finally handback: if count(aborted) == 1 then pending(listener) == 1 else count(ready) == 1 and seen(accepted, "GET")
+
+scenario "both workers and guard arrive together"
+  spawn Host()
+  expect holds
+
+scenario "guard never arrives"
+  let missing_guard = true
+  spawn Host()
+  expect holds
+
+scenario "held worker runs after the cutoff"
+  let second = 5ms
+  spawn Host()
+  expect holds
+
+scenario "stop before the last worker arrives"
+  let stop_at = 2ms
+  let second = 3ms
+  spawn Host()
+  expect holds
+
+scenario "one tick before the cutoff still succeeds"
+  let second = 3ms
+  spawn Host()
+  expect holds
+
+scenario "the timer and the final arrival share a tick"
+  let second = 4ms
+  spawn Host()
+  expect holds
+
+scenario "missing guard cannot be ignored" with skip_guard
+  let missing_guard = true
+  spawn Host()
+  expect violates participants, strict
+
+scenario "arrival wins a tie with the timer" with inclusive
+  let second = 4ms
+  spawn Host()
+  expect violates strict
+
+scenario "late worker revives an aborted generation" with reopen
+  let second = 5ms
+  spawn Host()
+  expect violates immutable, decision, strict
+
+scenario "aborted worker takes the host's GET" with steal
+  let missing_guard = true
+  spawn Host()
+  expect violates admission, handback
