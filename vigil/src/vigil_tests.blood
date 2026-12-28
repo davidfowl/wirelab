@@ -111,6 +111,24 @@ test "each reuse mutant passes identical requests and is caught exactly once" {
     }
 }
 
+test "moving server input earlier hides an expected deadline miss" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        assert cmd_mutants(opts("mutants", ["models/board_progress.vigil"]), mut out)?
+        assert out.to_str()?.contains("caught by   first input hasn't been observed at the deadline: missing input_seen")
+    }
+}
+
+test "an incomplete mutation search cannot establish the absence of a violation" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        let o = opts("mutants", ["models/board_progress.vigil"])
+        o.max_states = 1
+        let why = try { let _ = cmd_mutants(o, mut out)?; "" } catch { Bad { msg } => msg.clone() }
+        assert why.contains("state limit reached")
+    }
+}
+
 test "a count of survivors misses the reversed eviction" {
     provide { std.sys.Host } {
         let prog = load("models/slow.vigil")?

@@ -10599,3 +10599,24 @@ the schedule across waves. Neither tells us when the server received a
 given write. The memory saving repeated in every pair. The latency result
 still depends on the driver, so [#296](https://github.com/davidfowl/wirelab/issues/296)
 stays open and the example stays unchanged.
+
+## 790 · Can a client finish before the server's write returns?
+
+Yes. In the [task board recordings](../bench/deployment/footprint/board/marks/)
+one client checked the whole response over a millisecond before the server
+resumed from writing it. We can use the instant before the send to constrain
+the clock offset. Using the return instead would rule out a valid exchange.
+
+Of 9,572 late GETs, 7,432 had yet to start writing on the client. Another
+1,617 had a completed server write and an outstanding client check. The
+measurement says where each request was observed. It cannot tell when
+the kernel delivered the bytes. The server stage was uncertain for two
+GETs even with the clock bounds from 16,000 requests per process.
+
+We also caught a mistake in Vigil. Dating input at the start of the client
+write hid a missed deadline. The mutant added no new violations, so the
+tool said it passed. The [scenario](../vigil/models/board_progress.vigil)
+expects that miss. Vigil now reports a missing expected violation too.
+[#296](https://github.com/davidfowl/wirelab/issues/296) stays open. This
+diagnostic build leaves the shipping library and the earlier failed
+latency checks unchanged.

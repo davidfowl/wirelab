@@ -146,7 +146,13 @@ $ bin/vigil mutants models/reuse.vigil
     PASSES      two requests in one write
 ```
 
-A scenario also states what it expects: `expect holds` or `expect violates a, b`. The check fails if the set of violations differs in either direction, so a negative control that stops failing is itself a failure.
+A scenario declares `expect holds` or `expect violates a, b`. Both
+`check` and `mutants` compare the exact set of violations. In
+[the board example](../models/board_progress.vigil), dating server input
+at the start of the client write hides a deadline miss. The report says
+`missing input_seen`. The original scenario must match its expectation
+before it can catch a mutant. Reaching the exploration limit stops the
+comparison. A sampled scenario still compares only the seeds it ran.
 
 ## How do modules work?
 

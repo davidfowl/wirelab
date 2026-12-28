@@ -1,0 +1,25 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -743,3 +743,4 @@
+     {
++        recording = BoardMarks.Attach(idleSlot?.Peer);
+         uint used = 0;
+         while (!draining.IsCancellationRequested && Quota.Admit(used))
+@@ -764,2 +765,3 @@
+                 await Fill();
++                recording?.Mark();
+                 var line = await RequestLine(true);
+@@ -998,2 +1000,3 @@
+                 // No refill between AdvancePayload and the final response write.
++                recording?.Mark();
+                 var response = borrow
+--- a/src/csharp/Application.cs
++++ b/src/csharp/Application.cs
+@@ -256,2 +256,3 @@
+         if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);
++        recording?.Mark();
+         if (placement == BodyWrite.Separate && transport is WatchedStream both)
+@@ -271,2 +272,3 @@
+         if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);
++        recording?.Mark();
+         output.Reset();

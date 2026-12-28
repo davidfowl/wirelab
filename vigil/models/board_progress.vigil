@@ -1,0 +1,83 @@
+-- One GET, measured from its scheduled start. A write return on one
+-- machine can follow the other machine observing those bytes.
+tick 1ms
+policy period = 50ms
+policy guard = 1s
+policy start_delay = 5ms
+policy request_return = 1ms
+policy first_delay = 3ms
+policy head_delay = 1ms
+policy app_delay = 1ms
+policy response_return = 2ms
+policy check_delay = 4ms
+chan reply
+
+mutant assumed "date the server's input at the start of the client write"
+mutant reset "start the period at server dispatch"
+
+proc Client()
+  if not broken reset
+    mark due(1)
+  sleep start_delay
+  mark start(1)
+  if broken assumed
+    mark filled(1)
+  spawn Server()
+  sleep request_return
+  mark sent(1)
+  wait response
+    owner client
+    holds nothing
+    on recv reply as id
+      sleep check_delay
+      mark checked(id)
+    within guard
+      done
+
+proc Server()
+  sleep first_delay
+  if not broken assumed
+    mark filled(1)
+  sleep head_delay
+  if broken reset
+    mark due(1)
+  mark dispatch(1)
+  sleep app_delay
+  mark write(1)
+  send reply <- 1
+  sleep response_return
+  mark resumed(1)
+
+always client_order: count(due) >= count(start) and count(start) >= count(sent) and count(sent) >= count(checked)
+always server_order: count(start) >= count(filled) and count(filled) >= count(dispatch) and count(dispatch) >= count(write) and count(write) >= count(resumed) and count(write) >= count(checked)
+finally complete: count(due) == 1 and count(checked) == 1 and count(resumed) == 1 and seen(checked, 1) and seen(resumed, 1)
+deadline input_seen: from due to filled within period
+deadline dispatched: from due to dispatch within period
+deadline submitted: from due to write within period
+deadline returned: from due to resumed within period
+deadline verified: from due to checked within period
+
+scenario "client checks late after a timely server write"
+  let check_delay = 45ms
+  spawn Client()
+  expect violates verified
+
+scenario "first input hasn't been observed at the deadline"
+  let first_delay = 46ms
+  spawn Client()
+  expect violates input_seen, dispatched, submitted, returned, verified
+
+scenario "mistaking the client start for server input hides a miss" with assumed
+  let first_delay = 46ms
+  spawn Client()
+  expect violates dispatched, submitted, returned, verified
+
+scenario "request write returns after dispatch and client checks before server resumes"
+  let request_return = 5ms
+  let response_return = 50ms
+  spawn Client()
+  expect violates returned
+
+scenario "dispatch starts a new clock" with reset
+  spawn Client()
+  expect violates client_order, input_seen
