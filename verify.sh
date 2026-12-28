@@ -294,6 +294,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-late-read.py
   dotnet build tests/framing/marks/csharp -c Release --verbosity quiet
   (cd tests/framing/marks/blood && blood build -o marks)
+  tests/framing/marks/c17/build.sh
   python -u -m tests.framing.marks.run ../scratch/framing.trace
   vigil/bin/vigil judge vigil/models/framing.vigil ../scratch/framing.trace --unit ns > /dev/null
   python -u evidence/check-framing-marks.py

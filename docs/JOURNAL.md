@@ -9303,7 +9303,21 @@ Running as root hid the switch from nginx and nothing was sampled. The
 driver handles that now and the README says so. Codex wrote the check
 and could not run it. We reviewed it and ran it. #349.
 
-## 715 · Did replies in pieces slow anything down?
+## 715 · Does the C17 server find the end of each request at every cut?
+
+The [framing scenario](../vigil/models/framing.vigil) had been sent to
+C#, Blood and Rattle. A [small server](../tests/framing/marks/c17/marks.c)
+on the C17 library's public API now takes the same 112 cuts.
+`vigil judge` accepts the marks of each, and the first request was
+answered between the pieces in all 60 cuts that leave it whole.
+
+Two controls fail as they should. Swapping the two replies in the driver
+breaks `replies_in_request_order`. A copy of the library altered to take
+each body to be one byte short is refused at all 112 cuts. This is one
+run of each cut on one machine, with a build at `-O2` and not the release
+flags. #358.
+
+## 716 · Did replies in pieces slow anything down?
 
 No sign of it. In a new [run of all servers](../bench/scale/README.md#all-servers-at-33f09d0b-with-replies-in-pieces)
 Rattle, Blood and C# with Native AOT beat one nginx process on throughput
