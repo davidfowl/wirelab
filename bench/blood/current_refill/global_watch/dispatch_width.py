@@ -39,6 +39,26 @@ def capture(path, binaries, reverse):
             print(json.dumps(row), file=out, flush=True)
 
 
+def room_overlap(row):
+    # Supplemental only. The original same-publication check is stricter.
+    begin, end = row["window"]
+    events = []
+    for line in row["marks"]:
+        kind, *fields = line.split()
+        if kind in ("visit", "direct"):
+            room, start, finish = map(int, (fields[0], fields[5], fields[-1]))
+            if begin <= start and finish <= end:
+                events.extend([(start, 1, room), (finish, -1, room)])
+    active = [0] * 4
+    last, overlap = begin, 0
+    for stamp, delta, room in sorted(events):
+        if sum(n > 0 for n in active) >= 2:
+            overlap += stamp - last
+        active[room] += delta
+        last = stamp
+    return overlap
+
+
 def replay(lines, reverse):
     missed = 0
     for line, arm in zip(lines, order(reverse), strict=True):
@@ -48,6 +68,7 @@ def replay(lines, reverse):
             require(row[when] == dict(client=[MASK], server=[MASK]), "placement")
         print(arm)
         missed |= ARMS[arm].replay(row)
+        print("distinct rooms overlapping ns", room_overlap(row))
     return missed
 
 

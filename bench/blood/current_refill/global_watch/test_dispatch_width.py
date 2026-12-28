@@ -57,3 +57,19 @@ class DispatchWidth(unittest.TestCase):
         self.assertEqual(replay([hint_pass, transfer_pass])[0], 0)
         self.assertEqual(replay([hint_pass, transfer])[0], 1)
         self.assertEqual(replay([hint, transfer_pass])[0], 1)
+
+    def test_reverse_distinct_rooms_cannot_pass_same_publication(self):
+        path = Path(__file__).with_name("dispatch-width-review.jsonl")
+        data = list(map(json.loads, path.read_text().splitlines()))
+        result, log = replay(data, reverse=True)
+        self.assertEqual(result, 1)
+        self.assertEqual(log.count("peak for one publication 1"), 2)
+        self.assertEqual([dispatch_width.room_overlap(row) for row in data], [93698, 0])
+
+    def test_count_wall_time_once(self):
+        row = dict(window=[1, 12], marks=[
+            "direct 0 1 0 0 1 2 1 10", "direct 1 1 0 1 1 3 1 9",
+            "visit 1 1 1 2 1 4 0 0 2 8", "direct 2 1 1 3 1 5 1 11",
+            "direct 3 1 0 3 1 2 1 13"])
+        # Count [3,10) once, ignore the incomplete room-three visit.
+        self.assertEqual(dispatch_width.room_overlap(row), 7)

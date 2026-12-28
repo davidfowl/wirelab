@@ -1,4 +1,8 @@
 # Which idle connection can leave a shared listener?
+[Dispatch on four CPUs](dispatch_width.md) shows four Blood helpers
+can enter one controlled batch together. All four staged HTTP bursts
+still missed the same-batch overlap check.
+
 [Receive timestamps](receipt_budget.md) bound the time between
 output preparation, kernel receipt and client verification. The
 later interval was longer in 1,870 of 1,872 exchanges before the
