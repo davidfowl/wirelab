@@ -96,7 +96,7 @@ proc Conn(id) daemon
       wait stay
         owner listener
         holds place, worker
-        on when exists c in taken: c == id
+        on when has(taken, id)
         within reply_wait
           give worker
           waiting[id] = now
@@ -106,9 +106,9 @@ proc Conn(id) daemon
           wait room
             owner listener
             holds place
-            on when not (exists c in waiting: c == id)
+            on when not has(waiting, id)
               ended = true
-            on when exists c in taken: c == id
+            on when has(taken, id)
               del waiting[id]
             within write_budget since began
               del waiting[id]

@@ -296,6 +296,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.framing.marks.run ../scratch/framing.trace
   vigil/bin/vigil judge vigil/models/framing.vigil ../scratch/framing.trace --unit ns > /dev/null
   python -u evidence/check-framing-marks.py
+  python -u -m tests.framing.vectors.run vigil/vectors/body_len.jsonl
   python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control

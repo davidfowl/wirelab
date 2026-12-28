@@ -24,6 +24,7 @@ The same program runs three ways.
 | `simulate` | Many seeded schedules of a large one | A workload: hundreds of clients, distributions of waits |
 | `observe` | One schedule, accounted for exactly | Seeing where every millisecond went, and why |
 | `judge` | Marks recorded from a real run | Holding a real server to the same properties |
+| `vectors` | What a function of the spec returns for the inputs the file lists | Asking the spec from an implementation's own tests |
 
 **The goal is verification.** A Vigil file is a specification that runs. It says what a system must do while things wait, and each scenario states the outcome it expects. Anyone can then write the real thing in the language of their choice and hold it to the same file.
 
@@ -41,7 +42,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood --release   # 55 tests
+blood test src/vigil_tests.blood --release   # 57 tests
 blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 102 scenarios, about 8 s
 ```
@@ -285,7 +286,8 @@ Yes. An implementation is somebody else's to write, in whatever language they ch
 fn after(text, marker) = slice(text, find(text, marker) + len(marker), len(text))
 fn line(text) = slice(text, 0, find(text, "\r\n"))
 fn head_len(buf) = if find(buf, "\r\n\r\n") < 0 then -1 else find(buf, "\r\n\r\n") + 4
-fn body_len(head) = if find(head, "content-length: ") < 0 then 0 else num(line(after(head, "content-length: ")))
+fn body_len(head) = if find(head, "\r\ncontent-length: ") < 0 then 0 else if find(after(head, "\r\ncontent-length: "), "\r\ncontent-length: ") >= 0 then -1 else num(line(after(head, "\r\ncontent-length: ")))
+fn whole(buf, head) = if not well_formed(head) then len(head) else if len(buf) < len(head) + body_len(head) then -1 else len(head) + body_len(head)
 ```
 
 and the same run is held to five invariants at once:
@@ -783,12 +785,29 @@ The two meet at one decision. [grant.step](../src/rattle/grant/src/lib.rt) decid
 
 So they do not compete. A Rattle contract is the stronger statement about a decision. Vigil is a statement about what happens around decisions. A natural join, not built: let a Vigil process call a Rattle total function for its decisions, so the model and the server share that code and its proof.
 
+## Can an implementation's tests ask the spec?
+
+Yes, for a function that depends only on its arguments and policies. The file lists inputs, and `vectors` prints what the function returns for each.
+
+```
+vector body_len("POST /a HTTP/1.1\r\nhost: a\r\ncontent-length: 5x\r\n\r\n")
+```
+
+```
+$ bin/vigil vectors models/framing.vigil --fn body_len
+{"fn":"body_len","in":["POST /a HTTP/1.1\u000d\u000ahost: a\u000d\u000acontent-length: 5x\u000d\u000a\u000d\u000a"],"out":-1}
+```
+
+Each line is one JSON object, and the same file always gives the same bytes. A function that reads marks, pools, maps, variables or the clock is refused, because it has no one answer. Policies have the values of the first scenario, or of `--scenario N`.
+
+[A test](../tests/framing/vectors/run.py) sends the 12 heads for `body_len` to our C#, Blood and Rattle servers, and each reads the body the spec says or answers 400. It then alters every expected value, and each altered one fails. This checks 12 inputs. It proves nothing about others.
+
 ## What does this establish?
 
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 55 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 57 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** Three scenarios, through `judge`: the clock deadlines to 27 recorded .NET trials, and the shutdown scenario to five recorded stops each of the C17, Blood and C# servers on one machine and one schedule. Rattle has not been run on that one. The third is the framing scenario, to C#, Blood and Rattle at each of its cuts, once each. The other models are not connected to any build. They restate designs and add no evidence about C#, Blood, Rattle or C17.
 
@@ -834,6 +853,7 @@ proc NAME(params) [daemon]                 -- a daemon may still be waiting when
     within D [since expr]                  -- or: forever "reason"
 
 fn NAME(params) = expr                     -- a function: reads, computes, changes nothing
+vector NAME(args)                          -- an input for `vigil vectors --fn NAME`
 
 deadline NAME: from MARK[(args)] to MARK within D
 order    NAME: from MARK to MARK           -- per first argument, in the same order
@@ -850,7 +870,7 @@ scenario "title" [with MUTANT, ...]
 
 Values are integers, booleans, strings, `none` and tuples. `now` is the current time. Functions: `free`, `held`, `cap` and `mine` for pools; `size`, `has`, `oldest` and `newest` for maps; `count(mark)`, `seen(mark, args)`, `waiting(owner)`, `pending(chan)`, `alive(proc, args)`, `min`, `max`; `len`, `slice`, `find`, `num`, `str` and `item` for text and tuples. Expressions also have `if C then A else B`, `forall x in M: e` and `exists x in M: e`, and `+` joins text and tuples. Comments start with `--`. A string may escape `\r`, `\n`, `\t`, `\"` and `\\`.
 
-Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for every wait), `mutants` and `judge`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--trace OUT`, `--otlp OUT`, `--otlp-metrics OUT`, `--epoch SECONDS`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
+Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for every wait), `mutants`, `judge` and `vectors`. Options: `--scenario N`, `--seed S`, `--seeds N`, `--trace OUT`, `--otlp OUT`, `--otlp-metrics OUT`, `--epoch SECONDS`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`, `--fn NAME`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
 
 | Source | Contents |
 | --- | --- |

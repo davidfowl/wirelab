@@ -9233,3 +9233,21 @@ server's default says why. The rule for slow readers is in the module too.
 [pieces.vigil](../vigil/models/pieces.vigil) called 10 s the default write
 deadline of both servers. It is 30 s. These are still models. Nothing
 here was run against a build. #353.
+
+## 711 · Can a server's tests ask the scenario?
+
+Now they can. `vigil vectors` prints what one function of a scenario
+returns for the inputs its file lists. We gave it `body_len` from
+[framing.vigil](../vigil/models/framing.vigil) and
+[sent its 12 heads](../tests/framing/vectors/run.py) to C#, Blood and
+Rattle. All three agree with it, and none agrees with an altered value.
+
+The scenario was wrong first. It looked for `content-length: ` anywhere
+in the head, so `x-content-length: 7` promised seven bytes. It also took
+the first of two different lengths, which
+[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112#section-6.3) makes
+an error. Its own two requests never showed either.
+
+Writing the lines as JSON showed that `observe --trace` did not. It left
+line ends inside strings, so 20 lines of the framing trace could not be
+read. Both now use one writer. #355.

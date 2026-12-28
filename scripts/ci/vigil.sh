@@ -13,3 +13,5 @@ for server in c17 blood csharp; do
   bin/vigil judge models/shutdown.vigil traces/shutdown_$server.trace --unit ns
 done
 bin/vigil judge models/framing.vigil traces/framing.trace --unit ns
+# The vectors that tests/framing/vectors sends to the servers.
+bin/vigil vectors models/framing.vigil --fn body_len | diff vectors/body_len.jsonl -

@@ -108,6 +108,9 @@ pub struct Mutant { name: str, about: str }
 // process and every property that needs it.
 pub struct Func { name: str, params: Vec<str>, body: Expr }
 
+// Inputs for a function, listed in the file, for `vigil vectors`.
+pub struct Vector { fun: str, args: Vec<Expr>, line: u64 }
+
 pub struct Program {
     path: str,
     tick_us: i64,
@@ -119,6 +122,7 @@ pub struct Program {
     maps: Vec<str>,
     mutants: Vec<Mutant>,
     funcs: Vec<Func>,
+    vectors: Vec<Vector>,
     procs: Vec<Proc>,
     props: Vec<Prop>,
     scenarios: Vec<Scenario>,

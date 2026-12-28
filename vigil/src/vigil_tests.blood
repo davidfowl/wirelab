@@ -4,7 +4,7 @@
 namespace vigil
 
 fn opts(command: str, files: Vec<str>) -> Options {
-    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", otlp_metrics: "", epoch: 0, max_states: 400000, unit: "ns" }
+    Options { command: command.clone(), files: files.clone(), scenario: 0, seed: 0, broken: [], defines: [], full: false, reduce: true, seeds: 100, trace: "", otlp: "", otlp_metrics: "", epoch: 0, max_states: 400000, unit: "ns", fun: "" }
 }
 
 fn names_of(src: str, broken: Vec<str>) -> Vec<str> fails { Bad } {
@@ -739,6 +739,32 @@ fn shutdown_model() -> Model needs { std.sys.Fs } fails { Bad } {
     m.unit_ns = 1000000
     m.scale = 1
     m
+}
+
+test "vectors print what a function returns for the inputs the file lists" {
+    let src = "policy most = 9\nfn size(s) = if len(s) > most then -1 else len(s)\nfn twin(s) = (s, find(s, \"b\") >= 0)\nfn loud() = count(done_it)\nvector size(\"a\\r\\n\\\"b\\\\\")\nvector twin(\"ab\")\nvector size(\"0123456789\")\nvector loud()\nproc A\n  mark done_it\nscenario \"s\"\n  spawn A\n"
+    let prog = parse("test", src)?
+    let o = opts("vectors", ["test"])
+    o.fun = "size"
+    let out = std.bytes.Bytes.new()
+    assert vectors(prog, o, mut out)?
+    // JSON has no name for every control byte, so all are written as \\u00XX.
+    assert out.to_str()? == "{\"fn\":\"size\",\"in\":[\"a\\u000d\\u000a\\\"b\\\\\"],\"out\":6}\n{\"fn\":\"size\",\"in\":[\"0123456789\"],\"out\":-1}\n"
+    o.fun = "twin"
+    let pair = std.bytes.Bytes.new()
+    assert vectors(prog, o, mut pair)?
+    assert pair.to_str()? == "{\"fn\":\"twin\",\"in\":[\"ab\"],\"out\":[\"ab\",true]}\n"
+    // A function that reads the run has no one answer.
+    o.fun = "loud"
+    let none = std.bytes.Bytes.new()
+    let why = try { let _ = vectors(prog, o, mut none)?; "" } catch { Bad { msg } => msg.clone() }
+    assert why.contains("reads more than its arguments")
+}
+
+test "text with line ends is written as JSON" {
+    let e = Ev { t: 0, who: "A", text: "send \"a\\r\\n\"", dt: 0 }
+    e.text = "a\r\nb"
+    assert json_event(e).ends_with("\"text\":\"a\\u000d\\u000ab\"}")
 }
 
 test "judge asks a recorded run the properties that read only marks, and lists the rest" {
