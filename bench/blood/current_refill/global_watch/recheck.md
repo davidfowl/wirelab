@@ -126,6 +126,32 @@ times. These counts describe the retained cases only. The next
 place to look is accumulated delay across the 39 exchanges before
 the final suffix. Keep the same one-second limit throughout.
 
+### Can one faster exchange rescue a late attempt?
+
+For those 39 late traces, recompute the earliest final attempt over
+all eight incumbents after removing one cost from each incumbent
+separately. Hold every other duration fixed, including the head
+start relative to the waiter. Winners can change between columns.
+Count arrivals exactly at the one-second boundary as late.
+
+| Time removed from each incumbent | Earliest attempt still late, of 39 |
+| --- | ---: |
+| Longest one of the first 39 exchanges | 28 |
+| Time above the requested 30 ms in the first 39 sleeps | 17 |
+| All 39 intervals from send return to reply verification | 15 |
+| All 39 intervals from send attempt to reply verification | 10 |
+
+[Lean](Earlier.lean) checks 312 time partitions and proves the
+per-owner bound for savings no greater than the removed duration.
+The [audit](test_split_history.py) computes the minima after validating
+the traces. An independent tally reproduced all four counts. It is
+impossible to rescue the ten cases by eliminating exchange time
+alone *on the observed schedules*. Real changes can alter scheduling.
+Send and verification include client work. Neither isolates server
+time. The 19 orders include no [prefix mirror](prefix_mirror.md)
+runs, which test a new attempt to cut repeated work.
+No elapsed time is subtracted from any gate.
+
 ## Repeat
 
 Use the [previous commands](natural_vacancy.md#repeat) with a fresh

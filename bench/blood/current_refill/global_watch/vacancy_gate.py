@@ -7,6 +7,7 @@ from .. import dispatch
 
 PIN = "5785927a702ce29dd2d186d66cbe0a30d79daf7e372123be9667aed30777360f"
 RECHECK = "764d545f9ee6bf5731cbb5e61901850356c55062fc05b6c655339af7d97d31a0"
+MIRROR = "4c1cef7f62670e69469965dbc1a05d0474ab86c39b6339e61019d85dae574879"
 
 
 if __name__ == "__main__":
@@ -14,9 +15,11 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--split", type=Path)
     parser.add_argument("--reverse", action="store_true")
-    parser.add_argument("--recheck", action="store_true")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--recheck", dest="pin", action="store_const", const=RECHECK)
+    variant.add_argument("--prefix-mirror", dest="pin", action="store_const", const=MIRROR)
     args = parser.parse_args()
-    pin = RECHECK if args.recheck else PIN
+    pin = args.pin or PIN
     if args.binary:
         with public.hosts(args.binary.resolve(), pin) as apps:
             if not args.split:

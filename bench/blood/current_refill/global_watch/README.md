@@ -1,4 +1,7 @@
 # Which idle connection can leave a shared listener?
+[Buffered heads](prefix_mirror.md) can move without rewriting the
+same unavailable stamp. The split deadline still fails.
+
 [Check input again](recheck.md) between a full scan and idle close.
 The native fixture distinguishes both poll placements. The split
 gate passed 12/12 then 7/12. In [39 of 46 traced misses](recheck.md#how-much-could-faster-admission-alone-recover)

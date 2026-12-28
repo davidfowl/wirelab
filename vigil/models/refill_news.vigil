@@ -1024,3 +1024,42 @@ scenario "the original poll misses the new byte" with first_only
   spawn AfterScan()
   spawn SendByte()
   expect violates keep_late_byte
+
+-- A fresh accept has no buffered head. Once a worker owns its seat,
+-- the directory says unavailable while a prefix moves in and out.
+var idle_stamp_visible = 1
+mutant keep_idle_stamp "skip the withdrawal on the initial empty-head dispatch"
+mutant forget_idle_stamp "skip the new idle stamp after finishing a prefix"
+
+proc BufferedHead()
+  if not broken keep_idle_stamp
+    idle_stamp_visible = 0
+  yield
+  -- Parking and taking the prefix both omit a repeated publication.
+  mark parked_visible(idle_stamp_visible)
+  yield
+  mark resumed_visible(idle_stamp_visible)
+  if not broken forget_idle_stamp
+    idle_stamp_visible = 1
+  mark idle_again(idle_stamp_visible)
+
+always buffered_excluded: not seen(parked_visible, 1) and not seen(resumed_visible, 1)
+finally idle_restored: count(idle_again) == 0 or seen(idle_again, 1)
+
+scenario "a parked head stays unavailable until the idle return"
+  spawn Worker()
+  spawn Report()
+  spawn BufferedHead()
+  expect holds
+
+scenario "withdrawing the old idle stamp is necessary" with keep_idle_stamp
+  spawn Worker()
+  spawn Report()
+  spawn BufferedHead()
+  expect violates buffered_excluded
+
+scenario "an idle guest must reappear" with forget_idle_stamp
+  spawn Worker()
+  spawn Report()
+  spawn BufferedHead()
+  expect violates idle_restored
