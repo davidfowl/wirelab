@@ -178,6 +178,37 @@ def park():
         assert not ok and f"violates {rule}" in text, text
 
 
+def body_credit():
+    """Eight concurrent uploads exhaust the budget and return it in all 128 waves."""
+    import json
+    import runpy
+    from copy import deepcopy
+
+    folder = HERE.parents[1] / "bench/deployment/footprint/credit"
+    render = runpy.run_path(str(folder / "orders.py"))["render"]
+    model = HERE / "body_credit.vigil"
+    for filename in ("trials.jsonl", "lifetime.jsonl"):
+        with (folder / filename).open() as source:
+            next(source)
+            groups = [g for row in map(json.loads, source) for g in row["waves"]]
+        assert len(groups) == 64
+        ok, text = judge_text(model, render(groups))
+        assert ok and count(text, "every property holds") == 64, text
+
+    for size in (1 << 20, 16 << 20):
+        sample = next(g for g in groups if g["size"] == size)
+        for index, item, rule in ((8, -1, "charge"), (9, -1, "occupied"), (10, 1, "refusal"),
+                                  (11, 1, "occupied"), (12, 1, "replies"), (13, -1, "budget")):
+            altered = deepcopy(sample)
+            altered["marks"][index][item] += 1
+            ok, text = judge_text(model, render([altered]))
+            assert not ok and f"violates {rule}" in text, text
+        late = deepcopy(sample)
+        late["marks"].append(late["marks"].pop(10))
+        ok, text = judge_text(model, render([late]))
+        assert not ok and "violates order" in text, text
+
+
 def dial_release():
     """Every warmup waits for both the dial-start target and permission."""
     import json
@@ -269,6 +300,7 @@ def pacing():
 
 
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, dial_release, continue_order, pacing]:
+    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit,
+                  dial_release, continue_order, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

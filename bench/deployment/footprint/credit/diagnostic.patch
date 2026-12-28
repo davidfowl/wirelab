@@ -1,0 +1,47 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -1,0 +2,2 @@
++using System.Runtime.CompilerServices;
++using System.Runtime.InteropServices;
+@@ -13,0 +16,3 @@
++const int Expected = 4 * Peers;
++var bodies = new List<WeakReference<byte[]>>(Expected);
++bool measured = false;
+@@ -27,0 +33,4 @@
++        if (!MemoryMarshal.TryGetArray(request.Body, out var body) || body.Array is not { } array ||
++            body.Offset != 0 || array.Length != size)
++            throw new InvalidOperationException("Expected a full-size body array");
++        bodies.Add(new WeakReference<byte[]>(array));
+@@ -49,0 +59,28 @@
++// Leave every temporary strong target behind before the full collection.
++[MethodImpl(MethodImplOptions.NoInlining)]
++static int Alive(List<WeakReference<byte[]>> bodies)
++{
++    int count = 0;
++    foreach (var body in bodies)
++        if (body.TryGetTarget(out _)) count++;
++    return count;
++}
++
++void Lifetime()
++{
++    lock (sync)
++    {
++        if (measured || bodies.Count != Expected || wave.Seen != 0 || budget.Available != budget.Capacity)
++            throw new InvalidOperationException("Expected four settled waves and one lifetime sample");
++        measured = true;
++        int before = Alive(bodies);
++        long heapBefore = GC.GetTotalMemory(false);
++        int gen2Before = GC.CollectionCount(2);
++        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
++        int gen2After = GC.CollectionCount(2);
++        long heapAfter = GC.GetTotalMemory(false);
++        int after = Alive(bodies);
++        Console.WriteLine($$"""{"tracked":{{bodies.Count}},"before":{{before}},"after":{{after}},"heap_before":{{heapBefore}},"heap_after":{{heapAfter}},"gen2_before":{{gen2Before}},"gen2_after":{{gen2After}},"free":{{budget.Available}}}""");
++    }
++}
++
+@@ -59,0 +97,3 @@
++            case "lifetime":
++                Lifetime();
++                continue;

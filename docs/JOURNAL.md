@@ -10763,3 +10763,19 @@ are fixed, and the test now fails on the old build for each.
 
 A test that passes on the broken build was worth more here than the fix.
 Over ten minutes the peak is 79 MB, down by 30% and still over its limit. #4.
+
+## 799 · Did returning credit return the pages?
+
+The [C# upload experiment](../bench/deployment/footprint/credit/)
+filled the body budget before sending content. Eight handlers then
+waited together. A one-byte upload got 503 and a health GET got 200
+before the gate opened. All 128 waves restored the full balance.
+Vigil checked that order. Lean checked the observed debits and refund.
+
+The large chunked case ended at a median 333 MiB PSS with all
+128 MiB of credit free. In a separate build, a full collection
+cleared the remaining weak targets for all 512 application arrays.
+For the large chunked case in that build, median managed heap fell
+from 239 to 10 MiB. PSS was still 275 MiB. This leaves a question
+for #296. How much of that footprint serves the next wave without
+new allocation, and how much goes back to the system during idle?
