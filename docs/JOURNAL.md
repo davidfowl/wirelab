@@ -10888,3 +10888,18 @@ also changed where we would look next. The experimental store had
 less anonymous memory than nginx in all 12 paced pairs, but its
 file-backed pages erased that advantage. Shipping still had more
 anonymous memory. Keep the latency misses and the open memory target.
+
+## 807 · How much of a lead survives a second run?
+
+A new [run of all servers](../bench/scale/README.md#all-servers-at-ac763390-with-large-blocks-given-back-during-uploads)
+after Rattle's second memory change shows no cost from it. It also shows
+how much one run can say. nginx served 18% less on small replies than a
+few hours before, on the same machine with the same binary.
+
+Three leads held in both runs, in every round: C# on CPU for small
+replies, Rattle and Blood on throughput at 64 KiB, and both with 1,000
+connections open. Others moved. Rattle lost its lead with 100 open and
+its deficit on CPU for small replies, where Blood went from level to
+ahead. Blood had not changed at all, and Rattle does one more test of a
+flag per request. So a lead that one run shows is a guess until the next
+one repeats it. #292.
