@@ -1,0 +1,65 @@
+namespace wire
+
+// Compare the existing encoder with and without a buffer between visits.
+priv fn small_visits(reuse: bool) -> u64 needs { std.sys.Clock } {
+    let tx = std.bytes.Bytes.new()
+    let res = Response { text: "hello" }
+    let grows: u64 = 0
+    for i in 0..40 {
+        let tail = std.bytes.Bytes.new()
+        assert tx.len() == 0
+        let before = tx.cap()
+        let head = i % 2 == 1
+        let code = encode_with(mut tx, mut tail, res, res.body.view_of(), head, false, false, false, "")
+        assert code is .Buffered
+        if head { assert std.bytes.eq(tx.view_range(tx.len() - 4, tx.len()), b"\r\n\r\n") }
+        else { assert std.bytes.eq(tx.view_range(tx.len() - 5, tx.len()), b"hello") }
+        if tx.cap() > before { grows += 1 }
+        if reuse { finish_reply_buffer(mut tx) } else { tx = std.bytes.Bytes.new() }
+    }
+    grows
+}
+
+test "reply spare across visits" {
+    provide { std.sys.Host } {
+        assert small_visits(false) == 40
+        assert small_visits(true) == 1
+    }
+}
+
+test "reply spare belongs to an unsent reply" {
+    let visit = Visit { used: 0, began: 1, since: 1, until: 5 }
+    defer { let Visit { .. } = move visit }
+    let tx = std.bytes.Bytes.new()
+    tx.push_str("first reply")
+    let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
+    let size = first.len()
+    wait_to_send(mut visit, 11, Unsent { first: move first, sent: 0, close: false, size }, 3)
+    finish_reply_buffer(mut tx)
+    assert tx.len() == 0 && tx.cap() == 0
+    tx.push_str("other client")
+    let (_, unsent) = take_waiting(mut visit)
+    let .Some(rest) = move unsent else { assert false; return }
+    assert rest.sent == 3 && rest.size == 11 && visit.until == 11
+    assert std.bytes.eq(rest.first.view_of(), b"first reply")
+    assert std.bytes.eq(tx.view_of(), b"other client")
+}
+
+test "reply spare can change coalescing without changing the body" {
+    provide { std.sys.Host } {
+        let res = Response {}
+        for i in 0..256 { res.body.push_byte(i.to_u8()) }
+        let cold = std.bytes.Bytes.new()
+        let warm = std.bytes.Bytes.with_capacity(512)
+        let tail = std.bytes.Bytes.new()
+        finish_reply_buffer(mut warm)
+        assert encode_with(mut cold, mut tail, res, res.body.view_of(), false, false, false, false, "") is .SeparateBody
+        assert encode_with(mut warm, mut tail, res, res.body.view_of(), false, false, false, false, "") is .Buffered
+        let head = cold.len()
+        assert warm.len() == head + 256 && tail.len() == 0
+        let size = b"Content-Length: 256\r\n\r\n"
+        assert std.bytes.eq(cold.view_range(head - size.len, head), size)
+        assert std.bytes.eq(warm.view_range(head - size.len, head), size)
+        assert std.bytes.eq(warm.view_range(head, warm.len()), res.body.view_of())
+    }
+}

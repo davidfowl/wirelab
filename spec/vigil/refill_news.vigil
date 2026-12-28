@@ -1279,3 +1279,47 @@ scenario "two accurate counters can describe different moments" with loose_scan
   spawn CountRooms()
   spawn ShiftRoom()
   expect violates moving_hole
+
+-- A parked writer keeps its prefix and sent offset. A second guest
+-- can use the worker before the first writer resumes.
+policy reply_spare_bytes = 512
+var parked_value = 1
+var reply_capacity = 0
+mutant lend_unsent "lend the parked response to the next guest"
+mutant keep_large "keep a buffer one byte above the worker cap"
+
+proc LendOutput()
+  if broken lend_unsent
+    parked_value = 2
+  yield
+  reply_capacity = reply_spare_bytes + 1
+  if not broken keep_large
+    reply_capacity = 0
+  mark returned_output(reply_capacity)
+
+proc ResumeOutput()
+  mark checked_output(parked_value)
+
+always original_output: parked_value == 1
+finally spare_limit: reply_capacity <= reply_spare_bytes
+
+scenario "the previous writer retains its own response"
+  spawn Worker()
+  spawn Report()
+  spawn LendOutput()
+  spawn ResumeOutput()
+  expect holds
+
+scenario "a second reply can overwrite the parked bytes" with lend_unsent
+  spawn Worker()
+  spawn Report()
+  spawn LendOutput()
+  spawn ResumeOutput()
+  expect violates original_output
+
+scenario "the worker must release a larger buffer" with keep_large
+  spawn Worker()
+  spawn Report()
+  spawn LendOutput()
+  spawn ResumeOutput()
+  expect violates spare_limit

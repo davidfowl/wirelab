@@ -73,6 +73,7 @@ if __name__ == "__main__":
     variant.add_argument("--drain-scratch", dest="pin", action="store_const", const=vacancy_gate.DRAIN)
     variant.add_argument("--guard-park", dest="pin", action="store_const", const=vacancy_gate.PARK)
     variant.add_argument("--occupancy", dest="pin", action="store_const", const=vacancy_gate.OCCUPANCY)
+    variant.add_argument("--reply-spare", dest="pin", action="store_const", const=vacancy_gate.REPLY)
     args = p.parse_args()
     digest = args.pin or public.QUIET
     if args.capture:
