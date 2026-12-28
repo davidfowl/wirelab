@@ -232,3 +232,43 @@ pub fn run(args: Vec<String>, buffered: bool) -> io::Result<()> {
     }
     Ok(())
 }
+
+// #4 and #10. Keep the same credit across listener replacements so a lost
+// reservation cannot be hidden by allocating a fresh budget on restart.
+pub fn mixed_stop(args: Vec<String>) -> io::Result<()> {
+    assert_eq!(args.len(), 3);
+    let address = format!("127.0.0.1:{}", args[0].parse::<u16>().unwrap());
+    let grace = Duration::from_millis(args[1].parse().unwrap());
+    let budget = http11::RequestBodyBudget::new(4);
+    for generation in 0..args[2].parse::<usize>().unwrap() {
+        if generation != 0 { assert_eq!(command(), "restart"); }
+        let metrics = Arc::new(ServerMetrics::new());
+        let observer: Arc<dyn ExchangeObserver> = metrics.clone();
+        let server = Server::bind(&address, ServerOptions {
+            workers: 2, max_body_bytes: 4, body_budget: Some(budget.clone()),
+            max_pending_response_bytes: Some(2 * 65545),
+            write_timeout: Duration::from_secs(20), body_timeout: Duration::from_secs(20),
+            observer: Some(observer),
+            ..ServerOptions::default()
+        })?.graceful(grace)?;
+        let probe = Probe {
+            control: server.shutdown_handle(), release: Mutex::new(None),
+            changed: Condvar::new(), late: Duration::from_secs(20),
+        };
+        let result = thread::scope(|scope| {
+            let listener = scope.spawn(|| server.serve(|request| probe.handle(request)));
+            println!("ready {}", budget.available());
+            assert_eq!(command(), "credit");
+            println!("credit {}", budget.available());
+            assert_eq!(command(), "stop");
+            probe.control.stop().unwrap();
+            listener.join().unwrap()
+        })?;
+        let mut total = 0;
+        for outcome in ExchangeOutcome::ALL { total += metrics.count(outcome); }
+        println!("stopped {result:?} {} {} {} {} {}", budget.available(),
+            metrics.count(ExchangeOutcome::Completed), metrics.count(ExchangeOutcome::Cancelled),
+            metrics.count(ExchangeOutcome::Overloaded), total);
+    }
+    Ok(())
+}

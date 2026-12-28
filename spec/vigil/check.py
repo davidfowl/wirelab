@@ -447,6 +447,74 @@ def mixed_replies():
             raise ValueError(f"{server} admitted two full uploads")
 
 
+def judge_mixed_stop(rows):
+    if len(rows) != 17:
+        raise ValueError("expected sixteen expired generations and a final drain")
+    marks = []
+    build = rows[0]["builds"]
+    for i, row in enumerate(rows, 1):
+        if row["generation"] != i or row["builds"] != build or not build:
+            raise ValueError("generation order or binary changed")
+        if not 0 < row["fetch_ns"] <= 10**9 or not 0 < row["stop_ns"] <= 2 * 10**9:
+            raise ValueError(f"generation {i} exceeded admission or stop window")
+        marks.append(f"ready({i},{row['ready']})")
+        if i == 17:
+            if (row["status"], row["credit"], row["outcomes"]) != ("Drained", 4, [2, 0, 0, 2]):
+                raise ValueError("replacement did not drain")
+            marks.append(f"drained({row['returned']})")
+            continue
+        if row["status"] != "TimedOut" or row["stop_ns"] < 10**9:
+            raise ValueError("missed grace period")
+        if len(row["queued"]) != 2 or min(row["queued"]) <= 0:
+            raise ValueError("missing queued output")
+        if len(row["prefix"]) != 2 or any(not 8 <= n < 128 * 65545 for n in row["prefix"]):
+            raise ValueError("expected two incomplete responses")
+        if min(row["cpu_ns"], row["before_kib"], row["after_kib"]) <= 0:
+            raise ValueError("missing resource measurements")
+        complete, cancelled, refused, total = row["outcomes"]
+        if (complete, refused, total) != (1, 1, 5):
+            raise ValueError("unexpected exchange totals")
+        marks.extend([f"held({i},{row['credit']},{len(row['queued'])})",
+                      f"expired({i},{row['returned']},{cancelled})",
+                      f"retired({i},{row['survivors']})"])
+    trace = ['trace "mixed stop"', '  from scenario 1 seed 0', '  expect holds']
+    trace.extend(f"  {mark} {i}" for i, mark in enumerate(marks))
+    ok, text = judge_text(HERE / "mixed_stop.vigil", "\n".join(trace) + "\n", "ms")
+    if not ok or "mixed stop: every property holds" not in text:
+        raise ValueError(text)
+
+
+def mixed_stop():
+    """Three hosts return all upload credit and release the original sockets across sixteen forced stops."""
+    path = HERE.parents[1] / "tests/server/writer_pressure/mixed/stop.jsonl"
+    # The pre-fix .NET build completed all credit and socket checks but
+    # reported two expirations early. Do not relax the original minimum.
+    original = [json.loads(line) for line in path.with_name("early.jsonl").read_text().splitlines()]
+    try:
+        judge_mixed_stop(original)
+    except ValueError as error:
+        if str(error) != "missed grace period":
+            raise
+    else:
+        raise ValueError("lost the early-stop counterexample")
+    records = [json.loads(line) for line in path.read_text().splitlines()]
+    assert len(records) == 51
+    for name in ("Blood", "Rattle", "C#"):
+        rows = [r for r in records if r["server"] == name]
+        judge_mixed_stop(rows)
+        for key, value, reason in (("returned", 0, "refund"), ("survivors", 1, "release"),
+                                   ("credit", 4, "pressure"), ("stop_ns", 2000000001, "window")):
+            altered = rows.copy()
+            altered[7] = dict(rows[7], **{key: value})
+            try:
+                judge_mixed_stop(altered)
+            except ValueError as error:
+                if reason not in str(error):
+                    raise
+            else:
+                raise ValueError(f"unnoticed {key} change")
+
+
 def writer_reuse():
     """Four trials per native Rattle recording missed progress even though all connections recovered."""
     # The live report fails for any missed progress. The historical check
@@ -483,6 +551,6 @@ def pacing():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, writer_reuse, occupancy_memory, pacing]:
+                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, writer_reuse, occupancy_memory, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

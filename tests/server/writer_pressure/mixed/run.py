@@ -48,7 +48,7 @@ def pause(stack, port):
     peer.sendall(host.GET % b"/pieces/large" + CLOSE)
     reader = stack.enter_context(peer.makefile("rb"))
     reply(reader, {"status": 200, "coding": "chunked"}, b"")
-    return reader, (port, peer.getsockname()[1])
+    return reader, peer
 
 
 def resume(reader):
@@ -70,8 +70,9 @@ def exchange(port, pid, control):
     cpu = process_clock(pid)
     with ExitStack() as stack:
         streams = [pause(stack, port) for _ in range(2)]
+        pairs = [(port, peer.getsockname()[1]) for _, peer in streams]
         sleep(.1)
-        row["queued"] = [queued(pair) for _, pair in streams]
+        row["queued"] = [queued(pair) for pair in pairs]
         events.extend(["queued"] * 2)
         begin = cpu()
         start = monotonic_ns()
@@ -81,7 +82,7 @@ def exchange(port, pid, control):
                 if select.select([held], [], [], PROBE_SECONDS)[0]:
                     raise ValueError("inherited four-byte target unexpectedly allowed progress")
                 row["blocked_ns"] = monotonic_ns() - start
-                row["pending"] = [queued(pair) for _, pair in streams]
+                row["pending"] = [queued(pair) for pair in pairs]
                 return row
             reply(first, {"status": 100})
             events.append("continued")
@@ -103,7 +104,7 @@ def exchange(port, pid, control):
             events.append("reused")
         row["upload_ns"] = monotonic_ns() - start
         row["cpu_ns"] = cpu() - begin
-        row["pending"] = [queued(pair) for _, pair in streams]
+        row["pending"] = [queued(pair) for pair in pairs]
         events.extend(["stillQueued"] * 2)
         for reader, _ in streams:
             resume(reader)

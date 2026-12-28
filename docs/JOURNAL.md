@@ -11084,3 +11084,18 @@ Blood, Rattle and C# then reused the upload connection and delivered
 both downloads with their pipelined replies intact. The same observable
 rule works for an async writer and a worker pool. The internal resource
 models differ, and two queue observations cannot prove a memory bound.
+
+## 820 · Can a shutdown be too fast?
+
+A [mixed stop](../tests/server/writer_pressure/mixed/#does-the-next-listener-get-the-upload-credit-back)
+returned every upload reservation, retired all three active sockets and
+passed our first run. An independent run caught C# reporting expiry
+before one second of promised grace. A test checking only the two-second
+upper limit would have missed it.
+
+We made the timer fire at 750 ms. The old listener cancelled its handler.
+The new listener checks the original monotonic deadline before cancelling
+and rearms for the remaining interval. The same test now passes, including
+a second wake half a millisecond early. The live test still includes the
+original failure. The C# memory increase around generation 13 remains
+unattributed even though all tracked sockets and upload bytes returned.

@@ -75,3 +75,83 @@ The runner checks the Rattle executable against the adjacent verdict.
 It prints one JSON record per host. A failure exits unsuccessfully.
 The recorded run used the audited native Bazel actions with cached
 dependencies and four logical processors configured for .NET.
+
+## Does the next listener get the upload credit back?
+
+[All 48 forced stops](stop.jsonl) returned all four bytes. We kept
+one process, one port and one shared request budget for 17 consecutive
+listener generations per library. A successful restart alone could hide
+a leak if it created a fresh budget.
+
+Each listener served a four-byte POST. For the first 16 generations we
+then paused both downloads, stopped a second upload after its first byte
+and checked that a competitor got 503. The host reported zero free bytes.
+We asked it to stop with one second of grace. The clients stayed connected
+until the host reported its outcome.
+
+After each expiry the driver required all of the following.
+
+- The listener reported `TimedOut` between 1,000 and 2,000 ms after the
+  stop command. The host counted one completed exchange, three cancellations
+  and one overload, five total. It reported four available bytes.
+- None of the three original socket inodes remained in the server's
+  descriptor table. The uploader saw EOF after its 100. Both readers
+  received a strict prefix of the expected chunk stream without a last
+  chunk or a pipelined reply (RFC 9112 §§7.1, 8 and 9.3).
+- The replacement started with four free bytes. Its first four-byte POST
+  finished within one second after readiness. Generation 17 also answered
+  a pipelined GET, then drained with two completions.
+
+| Library | Forced stop range, ms | Slowest replacement request, ms | Median server CPU during stop, ms |
+| --- | ---: | ---: | ---: |
+| Blood | 1,000.67–1,014.33 | 4.61 | 1.76 |
+| Native Rattle | 1,000.65–1,028.10 | 30.51 | 1.44 |
+| C# .NET 11 | 1,001.44–1,032.71 | 19.65 | 55.71 |
+
+Stop timing includes the control pipe, timer scheduling, worker retirement
+and delivery of the report. A late observer could hide early cancellation.
+[Vigil](../../../../spec/vigil/mixed_stop.vigil) checks the balance, counts
+and ordering across generations. The driver checks the time window against
+the monotonic clock. These finite schedules do not cover every stop race.
+
+### Why check the lower bound too?
+
+The first run passed. An [independent run on the earlier C# library](early.jsonl)
+reported expiry at **997.401 and 997.363 ms**. A [diagnostic run](early-pages.jsonl)
+also recorded early stops, including 995.854 ms. It contains only the 16
+forced stops because an error in the recording script interrupted the final
+generation. We corrected the script and retained the failure.
+
+[EarlyGrace.cs](csharp/EarlyGrace.cs) lets a timer wake at 750 ms. The
+previous listener cancelled its handler immediately. The corrected listener
+checks elapsed time from the original stop, requests 250 ms more, and on a
+second wake at 999.5 ms requests one millisecond. A wake at 1,000 ms cancels
+the handler. This demonstrates the failure mechanism without identifying
+why the original runtime woke early.
+
+[Lean](Grace.lean) checks the decision for arbitrary natural elapsed ticks
+and a list of early wakes. A positive remainder rounds up by less than one
+millisecond. The proof assumes exact arithmetic and an accurate clock.
+The C# clock, floating-point conversion, timer delivery and callback lifetime
+remain outside the proof. Delayed dispatch can still postpone cancellation.
+
+### What stayed in memory?
+
+In the [C# mapping repeat](pages.jsonl), proportional set size rose from
+46,828 to 64,638 KiB between stops 12 and 13. The existing [mapping
+classifier](../../../../bench/deployment/footprint/memory.py) assigned
+17,584 KiB of that change to `other`. This includes anonymous memory.
+It does not identify a GC object, native allocation or leak. Separate
+rollup and mapping samples can differ due to timing and per-region rounding.
+The [memory investigation](https://github.com/davidfowl/wirelab/issues/296)
+remains open.
+
+After the builds above, run these from the repository root on Linux.
+
+```sh
+lean -DwarningAsError=true tests/server/writer_pressure/mixed/Grace.lean
+dotnet tests/server/writer_pressure/mixed/csharp/bin/Release/net11.0/Mixed.dll --early-grace
+python -B -m tests.server.writer_pressure.mixed.stop
+python -B -m tests.server.writer_pressure.mixed.stop --csharp-pages
+vigil/bin/vigil mutants spec/vigil/mixed_stop.vigil
+```

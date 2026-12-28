@@ -32,7 +32,7 @@ def build(work, kind):
     for folder in (APP, Path("src/csharp")):
         shutil.copytree(ROOT / folder, work / folder, ignore=shutil.ignore_patterns("bin", "obj"))
     if kind == "wrapper":
-        # Leave the cancellation source and all its Change calls in place.
+        # Leave both deadline implementations and their Change calls in place.
         # Only the two timer providers differ from the plain build.
         library = work / "src/csharp"
         shutil.copy(CLOCK, library / "Http11")
@@ -40,10 +40,13 @@ def build(work, kind):
         instrument(library / "Http11/Clock.cs", [
             ("internal long Arm, Armed;", "internal long Arm = 0, Armed = 0;")
         ])
-        for file, clock in (("Application.cs", "new ReaderClock()"), ("Server.cs", "ReaderClock.Grace")):
-            name = "lifetime" if file == "Application.cs" else "deadline"
-            prefix = f"using var {name} = new CancellationTokenSource(Timeout.InfiniteTimeSpan, "
-            instrument(library / file, [(prefix + "settings.TimeProvider);", prefix + clock + ");")])
+        instrument(library / "Application.cs", [
+            ("new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);",
+             "new CancellationTokenSource(Timeout.InfiniteTimeSpan, new ReaderClock());")
+        ])
+        instrument(library / "Server.cs", [
+            ("new GraceDeadline(settings.TimeProvider);", "new GraceDeadline(ReaderClock.Grace);")
+        ])
     return reader.compile_adapter(work / APP)
 
 

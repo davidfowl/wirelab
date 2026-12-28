@@ -53,6 +53,56 @@ sealed partial class Wire
         return await ListenGracefully(settings, createApplication, shutdown.Token, listener, accepting.Token);
     }
 
+    // #4, #10, spec/SHUTDOWN.md. A timer wake is not proof that grace
+    // elapsed. A mixed stop reported TimedOut after 997 ms of a 1 s grace.
+    // Check the original monotonic start on every wake. Never grant a new
+    // grace interval or busy-loop on a sub-millisecond remainder.
+    sealed class GraceDeadline : IAsyncDisposable
+    {
+        readonly CancellationTokenSource source = new();
+        readonly TimeProvider timeProvider;
+        readonly ITimer timer;
+        long start;
+        TimeSpan grace;
+
+        internal GraceDeadline(TimeProvider timeProvider)
+        {
+            this.timeProvider = timeProvider;
+            timer = timeProvider.CreateTimer(static state => ((GraceDeadline)state!).Wake(),
+                this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+
+        internal CancellationToken Token => source.Token;
+        internal bool IsCancellationRequested => source.IsCancellationRequested;
+
+        internal void CancelAfter(TimeSpan timeout)
+        {
+            grace = timeout;
+            start = timeProvider.GetTimestamp();
+            timer.Change(timeout, Timeout.InfiniteTimeSpan);
+        }
+
+        void Wake()
+        {
+            var left = grace - timeProvider.GetElapsedTime(start);
+            if (left <= TimeSpan.Zero)
+            {
+                Cancel();
+                return;
+            }
+            timer.Change(TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds)), Timeout.InfiniteTimeSpan);
+        }
+
+        internal void Cancel() => source.Cancel();
+
+        public async ValueTask DisposeAsync()
+        {
+            // A concurrent wake may still be using the cancellation source.
+            await timer.DisposeAsync();
+            source.Dispose();
+        }
+    }
+
     internal static async Task<ShutdownResult> ListenGracefully(ServerOptions settings,
         Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed = null,
         CancellationToken accepting = default)
@@ -61,7 +111,7 @@ sealed partial class Wire
         using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
         owner?.Start(settings.Backlog);
         var listener = borrowed ?? owner!.Server;
-        using var deadline = new CancellationTokenSource(Timeout.InfiniteTimeSpan, settings.TimeProvider);
+        await using var deadline = new GraceDeadline(settings.TimeProvider);
         using var draining = new CancellationTokenSource();
         await using var stop = stopping.Register(() =>
         {
