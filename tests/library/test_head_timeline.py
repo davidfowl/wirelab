@@ -25,10 +25,23 @@ class ProbeTests(unittest.TestCase):
             verify("prompt", trace, CLIENT)
             check_probe_controls("prompt", trace, CLIENT)
 
-    def test_no_reuse_from_another_socket_or_session(self):
-        for trace in ([ACCEPT, *reply(2)], [*PROMPT, Event(5, "parted")]):
+    def test_a_new_socket_needs_its_own_timeout(self):
+        for moved in ([], [Event(1, "parted")]):
             with self.assertRaisesRegex(AssertionError, "missing first-byte probe setup"):
-                verify("prompt", trace + END, CLIENT)
+                verify("prompt", [ACCEPT, *moved, *reply(2)] + END, CLIENT)
+
+    def test_a_handoff_keeps_the_timeout_of_the_socket(self):
+        for extra in ([], [arm(6)]):
+            trace = [*PROMPT, Event(5, "parted"), *extra, *END]
+            verify("prompt", trace, CLIENT)
+            check_probe_controls("prompt", trace, CLIENT)
+
+    def test_a_timeout_left_by_a_body_or_a_short_wait_is_not_a_probe(self):
+        for moved in ([], [Event(6, "parted")]):
+            for left in (300_000, 40_000):
+                with self.assertRaisesRegex(AssertionError, "wrong first-byte"):
+                    verify("prompt", [ACCEPT, arm(1), Event(2, "read", len(GET)), arm(3, left), Event(4, "write"),
+                                      Event(5, "Completed"), *moved, *END], CLIENT)
 
     def test_short_wait_must_change_on_new_request(self):
         resumed = [ACCEPT, Event(1, "parted"), arm(2, 40_000), *reply(3)]
@@ -49,14 +62,15 @@ class ProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "wrong repeated probe"):
             verify("interrupted", failed + [arm(50_007, 80_001)] + reply(50_008) + END, CLIENT)
 
-    def test_second_worker_injection_also_requires_setup(self):
+    def test_a_second_worker_may_use_the_timeout_it_finds(self):
         first = [*PROMPT, Event(6, "EAGAIN", entered=5, injected=True), Event(100_005, "parted")]
         second = [*first, arm(100_006), *reply(100_007), Event(100_011, "EAGAIN", entered=100_010, injected=True),
                   Event(200_010, "parted")]
-        verify("probe elapsed", second + [arm(200_011)] + END, CLIENT)
-        for trace in (first, second):
-            with self.assertRaisesRegex(AssertionError, "missing first-byte probe setup"):
-                verify("probe elapsed", trace + END, CLIENT)
+        for extra in ([], [arm(200_011)]):
+            verify("probe elapsed", second + extra + END, CLIENT)
+        short = [*first, arm(100_006, 40_000), *reply(100_007), Event(100_011, "parted")]
+        with self.assertRaisesRegex(AssertionError, "wrong first-byte"):
+            verify("probe elapsed", short + END, CLIENT)
         with self.assertRaisesRegex(AssertionError, "wrong repeated probe"):
             verify("probe elapsed", second + [arm(200_011, 100_001)] + END, CLIENT)
 
