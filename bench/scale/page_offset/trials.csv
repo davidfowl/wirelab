@@ -1,0 +1,513 @@
+machine,processor,round,server,user_us_per_reply,system_us_per_reply
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,native,15,182
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,rustc,15,183
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 0,13,182
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 16,15,183
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 32,12,182
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 48,12,180
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 64,8,188
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 80,10,185
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 96,12,187
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 112,10,187
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 128,13,187
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 192,12,190
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 512,13,188
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 2048,13,177
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 16 sendmsg,12,185
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 64 sendmsg,10,182
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,native,15,190
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,rustc,12,185
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 0,17,187
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 16,13,183
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 32,13,173
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 48,15,197
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 64,10,188
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 80,10,185
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 96,13,188
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 112,10,192
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 128,13,188
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 192,12,180
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 512,15,183
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 2048,12,187
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 16 sendmsg,12,185
+1,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 64 sendmsg,10,190
+2,AMD EPYC 9V74 80-Core Processor,1,native,10,185
+2,AMD EPYC 9V74 80-Core Processor,1,rustc,10,170
+2,AMD EPYC 9V74 80-Core Processor,1,at 0,10,173
+2,AMD EPYC 9V74 80-Core Processor,1,at 16,8,178
+2,AMD EPYC 9V74 80-Core Processor,1,at 32,8,180
+2,AMD EPYC 9V74 80-Core Processor,1,at 48,8,177
+2,AMD EPYC 9V74 80-Core Processor,1,at 64,10,185
+2,AMD EPYC 9V74 80-Core Processor,1,at 80,8,488
+2,AMD EPYC 9V74 80-Core Processor,1,at 96,10,178
+2,AMD EPYC 9V74 80-Core Processor,1,at 112,8,170
+2,AMD EPYC 9V74 80-Core Processor,1,at 128,10,178
+2,AMD EPYC 9V74 80-Core Processor,1,at 192,10,172
+2,AMD EPYC 9V74 80-Core Processor,1,at 512,8,175
+2,AMD EPYC 9V74 80-Core Processor,1,at 2048,8,168
+2,AMD EPYC 9V74 80-Core Processor,1,at 16 sendmsg,10,170
+2,AMD EPYC 9V74 80-Core Processor,1,at 64 sendmsg,10,185
+2,AMD EPYC 9V74 80-Core Processor,2,native,10,190
+2,AMD EPYC 9V74 80-Core Processor,2,rustc,7,177
+2,AMD EPYC 9V74 80-Core Processor,2,at 0,10,175
+2,AMD EPYC 9V74 80-Core Processor,2,at 16,8,172
+2,AMD EPYC 9V74 80-Core Processor,2,at 32,8,180
+2,AMD EPYC 9V74 80-Core Processor,2,at 48,8,175
+2,AMD EPYC 9V74 80-Core Processor,2,at 64,8,187
+2,AMD EPYC 9V74 80-Core Processor,2,at 80,7,497
+2,AMD EPYC 9V74 80-Core Processor,2,at 96,8,173
+2,AMD EPYC 9V74 80-Core Processor,2,at 112,7,182
+2,AMD EPYC 9V74 80-Core Processor,2,at 128,8,172
+2,AMD EPYC 9V74 80-Core Processor,2,at 192,7,173
+2,AMD EPYC 9V74 80-Core Processor,2,at 512,8,172
+2,AMD EPYC 9V74 80-Core Processor,2,at 2048,7,168
+2,AMD EPYC 9V74 80-Core Processor,2,at 16 sendmsg,7,177
+2,AMD EPYC 9V74 80-Core Processor,2,at 64 sendmsg,10,185
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,native,15,190
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,rustc,12,197
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 0,15,192
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 16,12,193
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 32,12,192
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 48,13,192
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 64,13,188
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 80,13,185
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 96,13,183
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 112,15,185
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 128,13,183
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 192,13,188
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 512,13,188
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 2048,13,193
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 16 sendmsg,12,188
+3,INTEL(R) XEON(R) PLATINUM 8573C,1,at 64 sendmsg,17,190
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,native,13,190
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,rustc,13,187
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 0,17,193
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 16,13,187
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 32,15,185
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 48,13,188
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 64,15,185
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 80,10,188
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 96,15,187
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 112,13,188
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 128,13,193
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 192,12,195
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 512,13,183
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 2048,13,182
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 16 sendmsg,12,192
+3,INTEL(R) XEON(R) PLATINUM 8573C,2,at 64 sendmsg,12,182
+4,AMD EPYC 7763 64-Core Processor,1,native,12,623
+4,AMD EPYC 7763 64-Core Processor,1,rustc,10,232
+4,AMD EPYC 7763 64-Core Processor,1,at 0,12,230
+4,AMD EPYC 7763 64-Core Processor,1,at 16,13,228
+4,AMD EPYC 7763 64-Core Processor,1,at 32,13,228
+4,AMD EPYC 7763 64-Core Processor,1,at 48,8,230
+4,AMD EPYC 7763 64-Core Processor,1,at 64,8,617
+4,AMD EPYC 7763 64-Core Processor,1,at 80,13,622
+4,AMD EPYC 7763 64-Core Processor,1,at 96,12,228
+4,AMD EPYC 7763 64-Core Processor,1,at 112,10,232
+4,AMD EPYC 7763 64-Core Processor,1,at 128,8,230
+4,AMD EPYC 7763 64-Core Processor,1,at 192,12,232
+4,AMD EPYC 7763 64-Core Processor,1,at 512,12,230
+4,AMD EPYC 7763 64-Core Processor,1,at 2048,8,222
+4,AMD EPYC 7763 64-Core Processor,1,at 16 sendmsg,10,228
+4,AMD EPYC 7763 64-Core Processor,1,at 64 sendmsg,15,628
+4,AMD EPYC 7763 64-Core Processor,2,native,15,622
+4,AMD EPYC 7763 64-Core Processor,2,rustc,10,233
+4,AMD EPYC 7763 64-Core Processor,2,at 0,13,227
+4,AMD EPYC 7763 64-Core Processor,2,at 16,12,227
+4,AMD EPYC 7763 64-Core Processor,2,at 32,12,235
+4,AMD EPYC 7763 64-Core Processor,2,at 48,13,230
+4,AMD EPYC 7763 64-Core Processor,2,at 64,12,640
+4,AMD EPYC 7763 64-Core Processor,2,at 80,10,642
+4,AMD EPYC 7763 64-Core Processor,2,at 96,10,228
+4,AMD EPYC 7763 64-Core Processor,2,at 112,10,232
+4,AMD EPYC 7763 64-Core Processor,2,at 128,12,228
+4,AMD EPYC 7763 64-Core Processor,2,at 192,15,227
+4,AMD EPYC 7763 64-Core Processor,2,at 512,12,227
+4,AMD EPYC 7763 64-Core Processor,2,at 2048,12,225
+4,AMD EPYC 7763 64-Core Processor,2,at 16 sendmsg,12,228
+4,AMD EPYC 7763 64-Core Processor,2,at 64 sendmsg,12,615
+5,AMD EPYC 9V74 80-Core Processor,1,native,10,183
+5,AMD EPYC 9V74 80-Core Processor,1,rustc,10,172
+5,AMD EPYC 9V74 80-Core Processor,1,at 0,8,175
+5,AMD EPYC 9V74 80-Core Processor,1,at 16,10,170
+5,AMD EPYC 9V74 80-Core Processor,1,at 32,8,170
+5,AMD EPYC 9V74 80-Core Processor,1,at 48,8,173
+5,AMD EPYC 9V74 80-Core Processor,1,at 64,12,177
+5,AMD EPYC 9V74 80-Core Processor,1,at 80,10,485
+5,AMD EPYC 9V74 80-Core Processor,1,at 96,10,168
+5,AMD EPYC 9V74 80-Core Processor,1,at 112,8,173
+5,AMD EPYC 9V74 80-Core Processor,1,at 128,10,170
+5,AMD EPYC 9V74 80-Core Processor,1,at 192,10,172
+5,AMD EPYC 9V74 80-Core Processor,1,at 512,8,168
+5,AMD EPYC 9V74 80-Core Processor,1,at 2048,8,173
+5,AMD EPYC 9V74 80-Core Processor,1,at 16 sendmsg,8,173
+5,AMD EPYC 9V74 80-Core Processor,1,at 64 sendmsg,8,192
+5,AMD EPYC 9V74 80-Core Processor,2,native,8,188
+5,AMD EPYC 9V74 80-Core Processor,2,rustc,8,175
+5,AMD EPYC 9V74 80-Core Processor,2,at 0,10,170
+5,AMD EPYC 9V74 80-Core Processor,2,at 16,12,170
+5,AMD EPYC 9V74 80-Core Processor,2,at 32,8,180
+5,AMD EPYC 9V74 80-Core Processor,2,at 48,7,178
+5,AMD EPYC 9V74 80-Core Processor,2,at 64,8,188
+5,AMD EPYC 9V74 80-Core Processor,2,at 80,10,477
+5,AMD EPYC 9V74 80-Core Processor,2,at 96,8,172
+5,AMD EPYC 9V74 80-Core Processor,2,at 112,10,167
+5,AMD EPYC 9V74 80-Core Processor,2,at 128,7,173
+5,AMD EPYC 9V74 80-Core Processor,2,at 192,10,172
+5,AMD EPYC 9V74 80-Core Processor,2,at 512,8,170
+5,AMD EPYC 9V74 80-Core Processor,2,at 2048,7,173
+5,AMD EPYC 9V74 80-Core Processor,2,at 16 sendmsg,8,177
+5,AMD EPYC 9V74 80-Core Processor,2,at 64 sendmsg,10,183
+6,AMD EPYC 9V74 80-Core Processor,1,native,12,180
+6,AMD EPYC 9V74 80-Core Processor,1,rustc,7,177
+6,AMD EPYC 9V74 80-Core Processor,1,at 0,8,170
+6,AMD EPYC 9V74 80-Core Processor,1,at 16,10,170
+6,AMD EPYC 9V74 80-Core Processor,1,at 32,7,178
+6,AMD EPYC 9V74 80-Core Processor,1,at 48,10,168
+6,AMD EPYC 9V74 80-Core Processor,1,at 64,7,178
+6,AMD EPYC 9V74 80-Core Processor,1,at 80,8,485
+6,AMD EPYC 9V74 80-Core Processor,1,at 96,8,172
+6,AMD EPYC 9V74 80-Core Processor,1,at 112,8,170
+6,AMD EPYC 9V74 80-Core Processor,1,at 128,10,168
+6,AMD EPYC 9V74 80-Core Processor,1,at 192,7,172
+6,AMD EPYC 9V74 80-Core Processor,1,at 512,5,173
+6,AMD EPYC 9V74 80-Core Processor,1,at 2048,8,167
+6,AMD EPYC 9V74 80-Core Processor,1,at 16 sendmsg,8,175
+6,AMD EPYC 9V74 80-Core Processor,1,at 64 sendmsg,13,178
+6,AMD EPYC 9V74 80-Core Processor,2,native,10,178
+6,AMD EPYC 9V74 80-Core Processor,2,rustc,8,170
+6,AMD EPYC 9V74 80-Core Processor,2,at 0,8,175
+6,AMD EPYC 9V74 80-Core Processor,2,at 16,8,172
+6,AMD EPYC 9V74 80-Core Processor,2,at 32,8,168
+6,AMD EPYC 9V74 80-Core Processor,2,at 48,8,172
+6,AMD EPYC 9V74 80-Core Processor,2,at 64,8,180
+6,AMD EPYC 9V74 80-Core Processor,2,at 80,10,478
+6,AMD EPYC 9V74 80-Core Processor,2,at 96,8,170
+6,AMD EPYC 9V74 80-Core Processor,2,at 112,10,170
+6,AMD EPYC 9V74 80-Core Processor,2,at 128,10,168
+6,AMD EPYC 9V74 80-Core Processor,2,at 192,8,170
+6,AMD EPYC 9V74 80-Core Processor,2,at 512,8,173
+6,AMD EPYC 9V74 80-Core Processor,2,at 2048,8,173
+6,AMD EPYC 9V74 80-Core Processor,2,at 16 sendmsg,8,170
+6,AMD EPYC 9V74 80-Core Processor,2,at 64 sendmsg,10,188
+7,AMD EPYC 7763 64-Core Processor,1,native,13,622
+7,AMD EPYC 7763 64-Core Processor,1,rustc,10,227
+7,AMD EPYC 7763 64-Core Processor,1,at 0,12,223
+7,AMD EPYC 7763 64-Core Processor,1,at 16,12,222
+7,AMD EPYC 7763 64-Core Processor,1,at 32,12,232
+7,AMD EPYC 7763 64-Core Processor,1,at 48,12,228
+7,AMD EPYC 7763 64-Core Processor,1,at 64,12,615
+7,AMD EPYC 7763 64-Core Processor,1,at 80,10,622
+7,AMD EPYC 7763 64-Core Processor,1,at 96,12,223
+7,AMD EPYC 7763 64-Core Processor,1,at 112,13,223
+7,AMD EPYC 7763 64-Core Processor,1,at 128,13,220
+7,AMD EPYC 7763 64-Core Processor,1,at 192,12,223
+7,AMD EPYC 7763 64-Core Processor,1,at 512,12,223
+7,AMD EPYC 7763 64-Core Processor,1,at 2048,12,223
+7,AMD EPYC 7763 64-Core Processor,1,at 16 sendmsg,13,220
+7,AMD EPYC 7763 64-Core Processor,1,at 64 sendmsg,10,628
+7,AMD EPYC 7763 64-Core Processor,2,native,10,613
+7,AMD EPYC 7763 64-Core Processor,2,rustc,10,228
+7,AMD EPYC 7763 64-Core Processor,2,at 0,12,218
+7,AMD EPYC 7763 64-Core Processor,2,at 16,13,220
+7,AMD EPYC 7763 64-Core Processor,2,at 32,12,228
+7,AMD EPYC 7763 64-Core Processor,2,at 48,10,230
+7,AMD EPYC 7763 64-Core Processor,2,at 64,8,632
+7,AMD EPYC 7763 64-Core Processor,2,at 80,13,630
+7,AMD EPYC 7763 64-Core Processor,2,at 96,12,222
+7,AMD EPYC 7763 64-Core Processor,2,at 112,12,223
+7,AMD EPYC 7763 64-Core Processor,2,at 128,10,227
+7,AMD EPYC 7763 64-Core Processor,2,at 192,12,222
+7,AMD EPYC 7763 64-Core Processor,2,at 512,8,225
+7,AMD EPYC 7763 64-Core Processor,2,at 2048,13,223
+7,AMD EPYC 7763 64-Core Processor,2,at 16 sendmsg,12,230
+7,AMD EPYC 7763 64-Core Processor,2,at 64 sendmsg,13,605
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,native,15,210
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,rustc,13,210
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 0,15,200
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 16,8,205
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 32,15,203
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 48,17,202
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 64,13,205
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 80,15,210
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 96,15,197
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 112,13,202
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 128,10,203
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 192,15,208
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 512,10,202
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 2048,13,202
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 16 sendmsg,17,200
+8,INTEL(R) XEON(R) PLATINUM 8573C,1,at 64 sendmsg,12,203
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,native,13,202
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,rustc,12,202
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 0,13,195
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 16,13,195
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 32,15,198
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 48,13,200
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 64,13,205
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 80,13,205
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 96,13,198
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 112,13,197
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 128,10,203
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 192,15,208
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 512,15,205
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 2048,15,205
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 16 sendmsg,13,208
+8,INTEL(R) XEON(R) PLATINUM 8573C,2,at 64 sendmsg,13,210
+9,Intel(R) Xeon(R) 6975P-C,1,native,13,158
+9,Intel(R) Xeon(R) 6975P-C,1,rustc,10,162
+9,Intel(R) Xeon(R) 6975P-C,1,at 0,13,158
+9,Intel(R) Xeon(R) 6975P-C,1,at 16,10,157
+9,Intel(R) Xeon(R) 6975P-C,1,at 32,8,160
+9,Intel(R) Xeon(R) 6975P-C,1,at 48,10,160
+9,Intel(R) Xeon(R) 6975P-C,1,at 64,10,158
+9,Intel(R) Xeon(R) 6975P-C,1,at 80,8,158
+9,Intel(R) Xeon(R) 6975P-C,1,at 96,12,162
+9,Intel(R) Xeon(R) 6975P-C,1,at 112,10,162
+9,Intel(R) Xeon(R) 6975P-C,1,at 128,10,160
+9,Intel(R) Xeon(R) 6975P-C,1,at 192,10,163
+9,Intel(R) Xeon(R) 6975P-C,1,at 512,8,163
+9,Intel(R) Xeon(R) 6975P-C,1,at 2048,12,157
+9,Intel(R) Xeon(R) 6975P-C,1,at 16 sendmsg,12,153
+9,Intel(R) Xeon(R) 6975P-C,1,at 64 sendmsg,12,160
+9,Intel(R) Xeon(R) 6975P-C,2,native,12,162
+9,Intel(R) Xeon(R) 6975P-C,2,rustc,10,155
+9,Intel(R) Xeon(R) 6975P-C,2,at 0,8,157
+9,Intel(R) Xeon(R) 6975P-C,2,at 16,10,163
+9,Intel(R) Xeon(R) 6975P-C,2,at 32,10,162
+9,Intel(R) Xeon(R) 6975P-C,2,at 48,12,157
+9,Intel(R) Xeon(R) 6975P-C,2,at 64,12,158
+9,Intel(R) Xeon(R) 6975P-C,2,at 80,10,160
+9,Intel(R) Xeon(R) 6975P-C,2,at 96,10,160
+9,Intel(R) Xeon(R) 6975P-C,2,at 112,12,160
+9,Intel(R) Xeon(R) 6975P-C,2,at 128,12,158
+9,Intel(R) Xeon(R) 6975P-C,2,at 192,10,155
+9,Intel(R) Xeon(R) 6975P-C,2,at 512,12,153
+9,Intel(R) Xeon(R) 6975P-C,2,at 2048,12,155
+9,Intel(R) Xeon(R) 6975P-C,2,at 16 sendmsg,8,157
+9,Intel(R) Xeon(R) 6975P-C,2,at 64 sendmsg,10,162
+10,AMD EPYC 9V45 96-Core Processor,1,native,5,145
+10,AMD EPYC 9V45 96-Core Processor,1,rustc,5,148
+10,AMD EPYC 9V45 96-Core Processor,1,at 0,3,150
+10,AMD EPYC 9V45 96-Core Processor,1,at 16,5,143
+10,AMD EPYC 9V45 96-Core Processor,1,at 32,5,147
+10,AMD EPYC 9V45 96-Core Processor,1,at 48,5,150
+10,AMD EPYC 9V45 96-Core Processor,1,at 64,3,145
+10,AMD EPYC 9V45 96-Core Processor,1,at 80,3,147
+10,AMD EPYC 9V45 96-Core Processor,1,at 96,3,143
+10,AMD EPYC 9V45 96-Core Processor,1,at 112,5,142
+10,AMD EPYC 9V45 96-Core Processor,1,at 128,7,145
+10,AMD EPYC 9V45 96-Core Processor,1,at 192,3,150
+10,AMD EPYC 9V45 96-Core Processor,1,at 512,5,142
+10,AMD EPYC 9V45 96-Core Processor,1,at 2048,3,143
+10,AMD EPYC 9V45 96-Core Processor,1,at 16 sendmsg,7,142
+10,AMD EPYC 9V45 96-Core Processor,1,at 64 sendmsg,5,150
+10,AMD EPYC 9V45 96-Core Processor,2,native,5,152
+10,AMD EPYC 9V45 96-Core Processor,2,rustc,3,147
+10,AMD EPYC 9V45 96-Core Processor,2,at 0,5,147
+10,AMD EPYC 9V45 96-Core Processor,2,at 16,5,147
+10,AMD EPYC 9V45 96-Core Processor,2,at 32,5,155
+10,AMD EPYC 9V45 96-Core Processor,2,at 48,5,153
+10,AMD EPYC 9V45 96-Core Processor,2,at 64,5,153
+10,AMD EPYC 9V45 96-Core Processor,2,at 80,5,155
+10,AMD EPYC 9V45 96-Core Processor,2,at 96,3,153
+10,AMD EPYC 9V45 96-Core Processor,2,at 112,5,152
+10,AMD EPYC 9V45 96-Core Processor,2,at 128,5,147
+10,AMD EPYC 9V45 96-Core Processor,2,at 192,7,152
+10,AMD EPYC 9V45 96-Core Processor,2,at 512,5,153
+10,AMD EPYC 9V45 96-Core Processor,2,at 2048,5,152
+10,AMD EPYC 9V45 96-Core Processor,2,at 16 sendmsg,5,148
+10,AMD EPYC 9V45 96-Core Processor,2,at 64 sendmsg,5,153
+11,Intel(R) Xeon(R) 6975P-C,1,native,10,155
+11,Intel(R) Xeon(R) 6975P-C,1,rustc,10,157
+11,Intel(R) Xeon(R) 6975P-C,1,at 0,8,155
+11,Intel(R) Xeon(R) 6975P-C,1,at 16,10,153
+11,Intel(R) Xeon(R) 6975P-C,1,at 32,10,152
+11,Intel(R) Xeon(R) 6975P-C,1,at 48,12,155
+11,Intel(R) Xeon(R) 6975P-C,1,at 64,13,155
+11,Intel(R) Xeon(R) 6975P-C,1,at 80,7,155
+11,Intel(R) Xeon(R) 6975P-C,1,at 96,10,155
+11,Intel(R) Xeon(R) 6975P-C,1,at 112,10,155
+11,Intel(R) Xeon(R) 6975P-C,1,at 128,12,155
+11,Intel(R) Xeon(R) 6975P-C,1,at 192,13,153
+11,Intel(R) Xeon(R) 6975P-C,1,at 512,10,160
+11,Intel(R) Xeon(R) 6975P-C,1,at 2048,10,155
+11,Intel(R) Xeon(R) 6975P-C,1,at 16 sendmsg,10,162
+11,Intel(R) Xeon(R) 6975P-C,1,at 64 sendmsg,13,155
+11,Intel(R) Xeon(R) 6975P-C,2,native,12,157
+11,Intel(R) Xeon(R) 6975P-C,2,rustc,10,157
+11,Intel(R) Xeon(R) 6975P-C,2,at 0,12,152
+11,Intel(R) Xeon(R) 6975P-C,2,at 16,10,150
+11,Intel(R) Xeon(R) 6975P-C,2,at 32,10,157
+11,Intel(R) Xeon(R) 6975P-C,2,at 48,10,153
+11,Intel(R) Xeon(R) 6975P-C,2,at 64,10,158
+11,Intel(R) Xeon(R) 6975P-C,2,at 80,10,158
+11,Intel(R) Xeon(R) 6975P-C,2,at 96,12,152
+11,Intel(R) Xeon(R) 6975P-C,2,at 112,10,153
+11,Intel(R) Xeon(R) 6975P-C,2,at 128,8,153
+11,Intel(R) Xeon(R) 6975P-C,2,at 192,12,155
+11,Intel(R) Xeon(R) 6975P-C,2,at 512,10,157
+11,Intel(R) Xeon(R) 6975P-C,2,at 2048,13,152
+11,Intel(R) Xeon(R) 6975P-C,2,at 16 sendmsg,12,158
+11,Intel(R) Xeon(R) 6975P-C,2,at 64 sendmsg,12,155
+12,AMD EPYC 9V74 80-Core Processor,1,native,10,188
+12,AMD EPYC 9V74 80-Core Processor,1,rustc,10,177
+12,AMD EPYC 9V74 80-Core Processor,1,at 0,7,197
+12,AMD EPYC 9V74 80-Core Processor,1,at 16,8,178
+12,AMD EPYC 9V74 80-Core Processor,1,at 32,8,175
+12,AMD EPYC 9V74 80-Core Processor,1,at 48,5,173
+12,AMD EPYC 9V74 80-Core Processor,1,at 64,7,185
+12,AMD EPYC 9V74 80-Core Processor,1,at 80,8,493
+12,AMD EPYC 9V74 80-Core Processor,1,at 96,7,175
+12,AMD EPYC 9V74 80-Core Processor,1,at 112,7,172
+12,AMD EPYC 9V74 80-Core Processor,1,at 128,8,172
+12,AMD EPYC 9V74 80-Core Processor,1,at 192,8,170
+12,AMD EPYC 9V74 80-Core Processor,1,at 512,8,172
+12,AMD EPYC 9V74 80-Core Processor,1,at 2048,8,172
+12,AMD EPYC 9V74 80-Core Processor,1,at 16 sendmsg,8,175
+12,AMD EPYC 9V74 80-Core Processor,1,at 64 sendmsg,7,182
+12,AMD EPYC 9V74 80-Core Processor,2,native,10,187
+12,AMD EPYC 9V74 80-Core Processor,2,rustc,7,177
+12,AMD EPYC 9V74 80-Core Processor,2,at 0,10,172
+12,AMD EPYC 9V74 80-Core Processor,2,at 16,7,173
+12,AMD EPYC 9V74 80-Core Processor,2,at 32,10,178
+12,AMD EPYC 9V74 80-Core Processor,2,at 48,12,172
+12,AMD EPYC 9V74 80-Core Processor,2,at 64,8,182
+12,AMD EPYC 9V74 80-Core Processor,2,at 80,7,488
+12,AMD EPYC 9V74 80-Core Processor,2,at 96,8,173
+12,AMD EPYC 9V74 80-Core Processor,2,at 112,8,173
+12,AMD EPYC 9V74 80-Core Processor,2,at 128,10,177
+12,AMD EPYC 9V74 80-Core Processor,2,at 192,8,170
+12,AMD EPYC 9V74 80-Core Processor,2,at 512,10,167
+12,AMD EPYC 9V74 80-Core Processor,2,at 2048,12,172
+12,AMD EPYC 9V74 80-Core Processor,2,at 16 sendmsg,10,165
+12,AMD EPYC 9V74 80-Core Processor,2,at 64 sendmsg,7,193
+13,AMD EPYC 9V74 80-Core Processor,1,native,13,177
+13,AMD EPYC 9V74 80-Core Processor,1,rustc,7,177
+13,AMD EPYC 9V74 80-Core Processor,1,at 0,8,178
+13,AMD EPYC 9V74 80-Core Processor,1,at 16,10,175
+13,AMD EPYC 9V74 80-Core Processor,1,at 32,7,175
+13,AMD EPYC 9V74 80-Core Processor,1,at 48,7,172
+13,AMD EPYC 9V74 80-Core Processor,1,at 64,8,183
+13,AMD EPYC 9V74 80-Core Processor,1,at 80,10,487
+13,AMD EPYC 9V74 80-Core Processor,1,at 96,8,168
+13,AMD EPYC 9V74 80-Core Processor,1,at 112,7,172
+13,AMD EPYC 9V74 80-Core Processor,1,at 128,10,170
+13,AMD EPYC 9V74 80-Core Processor,1,at 192,7,168
+13,AMD EPYC 9V74 80-Core Processor,1,at 512,7,175
+13,AMD EPYC 9V74 80-Core Processor,1,at 2048,8,172
+13,AMD EPYC 9V74 80-Core Processor,1,at 16 sendmsg,8,175
+13,AMD EPYC 9V74 80-Core Processor,1,at 64 sendmsg,10,175
+13,AMD EPYC 9V74 80-Core Processor,2,native,10,180
+13,AMD EPYC 9V74 80-Core Processor,2,rustc,7,178
+13,AMD EPYC 9V74 80-Core Processor,2,at 0,10,173
+13,AMD EPYC 9V74 80-Core Processor,2,at 16,10,173
+13,AMD EPYC 9V74 80-Core Processor,2,at 32,8,178
+13,AMD EPYC 9V74 80-Core Processor,2,at 48,8,175
+13,AMD EPYC 9V74 80-Core Processor,2,at 64,7,183
+13,AMD EPYC 9V74 80-Core Processor,2,at 80,10,455
+13,AMD EPYC 9V74 80-Core Processor,2,at 96,12,170
+13,AMD EPYC 9V74 80-Core Processor,2,at 112,8,173
+13,AMD EPYC 9V74 80-Core Processor,2,at 128,8,173
+13,AMD EPYC 9V74 80-Core Processor,2,at 192,8,173
+13,AMD EPYC 9V74 80-Core Processor,2,at 512,8,172
+13,AMD EPYC 9V74 80-Core Processor,2,at 2048,10,170
+13,AMD EPYC 9V74 80-Core Processor,2,at 16 sendmsg,7,175
+13,AMD EPYC 9V74 80-Core Processor,2,at 64 sendmsg,8,178
+14,Intel(R) Xeon(R) 6975P-C,1,native,10,152
+14,Intel(R) Xeon(R) 6975P-C,1,rustc,10,150
+14,Intel(R) Xeon(R) 6975P-C,1,at 0,10,150
+14,Intel(R) Xeon(R) 6975P-C,1,at 16,10,152
+14,Intel(R) Xeon(R) 6975P-C,1,at 32,10,150
+14,Intel(R) Xeon(R) 6975P-C,1,at 48,10,145
+14,Intel(R) Xeon(R) 6975P-C,1,at 64,10,147
+14,Intel(R) Xeon(R) 6975P-C,1,at 80,10,150
+14,Intel(R) Xeon(R) 6975P-C,1,at 96,8,150
+14,Intel(R) Xeon(R) 6975P-C,1,at 112,8,148
+14,Intel(R) Xeon(R) 6975P-C,1,at 128,8,148
+14,Intel(R) Xeon(R) 6975P-C,1,at 192,10,150
+14,Intel(R) Xeon(R) 6975P-C,1,at 512,12,147
+14,Intel(R) Xeon(R) 6975P-C,1,at 2048,8,148
+14,Intel(R) Xeon(R) 6975P-C,1,at 16 sendmsg,12,152
+14,Intel(R) Xeon(R) 6975P-C,1,at 64 sendmsg,10,147
+14,Intel(R) Xeon(R) 6975P-C,2,native,10,152
+14,Intel(R) Xeon(R) 6975P-C,2,rustc,12,148
+14,Intel(R) Xeon(R) 6975P-C,2,at 0,10,150
+14,Intel(R) Xeon(R) 6975P-C,2,at 16,12,148
+14,Intel(R) Xeon(R) 6975P-C,2,at 32,8,155
+14,Intel(R) Xeon(R) 6975P-C,2,at 48,8,152
+14,Intel(R) Xeon(R) 6975P-C,2,at 64,10,148
+14,Intel(R) Xeon(R) 6975P-C,2,at 80,12,152
+14,Intel(R) Xeon(R) 6975P-C,2,at 96,8,152
+14,Intel(R) Xeon(R) 6975P-C,2,at 112,10,155
+14,Intel(R) Xeon(R) 6975P-C,2,at 128,7,153
+14,Intel(R) Xeon(R) 6975P-C,2,at 192,10,152
+14,Intel(R) Xeon(R) 6975P-C,2,at 512,12,147
+14,Intel(R) Xeon(R) 6975P-C,2,at 2048,8,150
+14,Intel(R) Xeon(R) 6975P-C,2,at 16 sendmsg,10,150
+14,Intel(R) Xeon(R) 6975P-C,2,at 64 sendmsg,10,153
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,native,12,193
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,rustc,10,190
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 0,10,195
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 16,8,190
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 32,13,190
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 48,13,190
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 64,13,180
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 80,13,190
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 96,15,185
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 112,12,183
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 128,12,185
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 192,12,193
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 512,12,188
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 2048,13,192
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 16 sendmsg,13,190
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,1,at 64 sendmsg,12,188
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,native,12,192
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,rustc,13,193
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 0,15,193
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 16,13,193
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 32,13,197
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 48,10,195
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 64,12,198
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 80,12,205
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 96,12,193
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 112,15,185
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 128,13,193
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 192,10,198
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 512,12,192
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 2048,8,197
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 16 sendmsg,13,193
+15,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz,2,at 64 sendmsg,13,197
+16,AMD EPYC 7763 64-Core Processor,1,native,12,615
+16,AMD EPYC 7763 64-Core Processor,1,rustc,10,233
+16,AMD EPYC 7763 64-Core Processor,1,at 0,12,228
+16,AMD EPYC 7763 64-Core Processor,1,at 16,10,227
+16,AMD EPYC 7763 64-Core Processor,1,at 32,10,235
+16,AMD EPYC 7763 64-Core Processor,1,at 48,12,235
+16,AMD EPYC 7763 64-Core Processor,1,at 64,12,625
+16,AMD EPYC 7763 64-Core Processor,1,at 80,12,628
+16,AMD EPYC 7763 64-Core Processor,1,at 96,12,228
+16,AMD EPYC 7763 64-Core Processor,1,at 112,15,223
+16,AMD EPYC 7763 64-Core Processor,1,at 128,8,230
+16,AMD EPYC 7763 64-Core Processor,1,at 192,12,227
+16,AMD EPYC 7763 64-Core Processor,1,at 512,12,222
+16,AMD EPYC 7763 64-Core Processor,1,at 2048,13,225
+16,AMD EPYC 7763 64-Core Processor,1,at 16 sendmsg,12,227
+16,AMD EPYC 7763 64-Core Processor,1,at 64 sendmsg,10,622
+16,AMD EPYC 7763 64-Core Processor,2,native,13,623
+16,AMD EPYC 7763 64-Core Processor,2,rustc,10,223
+16,AMD EPYC 7763 64-Core Processor,2,at 0,12,227
+16,AMD EPYC 7763 64-Core Processor,2,at 16,12,220
+16,AMD EPYC 7763 64-Core Processor,2,at 32,13,233
+16,AMD EPYC 7763 64-Core Processor,2,at 48,10,233
+16,AMD EPYC 7763 64-Core Processor,2,at 64,12,632
+16,AMD EPYC 7763 64-Core Processor,2,at 80,12,608
+16,AMD EPYC 7763 64-Core Processor,2,at 96,13,223
+16,AMD EPYC 7763 64-Core Processor,2,at 112,10,228
+16,AMD EPYC 7763 64-Core Processor,2,at 128,12,228
+16,AMD EPYC 7763 64-Core Processor,2,at 192,8,228
+16,AMD EPYC 7763 64-Core Processor,2,at 512,8,227
+16,AMD EPYC 7763 64-Core Processor,2,at 2048,10,222
+16,AMD EPYC 7763 64-Core Processor,2,at 16 sendmsg,10,228
+16,AMD EPYC 7763 64-Core Processor,2,at 64 sendmsg,13,617

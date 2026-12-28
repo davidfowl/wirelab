@@ -863,7 +863,34 @@ One local round had pointed the other way, with nginx cheaper without `sendfile`
 - **1 MiB:** C# from a file served more than nginx in every round on every machine. It also used less CPU than from memory in all 30 rounds, though by 4% at most on the EPYC 7763.
 - **64 KiB:** a file costs up to 2.6 times what memory does, and up to 1.8 times nginx. We have not found out where that goes. Keep small content in memory.
 
-**Native Rattle has a problem on one processor.** On both EPYC 7763 machines it used about 715 µs of CPU per 1 MiB reply. The rustc build used 259 on that processor in the [run above](#what-is-sendfile-worth-to-nginx), and nginx uses about 290. On the other four machines the two builds are close. We guessed that the address of the content mattered, since some AMD processors copy slowly at some addresses. It does not: with one request at a time, fourteen addresses cost the same on sixteen machines, three of them with an EPYC 7763. A [profile](profile.py) on eight other machines put the time in the kernel's copy and found the two builds alike. We still need one on an EPYC 7763.
+**Native Rattle is slow on one processor** at 1 MiB, and [where the content lies in memory](#why-is-native-rattle-slow-on-one-processor) is why.
+
+### Why is native Rattle slow on one processor?
+
+On an AMD EPYC 7763 native Rattle needs about 620 µs of system time for a 1 MiB reply, and the same source built with rustc about 230. Two builds differ in many ways, so we took the rustc build and changed one thing at a time, on 16 hosted machines and in two rounds each ([trials](page_offset/trials.csv)). A small [preloaded library](page_offset/shim.c) placed the content at a chosen offset in its page, or sent with `sendmsg` instead of `writev`.
+
+| Content starts at | EPYC 7763, 3 machines | EPYC 9V74, 5 | Others, 8 |
+|---|---:|---:|---:|
+| 16, as with rustc | 220 to 230 | 170 to 178 | 143 to 205 |
+| 48 | 228 to 235 | 168 to 178 | 145 to 202 |
+| 64, as in native Rattle | **615 to 640** | 177 to 188 | 145 to 205 |
+| 80 | **608 to 642** | **455 to 497** | 147 to 210 |
+| 96 and above | 220 to 232 | 167 to 182 | 142 to 208 |
+
+System time in µs per reply. The system call makes no difference.
+
+The kernel copies head and content into pages one after another. The head is 81 bytes, so content at 64 or 80 lands 17 bytes or 1 byte further into its page than it came from. These AMD processors copy slowly then, and at 33 bytes they no longer do. The allocator of native Rattle starts large blocks at 64, and the one that rustc uses at 16.
+
+**It is not a fault in the server, and other servers can meet it too.** It needs a head that ends just after the place where the content starts. Ours is that short because the benchmark sends no `Content-Type`. With one, a head is longer than 96 bytes and native Rattle is out of the slow range. A server cannot move content that belongs to the application, and we do not want to pad heads. We leave the benchmark as it is.
+
+We had ruled this out earlier, wrongly. That test sent from a Python program and never got slow, so it had not reproduced the problem. The profile said that both builds were alike because the one of native Rattle was mostly empty. In the one that worked, the copy took 60% of the time instead of 15%.
+
+To repeat it on Linux with glibc, with a rustc build of the store:
+
+```sh
+gcc -O2 -shared -fPIC -o shim.so bench/scale/page_offset/shim.c -ldl
+LD_PRELOAD=$PWD/shim.so AT=64 python3 -B -m bench.scale.profile "at 64" ./store 18931
+```
 
 ### All servers on three hosted machines at f1bed81e, with native Rattle
 
@@ -872,7 +899,7 @@ A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 28 December 2026 ([trials
 - **Small replies, and 100 or 1,000 open:** Rattle, Blood and C# with or without AOT beat one nginx process on throughput and CPU in every round. C17 did on throughput. The [run before](#all-servers-on-three-hosted-machines-at-ef9522b3) on other machines said the same.
 - **64 KiB:** Rattle, Blood, C# with AOT and C17 are ahead on throughput. On the EPYC 9V74 only C# with or without AOT used less CPU than nginx in the median. C17 used more in every round everywhere.
 - **1 MiB:** Blood, C17 and C# are ahead on throughput, and CPU is mixed.
-- **Rattle at 1 MiB on the EPYC 7763 is far behind on CPU**, at about 710 µs against 295 for nginx, and only level on throughput. On the EPYC 9V74 it does as well as Blood. [We are looking for the cause](#what-does-replying-with-a-file-save-c).
+- **Rattle at 1 MiB on the EPYC 7763 is far behind on CPU**, at about 710 µs against 295 for nginx, and only level on throughput. On the EPYC 9V74 it does as well as Blood. [The cause](#why-is-native-rattle-slow-on-one-processor) is the place of the content in memory, together with our very short head.
 - **Just after launch** C# without AOT is behind nginx on CPU, except with 1,000 open, where it is mixed.
 
 Two of three machines have the same processor, so the medians lean towards it.

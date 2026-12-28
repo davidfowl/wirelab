@@ -59,6 +59,7 @@ def place(pid, body):
 
 
 def main():
+    sys.stdout.reconfigure(line_buffering=True)  # perf prints to the same place
     name, *command = sys.argv[1:]
     port, body = int(command[1]), os.urandom(SIZE)
     server = subprocess.Popen(command, stdout=subprocess.DEVNULL)
