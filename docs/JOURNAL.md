@@ -10242,3 +10242,15 @@ second after the last large message. Eight uploads of 4 MiB at once leave
 3.7 MB instead of 58. The first large upload after a pause takes about
 4.3 ms instead of 2.4. We replaced the 10% check for this issue with an
 absolute one, and say so where the results are.
+
+## 769 · Does the same rule work in Blood?
+
+No. Blood rests at 55 MB after the same uploads, so we let its watchdog
+[trim the heap](../bench/blood/large_blocks/) after half a second of rest.
+That left 45 MB. The library's own buffers already go back. What stays is
+the copy that the handler makes, at the top of each worker's arena, and
+glibc trims that only for the main arena.
+
+A setting of the host works: `MALLOC_MMAP_THRESHOLD_=131072` leaves 5 MB
+and costs about 40% more CPU for each large upload. We documented it and
+kept the server as it is.

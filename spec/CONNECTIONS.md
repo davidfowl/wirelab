@@ -876,7 +876,7 @@ It was not a leak. The Blood runtime raises an allocator setting so that freed b
 | 1 MiB | 225 µs | 438 µs |
 | 16 MiB | 5.0 ms | 7.3 ms |
 
-These are medians of five short loopback runs on a shared machine. The kernel must supply fresh pages for each large body. The library cannot do this for a response body that the handler builds in memory. A worker keeps up to its largest one, so [stream](../src/blood/README.md) large responses. Setting `MALLOC_MMAP_THRESHOLD_=131072` for the process returns those too.
+These are medians of five short loopback runs on a shared machine. The kernel must supply fresh pages for each large body. The library cannot do this for a response body that the handler builds in memory. A worker keeps up to its largest one, so [stream](../src/blood/README.md) large responses. Setting `MALLOC_MMAP_THRESHOLD_=131072` for the process returns those too. In [a trial](../bench/blood/large_blocks/) that took the memory at rest from 55 to 5 MB and added about 40% CPU to each upload of 1 MiB or more. Trimming the heap from the library left 45 MB.
 
 The reservation is address space, so it counts against `ulimit -v` and against a host with strict overcommit (`vm.overcommit_memory=2`), 34 MiB for each large upload in progress. We have not tested either setting.
 
