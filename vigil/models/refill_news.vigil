@@ -767,3 +767,55 @@ scenario "a busy neighbor is no excuse to discard the guest" with drop_on_busy
   spawn SendToZero()
   spawn LastWorker()
   expect violates last_obligation
+
+-- Quick local path with two ready guests, no pending first offer,
+-- no watchdog claim and no new arrivals. A pop leaves the next
+-- guest visible at the same lock boundary.
+policy quick_limit_ns = 50000
+var visible_stack = 2
+var local_guest = 0
+var other_guest = 0
+mutant split_pop "unlock after removing the whole watch before publishing the tail"
+mutant copy_pop "keep the local worker's guest on the ready stack"
+
+proc LocalPop(cost)
+  if cost <= quick_limit_ns
+    local_guest = visible_stack
+    if broken split_pop
+      visible_stack = 0
+      yield
+    if not broken copy_pop
+      visible_stack = local_guest - 1
+    yield
+    mark local_visit(local_guest)
+
+proc OtherPop()
+  if visible_stack > 0
+    other_guest = visible_stack
+    visible_stack = visible_stack - 1
+    yield
+    mark other_visit(other_guest)
+
+always unique_pop: other_guest == 0 or local_guest != other_guest
+finally visible_tail: local_guest == 0 or count(other_visit) == 1
+
+scenario "two workers can each take one guest under the same lock"
+  spawn Worker()
+  spawn Report()
+  spawn LocalPop(50000)
+  spawn OtherPop()
+  expect holds
+
+scenario "a private watch can hide the second guest" with split_pop
+  spawn Worker()
+  spawn Report()
+  spawn LocalPop(50000)
+  spawn OtherPop()
+  expect violates visible_tail
+
+scenario "two workers cannot take the same guest" with copy_pop
+  spawn Worker()
+  spawn Report()
+  spawn LocalPop(50000)
+  spawn OtherPop()
+  expect violates unique_pop

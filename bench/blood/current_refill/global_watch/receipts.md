@@ -28,7 +28,8 @@ queue while the donor or watchdog holds the watch elsewhere. These
 records cannot distinguish who held it, or how much work remained
 at that point. All 576 replies passed. The successor witness still
 returns 1. Keep this result alongside the earlier traces. It does
-not explain an uninstrumented run or establish frequency.
+not explain an uninstrumented run or establish frequency. The
+[next experiment](local_pop.md) keeps the queue visible on a quick local pop.
 
 [Replay](receipts.py) checks every recorded send, pop and visit,
 including setup and reuse. A room and sequence identify the root.
