@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from time import sleep
 
-from . import public
+from . import public, vacancy_gate
 from ..gates import require
 from ..split import listener, idle_slots as idle
 
@@ -67,9 +67,11 @@ if __name__ == "__main__":
     p = ArgumentParser(description=__doc__)
     p.add_argument("file", type=Path)
     p.add_argument("--capture", type=Path)
-    p.add_argument("--without-ring", action="store_true")
+    variant = p.add_mutually_exclusive_group()
+    variant.add_argument("--without-ring", dest="pin", action="store_const", const=WITHOUT_RING)
+    variant.add_argument("--prefix-mirror", dest="pin", action="store_const", const=vacancy_gate.MIRROR)
     args = p.parse_args()
-    digest = WITHOUT_RING if args.without_ring else public.QUIET
+    digest = args.pin or public.QUIET
     if args.capture:
         capture(args.file, args.capture, digest)
     raise SystemExit(replay(args.file, digest))

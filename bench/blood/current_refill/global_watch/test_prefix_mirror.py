@@ -1,5 +1,6 @@
 """Compare actual directory values and count writes independently."""
 from pathlib import Path
+import re
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -75,8 +76,12 @@ def program(src, cost):
 
 
 class PrefixMirror(unittest.TestCase):
-    def test_fresh(self):
-        src = prefix_mirror.skip(nv.recheck(vacancy.source()))
+    def check_fresh(self, src):
+        # Tripwires on the generated room, not a Blood parser. A new
+        # constructor or direct seat writer needs a fresh ownership review.
+        self.assertEqual(len(re.findall(r"\bGuest\s*\{", src)), 3)  # type, drop, accept
+        self.assertEqual(len(re.findall(r"\bmut\s+table\.seats\b", src)), 2)
+        self.assertNotRegex(src, r"table\.seats\[[^]]+\]\s*=(?!=)")
         guest = src.split("priv linear struct Guest {", 1)[1].split("\n}", 1)[0]
         self.assertIn("head: std.bytes.Bytes = std.bytes.Bytes.new()", guest)
         accept = test_turn.boundary.function(src, "accept_some")
@@ -84,6 +89,15 @@ class PrefixMirror(unittest.TestCase):
         self.assertNotIn("head:", fresh)
         self.assertNotIn("guest.head", fresh)
         self.assertIn("filled_slot(table)", fresh)
+
+    def test_fresh(self):
+        src = prefix_mirror.skip(nv.recheck(vacancy.source()))
+        self.check_fresh(src)
+        for extra in ("let another = Guest {}", "table.seats[i] = .None", "take(mut table.seats)"):
+            with self.assertRaises(AssertionError):
+                self.check_fresh(src + "\n" + extra)
+        with self.assertRaises(AssertionError):
+            self.check_fresh(change(src, "let guest = Guest {", "let guest = Guest { head: move buffered,"))
 
     def test_writes(self):
         old = nv.recheck(vacancy.source())
