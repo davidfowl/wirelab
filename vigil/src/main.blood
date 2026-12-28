@@ -552,6 +552,7 @@ fn json(v: Val) -> str {
         .None => "null",
         .Bool(b) => if b { "true" } else { "false" },
         .Int(n) => "$n",
+        .Id(n) => "$n",
         .Tup(items) => "[${std.text.join([json(i) for i in items], ",")}]",
         .Str(s) => {
             let out = std.bytes.Bytes.new()

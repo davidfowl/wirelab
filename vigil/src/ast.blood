@@ -2,7 +2,9 @@
 namespace vigil
 
 @derive(std.Eq)
-pub enum Val { Int(i64), Bool(bool), Str(str), None, Tup(Vec<Val>) }
+// Id is a whole number that only tells interchangeable processes apart. The
+// exhaustive search makes them; a program cannot. See explore.
+pub enum Val { Int(i64), Bool(bool), Str(str), None, Tup(Vec<Val>), Id(i64) }
 
 pub enum Expr {
     Lit(Val),
@@ -364,6 +366,7 @@ pub fn unparse(e: Expr) -> str {
 pub fn show(v: Val) -> str {
     match v {
         .Int(n) => "$n",
+        .Id(n) => "$n",
         .Bool(b) => if b { "true" } else { "false" },
         .Str(s) => {
             let out = std.bytes.Bytes.new()

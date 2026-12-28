@@ -9251,3 +9251,25 @@ an error. Its own two requests never showed either.
 Writing the lines as JSON showed that `observe --trace` did not. It left
 line ends inside strings, so 20 lines of the framing trace could not be
 read. Both now use one writer. #355.
+
+## 712 · Can Vigil search five clients that act at once?
+
+Yes. Five clients of the thread-per-connection design at one instant took
+140,003 states and now take 1,381. Our listener module with five did not
+finish in 400,000 and now takes 4,356. When processes differ only in a
+number, `vigil check` tries one of the orders that differ only in which
+is which.
+
+That is wrong for a model that can tell the numbers apart. So the search
+makes them opaque and starts again without the shortcut if the model
+calculates with one, orders them or compares one with a plain number.
+Fifteen small models that do so are
+[tests](../vigil/src/vigil_tests.blood). Five breaks of that rule are
+caught. All 98 explored scenarios keep their verdicts and worst cases.
+
+The work found an older mistake. Two requests marked at one instant were
+kept in one order only, so an `order` property could miss a violation.
+The search now keeps both. No scenario here changed its verdict.
+[credit.vigil](../vigil/models/credit.vigil) starts its uploads from one
+process now, which took its unreduced search from 21 s to under a second.
+#354.

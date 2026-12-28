@@ -32,7 +32,7 @@ There are three layers, and only the first is fixed.
 
 | Layer | What it is | Can it be replaced? |
 | --- | --- | --- |
-| The language | Processes, `wait` with its five answers, queues, counted pools, a clock, properties | No. About 3,700 lines of [Blood](src), no packages beyond Blood's standard library. |
+| The language | Processes, `wait` with its five answers, queues, counted pools, a clock, properties | No. About 4,700 lines of [Blood](src), no packages beyond Blood's standard library. |
 | [std](std) | Facts written in Vigil: what a processor is, what a thread per connection means, what an event loop means, an HTTP listener | Yes. Each is a module. Use another file, or supply a routine of the same name. |
 | [models](models) | Clients, policies and scenarios with expected outcomes | They are yours. |
 
@@ -42,9 +42,9 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood --release   # 57 tests
+blood test src/vigil_tests.blood --release   # 61 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 102 scenarios, about 8 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 104 scenarios, about 8 s
 ```
 
 ## How do we use it in WireLab?
@@ -248,7 +248,8 @@ Two things came out of the tool that we did not put in. The first draft of the `
 - **Arms are tried top to bottom.** When a process wakes late and both its data and its deadline are ready, the first one listed wins. That ordering is a policy, and here it is written down.
 - **Resources are counted.** A process takes from a `pool` only in a wait and must `give` back what it took. At every wait the tool compares what the process holds with what the wait declares. Ending with something in hand is a `leak`.
 - **`check` is exhaustive within the scenario.** It explores breadth first, so a counterexample is a shortest one. `run --seed N` follows one sampled schedule instead. A scenario that says `sample N` is too large to explore, and `check` runs `N` seeds of it.
-- **Exhaustive search does not scale with symmetric clients.** Five processes that all act at the same instant already have too many orders. `simulate` handles 600 processes; `check` is for a handful, arriving apart.
+- **Identical processes are interchangeable, when the model lets them be.** If a scenario starts processes that differ only in a whole number, `check` tries one of the orders that differ only in which is which, and prints how many ids it treated so. It makes those numbers opaque first. A model that calculates with one, orders them or compares one with a plain number is searched in every order instead. Five clients of the thread-per-connection design at one instant take 1,381 states, and 140,003 without this.
+- **Exhaustive search is still for a handful.** Each further client multiplies the states by about four in the models we tried. `simulate` handles 600 processes.
 
 ## What does a correctness spec look like?
 
@@ -632,9 +633,9 @@ These are the outputs to look at, from strongest to weakest.
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. Five recorded stops each of the C17, Blood and C# servers meet the shutdown scenario, and five controls of each miss its budget. C#, Blood and Rattle meet the framing scenario at all 112 cuts. | `judge` |
-| Broken simulators | Five deliberate breaks of the tool, each caught by the tests: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. | by hand; not automated |
+| Broken simulators | Twelve deliberate breaks of the tool, each caught by the tests. Five are of the simulator: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. Seven are of the search for interchangeable processes: five that let a model tell two ids apart unnoticed, one that gives every id the same name, and one that forgets the order of marks within an instant. | by hand; not automated |
 | Broken models | Two mutants of the workload model are caught in every scenario by sampling. | `mutants` |
-| The reduction switched off | All 86 explored scenarios give the same verdicts and worst cases with `--no-reduce` as with the reduction. | `vigil_tests.blood` |
+| The reductions switched off | 97 of the 98 explored scenarios give the same verdicts and worst cases with `--no-reduce`, and the last does when run by hand. The two with five clients at one instant are compared with four, to save time. | `vigil_tests.blood` |
 | A second implementation | Byte-identical output from the Blood build and the removed Python prototype on the seven report models, before and after the property checker was rewritten for speed. | by hand |
 
 The ninth-client agreement is not a prediction. The model's 41 rounds and 30 ms pause were read from the experiment's description, so the match shows the model computes that arithmetic correctly and that nothing else contributed much.
@@ -806,8 +807,8 @@ Each line is one JSON object, and the same file always gives the same bytes. A f
 
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
-- **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 2,907 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 57 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 1,745 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 61 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** Three scenarios, through `judge`: the clock deadlines to 27 recorded .NET trials, and the shutdown scenario to five recorded stops each of the C17, Blood and C# servers on one machine and one schedule. Rattle has not been run on that one. The third is the framing scenario, to C#, Blood and Rattle at each of its cuts, once each. The other models are not connected to any build. They restate designs and add no evidence about C#, Blood, Rattle or C17.
 
@@ -818,7 +819,7 @@ Known limits:
 - `owner` is a label. It appears in reports and in `waiting(label)`. Nothing checks it.
 - Holdings are checked in the states a scenario reaches, not by a type system.
 - Lag and delay take the listed values and ranges only.
-- State reduction is slight. The search treats two worlds that differ only in which process was created first as one state, and when a step touches nothing but its own process's variables it tries no other order from there. Over the explored scenarios that removes about a sixth of the states, and `--no-reduce` gives the same verdicts and worst cases without it. It does not help with several identical clients acting at the same instant, which still exhausts the state limit at five. That needs partial-order reduction over what each step reads and writes, which is not built.
+- State reduction has limits. The search treats two worlds that differ only in which process was created first as one state. When a step touches nothing but its own process's variables it tries no other order from there. Interchangeable processes are tried in one order. Over the 91 explored scenarios outside `designs.vigil`, `--no-reduce` visits 22,580 states and the reduced search 14,694. Only 11 of the 98 have interchangeable processes: clients that arrive apart, or ask for different things, gain nothing. That needs partial-order reduction over what each step reads and writes, which is not built.
 - `credit.vigil` treats the allocator as a fixed delay. `turns.vigil` treats a handoff as a fixed cost.
 - No model here takes the measurements' place. A model can say that a spare place removes the wait. Only the run on Blood says what the wait was.
 
