@@ -9635,3 +9635,20 @@ saved prefix to the split reader's reversed list. Passing those checks
 still left a performance decision. On prompt GETs the candidate beat
 both stock launches on end memory in zero rounds. Keep the current
 reader and #296 open.
+
+## 739 · Can a partial line stay in the input buffer?
+
+[Keeping the prefix in the receive window](../bench/deployment/footprint/first_fill/writer/reconnect/frames/window/)
+avoided the jump at byte 257. Across six paired rounds with 1,000 peers
+paused there after shorter writes, median process memory fell 23.55%.
+In a separate lease check, only the full 8,192-byte prefix needed a
+second array to make room for CRLF. Lean checked the prefix and unread
+suffix across a refill. The compiled comparison checked the new paths
+in the managed input to Native AOT.
+
+That space comes out of the next read. With 32 prefix bytes and six
+more bytes of field and delimiters, the [echo](../bench/deployment/footprint/first_fill/writer/reconnect/frames/window/borrowed/)
+could still borrow 8,154 body bytes. One more byte forced a copy.
+On ordinary paced GETs paired median server CPU fell 1.74% but end
+memory rose 1.58%. Only one of six rounds beat both controls on memory.
+Keep the shipping reader and #296 open.

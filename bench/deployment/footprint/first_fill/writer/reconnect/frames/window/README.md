@@ -23,7 +23,7 @@ window and a repeat of the same stock executable.
 | G | 20.47 | 16.11 | 20.93 | −22.25% | 6/6 |
 | Through byte 256 of X | 21.16 | 16.45 | 21.59 | −23.18% | 6/6 |
 | Through byte 257 of X | 21.27 | 16.45 | 21.70 | −23.55% | 6/6 |
-| Same 257 bytes in one write, fresh hosts | 25.42 | 16.54 | 25.28 | −35.75% | 6/6 |
+| Through byte 257 of X, one `sendall`, fresh hosts | 25.42 | 16.54 | 25.28 | −35.75% | 6/6 |
 
 The [stepped](paused.jsonl) and [direct](followup.jsonl) clients
 withhold CRLF. Width includes `X:`. TCP may coalesce writes. We know
@@ -123,6 +123,8 @@ WireLab's own [limit and retention tests](../../../../../../../../tests/library/
   request deadline, read publication, retirement, cancellation,
   body lifetime, parked-read and concurrent progress checks. Reducing
   admission to four slots failed the 16-handler check as expected.
+  The pinned test project emitted nullable annotation warnings
+  (CS8632) during the build.
 * Both Native AOT hosts passed 535 EOF cases and 45 field/reuse GETs
   each. All 12 replies in the [borrowed echo test](borrowed/) matched.
   The narrower read can introduce another body copy. With 32 bytes
@@ -155,3 +157,12 @@ contract, cleared leases, span operations and runtime remain trusted.
 The model does not prove cancellation, admission or the emitted machine
 code. The general idle-retention misses from the [original study](../)
 remain open.
+
+### Independent replay
+
+`async_inspect_review` ran the report in a fresh archive of
+[2627dafe](https://github.com/davidfowl/wirelab/commit/2627dafe)
+and separately recomputed the medians and decisions from the three
+datasets. The totals, orderings and outcomes agreed. This replay used
+the recorded launch summaries. It did not rebuild the binaries or
+reconstruct individual request latencies.
