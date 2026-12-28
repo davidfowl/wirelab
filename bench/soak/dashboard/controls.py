@@ -6,7 +6,7 @@ from .fast import duration
 from .record import completed, fetch
 
 WORKFLOW = "controls.yml"
-PARTS = tuple(f"Part {n} of 4" for n in range(1, 5))
+PARTS = (*(f"Part {n} of 4" for n in range(1, 5)), "Other commands 1 of 2", "Other commands 2 of 2")
 
 
 def extract(jobs, sha, attempt):

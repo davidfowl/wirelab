@@ -1,6 +1,7 @@
 """Replay a failed and a retried run of the controls without starting any."""
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -21,9 +22,11 @@ class Controls(unittest.TestCase):
     def test_names_match_the_workflow(self):
         text = (WORKFLOWS / controls.WORKFLOW).read_text()
         self.assertIn(f"'{text.splitlines()[0].removeprefix('name: ')}'", (WORKFLOWS / "soak-dashboard.yml").read_text())
-        self.assertIn(f"part: {list(range(1, len(controls.PARTS) + 1))}", text)
-        self.assertIn(f"name: Part ${{{{ matrix.part }}}} of {len(controls.PARTS)}\n", text)
-        self.assertIn(f"--part ${{{{ matrix.part }}}}/{len(controls.PARTS)} ", text)
+        self.assertIn("name: ${{ matrix.kind }} ${{ matrix.part }} of ${{ matrix.of }}\n", text)
+        numbers = re.search(r"kind: \['(.*)'\]\n *part: \[(.*)\]\n *of: \[(\d)\]", text)
+        names = [f"{numbers[1]} {n} of {numbers[3]}" for n in numbers[2].split(", ")]
+        names += [f"{kind} {part} of {of}" for kind, part, of in re.findall(r"- \{kind: (.*?), part: (\d), of: (\d),", text)]
+        self.assertEqual(tuple(names), controls.PARTS)
 
     def test_missing_is_not_a_pass(self):
         good = [job(name) for name in controls.PARTS]
@@ -53,7 +56,7 @@ class Controls(unittest.TestCase):
             text = "\n".join(report.controls_panel(items))
             self.assertIn("workflow **failure** · last pass", text)
             self.assertIn("runs/12/attempts/1", text)
-            self.assertEqual((text.count("**FAILURE**"), text.count("**SUCCESS** | 50 min")), (1, 3))
+            self.assertEqual((text.count("**FAILURE**"), text.count("**SUCCESS** | 50 min")), (1, len(controls.PARTS) - 1))
 
 
 if __name__ == "__main__":

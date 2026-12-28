@@ -2,6 +2,7 @@
 from pathlib import Path
 import socket
 import subprocess
+import sys
 
 from conformance.pipeline import TIMEOUT
 from tests.interop import server
@@ -66,13 +67,17 @@ def relay(origin, command, count):
 
 
 if __name__ == "__main__":
-    for entry in (STREAMING["rattle"][0], EXAMPLES["rattle"][0][0]):
+    # Name csharp and blood to run without Rattle's native build.
+    names = sys.argv[1:] or list(EXAMPLES)
+    for entry in (STREAMING["rattle"][0], EXAMPLES["rattle"][0][0]) if "rattle" in names else ():
         binary = Path(entry)
         if binary.read_bytes() != binary.with_suffix(".verdict").read_bytes():
             raise ValueError(f"Rattle verdict mismatch for {binary}")
-    for origin, (program, port) in EXAMPLES.items():
+    for origin in names:
+        program, port = EXAMPLES[origin]
         with server([*program, str(port)], port):
-            for name, command in STREAMING.items():
+            for name in names:
+                command = STREAMING[name]
                 for count in range(1, 4):
                     relay(port, command, count)
                 print(name, "to", origin, "origin completed three, relay delivered one, two or three")

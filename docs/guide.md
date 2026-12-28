@@ -74,17 +74,18 @@ scripts/ci/vigil.sh
 
 [Checks of the checks](https://github.com/davidfowl/wirelab/actions/workflows/controls.yml)
 runs at 01:41 UTC and by hand. A control breaks a server on purpose and
-expects a test to notice. Each of the [four jobs](../.github/workflows/controls.yml)
-builds the servers and takes a share of the `evidence/` lines in
-`verify.sh`. A line added there runs here too. A failure does not stop
+expects a test to notice. Four of the [six jobs](../.github/workflows/controls.yml)
+build the servers and share the `evidence/` lines of `verify.sh`. The
+other two run its remaining commands in order: models, proofs, replays
+and server tests. A line added there runs here too. A failure does not stop
 the rest, and the run page names it. The logs are kept for 14 days.
 
 It is not a full `verify.sh`. The [runner](../scripts/ci/controls.py)
 holds a table of what it leaves out, with the reason, and prints it on
-every run. Those are the controls that alter Rattle and need its own
-compiler. Other Rattle programs are built with rustc and prove nothing about
-the native build. Lines of `verify.sh` outside `evidence/*.py`, such as
-the models and proofs, do not run here either. The
+every run. Most need the native Rattle compiler or its verdict. The
+rest need CBMC, Frama-C or AnTT. Other Rattle programs are
+[built with rustc](../scripts/ci/rattle-rustc.sh) and prove nothing about
+the native build. The
 [dashboard](https://github.com/davidfowl/wirelab/tree/soak-history#controls)
 shows the latest result.
 
@@ -92,6 +93,7 @@ shows the latest result.
 source env.sh
 python3 -B -m scripts.ci.controls --list --part 1/4
 python3 -B -m scripts.ci.controls --build --part 1/4
+python3 -B -m scripts.ci.controls --build --rest --part 1/2
 ```
 
 ## Run the C17 server

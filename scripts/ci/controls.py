@@ -42,7 +42,29 @@ SKIPPED = {
 }
 NATIVE_ONLY = "reads or makes the native Rattle build"
 NEEDS_NATIVE = re.compile(r"bazel --|\.verdict |tools/rattle/")
-LEFT_OUT = {}
+VERDICT = "wants the verdict of the native Rattle compiler"
+LEFT_OUT = {
+    "src/c/preflight.sh": "needs CBMC and Frama-C",
+    "src/c/prove.sh": "needs CBMC",
+    "./evidence/check-antt.sh": "needs AnTT, which is built with the native Rattle compiler",
+    "python -u -m tests.library.large_messages": "checks the native Rattle allocator",
+    **dict.fromkeys((
+        "python -u -m tests.server.upgrade.rattle.run src/rattle/bazel-bin/handler_checks",
+        "python -u -m tests.library.rattle_startup",
+        "python -u -m tests.library.head_timeline",
+        'python -B -m tests.library.session_control rattle standard --pair "$RATTLE_EXE" "$RATTLE_EXAMPLE"',
+        "python -u -m bench.recovery --trials 1"), VERDICT),
+}
+# The languages these run for here. The Rattle half wants the native build.
+NARROWED = {
+    **{f"python -u -m tests.library.{name}": "csharp blood" for name in
+       ("clients", "client_reuse", "client_close", "client_framing", "pipelines", "startup", "separation")},
+    "python -u -m tests.library.handoff": "'.NET 11' Blood",
+}
+# The first command of each later part of --rest. A command that writes a file
+# for later ones is run again, unreported, at the head of the parts after its own.
+STARTS = ("src/rattle/tests",)
+WRITES = re.compile(r".* > \.\./scratch/[\w-]+-modes|\(cd lean && lean -o .*")
 # What to run in place of a check that is too long for one job or partly native, and what that leaves out.
 PIECES = {
     "evidence/check-address-limit.py": (["csharp", "blood"], "its Rattle control " + NATIVE),
@@ -107,11 +129,12 @@ def builds(plan):
 
 def whole(plan):
     """Its commands, with those that span lines joined."""
-    found, command = [], ""
+    found, command, joined = [], "", False
     for line in plan.splitlines():
-        command += line.strip() if not command else "\n" + line
+        command += line.strip() if not command else line if joined else "\n" + line
+        joined = command.endswith("\\")
         if command.endswith("\\"):
-            command = command[:-1].rstrip()
+            command = command[:-1]
         elif command.startswith("#") or command.count("'") % 2 == 0 and not (command.startswith("for ") and line.strip() != "done"):
             found.append(command)
             command = ""
@@ -147,14 +170,10 @@ def split(checks, parts):
     return jobs
 
 
-def stretches(checks, parts):
-    """Cut the list into runs of about the same length and keep its order."""
-    total = sum(SLOW.get(command, 1) for command in checks)
-    jobs, done = [[] for _ in range(parts)], 0
-    for command in checks:
-        jobs[min(parts - 1, done * parts // total)].append(command)
-        done += SLOW.get(command, 1)
-    return jobs
+def stretches(checks):
+    """Cut the list at STARTS and keep its order."""
+    cuts = [0, *(checks.index(start) for start in STARTS), len(checks)]
+    return [checks[a:b] for a, b in zip(cuts, cuts[1:])]
 
 
 def absent(command):
@@ -204,10 +223,15 @@ def main():
     plan = (ROOT / "verify.sh").read_text()
     if args.rest:
         checks = others(plan)
-        jobs = stretches([command for command in checks if not absent(command)], parts)
-        skipped = [f"- `{shown(command)}`: {why}" for command in checks if (why := absent(command))]
+        jobs = stretches([command for command in checks if not absent(command)])
+        if parts != len(jobs):
+            parser.error(f"--rest has {len(jobs)} parts")
+        ahead = [command for job in jobs[:part - 1] for command in job if WRITES.fullmatch(command)]
+        jobs = [[f"{command} {NARROWED[command]}" if command in NARROWED else command for command in job] for job in jobs]
+        skipped = [f"- `{shown(command)}`: {why}" for command in checks
+                   if (why := absent(command) or command in NARROWED and "its Rattle half " + VERDICT)]
     else:
-        checks = commands(plan)
+        checks, ahead = commands(plan), []
         jobs = split([piece for words in checks if not reason(words) for piece in pieces(words)], parts)
         skipped = [f"- `{' '.join(words)}`: {why}" for words in checks
                    if (why := reason(words) or PIECES.get(" ".join(words), (None, None))[1])]
@@ -218,9 +242,9 @@ def main():
         return
     args.logs.mkdir(parents=True, exist_ok=True)
     if args.build:
-        for command in builds(plan):
-            print("building", command, flush=True)
-            subprocess.run(["bash", "-e", "-c", command], cwd=ROOT, check=True, stdin=subprocess.DEVNULL, timeout=LIMIT)
+        for command in [*builds(plan), *ahead]:
+            print("preparing", command, flush=True)
+            subprocess.run(["bash", "-e", "-c", command], cwd=ROOT, env={**PROGRAMS, **os.environ}, check=True, stdin=subprocess.DEVNULL, timeout=LIMIT)
     failed = []
     for words in jobs[part - 1]:
         name = shown(words)

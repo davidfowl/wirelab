@@ -42,18 +42,18 @@ class Controls(unittest.TestCase):
 fi
 """
         self.assertEqual(controls.others(plan), [
-            "python -u -m tests.library.pieces", "(cd src/rattle && bazel build //:http11)", 'src/server --one\n    --two "compat"',
+            "python -u -m tests.library.pieces", "(cd src/rattle && bazel build //:http11)", 'src/server --one     --two "compat"',
             "python -c '\n    print(1)'", "for app in a b; do\n    cmp $app b\n  done", "unknown-tool"])
 
     def test_stretches_keep_the_order(self):
-        with mock.patch.dict(controls.SLOW, {"b": 4}):
-            self.assertEqual(controls.stretches(list("abcde"), 2), [["a", "b"], ["c", "d", "e"]])
+        with mock.patch.object(controls, "STARTS", ("c",)):
+            self.assertEqual(controls.stretches(list("abcde")), [["a", "b"], ["c", "d", "e"]])
 
     def test_a_command_with_a_native_build_is_left_out(self):
         rest = controls.others((controls.ROOT / "verify.sh").read_text())
         self.assertTrue(controls.absent("cmp src/rattle/bazel-bin/wire.verdict src/rattle/bazel-bin/wire"))
         self.assertIsNone(controls.absent("python -u -m tests.library.pieces"))
-        self.assertEqual(set(controls.LEFT_OUT) - set(rest), set())
+        self.assertEqual({*controls.LEFT_OUT, *controls.NARROWED, *controls.STARTS} - set(rest), set())
 
     def test_every_check_has_one_part(self):
         checks = [[f"evidence/check-{n}.py"] for n in range(11)]
@@ -70,7 +70,7 @@ fi
     def test_skipped_and_slow_checks_exist(self):
         listed = controls.commands((controls.ROOT / "verify.sh").read_text())
         names = {words[0] for words in listed} | {" ".join(words) for words in listed}
-        run = set(controls.others((controls.ROOT / "verify.sh").read_text())) | {" ".join(piece) for words in listed if not controls.reason(words) for piece in controls.pieces(words)}
+        run = {" ".join(piece) for words in listed if not controls.reason(words) for piece in controls.pieces(words)}
         self.assertEqual((set(controls.SKIPPED) | set(controls.PIECES)) - names, set())
         self.assertEqual(set(controls.SLOW) - run, set())
 

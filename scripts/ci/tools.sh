@@ -42,5 +42,10 @@ case "$1" in
     fetch 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88 \
       https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar ../scratch/tla2tools.jar
     ;;
+  dafny)
+    fetch a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179 \
+      https://github.com/dafny-lang/dafny/releases/download/v4.11.0/dafny-4.11.0-x64-ubuntu-22.04.zip ../scratch/dafny-4.11.0.zip
+    unzip -q -o ../scratch/dafny-4.11.0.zip -d ../.tools
+    ;;
   *) exit 2 ;;
 esac

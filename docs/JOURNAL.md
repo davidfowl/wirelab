@@ -10812,3 +10812,22 @@ in two pieces.
 Twenty lines need the native Rattle compiler and stay out, and so does
 the Rattle half of two more. Each run lists them. The parts of `verify.sh`
 outside `evidence/*.py` do not run at night yet. #371.
+
+## 999 · What else can run at night?
+
+Almost everything. The nightly jobs began with the scripts in `evidence/`.
+Two more [run the other commands](guide.md#controls-every-night) of
+`verify.sh` in order, because some read a file that an earlier one wrote.
+The runner knows three kinds of line: a build, a script in `evidence/`
+and the scaffolding of the shell. Anything else is a command to run. A new
+kind of line is run, not missed.
+
+A trial of the 381 commands found no stale check. It did find that many
+tests compare a Rattle program with the verdict beside it. A copy of the
+program under that name would have passed them all. We build Rattle with
+rustc there and write no verdict. Eight tests run for C# and Blood alone,
+and the ones that are only about Rattle stay out, by name.
+
+The first run on GitHub also failed where our machine does not. A test
+attaches `strace` to a server, and the hosted machine forbids that until told
+otherwise. #371.

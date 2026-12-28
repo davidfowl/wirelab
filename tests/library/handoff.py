@@ -1,6 +1,7 @@
 """Exercise public handoff APIs against the library and local direct servers."""
 from pathlib import Path
 import subprocess
+import sys
 
 from conformance import close_policy, echo_relay, tunnel
 from tests.direct_checks import DIRECT
@@ -16,9 +17,11 @@ CLIENTS = {
 
 
 if __name__ == "__main__":
-    if RATTLE.read_bytes() != RATTLE.with_suffix(".verdict").read_bytes():
+    # Name ".NET 11" and Blood to run without Rattle's native build.
+    clients = {name: CLIENTS[name] for name in sys.argv[1:] or CLIENTS}
+    if "Native Rattle" in clients and RATTLE.read_bytes() != RATTLE.with_suffix(".verdict").read_bytes():
         raise RuntimeError("Rattle handoff adapter differs from the verdict")
-    for name, client in CLIENTS.items():
+    for name, client in clients.items():
         print(name, tunnel.check(client), "CONNECT destination and close checks")
         print(name, close_policy.check([*client, "--handoff"]), "close policy schedules")
         echo_relay.check([*client, "--handoff"], counted=name != "Native Rattle")
@@ -26,10 +29,11 @@ if __name__ == "__main__":
     public = [
         ([*CLIENTS[name], "--server-handoff", str(port)], port)
         for name, port in ((".NET 11", 18093), ("Native Rattle", 18096), ("Blood", 18097))
+        if name in clients
     ]
     for command, port in [*DIRECT, *public]:
         with server(command, port):
-            for name, client in CLIENTS.items():
+            for name, client in clients.items():
                 kinds = ["connect", "upgrade"]
                 if (command, port) in public:
                     kinds.extend(["batch-connect", "batch-upgrade"])

@@ -2,6 +2,7 @@
 from pathlib import Path
 import socket
 import subprocess
+import sys
 
 from tests.interop import server
 from tests.library.consumers import EXAMPLES
@@ -46,21 +47,26 @@ def invalid(command):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O for socket assertions")
-    for entry in (CLIENTS["rattle"][0], STREAMING["rattle"][0], EXAMPLES["rattle"][0][0]):
+    # Name csharp and blood to run without Rattle's native build.
+    names = sys.argv[1:] or list(CLIENTS)
+    for entry in (CLIENTS["rattle"][0], STREAMING["rattle"][0], EXAMPLES["rattle"][0][0]) if "rattle" in names else ():
         binary = Path(entry)
         assert binary.read_bytes() == binary.with_suffix(".verdict").read_bytes()
-    for name, command in CLIENTS.items():
-        invalid(command)
+    for name in names:
+        invalid(CLIENTS[name])
         print(name, "seven invalid requests rejected before any output")
-    for origin, (program, port) in EXAMPLES.items():
+    for origin in names:
+        program, port = EXAMPLES[origin]
         with server([*program, str(port)], port):
-            for name, command in STREAMING.items():
+            for name in names:
+                command = STREAMING[name]
                 echo = subprocess.run([*command, "--upload-echo", str(port)], capture_output=True, timeout=40)
                 assert echo.returncode == 0 and echo.stdout == (
                     b"Four streamed uploads and downloads of 262171 bytes plus successor passed\n"
                 ), (name, origin, echo.returncode, echo.stdout[:120], echo.stderr[:400])
                 print(name, "to", origin, echo.stdout.decode().strip())
-            for name, command in CLIENTS.items():
+            for name in names:
+                command = CLIENTS[name]
                 result = run_client(command, port, REQUESTS)
                 assert result.returncode == 0 and result.stdout == EXPECTED, (
                     name, origin, result.returncode, result.stdout[:120], result.stderr[:120])
