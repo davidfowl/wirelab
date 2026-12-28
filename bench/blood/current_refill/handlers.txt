@@ -1,0 +1,40 @@
+stock e247ce5cf1cd27b70cf5744c613719857eefc9af0f26e71faf3fa95931c6b5d9 d7e47fc8624b2b14a7ba47433cc6403923ccbd4860576d1ee28685e5e2573d01
+blood whole: 19 uploads
+blood live: an answer to the second of two parts
+blood misuse: 3 mistakes
+blood left: a new client waited 1 ms
+blood half: 160 unfinished bodies, a new client served 64 ms after the first
+blood splits: 268 splits
+blood large: 14 uploads of 200800 bytes
+blood trickle: 32 clients, a prompt one waited at most 7 ms
+blood refusals: 10 faults answered
+blood expected: one interim response
+blood-owned whole: 19 uploads
+blood-owned live: an answer to the second of two parts
+blood-owned misuse: 3 mistakes
+blood-owned refusals: 10 faults answered
+blood-owned expected: one interim response
+bounded b58e77b178385fa3b5db0edeaec1bfddef70979ccb0ed8597f6cc7a96c4fb5a8 f47249013c7b65d6df386cd9cd2a7ae9ac4a7730044cf9874b142c403791779f
+blood whole: 19 uploads
+blood live: an answer to the second of two parts
+blood misuse: 3 mistakes
+blood left: a new client waited 2 ms
+blood half: 160 unfinished bodies, a new client served 53 ms after the first
+blood splits: 268 splits
+blood large: 14 uploads of 200800 bytes
+blood trickle: 32 clients, a prompt one waited at most 96 ms
+blood refusals: 10 faults answered
+blood expected: one interim response
+blood-owned whole: 19 uploads
+blood-owned live: an answer to the second of two parts
+blood-owned misuse: 3 mistakes
+blood-owned refusals: 10 faults answered
+blood-owned expected: one interim response
+stock return False 249.89 AssertionError
+stock quiet True 249.479 None
+bounded return True 336.831 None
+bounded quiet True 657.406 None
+bounded return True 337.565 None
+bounded quiet True 683.01 None
+stock return False 258.671 AssertionError
+stock quiet True 151.488 None
