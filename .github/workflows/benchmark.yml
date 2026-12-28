@@ -132,6 +132,8 @@ jobs:
           SERVER: ${{ matrix.server }}
         run: |
           source env.sh
+          # rustc uses glibc's allocator, whose pools hid our own memory (bench/soak/README.md).
+          if [[ $SERVER == Rattle ]]; then export MALLOC_ARENA_MAX=1; fi
           python3 -u -m bench.soak.hour "$SERVER" "$RUNNER_TEMP/periods.csv"
 
       - name: Keep the periods

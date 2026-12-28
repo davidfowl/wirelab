@@ -1,0 +1,6 @@
+Model name:                              AMD EPYC 9V45 96-Core Processor
+4
+rustc 1.100.1 (20ddd0171 2026-11-25)
+ef9522b3397ac95fb41f0a947beae191eb130100
+steal, total ticks before: 0 41042
+steal, total ticks after: 0 884288
