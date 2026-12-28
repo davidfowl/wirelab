@@ -63,7 +63,7 @@ The first hour, at ef9522b3 on 28 December 2026 ([periods](hours/)). Every reply
 - **Blood is not flat yet.** Its lowest quiet reading rose from 29,332 KiB to 32,700 over the last 55 minutes, a little in almost every ten periods. It stays inside its limits. A longer run has to show whether it stops.
 - **Rattle's number comes from the C library, not from our code.** rustc uses the system allocator, and glibc keeps separate pools for many threads. In eight periods of ten seconds on one machine the quiet memory at the end was 160 MiB. With `MALLOC_ARENA_MAX=1` it was 12, and the server answered 10% more requests. With 4 pools it was 29. The native build has its own allocator and ended at 47. That run was too short to say whether it levels off.
 
-**If you build the Rattle server with rustc on glibc, set `MALLOC_ARENA_MAX=1`.** The hour in CI now does. It then looks for a leak in our code and still says nothing about the native allocator.
+**If you build the Rattle server with rustc on glibc, set `MALLOC_ARENA_MAX=1`.** Later runs in CI use the native build.
 
 ## What does a cold C# process do?
 
