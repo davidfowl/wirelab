@@ -1,5 +1,10 @@
 # Which idle connection can leave a shared listener?
 
+[Reusing the request backup](head_spare.md) avoided 39 capacity
+increases in 40 fixture visits. Only 9/24 split checks passed.
+Four separate upload checks spent a second connecting a partial
+POST before the waiting GET began.
+
 [The eighth owner](eighth.md) shows how one unfinished request
 and a retiring client's TCP close affect the one-second wait
 across native Blood, native Rattle and C#.

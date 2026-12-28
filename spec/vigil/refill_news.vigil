@@ -1470,3 +1470,61 @@ scenario "peer EOF ends drain" with ignore_fin
   spawn LastReply(1)
   spawn SampleLimit()
   expect violates prompt_can_release
+
+-- Copy a small request backup, move a large one. Only the current
+-- unread tail follows the preserved head when a parked guest resumes.
+policy head_spare_limit = 512
+var worker_head = 1
+var saved_head = 0
+var saved_tail = 0
+var retained_head = 0
+mutant attach_spare "leave a small parked head backed by the next guest's scratch"
+mutant stale_tail "restore the body captured before parsing"
+mutant carry_large "keep the allocation above the limit in the worker"
+
+proc SaveHead(capacity)
+  saved_head = worker_head
+  saved_tail = 2
+  if broken stale_tail
+    saved_tail = 1
+  if capacity <= head_spare_limit or broken carry_large
+    retained_head = capacity
+  worker_head = 0
+  yield
+  worker_head = 3
+  if broken attach_spare and capacity <= head_spare_limit
+    saved_head = worker_head
+
+always current_tail: saved_head == 0 or saved_tail == 2
+always saved_bytes: saved_head != 3
+always head_bound: retained_head <= head_spare_limit
+
+scenario "a parked small request survives the next visit"
+  spawn Worker()
+  spawn Report()
+  spawn SaveHead(head_spare_limit)
+  expect holds
+
+scenario "a large parked request owns its buffer"
+  spawn Worker()
+  spawn Report()
+  spawn SaveHead(head_spare_limit + 1)
+  expect holds
+
+scenario "the spare cannot back a parked request" with attach_spare
+  spawn Worker()
+  spawn Report()
+  spawn SaveHead(head_spare_limit)
+  expect violates saved_bytes
+
+scenario "resume after consumed body bytes" with stale_tail
+  spawn Worker()
+  spawn Report()
+  spawn SaveHead(head_spare_limit)
+  expect violates current_tail
+
+scenario "drop capacity above the bound" with carry_large
+  spawn Worker()
+  spawn Report()
+  spawn SaveHead(head_spare_limit + 1)
+  expect violates head_bound
