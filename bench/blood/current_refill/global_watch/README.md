@@ -1,4 +1,7 @@
 # Which idle connection can leave a shared listener?
+[Receive timestamps](receipt_budget.md) bound the time between
+output preparation, kernel receipt and client verification.
+
 [Client wake and worker clocks](wake_budget.md) place each 30 ms
 pause and the preceding request on one timeline. The ordinary
 example missed one of six waits. Marked launches missed seven of 12.
