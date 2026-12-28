@@ -9908,3 +9908,26 @@ and 50 ms plus or minus one nanosecond. It still accepts an instantaneous
 reply. The [archive check](../bench/deployment/footprint/first_fill/paced/clocks.py)
 separately requires positive wave durations. No new server measurement
 or change to the latency verdict follows from this replay.
+
+## 752 · Who owes the next client a place when a worker is late?
+
+An expired timer cannot tell us whether a worker has finished giving
+up its place. In [the Rattle trial](../bench/scale/rattle_claim_expiry/)
+one volunteer announced its last reply, then paused before releasing
+the slot. After the 100 ms claim expired, the keeper closed another
+idle connection for the same arrival. The independent run reproduced
+both extra closures, with a 350 ms pause and with no return during
+observation.
+
+The keeper can promote that same waiter and count the finishing
+worker against the staging space it leaves behind. On return the
+worker refunds only that credit. Both runs with this change checked
+512 live connections each time. With 65 simultaneous arrivals the
+four-room variant took 296 and 343 ms at worst. A stalled worker still
+costs its room a worker, a staging credit and further voluntary
+handovers. The check assumes a responsive keeper and another worker.
+
+With eight rooms and 1,000 active clients, the median paired rate
+was 65% above stock and 1.7% below pinned Hyper. The same adapter
+won five of twelve pairs against Hyper at both 100 and 1,000 clients.
+The shipping server is unchanged. #370.
