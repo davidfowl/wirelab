@@ -10285,3 +10285,22 @@ compiled code, such as the pipeline check, and it does not show that a
 control still catches its mistake. That needs a scheduled run
 ([#371](https://github.com/davidfowl/wirelab/issues/371)). A whole pass of
 `verify.sh` on one commit is still to come.
+
+## 771 · How many late requests were waiting their turn?
+
+The [paced 1 KiB experiment](../bench/deployment/footprint/budget26/paced/)
+reused the earlier Native AOT binaries. At one deadline four client
+writes had returned and their responses were still unchecked. Another
+372 requests were waiting behind them on the same four senders.
+With one sender per socket, a different wave had 723 replies unchecked
+after all writes returned. Counting both as server delays would hide
+what the driver was doing.
+
+Lean checked the five client states and the bound for serial senders.
+Vigil replayed the original 50 ms targets, including missed deadlines.
+All 4,608,000 timed replies passed. The experimental store ended near
+8.95 MiB with 1,000 open connections, 136–243 KiB above four-worker
+nginx. It saved 41–44% of end PSS against paired stock processes.
+Server CPU passed the paired rule, but latency missed at both sender
+counts. Keep the shipping settings. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open. The result covers one value read repeatedly.
