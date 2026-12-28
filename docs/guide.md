@@ -3,7 +3,7 @@
 ## Fast checks on main
 
 [Fast server and admission checks](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml)
-runs four kinds of checks in **one five-minute Linux job**. A timeout is
+runs five kinds of checks in **one five-minute Linux job**. A timeout is
 a failed check. The [workflow](../.github/workflows/fast-checks.yml)
 skips Markdown-only pushes and feature branches. A manual run on main
 selects the whole fast set. No scheduled jobs, traffic benchmarks or
@@ -39,6 +39,11 @@ compiler bootstraps are part of this workflow.
    fail when the soak workload changed without
    [a review](../bench/soak/dashboard/record.py), before the recorder
    stops publishing results.
+5. [Moved text](../scripts/ci/control_text.py) comes last and builds
+   nothing. Many checks in `verify.sh` copy a server or a model, replace
+   one piece of its text and expect a test to fail. If a push rewrites
+   that text, this step names the check to repair. It cannot tell whether
+   the check still catches its mistake. Only running the check shows that.
 
 The [selector](../scripts/ci/plan.py) compares with the last successful
 push run. A newer push cancels an older one and includes its outstanding

@@ -24,11 +24,13 @@ on:
       - 'conformance/run.py'
       - 'conformance/cases.json'
       - 'conformance/check.py'
-      - 'lean/StreamLength.lean'
-      - 'lean/BodyBudget.lean'
+      - 'lean/*.lean'
       - 'vigil/**'
       - 'tla/Admission.cfg'
-      - 'tla/Admission.tla'
+      - 'tla/*.tla'
+      - 'verify.sh'
+      - 'evidence/*.py'
+      - 'tests/server/**/*.py'
       - '.github/workflows/nightly-soak.yml'
       - 'bench/library.py'
       - 'bench/soak/*.py'
@@ -66,10 +68,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 -B -m unittest scripts.ci.test_plan
+          python3 -B -m unittest scripts.ci.test_plan scripts.ci.test_control_text
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             LAST_GREEN=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/fast-checks.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
             export LAST_GREEN
+            echo "base=$LAST_GREEN" >> "$GITHUB_OUTPUT"
           fi
           echo "scratch=$(realpath -m ../scratch)" >> "$GITHUB_OUTPUT"
           python3 -B -m scripts.ci.plan >> "$GITHUB_OUTPUT"
@@ -136,3 +139,11 @@ jobs:
       - name: Soak recorder · reviewed workload
         if: "!cancelled()"
         run: python3 -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast
+
+      - name: Controls · the source text they edit is still there
+        if: "!cancelled() && steps.plan.outputs.base != ''"
+        env:
+          LAST_GREEN: ${{ steps.plan.outputs.base }}
+        run: |
+          git cat-file -e "$LAST_GREEN^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$LAST_GREEN"
+          python3 -B -m scripts.ci.control_text
