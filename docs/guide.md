@@ -99,11 +99,13 @@ python3 -B -m scripts.ci.controls --build --rest --part 1/2
 ## Benchmarks in CI
 
 [Benchmark](https://github.com/davidfowl/wirelab/actions/workflows/benchmark.yml)
-is started by hand on `main` and asks for one of two runs.
+is started by hand on `main` and asks for one of three runs.
 
 - **compare** measures [every server](../bench/scale/) on three hosted machines,
   five warm rounds and three just after launch on each. The run page then
   gives [the medians and the leads](../bench/scale/summary.py).
+- **sendfile** measures only 64 KiB and 1 MiB on six machines, with nginx once more
+  with `sendfile` off, to see what avoiding that copy is worth on each processor.
 - **soak** runs [mixed traffic](../bench/soak/hour.py) against one process for one,
   four or five hours, for C#, Blood and Rattle, and prints the highest quiet memory in each quarter.
 

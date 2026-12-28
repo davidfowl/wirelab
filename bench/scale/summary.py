@@ -10,7 +10,7 @@ from pathlib import Path
 import statistics
 
 OURS = ("Rattle", "Blood", "C#", "C# AOT", "C17")
-ORDER = (*OURS, "nginx", "nginx x4", "Go", "Node", "Kestrel", "Kestrel AOT")
+ORDER = (*OURS, "nginx", "nginx x4", "nginx copy", "Go", "Node", "Kestrel", "Kestrel AOT")
 CASES = ("3 B", "64 KiB", "1 MiB", "100 open", "1000 open")
 METRICS = (("rps", "Requests per second", "{:,.0f}", 1), ("cpu_us_per_request", "CPU µs per request", "{:,.1f}", -1))
 
