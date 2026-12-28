@@ -18,7 +18,7 @@ then completed that request and one more on the same socket. All
 
 | Last piece sent | Stock MiB | Smaller buffer MiB | Stock repeat MiB | Paired change |
 | --- | ---: | ---: | ---: | ---: |
-| Warm, between requests | 8.22 | 8.19 | 8.23 | −0.28% |
+| Warm, between requests | 8.22 | 8.18 | 8.23 | −0.28% |
 | G | 20.15 | 16.47 | 20.68 | −19.13% |
 | Through byte 256 of X | 20.78 | 16.88 | 21.34 | −19.76% |
 | Through byte 257 of X | 20.90 | 25.77 | 21.43 | +22.26% |
@@ -38,6 +38,33 @@ Across the two follow-up GETs per peer, server CPU cost a median
 104.46, 96.30 and 101.97 µs per pair respectively. The paired change
 ranged from −52.96% to +43.96%. This includes the pauses and work
 during them. It does not establish a speed advantage.
+
+## Is 257 always expensive?
+
+We repeated the comparison in [26 more launches](followup.jsonl).
+After the warmup, the client sent the exact same prefix through the
+257-byte field in one write per socket. Again we withheld CRLF for at
+least 200 ms. The 18 ordinary hosts verified another 54,000 GETs.
+Median PSS was 25.17 / 25.12 / 25.20 MiB for stock, candidate and
+repeat. The paired change was **+1.02%**, ranging from −4.55% to
++3.83%. The earlier 22.26% difference depended on how the field
+arrived. Stock also used more memory on the direct send.
+
+Eight diagnostic hosts repeated both layouts in forward and reverse
+order. They verified another 24,000 GETs. The table shows managed
+allocation from the warm pause to the 257-byte pause, in MiB.
+
+| Prefix delivery | Stock | Smaller buffer |
+| --- | ---: | ---: |
+| Three writes | 16.456 / 16.486 | 16.732 / 16.733 |
+| One write | 16.090 / 16.069 | 16.082 / 16.069 |
+
+Every interval had two generation 0 collections, one generation 1 and
+zero generation 2. The extra allocation on the stepped path was about
+a quarter MiB across all peers. It cannot by itself account for the
+whole process difference. The stepped run also includes two more
+pauses and diagnostic samples. The counts do not establish which
+resident pages came from pooling, GC or the allocator.
 
 ## What if requests arrive promptly?
 

@@ -14,7 +14,7 @@ def fields(port):
     checked = 0
     for width in (255, 256, 257, 8191, 8192):
         field = b"X:" + b"a" * (width - 2)
-        for cut in (1, 256, width):
+        for cut in (1, min(256, width - 1), width):
             with socket.create_connection(("127.0.0.1", port), eof.boundary.TIMEOUT) as peer, peer.makefile("rb") as reader:
                 peer.sendall(eof.GET[:-2] + field[:cut])
                 peer.sendall(field[cut:] + b"\r\n\r\n" + eof.GET)

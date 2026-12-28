@@ -86,3 +86,24 @@ class Paused(unittest.TestCase):
                 edited = deepcopy(rows)
                 alter(edited[0])
                 prefixes.check(edited, pins)
+
+    def test_followup_layout_and_probes(self):
+        from copy import deepcopy
+        import json
+        from . import prefixes
+        pins, _ = report.turnover.base.read(report.HERE / "trials.jsonl")
+        rows = [json.loads(s) for s in (report.HERE / "followup.jsonl").read_text().splitlines()]
+        prefixes.check(rows, pins, extra=True)
+        self.assertEqual(len(rows), 26)
+        self.assertEqual(b"".join(v for _, v in prefixes.STEPS), prefixes.DIRECT[-1][1])
+        self.assertEqual(len(prefixes.DIRECT[-1][1].split(b"\r\n")[-1]), 257)
+        for name, alter in (
+            ("missing probe", lambda rs: rs.pop()),
+            ("different schedule", lambda rs: rs[18].update(samples=rs[19]["samples"])),
+            ("missing counter", lambda rs: rs[19]["samples"]["grown"].pop("gc")),
+            ("unmatched host", lambda rs: rs[18].update(binary=pins["stock/Store"])),
+        ):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                edited = deepcopy(rows)
+                alter(edited)
+                prefixes.check(edited, pins, extra=True)

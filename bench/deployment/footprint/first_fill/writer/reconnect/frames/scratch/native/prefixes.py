@@ -1,4 +1,4 @@
-"""Compare the four resident memory samples within each ordinary launch."""
+"""Compare ordinary hosts and separate allocation probes at the same final width."""
 import json
 from pathlib import Path
 from statistics import median
@@ -6,27 +6,30 @@ import sys
 
 from ....report import base, require
 from . import report
-from .paused import PAUSE, PEERS, STEPS, ordinary
+from .paused import PAUSE, PEERS, STEPS, DIRECT, followup, ordinary
 from .run import ARMS
 
 
-def check(rows, pins):
+def check(rows, pins, extra=False):
     seen = set()
-    for row, case in zip(rows, ordinary(), strict=True):
+    plan = followup() if extra else ((n, arm, STEPS) for n, arm in ordinary())
+    for row, (batch, label, steps) in zip(rows, plan, strict=True):
         arm = row["server"]
-        require((row["batch"], arm) == case, "order")
+        require((row["batch"], arm) == (batch, label), "order")
         require(row["binary"] == pins[base.key("stock" if arm == "repeat" else arm)], "binary")
         require(row["checked"] == 3 * PEERS and row["peers"] == PEERS, "reuse")
         samples = row["samples"]
-        require(list(samples) == [name for name, _ in STEPS], "prefix order")
+        require(list(samples) == [name for name, _ in steps], "prefix order")
         waits = tuple(p["wait_ns"] for p in samples.values())
         require(min(waits) >= PAUSE and waits not in seen, "short pause or duplicate launch")
         seen.add(waits)
         previous = 0
+        gc = None
         for point in samples.values():
             require(type(point["cpu_ns"]) is int and point["cpu_ns"] >= previous, "CPU sample")
             previous = point["cpu_ns"]
-            base.snapshot({k: v for k, v in point.items() if k not in ("cpu_ns", "wait_ns")}, PEERS, 1, False)
+            sample = {k: v for k, v in point.items() if k not in ("cpu_ns", "wait_ns")}
+            gc = base.snapshot(sample, PEERS, 1, arm.endswith("-probe"), gc)
         require(row["cpu_ns"] >= previous - samples["warm"]["cpu_ns"] and row["cpu_ns"] > 0,
                 "CPU delta")
 
@@ -37,9 +40,25 @@ def show(folder=None):
     report.check(pins, paced, folder)
     rows = [json.loads(s) for s in (path / "paused.jsonl").read_text().splitlines()]
     check(rows, pins)
+    compare(rows, STEPS)
+    follow = [json.loads(s) for s in (path / "followup.jsonl").read_text().splitlines()]
+    check(follow, pins, extra=True)
+    compare([r for r in follow if r["server"] in ARMS], DIRECT)
+    print("probe, order, layout, allocated MiB since warmup, collection deltas")
+    for row in follow:
+        if row["server"] in ARMS:
+            continue
+        points = row["samples"]
+        start, end = points["warm"]["gc"], points["grown"]["gc"]
+        print(row["server"], row["batch"], "steps" if "first" in points else "direct",
+              round((end["allocated"] - start["allocated"]) / 2**20, 3),
+              [b - a for a, b in zip(start["collections"], end["collections"], strict=True)])
+
+
+def compare(rows, steps):
     print(sum(r["checked"] for r in rows), "GETs. Median PSS MiB and server CPU µs per pair of follow-up GETs")
     data = {(r["batch"], r["server"]): r for r in rows}
-    for key in [name for name, _ in STEPS] + ["cpu"]:
+    for key in [name for name, _ in steps] + ["cpu"]:
         def cost(row):
             if key == "cpu":
                 return row["cpu_ns"] / (1000 * PEERS)

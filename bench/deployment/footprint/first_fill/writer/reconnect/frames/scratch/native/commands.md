@@ -25,6 +25,7 @@ bash "$sc/native/build.sh" "$work"
 python -B -m "$sm.native.check" "$work"
 taskset -c 0-3 python -B -m "$sm.native.run" "$work"
 taskset -c 0-3 python -B -m "$sm.native.paused" "$work"
+taskset -c 0-3 python -B -m "$sm.native.paused" "$work" --followup
 python -B -m "$sm.native.report" "$work"
 python -B -m "$sm.native.prefixes" "$work"
 dotnet build verification/inspect -c Release --disable-build-servers

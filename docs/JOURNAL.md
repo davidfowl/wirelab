@@ -9616,3 +9616,22 @@ build in the rental comparison. The other eight idle snapshots across
 both experiments were empty. All 56,000 replies passed. The [idle
 gate](../bench/deployment/footprint/first_fill/writer/reconnect/frames/report.py)
 still fails. Keep the shipping reader and #296 open.
+
+## 738 · Why did byte 257 cost more than the whole saving?
+
+With 1,000 peers paused on the same X field, the [Native AOT
+experiment](../bench/deployment/footprint/first_fill/writer/reconnect/frames/scratch/native/)
+used 19.76% less process memory at 256 bytes and 22.26% more at 257.
+The direction reversed in all six rounds. The earlier heap walk counted
+equal direct array sizes at 257. It used a fresh process for each width.
+Here each connection had already held the shorter prefix. The counters
+cannot identify every resident page left by that history. Sending
+the same prefix in one write cut the paired difference to +1.02%.
+The final field size alone did not predict the cost.
+
+The [compiled comparison](../bench/deployment/footprint/first_fill/writer/reconnect/frames/scratch/)
+checked the growth helper and both append sites. Lean connected the
+saved prefix to the split reader's reversed list. Passing those checks
+still left a performance decision. On prompt GETs the candidate beat
+both stock launches on end memory in zero rounds. Keep the current
+reader and #296 open.
