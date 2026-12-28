@@ -46,3 +46,23 @@ def main : IO Unit := do
     for position in [:2*n+1] do
       let seats := (List.range (2*n)).map fun i => if i == position then 0 else i+1
       IO.println s!"{n} {position} {NaturalVacancy.full seats}"
+
+namespace NaturalVacancy
+
+-- Only a proposed retirement needs the second sample.
+def recheck (first second : Bool) (a b c d : List Nat) : Decision :=
+  match finish first a b c d with
+  | .retire => if second then .dispatch else .retire
+  | other => other
+
+theorem quietOnly (first second : Bool) (a b c d : List Nat) :
+    recheck first second a b c d = .retire ↔
+    first = false ∧ second = false ∧ 0 ∉ a ++ b ++ c ++ d := by
+  rw [← together]
+  cases first <;> cases second <;> cases h : scan a b c d <;> simp [recheck, finish, h]
+
+theorem seenLate (a b c d : List Nat) (held : scan a b c d = true) :
+    recheck false true a b c d = .dispatch := by
+  simp [recheck, finish, held]
+
+end NaturalVacancy

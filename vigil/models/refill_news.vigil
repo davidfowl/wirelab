@@ -990,3 +990,37 @@ scenario "a readable guest cannot be retired" with skip_input
   spawn Report()
   spawn FinalPoll(1)
   expect violates final_input_wins
+
+-- Reserved idle guest, first sample quiet, all rooms occupied.
+-- A single arrival may occur while checking the directory.
+var at_socket = 0
+mutant first_only "use the quiet poll from before the full scan"
+proc SendByte()
+  at_socket = 1
+
+proc AfterScan()
+  if at_socket == 1
+    done
+  yield
+  if at_socket == 1
+    mark byte_by_second_poll(1)
+    if not broken first_only
+      mark passed_to_worker(1)
+      done
+  mark closed_idle(1)
+
+finally keep_late_byte: count(byte_by_second_poll) == 0 or count(passed_to_worker) == 1
+
+scenario "the second poll sees input after a full scan"
+  spawn Worker()
+  spawn Report()
+  spawn AfterScan()
+  spawn SendByte()
+  expect holds
+
+scenario "the original poll misses the new byte" with first_only
+  spawn Worker()
+  spawn Report()
+  spawn AfterScan()
+  spawn SendByte()
+  expect violates keep_late_byte

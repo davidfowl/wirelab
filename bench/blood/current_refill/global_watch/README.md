@@ -1,4 +1,7 @@
 # Which idle connection can leave a shared listener?
+[Check input again](recheck.md) between a full scan and idle close.
+The native fixture distinguishes both poll placements.
+
 [A natural vacancy](natural_vacancy.md) during the final poll can spare
 the elected guest. The split deadline remains open.
 
