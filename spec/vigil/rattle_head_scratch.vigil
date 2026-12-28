@@ -1,0 +1,65 @@
+-- Worker scratch retention after a final write or a partial response.
+-- Only the reply can own an unsent suffix. Sizes and offsets in bytes.
+tick 1ms
+policy limit = 512
+policy progress = 13
+
+mutant early "offer the parked reply's head to a worker"
+mutant restart "forget the acknowledged prefix"
+mutant excess "keep the large spare"
+mutant carry "offer already sent bytes"
+mutant skip "discard the reusable vector"
+
+proc Reply(partial, capacity, expect_save)
+  if expect_save
+    mark reusable(1)
+  if partial
+    mark park(progress)
+    if broken early
+      mark shared(1)
+    mark resume(if broken restart then 0 else progress)
+  mark complete(capacity)
+  if (capacity <= limit and not broken skip) or broken excess
+    mark saved(capacity)
+    mark length(if broken carry then progress else 0)
+
+always single_owner: count(shared) == 0
+finally offset: seen(park, progress) == seen(resume, progress)
+finally retain: count(saved) == count(reusable)
+finally empty: count(saved) == 0 or seen(length, 0)
+
+scenario "small immediate reply"
+  spawn Reply(false, 96, true)
+  expect holds
+
+scenario "resume the same reply exactly at the offset"
+  spawn Reply(true, 128, true)
+  expect holds
+
+scenario "equal to the cap"
+  spawn Reply(false, 512, true)
+  expect holds
+
+scenario "one past the cap even after resuming"
+  spawn Reply(true, 513, false)
+  expect holds
+
+scenario "write still pending" with early
+  spawn Reply(true, 128, true)
+  expect violates single_owner
+
+scenario "repeat the beginning" with restart
+  spawn Reply(true, 128, true)
+  expect violates offset
+
+scenario "oversized allocation" with excess
+  spawn Reply(false, 513, false)
+  expect violates retain
+
+scenario "old bytes remain" with carry
+  spawn Reply(false, 512, true)
+  expect violates empty
+
+scenario "unnecessary allocation next time" with skip
+  spawn Reply(false, 512, true)
+  expect violates retain

@@ -1,0 +1,74 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -341,8 +341,12 @@
+     fn complete(self, slot: &room::Slot<'_>) {
+         let Some(storage) = slot.scratch else { return; };
+         let mut head = self.envelope.head;
+-        if head.capacity() > RETAIN_HEAD { return; }
++        if head.capacity() > RETAIN_HEAD {
++            eprintln!("discard {}", head.capacity());
++            return;
++        }
+         head.clear();
++        eprintln!("save {} {}", head.capacity(), head.len());
+         storage.set(head);
+     }
+
+@@ -367,6 +371,7 @@
+     // without this worker. A client that keeps reading keeps it.
+     // `armed` is the write timeout the transport has now, or 0.
+     fn deliver(&mut self, reply: &mut Reply, slot: &room::Slot<'_>, resumed: bool, armed: &mut u64) -> io::Result<bool> {
++        if resumed { eprintln!("resume {} {}", reply.sent, reply.envelope.head.len()); }
+         let mut total = reply.size();
+         slot.handles(total);
+         let mut patience = if resumed { 0 } else { phase::PROMPT_NANOS };
+@@ -389,9 +394,15 @@
+                 let mut parts = [IoSlice::new(first), IoSlice::new(body), IoSlice::new(end)];
+                 let mut pending = &mut parts[..];
+                 IoSlice::advance_slices(&mut pending, reply.sent);
+-                match pending {
+-                    [one] => self.socket.write(one),
+-                    more => self.socket.write_vectored(more),
++                if reply.response.status == 202 && !resumed && reply.sent == 0 {
++                    // A scripted short write on a real socket. Keep the
++                    // original progress, budget and parking decisions.
++                    self.socket.write(&first[..13])
++                } else {
++                    match pending {
++                        [one] => self.socket.write(one),
++                        more => self.socket.write_vectored(more),
++                    }
+                 }
+             };
+             let count = match count {
+@@ -409,6 +420,7 @@
+             if reply.sent < total && count < phase::BODY_RATE_BYTES as usize && (patience == 0 || slot.alone()) {
+                 if slot.holds(total) {
+                     slot.part(&self.budget);
++                    eprintln!("park {} {}", reply.sent, reply.envelope.head.len());
+                     return Ok(false);
+                 }
+                 patience = phase::PROMPT_NANOS;
+@@ -852,6 +864,7 @@
+             return None;
+         }
+         let mut head = storage.map_or_else(Vec::new, |cell| cell.take());
++        eprintln!("begin {} {} {}", self.status, head.capacity(), head.len());
+         date::prefix(&mut head, self.status)?;
+         if static_text {
+             // The immutable line counts toward the same slot and final
+--- a/src/rattle/examples/store.rs
++++ b/src/rattle/examples/store.rs
+@@ -7,6 +7,12 @@
+ // GET /control/links must not serialize unrelated requests on the map (#322).
+ fn control(request: &Request) -> Option<Response> {
+     Some(match request.method.as_str() {
++        "GET" if request.target == "/diagnostic/partial" => Response::new(202, b"xyz".to_vec()),
++        "GET" if request.target == "/diagnostic/wide" => {
++            let mut res = Response::new(200, b"abc".to_vec());
++            res.headers.push(("X-Length".to_string(), vec![b'x'; 1024]));
++            res
++        }
+         "GET" if request.target == "/control/tails/names" => {
+             let mut res = Response::new(200, b"abc".to_vec());
+             res.trailers.push(("X-Zone".to_owned(), b"west".to_vec()));
