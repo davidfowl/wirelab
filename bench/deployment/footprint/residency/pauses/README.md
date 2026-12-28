@@ -29,14 +29,15 @@ Wave 81 took 15.03 ms from release and 84.35 ms from its scheduled
 start. Of 30 misses, **14 disappear** if we restart the clock at release.
 
 The [Vigil model](../../../../../vigil/models/pacing.vigil) explores two
-processes with a 1 ms tick, a 1 s wait guard and four scenarios. It checks
+processes with a 1 ms tick, a 1 s wait guard and five scenarios. It checks
 ordering, completion and deadlines for two adjacent waves. Moving the
 target to a late release hides the second miss and breaks the fixed
-deadline. This property sets an upper bound on the target. The
-[projection](pacing.py) supplies and checks its exact time on the 50 ms grid.
-An independent reviewer found that a standalone trace with a 25 ms
-target and 30 ms release passed Vigil. The [grid test](test_report.py)
-rejects that early target before asking Vigil to judge the trace.
+deadline. At e5d8315e an independent reviewer showed that a standalone
+trace with a 25 ms target and 30 ms release passed the upper bound.
+The [projection](pacing.py) checks the exact grid independently. After
+[#372](https://github.com/davidfowl/wirelab/issues/372) Vigil also
+requires exactly 50 ms between targets. Its new early-target mutant
+and the [grid test](test_report.py) guard both paths.
 Vigil judged all 1,140 adjacent pairs in nanoseconds. The recorded marks
 cover the driver. They cannot locate a delay in a server thread.
 

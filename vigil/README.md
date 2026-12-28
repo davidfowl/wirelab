@@ -42,7 +42,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood --release   # 70 tests
+blood test src/vigil_tests.blood --release   # 74 tests
 blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil
 ```
@@ -607,7 +607,7 @@ That is the request that missed its deadline in the report above: 4 ms in the ru
 
 | In the run | In the trace |
 | --- | --- |
-| A `deadline` | A span from its first mark to its second, on the process that made the first. It has an error status if it took too long or never finished. These are the roots. |
+| A `deadline` | A span from its first mark to its second, on the process that made the first. It has an error status if late, unfinished or early under an exact deadline. These are the roots. |
 | A `wait` or a `sleep` | A span for the time spent in it. One that ran out its deadline has an error status. |
 | A `mark` | An event on the span its process is working under |
 | A message | Carries its sender's span to the receiver, as a `traceparent` header would |
@@ -693,6 +693,7 @@ These are the outputs to look at, from strongest to weakest.
 | Coverage | 200 seeds of the two-client race reach all 8 final states the exhaustive search finds. | `vigil_tests.blood` |
 | Measured servers | The ninth-client model gives 1,221 ms at eight places. The two traced Blood runs measured 1,240 ms and 1,039 ms to accept. With a ninth place the model gives 0 ms and the runs 0.2 and 0.4 ms. | [ninth.vigil](models/ninth.vigil), [measurement](../tests/server/admission/handover/window/first_accept/README.md) |
 | Recorded trials | The clock deadlines give the recorded verdict on 27 of 27 .NET trials. Five recorded stops each of the C17, Blood, C# and Rattle servers meet the shutdown scenario, and five controls of each miss its budget. C#, Blood, Rattle and C17 meet the framing scenario at all 112 cuts. | `judge` |
+| Exact timing | Replacing equality with an upper bound failed four tests covering exploration, trace replay, the 25 ms pacing control and span status. Matching request 10 to request 1 also failed the span test. | [Tests](src/vigil_tests.blood) and [pacing](models/pacing.vigil) |
 | Broken simulators | Twelve deliberate breaks of the tool, each caught by the tests. Five are of the simulator: an explorer that tries one order, a deadline check that ignores unfinished waits, a sampler that always runs the first process, a clock one tick fast after a sleep, and a `fifo` pool that ignores order. Seven are of the search for interchangeable processes: five that let a model tell two ids apart unnoticed, one that gives every id the same name, and one that forgets the order of marks within an instant. | by hand; not automated |
 | Broken models | Two mutants of the workload model are caught in every scenario by sampling. | `mutants` |
 | The reductions switched off | 97 of the 98 explored scenarios give the same verdicts and worst cases with `--no-reduce`, and the last does when run by hand. The two with five clients at one instant are compared with four, to save time. | `vigil_tests.blood` |
@@ -710,12 +711,26 @@ What none of this shows: that a model matches a server's code. A model is only a
 | `always NAME: expr` | Does this hold in every reachable state? | Safety |
 | `leads NAME: from a to b` | Is every `a` followed by its `b` before the run ends? | Liveness, up to the horizon |
 | `deadline NAME: from a to b within D` | And within `D`? Reports the worst case found. | Timeliness |
+| `deadline NAME: from a to b exactly D` | Does the first matching mark arrive exactly `D` later? | Timeliness |
 | `fair NAME: from a to b overtaken at most N` | How many later arrivals were served first? | Fairness |
 | `finally NAME: expr` | Once everything is quiet, is this true? | Recovery |
 | `order NAME: from a to b` | Do the `b`s come in the order of the `a`s? | Ordering |
 | `stuck`, `unfinished`, `leak`, `holds`, `error` | Built in. A `leak` is reported and the run goes on. | Lifecycle, ownership |
 
 `a` and `b` are marks. A deadline pairs each `a` with the first later `b` that has the same arguments. Because a mark belongs to the process that ran it, a deadline between two marks of one process is on one clock, and one between a server mark and a client mark visibly crosses two.
+
+Use `exactly` for a scheduled target and `within` for work that may finish early.
+In [pacing](models/pacing.vigil) the next target is exactly 50 ms from the
+previous one. A reply checked after 25 ms is fine. Moving the target to
+25 ms is a failure. A pending pair may still finish on its target tick.
+An unfinished pair fails at the end of the run. Add a count property
+if the start mark itself must occur.
+
+`judge` scales the duration to the trace unit before comparing integers.
+For an exact 50 ms period, 49,999,999 ns and 50,000,001 ns both fail,
+even though both round to 50.0 ms in the summary. The diagnostic shows
+the full nanoseconds. A command-line `-D` policy override in ticks
+takes precedence over the recorded scenario's policy.
 
 There is no unbounded "eventually". A fair scheduler can run a worker after ten seconds, so a liveness result without a number does not protect a one-second budget. Every run ends in quiet or at the `horizon`.
 
@@ -869,7 +884,7 @@ Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-e
 
 - **Proved.** Each `prove` holds for every value of the domains its file writes, and by induction for input of every length when the search closed. [What that means](#can-it-prove-a-fact-for-every-input).
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 1,745 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 70 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 74 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** See the [build comparison table](#how-do-we-use-it-in-wirelab) for each model’s scope. The recorded response-credit traces exercise the two C# loop shapes and a control through the hosted API. They cover the listed schedules only. A model without a build comparison describes the design.
 
@@ -925,6 +940,7 @@ prove NAME by induction                    -- a fact for input of every length
 vector NAME(args)                          -- an input for `vigil vectors --fn NAME`
 
 deadline NAME: from MARK[(args)] to MARK within D
+deadline NAME: from MARK[(args)] to MARK exactly D
 order    NAME: from MARK to MARK           -- per first argument, in the same order
 fair     NAME: from MARK to MARK overtaken at most N
 leads    NAME: from MARK to MARK

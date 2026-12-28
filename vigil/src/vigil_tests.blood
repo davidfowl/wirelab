@@ -1065,3 +1065,100 @@ test "the idle reader must remember queued data and release storage independentl
         assert text.contains("caught by   proof parked_destination_is_empty: after input \"report\", \"miss\", \"rearm\"")
     }
 }
+
+test "an exact deadline can be pending until its tick and must then finish" {
+    let src = "
+proc Clock
+  mark start(1)
+  sleep 1ms
+  mark finish(10)
+  sleep 2ms
+  mark finish(1, 7)
+deadline fixed: from start(1) to finish exactly 3ms
+deadline latest: from start(1) to finish within 3ms
+scenario \"one\"
+  spawn Clock
+"
+    assert names_of(src, [])?.len() == 0
+    assert names_of(src.replace("sleep 2ms", "sleep 1ms"), [])? == ["fixed"]
+    assert names_of(src.replace("sleep 2ms", "sleep 3ms"), [])? == ["fixed", "latest"]
+    let missing = src.replace("  sleep 2ms\n  mark finish(1, 7)", "")
+    assert names_of(missing, [])? == ["fixed", "latest"]
+    let both = src.replace("  sleep 2ms", "  mark finish(1)\n  sleep 2ms")
+    assert names_of(both, [])? == ["fixed"]
+}
+
+test "exact deadlines preserve single nanoseconds on a shifted trace" {
+    let src = "
+tick 1ms
+policy period = 50ms
+proc Clock
+  mark start
+  sleep period
+  mark finish
+deadline fixed: from start to finish exactly period
+deadline latest: from start to finish within period
+scenario \"normal\"
+  spawn Clock
+scenario \"shorter\"
+  let period = 25ms
+  spawn Clock
+"
+    let prog = parse("test", src)?
+    let m = Model.new(prog, 0, [], [])?
+    m.unit_ns = 1
+    m.scale = 1000000
+    let trace = "trace \"time\"\n  start 123456789\n  finish 173456789\n"
+    let out = std.bytes.Bytes.new()
+    assert judge(m, trace, mut out)?
+    assert !judge(m, trace.replace("173456789", "173456788"), mut out)?
+    assert !judge(m, trace.replace("173456789", "173456790"), mut out)?
+    let text = out.to_str()?
+    assert text.contains("must take exactly 50000000ns; it took 49999999ns")
+    assert text.contains("must take exactly 50000000ns; it took 50000001ns")
+    assert text.contains("violates fixed, latest")
+    let short = "trace \"override\"\n  from scenario 2 seed 0\n  start 0\n  finish 25000000\n"
+    let planned = std.bytes.Bytes.new()
+    assert judge(m, short, mut planned)?
+    let changed = Model.new(prog, 0, [], [Bind { name: "period", v: Val.Int(30) }])?
+    changed.unit_ns = 1
+    changed.scale = 1000000
+    assert !judge(changed, short, mut planned)?
+    assert judge(changed, short.replace("25000000", "30000000"), mut planned)?
+}
+
+test "a half-period target used to pass the pacing upper bound" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/pacing.vigil")?, 0, [], [])?
+        m.unit_ns = 1
+        m.scale = 1000000
+        let early = "trace \"early\"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n"
+        let out = std.bytes.Bytes.new()
+        assert !judge(m, early, mut out)?
+        assert out.to_str()?.contains("violates fixed\n")
+    }
+}
+
+test "exact deadline spans fail early and late but allow equality" {
+    let src = "
+proc Worker
+  mark sent(1)
+  sleep 1ms
+  mark done(10)
+  sleep 1ms
+  mark done(1, 99)
+deadline early: from sent to done exactly 3ms
+deadline equal: from sent to done exactly 2ms
+deadline late: from sent to done exactly 1ms
+deadline soon: from sent to done within 3ms
+scenario \"s\"
+  spawn Worker
+"
+    let m = Model.new(parse("test", src)?, 0, [], [])?
+    let r = sampled(m, 0, true, false)?
+    let spans = spans_of(m, r.events, r.w)?
+    let json = otlp_json(m, spans, 0, epoch_ns(0))
+    assert json.split("\"status\"").len() == 3
+    assert json.contains("\"status\":{\"code\":2,\"message\":\"took 2ms; exactly 3ms required\"}")
+    assert json.contains("\"status\":{\"code\":2,\"message\":\"took 2ms; exactly 1ms required\"}")
+}

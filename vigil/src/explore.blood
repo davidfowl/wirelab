@@ -87,6 +87,13 @@ fn one_kind(m: Model, marks: Vec<Mark>, pr: Prop) -> () fails { Bad } {
     }
 }
 
+// Verdicts on exact deadlines must show even a one-nanosecond miss.
+// Other trace summaries use the usual rounded milliseconds.
+fn deadline_time(m: Model, pr: Prop, t: i64) -> str {
+    if pr.exact && m.unit_ns > 0 { return "${t * m.unit_ns}ns" }
+    fmt(m, t)
+}
+
 // Deadline, fairness and leads-to over a set of marks.
 pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: Vec<i64>) -> Vec<Viol> fails { Bad } {
     let out: Vec<Viol> = []
@@ -169,9 +176,12 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
             if pr.kind == "deadline" {
                 let took = (if tb >= 0 { tb } else { now }) - s.t
                 if tb >= 0 && took > worst[pi] { worst[pi] = took }
-                if took > limit || (tb < 0 && last) {
-                    let state = if tb >= 0 { "took ${fmt(m, took)}" } else if last { "had not happened ${fmt(m, took)} later when the run ended" } else { "had not happened ${fmt(m, took)} later" }
-                    out.push(Viol { name: pr.name.clone(), text: "${pr.a}$ka at ${fmt(m, s.t)} → ${pr.b}$ka must take at most ${fmt(m, limit)}; it $state", since: s.t })
+                let missed = if tb >= 0 { pr.misses(took, limit) } else { took > limit || last }
+                if missed {
+                    let elapsed = deadline_time(m, pr, took)
+                    let bound = if pr.exact { "exactly" } else { "at most" }
+                    let state = if tb >= 0 { "took $elapsed" } else if last { "had not happened $elapsed later when the run ended" } else { "had not happened $elapsed later" }
+                    out.push(Viol { name: pr.name.clone(), text: "${pr.a}$ka at ${fmt(m, s.t)} → ${pr.b}$ka must take $bound ${deadline_time(m, pr, limit)}; it $state", since: s.t })
                 }
             } else if pr.kind == "leads" {
                 if tb < 0 && last {
@@ -491,7 +501,11 @@ pub fn report(m: Model, r: Outcome, full: bool, mut out: std.bytes.Bytes) -> boo
         let pr = m.prog.props[pi]
         if pr.kind == "deadline" && r.worst[pi] >= 0 {
             let limit = int(cv(m, [], pr.limit)?)?
-            out.push_str("     ${pr.name}: worst case ${fmt(m, r.worst[pi])} of ${fmt(m, limit)} allowed\n")
+            if pr.exact {
+                out.push_str("     ${pr.name}: longest ${fmt(m, r.worst[pi])}, required exactly ${fmt(m, limit)}\n")
+            } else {
+                out.push_str("     ${pr.name}: worst case ${fmt(m, r.worst[pi])} of ${fmt(m, limit)} allowed\n")
+            }
         }
     }
     for vname in got {
