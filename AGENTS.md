@@ -48,7 +48,7 @@ Build the most secure and fastest HTTP/1.1 server we can, using what the last 30
 - **Implementation comes first.** Close known gaps using the pinned production servers, their tests, the RFCs and the CVEs. Tests under production traffic come after.
 - **Evidence serves the goal.** Add a test, proof, model or scenario when it guards a rule the server depends on. Where the references leave a gap, a new implementation fills it, and we say so.
 - **Compare honestly.** Keep [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) current. Say where each server is better than, the same as or behind nginx, Kestrel and Go.
-- **HTTPS is out of scope for now.** A proxy in front terminates TLS.
+- **HTTPS is in scope for the clients, after research.** The servers are researched with them. Until those ship HTTPS, a proxy in front terminates TLS. See [the epic](https://github.com/davidfowl/wirelab/issues/407).
 
 Work down the [burn-down list in #1](https://github.com/davidfowl/wirelab/issues/1). Merge to `main` without pull requests.
 

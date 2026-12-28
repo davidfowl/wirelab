@@ -264,7 +264,7 @@ For every publicly documented bug, record a separate result for C#, Blood, nativ
 
 **There are two outputs.** One is the servers. The other is the infrastructure around them: the [conformance kit](../conformance), the proofs and the models. That infrastructure should be better than what exists for HTTP/1.1 today and usable on any server, including the ones we study.
 
-**HTTPS is out of scope for now.** A proxy in front terminates TLS. The owner decided this on 25 December.
+**HTTPS is in scope for the clients, after research.** The servers are researched with them. Until those ship HTTPS, a proxy in front terminates TLS. See [the epic](https://github.com/davidfowl/wirelab/issues/407). The owner decided this on 28 December.
 
 **The deployment targets are still unset.** Before the [sustained run](https://github.com/davidfowl/wirelab/issues/9), record hardware, traffic mix, concurrency, duration, limits and pass thresholds. Until then, the numbers below describe experiments. Track open work in [#1](https://github.com/davidfowl/wirelab/issues/1). Closing an individual issue supplies evidence for a row. It cannot qualify a build by itself.
 
