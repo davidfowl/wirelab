@@ -49,5 +49,12 @@ case "$1" in
       https://github.com/dafny-lang/dafny/releases/download/v4.11.0/dafny-4.11.0-x64-ubuntu-22.04.zip ../scratch/dafny-4.11.0.zip
     unzip -q -o ../scratch/dafny-4.11.0.zip -d ../.tools
     ;;
+  rattle)
+    # The published compiler (docs/guide.md), Bazel, and the AnTT checker built from source.
+    fetch 7f775b54bbec487efaf0f49ccda1d2ed02cd34f582edfdd6aeeec76e39ef585c \
+      https://github.com/bazelbuild/bazel/releases/download/9.3.1/bazel-9.3.1-linux-x86_64 ../scratch/bazel-9.3.1
+    install -m 755 ../scratch/bazel-9.3.1 ../.tools/bin/bazel
+    scripts/setup-rattle.sh --require-prebuilt
+    ;;
   *) exit 2 ;;
 esac

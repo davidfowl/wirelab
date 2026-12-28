@@ -31,6 +31,15 @@ response starts, more upload bytes cannot extend it. The handler
 deadline also applies to an ignored body read in pull mode. See the
 [deadline rules](../../spec/TEARDOWN.md).
 
+## Replying with a file
+
+```csharp
+var file = File.OpenHandle(path);
+return HttpResponse.File(file, offset: 0, checked((int)RandomAccess.GetLength(file)));
+```
+
+The server closes the file. On Linux the kernel sends it without a copy. Never use a path from the request without checking that it stays in your folder. See [the rules](../../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file).
+
 ## Protocol fixture
 
 Run `dotnet run --project src/csharp -c Release -- serve` from the repository root with .NET 11. The server listens on `127.0.0.1:18094`.

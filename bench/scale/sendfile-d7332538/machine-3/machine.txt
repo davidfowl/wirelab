@@ -1,0 +1,6 @@
+Model name:                              AMD EPYC 9V74 80-Core Processor
+4
+rustc 1.100.1 (20ddd0171 2026-11-25)
+d7332538db061ffe6cf1dbf417a033cbc4b23794
+steal, total ticks before: 0 87043
+steal, total ticks after: 0 145572

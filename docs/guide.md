@@ -106,6 +106,7 @@ is started by hand on `main` and asks for one of three runs.
   gives [the medians and the leads](../bench/scale/summary.py).
 - **sendfile** measures only 64 KiB and 1 MiB on six machines, with nginx once more
   with `sendfile` off, to see what avoiding that copy is worth on each processor.
+  It also measures C# [replying from a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file).
 - **soak** runs [mixed traffic](../bench/soak/hour.py) against one process for one,
   four or five hours, for C#, Blood and Rattle, and prints the highest quiet memory in each quarter.
 
@@ -115,8 +116,10 @@ same round on the same machine. The summary calls a server ahead only when
 every round on every machine shows it. Each machine also records its processor
 and how much CPU time its host took away.
 
-**Rattle here is [built with rustc](../scripts/ci/rattle-rustc.sh).** The native
-compiler has no download yet, so these numbers do not describe the native build.
+Rattle is the native build. One job installs the
+[published compiler](#reuse-the-rattle-compiler), checks the proofs, compares each
+program with its verdict and hands the same files to every machine. Earlier runs
+used rustc, and their results say so.
 
 ## Run the C17 server
 

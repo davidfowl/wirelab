@@ -1142,6 +1142,7 @@ sealed partial class Wire
             finally
             {
                 fields.Clear();
+                CloseReplyFile();
                 reservation.Release(PendingApplication);
                 PendingApplication = null;
             }

@@ -249,6 +249,10 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-client-pool.py
   python -u evidence/check-client-connect.py
   python -u evidence/check-client-interrupt.py
+  # #417. A reply made from a file.
+  dotnet build tests/server/file_replies/csharp -c Release
+  python tools/netns.py python -B -u -m tests.server.file_replies.checks
+  python -u evidence/check-file-replies.py
   python -u -m tests.library.client_reuse
   python -u -m tests.library.client_close
   python -u -m tests.library.client_framing

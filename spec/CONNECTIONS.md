@@ -387,6 +387,20 @@ A handler in Blood or Rattle can write a reply in a callback, but that callback 
 
 A [Vigil model](../vigil/models/pieces.vigil) states the rule. With one worker and two slow clients a newcomer waits 0 ms. If the handler writes the reply itself, the newcomer waits 1.5 s, until the slow client is done. The model must also fail when a handler is asked for every piece at once, or when each piece gets its own deadline. It is not checked against a build. The tests above are.
 
+### Can a handler reply with a file?
+
+In C#, yes ([#417](https://github.com/davidfowl/wirelab/issues/417)). The handler opens a file and returns `HttpResponse.File(handle, offset, length)`. Blood and Rattle have no such reply yet.
+
+- **On Linux the kernel sends it** with [`sendfile`](https://man7.org/linux/man-pages/man2/sendfile.2.html). The bytes never enter the process. Elsewhere, for a connection that the host accepted itself, or if the kernel refuses, the server copies blocks of 64 KiB.
+- **The server closes the file once,** after the last byte, HEAD, a failure or a client that left. That includes a handler that missed its deadline and returns a file nobody waits for. With `leaveOpen` the application keeps it and can share it between replies, because each has its own place in it.
+- **The length is checked before the head.** A file that is too short gives a 500. If it shrinks later, the reply ends short and the connection closes. The gap is never filled.
+- **One write deadline** covers the head and the file. A client that stops reading holds no thread.
+- **We never open a path.** Turning a target into a file name is the application's job, and so is refusing one that leaves its folder.
+
+If the file changes while it is sent, the client can get old and new bytes in one reply, as with nginx. Replace files by renaming a new one over them.
+
+[Tests](../tests/server/file_replies/checks.py) compare every byte for nine parts of an 8 MiB file, stop reading 40 replies, reset 30, cut the file during a reply and count open files after each case. They run once with `sendfile` and once copying, and `strace` shows that the server reads none of the file in the first. [Twelve altered builds](../evidence/check-file-replies.py) fail them. A [Vigil scenario](vigil/file_reply.vigil) states who closes the file.
+
 ### What if a handler reads its upload as it arrives?
 
 A streaming handler reads the upload itself and keeps its worker while the client is slow. It can now ask for the rest **in pieces** instead ([#356](https://github.com/davidfowl/wirelab/issues/356)). The server calls it with what has arrived. Between two calls the connection waits without a worker, like an upload that the server collects.

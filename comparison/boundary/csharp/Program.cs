@@ -7,7 +7,21 @@ var items = new ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);
 var options = new ServerOptions { Port = int.Parse(args[0]) };
 // The connection benchmark asks for more slots than the default.
 if (args.Length > 1) options = new ServerOptions { Port = int.Parse(args[0]), MaxConnections = int.Parse(args[1]) };
-await HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(Handle(request)));
+// With a folder, content is kept in one file there, opened for each GET as nginx does.
+string? file = args.Length > 2 ? Path.Combine(args[2], "stored-body") : null;
+await HttpServer.ListenAsync(options, (request, _) => ValueTask.FromResult(file == null ? Handle(request) : InFile(request, file)));
+
+static HttpResponse InFile(HttpRequest request, string file)
+{
+    if (request.Target != "/stored-body") return new HttpResponse(404);
+    if (request.Method == "PUT")
+    {
+        File.WriteAllBytes(file, request.Body.Span);
+        return new HttpResponse(201);
+    }
+    var handle = File.OpenHandle(file, share: FileShare.ReadWrite | FileShare.Delete);
+    return HttpResponse.File(handle, 0, checked((int)RandomAccess.GetLength(handle)));
+}
 
 // Stateless control routes must do the same work without touching storage in
 // every implementation. The benchmark times GET /control/links (#322).

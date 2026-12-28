@@ -11517,7 +11517,28 @@ person. The owner put [a secure proxy client](https://github.com/davidfowl/wirel
 in scope. Our RFC matrix already listed the rules that bind a proxy, more than
 40 of them, all marked out of scope. They are the starting list now.
 
-## 848 · Where does this name point now?
+## 848 · Why was nginx cheaper on one processor?
+
+On an Intel machine nginx needed far less CPU than our servers for 1 MiB. We
+guessed at `sendfile`, which hands a file to the kernel without a copy. One local
+round said the opposite. [Six machines and 60 rounds](../bench/scale/README.md#what-is-sendfile-worth-to-nginx) said yes, every time.
+
+Our servers beat an nginx that has to copy. What they lack is a way for
+a handler to reply with a file at all. That is the next change, and not a faster write.
+
+## 849 · Who closes the file?
+
+A C# handler can now [reply with a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file)
+([#417](https://github.com/davidfowl/wirelab/issues/417)). Sending it took one
+system call. Closing it exactly once took the thought, because a handler that
+missed its deadline can still open a file for a reply nobody waits for.
+[A scenario](../spec/vigil/file_reply.vigil) states who closes it then, and
+[twelve altered builds](../evidence/check-file-replies.py) fail the test.
+
+The test first blamed the server for reading the file itself. Those reads were
+.NET loading its own libraries. Now it looks only at the file it sent.
+
+## 850 · Where does this name point now?
 
 Our clients took an address or left opening to the caller. They now
 [connect by host name](../spec/CLIENT-CONNECT.md). One limit covers the lookup
