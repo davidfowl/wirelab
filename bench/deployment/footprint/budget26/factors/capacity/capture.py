@@ -1,4 +1,5 @@
 """Change the paced driver's CPU set and Go parallelism independently."""
+import argparse
 from contextlib import contextmanager
 from functools import partial
 from itertools import permutations
@@ -6,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import resource
-import sys
 from unittest.mock import patch
 
 from .. import run
@@ -16,22 +16,24 @@ HERE = Path(__file__).parent
 ARMS = ("stock", "library2", "repeat")
 SERVER = {0, 1, 2}
 MODES = {"one": ({4}, 1), "wide": ({3, 4}, 1), "two": ({3, 4}, 2)}
+PLACEMENTS = {"cpu3": ({3}, 1), "cpu4": ({4}, 1), "both": ({3, 4}, 1)}
+CONFIGS = MODES | PLACEMENTS
 
 
-def schedule():
+def schedule(modes=MODES):
     # Rotate the sender order across the builds. Reverse it in even rounds.
-    keys = tuple(MODES)
+    keys = tuple(modes)
     for batch, order in enumerate(permutations(ARMS), 1):
         for arm in order:
             shift = ((batch - 1) // 2 + ARMS.index(arm)) % len(keys)
-            modes = keys[shift:] + keys[:shift]
-            for mode in (modes if batch % 2 else modes[::-1]):
+            rotated = keys[shift:] + keys[:shift]
+            for mode in (rotated if batch % 2 else rotated[::-1]):
                 yield batch, arm, mode
 
 
 @contextmanager
 def placement(mode):
-    cpus, procs = MODES[mode]
+    cpus, procs = CONFIGS[mode]
 
     def command(cmd):
         return ["taskset", "-c", ",".join(map(str, sorted(cpus))), "env",
@@ -42,7 +44,7 @@ def placement(mode):
         yield procs
 
 
-def capture(root, output):
+def capture(root, output, modes=MODES):
     require(__debug__ and os.sched_getaffinity(0) == SERVER
             and os.getenv("DOTNET_PROCESSOR_COUNT") == "3", "server affinity or runtime")
     require(not any(k.upper().startswith(("DOTNET_GC", "COMPLUS_", "MALLOC_", "LD_PRELOAD",
@@ -52,7 +54,7 @@ def capture(root, output):
           patch.object(pace.clocks, "WAVES", WAVES),
           patch.object(pace.clocks, "summarize", partial(run.deadlines, lanes=PEERS))):
         print(json.dumps(pins), file=log, flush=True)
-        for batch, arm, mode in schedule():
+        for batch, arm, mode in schedule(modes):
             print(batch, arm, mode, flush=True)
             with placement(mode) as procs:
                 row = dict(batch=batch, arm=arm, mode=mode, gomaxprocs=procs, processors=3)
@@ -68,4 +70,9 @@ def capture(root, output):
 if __name__ == "__main__":
     os.umask(0o077)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    capture(Path(sys.argv[1]).resolve(), Path(sys.argv[2]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("build", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--placement", action="store_true", help="hold Go at one slot and vary CPU placement")
+    args = parser.parse_args()
+    capture(args.build.resolve(), args.output, PLACEMENTS if args.placement else MODES)

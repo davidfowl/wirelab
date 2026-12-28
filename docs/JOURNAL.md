@@ -10421,3 +10421,17 @@ The candidate saved about a third of final open memory, but release
 p50 rose 1.07% with two Go slots. Keep the original limits and leave
 [#296](https://github.com/davidfowl/wirelab/issues/296) open. Compare
 each single driver CPU with the wider setting before generalizing.
+
+## 779 · Did the sender placement improvement repeat?
+
+[No](../bench/deployment/footprint/budget26/factors/capacity/#did-the-improvement-repeat).
+With Go limited to one execution slot, the sender on CPU 3 saw 16 first
+misses, CPU 4 saw 14 and allowing either CPU gave 20. Against CPU 4
+alone the wider setting improved two matched launches, tied ten and
+worsened six. Our original comparison had improved eleven of eighteen.
+
+Allowing either CPU still gave the fewest late GETs. Delayed releases
+amplify a single first miss into many late requests. Keep both counts.
+The C# candidate saved about a third of final open PSS and missed
+release criteria under all three placements. Keep the shipping defaults
+and [#296](https://github.com/davidfowl/wirelab/issues/296) open.

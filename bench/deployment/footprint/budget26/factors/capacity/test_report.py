@@ -10,7 +10,12 @@ from . import capture, report
 
 class Schedule(TestCase):
     def test_orders(self):
-        jobs = list(capture.schedule())
+        for design in (capture.MODES, capture.PLACEMENTS):
+            with self.subTest(design=design):
+                self.check_orders(design)
+
+    def check_orders(self, design):
+        jobs = list(capture.schedule(design))
         self.assertEqual(len(jobs), 54)
         self.assertEqual(len(set(jobs)), len(jobs))
         orders = []
@@ -22,12 +27,13 @@ class Schedule(TestCase):
         for arm in capture.ARMS:
             modes = [tuple(m for b, a, m in jobs if a == arm and b == batch)
                      for batch in report.BATCHES]
-            self.assertCountEqual(modes, permutations(capture.MODES))
+            self.assertCountEqual(modes, permutations(design))
 
     def test_command_and_affinity(self):
         pace = capture.pace
         original = pace.command
-        for mode, cpus, procs in (("one", "4", 1), ("wide", "3,4", 1), ("two", "3,4", 2)):
+        for mode, cpus, procs in (("one", "4", 1), ("wide", "3,4", 1), ("two", "3,4", 2),
+                                  ("cpu3", "3", 1), ("cpu4", "4", 1), ("both", "3,4", 1)):
             with capture.placement(mode):
                 self.assertEqual(pace.SERVER, {0, 1, 2})
                 self.assertEqual(pace.DRIVER, set(map(int, cpus.split(","))))
@@ -95,3 +101,36 @@ class Archive(TestCase):
         rows[1], rows[2] = rows[2], rows[1]
         with self.assertRaisesRegex(ValueError, "order"):
             report.validate(self.pins, rows, set())
+
+
+class Placement(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pins, cls.trials = report.factors.read(capture.HERE / "placement.jsonl")
+
+    def test_both_conditions_are_strict(self):
+        self.assertTrue(report.improves(Counter(first=-1, fewer=7, more=6)))
+        self.assertFalse(report.improves(Counter(first=-5, fewer=6, more=6)))
+        self.assertFalse(report.improves(Counter(first=0, fewer=8, more=5)))
+        self.assertFalse(report.improves(Counter(first=1, fewer=9, more=4)))
+
+    def test_swapped_single_cpu(self):
+        rows = deepcopy(self.trials)
+        rows[0]["cycles"][0]["driver_cpus"] = [4]
+        with self.assertRaisesRegex(ValueError, "affinity"):
+            report.validate(self.pins, rows, set(), capture.PLACEMENTS)
+
+    def test_reuse_of_previous_experiment(self):
+        _, previous = report.factors.read(capture.HERE / "trials.jsonl")
+        rows = deepcopy(self.trials)
+        rows[1]["cycles"] = previous[0]["cycles"]
+        rows[1]["total_cpu_ns"] = previous[0]["total_cpu_ns"]
+        seen = {tuple(g["wave_ns"]) for g in previous[0]["cycles"]}
+        with self.assertRaisesRegex(ValueError, "duplicate wave series"):
+            report.validate(self.pins, rows, seen, capture.PLACEMENTS)
+
+    def test_cannot_relabel_two_slots_as_wider_placement(self):
+        rows = deepcopy(self.trials)
+        rows[2]["gomaxprocs"] = 2
+        with self.assertRaisesRegex(ValueError, "processor count"):
+            report.validate(self.pins, rows, set(), capture.PLACEMENTS)

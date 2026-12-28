@@ -2,9 +2,9 @@
 
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) ·
 [Plan](https://github.com/davidfowl/wirelab/issues/296#issuecomment-8143280711) ·
-[Ordinary runs](trials.jsonl) · [Earlier CPU samples](../cpu/)
+[Ordinary runs](trials.jsonl) · [Single CPU controls](placement.jsonl) · [Earlier CPU samples](../cpu/)
 
-**Changing only the load generator changed the result.** Allowing it
+**The initial improvement [did not repeat](#did-the-improvement-repeat).** In the first run, allowing the driver
 to run on either of two CPUs while keeping one Go execution slot reduced
 first misses from 21 to 7. Adding a second Go slot gave 10 first misses.
 All 2,916,000 replies passed validation, including 2,592,000 timed GETs.
@@ -72,12 +72,55 @@ scheduled p99 but showed no consistent improvement in first misses.
 Dispatch runs from wave release to write start. Scheduled time starts
 at the original target and includes any delay in releasing the wave.
 
+## Did the improvement repeat?
+
+**No.** We repeated the 54 launches on the same binaries with Go at
+one execution slot throughout. This time the driver ran on CPU 3,
+CPU 4 or either. We [set two criteria before timing](https://github.com/davidfowl/wirelab/issues/296#issuecomment-8143448461).
+Wider placement had to reduce total first misses and improve more
+matched launches than it worsened against **each** single CPU. It
+failed both criteria against both CPUs.
+
+| Allowed CPUs | First misses | Continued misses | Late GETs | Unreleased GETs | Last group GET/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3 | 16 | 19 | 32,854 | 16,000 | 20,879 |
+| 4 | 14 | 18 | 29,032 | 12,000 | 20,869 |
+| 3 and 4 | 20 | 16 | 27,622 | 10,000 | 20,885 |
+
+All 2,916,000 additional GETs passed reply checks. Each row includes
+864 waves and the median measured rate of 18 last groups. That rate
+includes the final reply but no wait for a hypothetical seventeenth
+wave. No throttled period was recorded. Allowing both CPUs gave fewer
+late GETs despite more first misses. A stalled wave can delay the release
+of several subsequent waves, so these totals need not move together.
+
+| Change | Fewer first misses | Tied | More | Scheduled p99 | Server CPU/GET | Driver CPU/GET |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPU 3 → either | 6 | 2 | 10 | +22.88% | +1.29% | −4.22% |
+| CPU 4 → either | 2 | 10 | 6 | +9.16% | −0.02% | −1.63% |
+
+The two identical stock controls together had 11, 10 and 14 first
+misses respectively. The candidate had 5, 4 and 6. The original CPU 4
+to either comparison went from 21 to 7. The repeat went from 14 to 20.
+Driver placement belongs in the benchmark record. These runs give no
+reliable preference for a wider CPU set.
+
+The candidate kept its memory saving and failed the final criteria
+in all three placements. Changes below use the two stock controls in
+each round. The report retains the other groups and all latency checks.
+
+| Driver CPUs | Candidate end PSS | Change | Timed CPU/GET | Scheduled p99 | Missed final criteria |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 3 | 15.092 MiB | −33.91% | +6.05% | +26.79% | Whole and timed CPU, rate, all latencies |
+| 4 | 15.053 MiB | −33.74% | −8.24% | −33.60% | Rate, release p50 |
+| 3 and 4 | 15.086 MiB | −34.86% | +2.02% | −18.76% | Rate, timed CPU |
+
 ## Would we ship the candidate?
 
 **Keep the current settings.** The candidate occupied about 15 MiB
 after the third group and saved memory in every final comparison.
 The table applies the [original paired criteria](../#what-passed-the-first-comparison)
-to the candidate against both stock controls within each driver mode.
+to the candidate against both stock controls in the first study.
 The gap is the largest absolute difference between identical controls
 as a percentage of their mean.
 
@@ -92,9 +135,7 @@ also missed criteria. With one, group 2 lost throughput and raised both
 release and scheduled p99. With two, group 1 lost throughput and group
 2 raised timed CPU, release p50 and exchange p99. The replay prints all
 groups. The [earlier four-CPU failures](../#did-the-apparent-improvement-repeat)
-remain open. A useful next control is to swap the single driver CPU
-between 3 and 4. This would distinguish a busy CPU 4 from a recurring
-benefit of wider placement.
+remain open. Keep the failed repeat alongside the initial results.
 
 ## How the clock works
 
@@ -127,6 +168,7 @@ m=bench.deployment.footprint.budget26.factors.capacity
 bash scripts/ci/vigil.sh
 python -B -m unittest "$m.test_report"
 python -B -m "$m.report"
+python -B -m "$m.report" --placement
 ```
 
 For fresh runs, reserve CPUs 0–4. The parent build supplies all the
@@ -147,4 +189,6 @@ done
 export DOTNET_PROCESSOR_COUNT=3
 taskset -c 0-2 python -B -m "$m.capture" "$out" "$out/trials.jsonl"
 python -B -m "$m.report" "$out/trials.jsonl" "$out"
+taskset -c 0-2 python -B -m "$m.capture" --placement "$out" "$out/placement.jsonl"
+python -B -m "$m.report" --placement "$out/placement.jsonl" "$out"
 ```
