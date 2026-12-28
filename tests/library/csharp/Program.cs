@@ -429,6 +429,12 @@ if (args is ["body-lifetime"])
     return;
 }
 
+if (args is ["borrowed-prefix"])
+{
+    await AsyncResponseChecks.MeasurePrefixes();
+    return;
+}
+
 if (args is ["async-response"])
 {
     await AsyncResponseChecks.Check();

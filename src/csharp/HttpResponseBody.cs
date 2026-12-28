@@ -166,11 +166,7 @@ public sealed class HttpResponseBody
             }
             else if (length != 0)
             {
-                if (chunked)
-                {
-                    buffer.Number(length, 'x');
-                    buffer.Append("\r\n"u8);
-                }
+                if (chunked) buffer.StartChunk(length, borrowed: writer == null);
                 if (writer != null)
                 {
                     buffer.Fill(length, writer, chunked);

@@ -11267,3 +11267,13 @@ each native server. Admission capacity recovered in every period.
 Process memory told a different story. Quiet RSS grew 39.41% on C# and
 18.11% on Rattle, both over the 10% limit. Blood grew 5.96%. We kept
 the failed run. Two periods cannot establish a leak.
+
+## 832 · Why did three bytes hold 8 KiB?
+
+The C# writer borrowed an application's payload but rented a full line
+buffer to send `b\r\n` before it. Eight hex digits and CRLF cover every
+supported chunk size. Asking the pool for ten bytes reduced [capacity held
+by 1,000 paused writes](../bench/dotnet/borrowed-chunks/) from 8,192,000
+to 16,000 bytes. The suffix still uses the same CRLF after the payload.
+Managed allocation stayed at 337 B per request in the inline benchmark.
+The fixed-length GET workload never takes this path.

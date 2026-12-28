@@ -80,6 +80,17 @@ sealed partial class Wire
             Count += length;
         }
 
+        public void StartChunk(int length, bool borrowed)
+        {
+            // RFC 9112 §7.1, #296. For a borrowed payload only the size
+            // line stays here. The last two bytes also frame the suffix.
+            // Generated chunks still need contiguous space for the payload.
+            const int MaxSizeLineBytes = 8 + 2; // hexadecimal Int32 and CRLF
+            if (borrowed) storage ??= ArrayPool<byte>.Shared.Rent(MaxSizeLineBytes);
+            Number(length, 'x');
+            Append("\r\n"u8);
+        }
+
         public void Number(int value, char format = 'D')
         {
             // Nonnegative Int32 needs at most ten decimal or eight hex digits.
