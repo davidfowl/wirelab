@@ -1,4 +1,9 @@
 # Which idle connection can leave a shared listener?
+
+[Parking the watchdog](guard_park.md) removed four timers on an
+empty turn. Fourteen of 24 admission waits still missed. In six
+of seven traced misses every final send attempt came too late.
+
 [Reusing drain storage](drain_scratch.md) cut 16 buffer growths
 to one in the native fixture and retained 8 KiB per used table.
 Eleven of 24 admission waits still missed their deadline.
