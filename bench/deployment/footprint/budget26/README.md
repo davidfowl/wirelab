@@ -29,8 +29,8 @@ scheduled p99.
 ## What fills the smallest measured footprint?
 
 With 1,000 connections, **the experimental build used less anonymous
-memory than nginx in all 12 paced comparisons**. It still used more
-total memory in all 12. File-backed pages more than offset the saving.
+memory than nginx in all 12 paced comparisons**. It still had higher
+end PSS in all 12. File-backed pages more than offset the saving.
 This narrows the next question to which files stay resident and which
 pages are shared. The counters cannot attribute that cost to a particular
 library or to the runtime.
@@ -38,10 +38,11 @@ library or to the runtime.
 For each [paced trial](paced/trials.jsonl), subtract the four-worker
 nginx process group from the combined C# experiment in the same batch.
 The table uses KiB. Sort the six gaps by total PSS and average the
-middle two. Keep the components from those same batches. Linux rounds
-the counters separately for each process, leaving a small remainder.
+middle two. Keep the components from those same batches. The small
+remainder is consistent with per-process rounding of Linux counters.
+The totals alone do not establish its cause.
 
-| Senders | Batches | Total gap | Anonymous | File-backed | Shared memory | Rounding remainder |
+| Senders | Batches | Total gap | Anonymous | File-backed | Shared memory | Unattributed |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
 | 4 | 6, 3 | +199.5 | −1,379 | +1,587 | 0 | −8.5 |
 | 1,000 | 6, 2 | +180 | −1,385 | +1,572 | 0 | −7 |

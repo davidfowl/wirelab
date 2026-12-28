@@ -30,7 +30,7 @@ class ResidentPages(TestCase):
         self.assertEqual(gaps[6]["Pss"], 8)
         self.assertEqual(pages.middle(gaps), ((4, 3), (13, 0, 13, 0)))
 
-    def test_negative_rounding_remainder(self):
+    def test_negative_remainder(self):
         self.assertEqual(pages.breakdown((180, -1385, 1572, 0)), (180, -1385, 1572, 0, -7))
 
     def test_skip_probes_and_keep_equal_minima(self):
