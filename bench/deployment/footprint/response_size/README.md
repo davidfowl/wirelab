@@ -11,6 +11,64 @@ length for generated bodies. Neither field requires a separate allocation.
 Removing the tag and shortening the length field together could shrink
 the record by one alignment unit.
 
+## Did the server benefit?
+
+**Keep the current record.** None of the four decisions passed.
+[All six launch orders](trials.jsonl) used the ordinary Native AOT
+store, the compact build (`scratch`) and a second process started from
+the same stock executable (`repeat`). Each served 1,000 persistent
+connections with 1,024 available slots. Every peer made a warmup GET,
+96 paced GETs and one final reuse GET. The body was 1 KiB.
+
+| Median of six launches | Stock | Compact | Repeat |
+| --- | ---: | ---: | ---: |
+| PSS with peers open, MiB | 15.79 | 15.80 | 16.45 |
+| PSS after drain, MiB | 15.96 | 15.87 | 16.46 |
+| Server CPU per paced GET, µs | 12.59 | 13.90 | 14.16 |
+| Server CPU including setup per GET, µs | 13.96 | 15.29 | 16.06 |
+| Client CPU per paced GET, µs | 17.51 | 20.41 | 18.97 |
+| Paced GET/s | 20,147 | 20,138 | 20,126.5 |
+| Dispatch p99, ms | 44.16 | 26.61 | 33.67 |
+| Exchange p99, ms | 31.31 | 22.42 | 27.24 |
+| Scheduled p99, ms | 99.19 | 89.67 | 96.96 |
+
+The [original decision](../conserve/Gates.lean) compares the candidate
+with the mean of its controls **within each round**. Median paired server
+CPU must stay flat or fall. It rose 2.50% during the paced interval and
+2.19% including setup. Stock versus stock differed by up to 19.56% on
+paced CPU. This run cannot establish the true size or direction of the
+CPU effect.
+
+PSS counts the process share of resident pages. It must fall below both
+controls in every round. The median paired change was −6.46% with peers
+open and −6.03% after drain. In both cases only four rounds passed. In
+round one compact used 19.35 MiB with peers open versus 15.23 and
+15.32 MiB. It also exceeded both controls in round five.
+
+The client schedules 1,000 requests every 50 ms. Scheduled latency
+includes late dispatch. Exchange latency starts at the client write.
+The p99s need not belong to the same request. The [send timing study](../residency/reply/)
+explains why these clocks cannot tell us when the server recorded the
+return of its send. This run has no per-send marks. The throughput is
+paced and the p99s do not establish a speedup.
+
+The 576 ordinary waves per build included 25 late waves on stock,
+28 on compact and 28 on repeat. Of compact's 28 misses, 19 took at
+most 50 ms from release to completion. A late release consumed the
+rest of the budget.
+
+Four separate diagnostic launches reversed order. Stock allocated
+409.65 and 409.13 B per paced GET versus 401.72 and 402.35 for compact.
+These are whole-process deltas. With 1,000 peers still open after
+forced collection, stock held 3.020 and 3.010 MiB of managed data and
+compact held 3.039 and 3.026 MiB. Most responses are short lived.
+
+Across 22 launches all 2,156,000 GETs passed validation, including
+warmup and final reuse. There were no throttled periods in the recorded
+windows. Lean agreed with all 2,112 wave decisions and both pairs of
+CPU and memory decisions. Replay the [archive](trials.jsonl) with
+`python -B -m bench.deployment.footprint.response_size.report`.
+
 ## What must still work?
 
 | Body source | Length after a copy with a different `Body` |
