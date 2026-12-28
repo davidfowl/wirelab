@@ -81,6 +81,7 @@ PIECES = {
 SLOW = {
     "evidence/check-client-pool.py": 1400,
     "evidence/check-client-reuse.py": 944,
+    "evidence/check-client-connect.py": 600,
     "evidence/check-slow-requests.py blood": 900,
     "evidence/check-slow-requests.py rattle": 900,
     "evidence/check-cve-public.py": 843,

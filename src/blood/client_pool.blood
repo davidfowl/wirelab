@@ -63,6 +63,9 @@ priv struct PoolState {
 priv struct PoolGate {
     options: ClientPoolOptions,
     state: std.sync.Mutex<PoolState>,
+    // Takes the place of the origin in a pool that connects by name.
+    named: bool,
+    target: ClientConnect,
     // Set once the pool is closed and no connection is open.
     drained: std.sync.WaitFlag,
 }
@@ -77,6 +80,35 @@ pub struct ClientPool<T> {
 /// The authority is the Host of each request, as in ClientConnection.new.
 /// Fails with EINVAL if it is not valid or an option is out of range.
 pub fn ClientPool.new<T: ClientOrigin + std.Shareable>(move origin: T, authority: str, options: ClientPoolOptions) -> ClientPool<T> fails { std.sys.IoError } {
+    check_pool(authority, options)?
+    pool_of(move origin, false, new_target("", 0, .None, ClientConnectOptions {}), authority, options)
+}
+
+/// The origin of a pool that connects by name.
+@derive(Copy)
+pub struct ByName {}
+
+impl ClientOrigin for ByName {
+    fn connect(_origin: ByName, _dial: (std.sys.SocketAddr, Option<std.os.Timespec>) -> bool) {}
+}
+
+/// A pool for a host name or IP address. Each new connection looks the name up
+/// again and tries its addresses in turn. Run lookups in a task beside it.
+pub fn ClientPool.connecting(move connect: ClientConnect, authority: str, options: ClientPoolOptions) -> ClientPool<ByName> fails { std.sys.IoError } {
+    if (try check_pool(authority, options)) is .Err(error) {
+        connect.release()
+        fail error
+    }
+    pool_of(ByName {}, true, move connect, authority, options)
+}
+
+/// Look up names for a pool made with connecting, until it is closed. See
+/// ClientConnect.lookups.
+pub fn ClientPool.lookups<T>(pool: view ClientPool<T>) needs { std.sys.Dns } {
+    pool.gate.target.lookups()
+}
+
+priv fn check_pool(authority: str, options: ClientPoolOptions) fails { std.sys.IoError } {
     let client = options.client
     let host = std.bytes.Bytes.new()
     host.push_str(authority)
@@ -84,10 +116,13 @@ pub fn ClientPool.new<T: ClientOrigin + std.Shareable>(move origin: T, authority
     for ms in [options.idle_timeout_ms, client.exchange_timeout_ms, client.continue_timeout_ms] {
         if ms == 0 || ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
     }
+}
+
+priv fn pool_of<T: ClientOrigin + std.Shareable>(move origin: T, named: bool, move target: ClientConnect, authority: str, options: ClientPoolOptions) -> ClientPool<T> {
     let state = PoolState { idle: Vec.new_linear<IdleClient>(), waiting: Vec.new_linear<PoolWaiter>() }
     ClientPool {
         origin: move origin, authority: authority.clone(),
-        gate: PoolGate { options: options.clone(), state: std.sync.Mutex.new(move state), drained: std.sync.WaitFlag.new() },
+        gate: PoolGate { named, target: move target, options: options.clone(), state: std.sync.Mutex.new(move state), drained: std.sync.WaitFlag.new() },
     }
 }
 
@@ -156,7 +191,13 @@ priv fn pool_exchange<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>,
     }
 }
 
-priv fn open_client<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>) -> Result<ClientConnection, std.sys.IoError> needs { std.sys.Net } {
+priv fn open_client<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>) -> Result<ClientConnection, std.sys.IoError> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    if pool.gate.named {
+        return match move (try pool.gate.target.open()) {
+            .Ok(fd) => .Ok(ClientConnection.new(move fd, pool.authority, pool.gate.options.client)),
+            .Err(error) => .Err(error),
+        }
+    }
     let peer: Option<std.os.Fd> = .None
     let error = std.sys.io_of(std.os.EINVAL, "")
     ClientOrigin.connect(pool.origin, { at, timeout =>
@@ -180,6 +221,7 @@ priv fn open_client<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>) -
 /// the running requests, which end within their own timeouts. False means the
 /// caller's task was cancelled during that wait. The pool stays closed.
 pub fn ClientPool.close<T>(pool: view ClientPool<T>) -> bool needs { std.sys.Net, std.sys.Clock } {
+    pool.gate.target.close()
     let unused = pool.gate.state.with { mut s =>
         s.closed = true
         for i in 0..s.waiting.len_linear() { wake(s.waiting.view_linear()[i]) }
@@ -195,7 +237,8 @@ pub fn ClientPool.close<T>(pool: view ClientPool<T>) -> bool needs { std.sys.Net
 pub fn ClientPool.release<T>(move pool: ClientPool<T>) needs { std.sys.Net, std.sys.Clock } {
     let _ = pool.close()
     let ClientPool { gate, .. } = move pool
-    let PoolGate { state, .. } = move gate
+    let PoolGate { state, target, .. } = move gate
+    target.release()
     let PoolState { idle, waiting, .. } = std.sync.Mutex.into_inner(move state)
     // Both are empty. The checker cannot know that.
     idle.drain_with { move item => { let _ = close_client(move item) } }

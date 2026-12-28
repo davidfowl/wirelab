@@ -258,6 +258,15 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             }
             return budget_probe(std.num.parse_u64(args[1]) ?? 0, ports.view_of())
         }
+        // [--async] --connect HOST PORT LIMIT_MS DELAY_MS RULE
+        let is_async = args.len() == 7 && args[0] == "--async"
+        let at: u64 = if is_async { 1 } else { 0 }
+        if args.len() == at + 6 && args[at] == "--connect" {
+            let rest: Vec<str> = []
+            for i in args.len() - 5..args.len() { rest.push(args[i].clone()) }
+            connect_probe(is_async, rest)?
+            return 0
+        }
         // --async --pool PORT MAX IDLE_MS WAIT_MS
         if args.len() == 6 && args[0] == "--async" && args[1] == "--pool" {
             let .Some(port) = wire.port_number(args[2]) else { return 2 }

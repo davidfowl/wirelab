@@ -2,6 +2,7 @@ mod pipeline;
 mod request_body;
 mod async_pool;
 mod client_pool;
+mod connect;
 mod tasks;
 mod body_budget;
 mod source;
@@ -206,9 +207,10 @@ fn main() -> std::io::Result<()> {
     if port == "--reuse" { return pipeline::reuse(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--hold" { return pipeline::hold(&args.next().unwrap(), &args.next().unwrap(), &args.next().unwrap()); }
     if port == "--async" {
-        args.next();
+        if args.next().as_deref() == Some("--connect") { return connect::run(true, args.collect()); }
         return async_pool::run(&args.next().unwrap(), args.collect());
     }
+    if port == "--connect" { return connect::run(false, args.collect()); }
     if port == "--pool" { return client_pool::run(&args.next().unwrap(), args.collect()); }
     if port == "--fields" { return pipeline::fields(&args.next().unwrap()); }
     if port == "--close" { return pipeline::close(&args.next().unwrap(), &args.next().unwrap()); }

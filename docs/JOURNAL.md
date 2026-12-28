@@ -11538,7 +11538,26 @@ missed its deadline can still open a file for a reply nobody waits for.
 The test first blamed the server for reading the file itself. Those reads were
 .NET loading its own libraries. Now it looks only at the file it sent.
 
-## 850 · Which language finds the leak?
+## 850 · Where does this name point now?
+
+Our clients took an address or left opening to the caller. They now
+[connect by host name](../spec/CLIENT-CONNECT.md). One limit covers the lookup
+and every attempt, and a silent address costs a quarter of a second instead of
+the whole limit.
+
+A name's owner decides where it points and can change it at any time. Checking
+the name and then connecting to it are two lookups, and the second can lead into
+our own network. So the rule sees the address that is dialed, after the lookup.
+A rule that allows only public addresses comes with the library.
+
+The altered clients improved the test. Five of them passed at first:
+a head start that was missing on loopback, a delay that stayed after a refusal, a
+limit that grew with each address, an order that only looked wrong and a place
+in the pool that a failed connection never gave back. And one
+was caught for the wrong reason. The C# compiler had made a program from it that
+the runtime refused to run, so nothing had been tested.
+
+## 851 · Which language finds the leak?
 
 Blood and Rattle [reply with a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file)
 now too. We put the open file beside the client's socket in Blood and asked the

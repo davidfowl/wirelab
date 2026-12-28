@@ -11,8 +11,11 @@ impl wire.ClientOrigin for Local {
 }
 
 // Says that a connection is closing, and keeps it open until the test lets it.
+// Also says which address is dialed, and remembers which one answered.
 // Everything else goes to the network unchanged.
-priv layer HeldNet(release: std.sync.Shared<std.sync.WaitFlag>): std.sys.Net needs { std.sys.Net, std.sys.Stdio } {
+priv struct Dialed { all: Vec<(i32, str)> = [], last: str = "" }
+
+priv layer HeldNet(release: std.sync.Shared<std.sync.WaitFlag>, dialed: std.sync.Shared<std.sync.Mutex<Dialed>>): std.sys.Net needs { std.sys.Net, std.sys.Stdio } {
     fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
         if !(release.with { flag => flag.wait_cancel(.Some(0)) }) {
             std.sys.Stdio.write_out("closing\n") ?? ()
@@ -25,8 +28,21 @@ priv layer HeldNet(release: std.sync.Shared<std.sync.WaitFlag>): std.sys.Net nee
     fn accept(fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept(fd)? }
     fn accept_nonblocking(fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept_nonblocking(fd)? }
     fn connect(addr: std.sys.SocketAddr, timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.connect(addr, timeout)? }
-    fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } { std.sys.Net.connect_start(addr)? }
-    fn connect_finish(fd: std.os.Fd) fails { std.sys.IoError } { std.sys.Net.connect_finish(fd)? }
+    fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } {
+        let text = match addr { .V4 { ip, .. } => ip.text(), .V6 { ip, .. } => ip.text() }
+        std.sys.Stdio.write_out("try $text\n") ?? ()
+        let peer = match move std.sys.Net.connect_start(addr)? { .Connected { fd } => move fd, .InProgress { fd } => move fd }
+        let raw = peer.borrow().raw_fd()
+        std.sync.Shared.with_mutex(dialed, { mut s => s.all.push((raw, text)) })
+        .InProgress { fd: move peer }
+    }
+    fn connect_finish(fd: std.os.Fd) fails { std.sys.IoError } {
+        std.sys.Net.connect_finish(fd)?
+        let raw = fd.borrow().raw_fd()
+        std.sync.Shared.with_mutex(dialed, { mut s =>
+            for i in 0..s.all.len() { if s.all[i].0 == raw { s.last = s.all[i].1.clone() } }
+        })
+    }
     fn set_nonblocking(fd: std.os.Fd, on: bool) fails { std.sys.IoError } { std.sys.Net.set_nonblocking(fd, on)? }
     fn local_port(fd: std.os.Fd) -> u16 fails { std.sys.IoError } { std.sys.Net.local_port(fd)? }
     fn send(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } { std.sys.Net.send(fd, bytes)? }
@@ -136,7 +152,9 @@ priv fn pool_close(pool: view wire.ClientPool<Local>) needs { std.sys.Net, std.s
 priv fn held_pool_probe(port: u16, options: wire.ClientPoolOptions) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let release = std.sync.Shared.new(std.sync.WaitFlag.new())
     defer { std.sync.Shared.release(move release) }
-    provide { HeldNet(release) } { pool_probe(port, options, release)? }
+    let dialed = std.sync.Shared.new_mutex<Dialed>(Dialed {})
+    defer { std.sync.Shared.release_mutex(move dialed) }
+    provide { HeldNet(release, dialed) } { pool_probe(port, options, release)? }
 }
 
 priv fn pool_probe(port: u16, options: wire.ClientPoolOptions, release: std.sync.Shared<std.sync.WaitFlag>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
