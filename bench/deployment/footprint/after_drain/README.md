@@ -2,7 +2,7 @@
 
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) ·
 [60 heap snapshots](heap.jsonl) · [Vigil traces](../../../../vigil/traces/previous_peer.trace) ·
-[Native AOT and Lean follow-up](native/) · [Reproduce](#reproduce)
+[Native AOT and Lean follow-up](native/) · [Scoped handoff](handoff/) · [Reproduce](#reproduce)
 
 **After 1,000 connections, 1,001 disposed sockets were still referenced
 by suspended accept loops.** The extra connection installed the response
