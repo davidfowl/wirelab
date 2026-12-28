@@ -9302,3 +9302,42 @@ past one GET both send correct replies, and both fail the check.
 Running as root hid the switch from nginx and nothing was sampled. The
 driver handles that now and the README says so. Codex wrote the check
 and could not run it. We reviewed it and ran it. #349.
+
+## 715 · Does the C17 server find the end of each request at every cut?
+
+The [framing scenario](../vigil/models/framing.vigil) had been sent to
+C#, Blood and Rattle. A [small server](../tests/framing/marks/c17/marks.c)
+on the C17 library's public API now takes the same 112 cuts.
+`vigil judge` accepts the marks of each, and the first request was
+answered between the pieces in all 60 cuts that leave it whole.
+
+Two controls fail as they should. Swapping the two replies in the driver
+breaks `replies_in_request_order`. A copy of the library altered to take
+each body to be one byte short is refused at all 112 cuts. This is one
+run of each cut on one machine, with a build at `-O2` and not the release
+flags. #358.
+
+## 716 · Did replies in pieces slow anything down?
+
+No sign of it. In a new [run of all servers](../bench/scale/README.md#all-servers-at-33f09d0b-with-replies-in-pieces)
+Rattle, Blood and C# with Native AOT beat one nginx process on throughput
+and CPU in every round with 1,000 connections open. So did all four
+servers with 1 MiB replies. C# spent 13% to 40% less CPU than nginx on
+small replies. The machine was unsteady, so only differences that hold
+in every round count.
+
+## 717 · Does a reused connection answer each request as itself?
+
+[reuse.vigil](../vigil/models/reuse.vigil) had three mistakes that
+identical requests cannot see, and only assertions to catch them. It now
+marks each reply as the answer to its own request or not, so a recorded
+run can be asked. [A driver](../tests/framing/reuse/README.md) sends the
+four schedules to servers on the C#, Blood and C17 public APIs, and
+`vigil judge` accepts all twelve runs.
+
+A small server with each mistake passes the identical GETs and is
+refused on one schedule, the one the model names: a changed target, a
+changed Host, or two requests in one write. The controls are a Python
+server and not altered builds. Each schedule ran once on one machine.
+Rattle is not run. #359.
+

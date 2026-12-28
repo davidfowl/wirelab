@@ -33,7 +33,7 @@ HTTP leaves these to the server. Each has a [Vigil scenario](../vigil/README.md#
 | A client that is slow to take a large reply holds no worker | [pieces](../vigil/models/pieces.vigil) | [Socket tests and altered builds](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) in Blood and Rattle, not `vigil judge` |
 | Body credit returns once, and memory with it | [credit](../vigil/models/credit.vigil) | Open |
 | A server grants `100 Continue` before it waits for the body | [continue](../vigil/models/continue.vigil) | Open |
-| Each request takes exactly its own bytes, and replies keep their order | [framing](../vigil/models/framing.vigil), [reuse](../vigil/models/reuse.vigil) | [All 112 cuts sent to C#, Blood and Rattle](../tests/framing/marks/README.md) for framing. Reuse is open. |
+| Each request takes exactly its own bytes, and replies keep their order | [framing](../vigil/models/framing.vigil), [reuse](../vigil/models/reuse.vigil) | [All 112 cuts sent to C#, Blood, Rattle and C17](../tests/framing/marks/README.md) for framing. [Four schedules sent to C#, Blood and C17](../tests/framing/reuse/README.md) for reuse. Rattle is open for reuse. |
 | A worker that fails gives back what it held | [crash](../vigil/models/crash.vigil), [restart](../vigil/models/restart.vigil) | Open |
 | A request that changes something is not sent twice | [retry](../vigil/models/retry.vigil) | Open |
 

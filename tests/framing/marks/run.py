@@ -22,6 +22,7 @@ SERVERS = {
     "csharp": ["dotnet", str(HERE / "csharp/bin/Release/net11.0/Marks.dll")],
     "blood": [str(HERE / "blood/marks")],
     "rattle": [str(ROOT / "src/rattle/bazel-bin/framing_marks")],
+    "c17": [str(HERE / "c17/marks")],
 }
 SENT = [(b"/a", b"hello"), (b"/b", b"second body")]
 PROBE = (b"/probe", b"")

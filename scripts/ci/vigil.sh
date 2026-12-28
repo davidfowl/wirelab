@@ -13,5 +13,7 @@ for server in c17 blood csharp rattle; do
   bin/vigil judge models/shutdown.vigil traces/shutdown_$server.trace --unit ns
 done
 bin/vigil judge models/framing.vigil traces/framing.trace --unit ns
+bin/vigil judge models/framing.vigil traces/framing_c17.trace --unit ns
+bin/vigil judge models/reuse.vigil traces/reuse.trace --unit ns
 # The vectors that tests/framing/vectors sends to the servers.
 bin/vigil vectors models/framing.vigil --fn body_len | diff vectors/body_len.jsonl -

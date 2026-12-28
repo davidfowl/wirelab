@@ -58,18 +58,26 @@ proc Client(id, t1, h1, t2, h2, t3, h3, pipelined)
       owner client
       holds nothing
       on recv down[id] as (route, host)
+        -- The same judgment as marks, so that a recorded run can be asked too.
+        if (n == 1 and route == t1 and host == h1) or (n == 2 and route == t2 and host == h2) or (n == 3 and route == t3 and host == h3)
+          mark reply(id, n)
+        else
+          mark mismatched(id, n)
         if n == 1
           assert route == t1 and host == h1 "reply 1 answers request 1"
         if n == 2
           assert route == t2 and host == h2 "reply 2 answers request 2"
         if n == 3
           assert route == t3 and host == h3 "reply 3 answers request 3"
-        mark reply(id, n)
       within 2s
+        mark unanswered(id, n)
         assert false "a request was never answered"
   send up[id] <- ("eof", none, none, none)
 
 leads all_answered: from reply(1, 1) to reply
+always  no_reply_to_another_request: count(mismatched) == 0
+finally three_replies:               count(reply) == 3
+always  none_unanswered:             count(unanswered) == 0
 
 scenario "three identical GETs"
   spawn Conn(1)
