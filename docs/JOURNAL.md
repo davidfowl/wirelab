@@ -9480,3 +9480,17 @@ The [write comparison](../bench/scale/README.md#can-one-send-replace-two-for-fix
 found no median CPU savings from combining two sends. One worker used
 less CPU on small replies but served fewer large ones. The server is
 unchanged. The native repository gate remains open for [#333](https://github.com/davidfowl/wirelab/issues/333).
+
+## 728 · Does draining every socket return C# memory to baseline?
+
+[Three groups of 1,000 peers](../bench/deployment/footprint/first_fill/writer/repeated/)
+left the experimental Native AOT build at 33.01–34.02 MiB with an
+empty listener, against 36.52–41.20 MiB for stock and 8.77–8.82 MiB
+for nginx. Reversing launch order reversed the CPU comparison.
+
+On separate probes the managed estimate after forced collection
+fell from about 3 MiB with 1,000 peers to 1.6 MiB without them.
+No full collection happened naturally. The last GET sweep, elapsed
+time and cleanup all contribute to that difference. Keep the earlier
+memory miss and [#296](https://github.com/davidfowl/wirelab/issues/296)
+open. The server does not force collections.
