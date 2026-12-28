@@ -10119,3 +10119,22 @@ the calculations from the saved samples. Keep the shipping server
 unchanged and [#296](https://github.com/davidfowl/wirelab/issues/296)
 open. Next, measure how often ordinary collections actually reclaim
 these objects between bursts.
+
+## 763 · Should Rattle work more like Blood?
+
+With four connections Rattle spends 17% more CPU than nginx on a 3-byte
+reply. Each worker sleeps and wakes once per request. Blood and C# let one
+thread serve everything it finds, so we tried that in Rattle.
+
+It [saved 15% of the CPU](../bench/scale/README.md#should-one-rattle-worker-serve-everything-it-finds)
+and cost 11% of the throughput, in all five rounds. With more connections
+or larger replies nothing changed clearly. Blood against Rattle shows the
+same trade. We kept Rattle as it is.
+
+Two early measurements were wrong. In the first, workers fell back to the
+old way after the watch had changed hands once. In the second, the rule
+for large replies read a counter that had just been reset. A system call
+count and a 40% drop at 64 KiB showed them.
+
+#367 also has its last check now. It counts the timeout calls: two for six
+requests on one connection.

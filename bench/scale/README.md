@@ -633,6 +633,20 @@ With 100 open it used less CPU in all ten rounds. The first three cases stay wit
 
 **An idea that failed.** Blood uses less CPU than Rattle on small replies, and after one its worker leaves the client at once. A Rattle that does the same used twice the CPU per request in all seven rounds, with 4, 100 and 1,000 open. Its free workers all sleep on one epoll set, so nearly every request wakes one. In Blood and C# one thread serves what it finds and rarely sleeps.
 
+### Should one Rattle worker serve everything it finds?
+
+With four connections each Rattle worker waits for its own client, so it sleeps and wakes once per request. In Blood and C# one thread has the watch and serves what it finds. We [tried that in Rattle](rattle-one-watch.patch) ([#367](https://github.com/davidfowl/wirelab/issues/367)). A second worker takes the watch after 1 ms if a handler holds it up, the watch is shared once requests cost more than 50 µs, and a worker stays with its client after a reply of 32 KiB or more. Medians of five paired rounds against the server at `3c4a16e3`, `rustc` builds of Rattle ([trials](rattle-one-watch.csv), build `watch`). The brackets give the lowest and the highest round:
+
+| | Rattle, CPU | Rattle, requests/s | Blood, CPU | Blood, requests/s |
+|---|---:|---:|---:|---:|
+| 3 B | 0.85 (0.82 to 0.93) | 0.89 (0.84 to 0.92) | 0.79 | 0.92 |
+| 64 KiB | 1.05 (0.96 to 1.21) | 0.95 (0.81 to 1.05) | 1.04 | 0.96 |
+| 1 MiB | 0.99 (0.95 to 1.03) | 0.99 (0.94 to 1.10) | 1.05 | 0.98 |
+| 100 open | 0.95 (0.77 to 1.06) | 1.03 (0.93 to 1.29) | 0.88 | 1.08 |
+| 1000 open | 1.05 (0.87 to 1.30) | 0.97 (0.79 to 1.20) | 0.95 | 1.02 |
+
+**We leave Rattle as it is.** One thread for four clients saves 15% of the CPU and answers 11% fewer requests, in every round. The other cases show no clear change. Blood has had this design for longer and makes the same trade against Rattle. Rattle keeps the higher throughput, which is level with nginx, and stays behind nginx on CPU here. The change would also let a handler that blocks delay other clients by up to a millisecond. The patch is a trial. It has no model and did not run the tests.
+
 ### All servers at 3c4a16e3, with the timeouts kept in Rattle
 
 The run after [the change above](#rattle-keeps-its-socket-timeouts). Same method and machine type, medians of 5 rounds warm and 3 cold ([trials](main-3c4a16e3.csv), first second included). One nginx process slowed down in one round of the 3 B, 100 open and 1,000 open cases, to about 17% below its median. So a wide range below says more about that round than about our servers.

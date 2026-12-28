@@ -1,0 +1,198 @@
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -359,6 +359,7 @@
+         let mut patience = if resumed { 0 } else { phase::PROMPT_NANOS };
+         loop {
+             if reply.sent == total {
++                slot.large.set(total >= 32768);
+                 if !reply.turn()? { break; }
+                 total = reply.size();
+             }
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -118,6 +118,7 @@
+     deadline: u64,
+     watched: bool,
+     closing: bool,
++    mine: u64,
+ }
+ 
+ // The turn changes whenever a guest leaves the seat, so a late event
+@@ -178,7 +179,10 @@
+     unsent: AtomicU64,
+     inside: Mutex<Inside>,
+     changed: Condvar,
++    turn: AtomicU64, asleep: AtomicU64, cost: AtomicU64,
++    shift: Mutex<Shift>, call: Condvar, relief: Condvar,
+ }
++struct Shift { held: bool, second: bool }
+ 
+ /// An admitted request that waits for its client. The next worker reads the
+ /// head again and goes on from here. It owns the capacity that the body budget
+@@ -221,6 +225,8 @@
+     // The timeouts its socket has between two visits.
+     pub(super) timers: Cell<Timers>,
+     leaving: Cell<bool>,
++    pub(super) large: Cell<bool>,
++    mine: u64,
+ }
+ 
+ // One word holds the claim, so nobody can see a new owner with an old time.
+@@ -276,6 +282,13 @@
+     /// client while this worker waits for its own.
+     pub(super) fn alone(&self) -> bool { self.room.free.load(ORDER) == 0 }
+ 
++    fn returns(&self) -> bool {
++        if !self.large.get() { return true; }
++        // Others serve the rest while this worker stays with its client.
++        if self.room.turn.compare_exchange(self.mine, self.mine.wrapping_add(1), ORDER, ORDER).is_ok() { self.room.release(); }
++        self.room.free.load(ORDER) == 0
++    }
++
+     /// Hand the connection back. No byte of a request may have been read.
+     pub(super) fn part(&self, budget: &Budget) {
+         self.budget.set(Some(budget.clone()));
+@@ -367,7 +380,7 @@
+         if !self.reader.buffer().is_empty() { return Ok(true); }
+         let resumed = slot.resume(&mut self.budget);
+         // Short budgets go to the keeper, which avoids socket timer rounding.
+-        if !resumed && (slot.alone() || self.budget.limit <= PROMPT_NANOS) {
++        if !resumed && (slot.returns() || self.budget.limit <= PROMPT_NANOS) {
+             slot.part(&self.budget);
+             return Err(io::ErrorKind::WouldBlock.into());
+         }
+@@ -596,7 +609,7 @@
+         self.free.store(free, ORDER);
+         Slot { room: self, index: 0, queue, began: self.now(), since: Cell::new(1), used: Cell::new(0),
+                budget: Cell::new(budget), kept: Cell::new(Vec::new()), upload: Cell::new(None),
+-               timers: Cell::default(), late: false, leaving: Cell::new(false) }
++               timers: Cell::default(), late: false, leaving: Cell::new(false), large: Cell::new(false), mine: NEVER }
+     }
+ }
+ 
+@@ -618,7 +631,7 @@
+             room, index, queue, began: self.began, since: Cell::new(self.since),
+             used: Cell::new(self.used), budget: Cell::new(budget),
+             kept: Cell::new(std::mem::take(&mut self.kept)), upload: Cell::new(self.upload.take()),
+-            timers: Cell::new(std::mem::take(&mut self.timers)), late, leaving: Cell::new(false),
++            timers: Cell::new(std::mem::take(&mut self.timers)), late, leaving: Cell::new(false), large: Cell::new(false), mine: self.mine,
+         }
+     }
+ }
+@@ -658,7 +671,7 @@
+         Guest {
+             socket, second: self.second, lease: self.lease, budget: slot.budget.take(),
+             kept, upload, timers: slot.timers.take(), over: false, late, used: slot.used.get(), began: slot.began, since,
+-            deadline: NEVER, watched: self.watched, closing: false,
++            deadline: NEVER, watched: self.watched, closing: false, mine: NEVER,
+         }
+     }
+ }
+@@ -677,6 +690,8 @@
+             free: AtomicU64::new(0), open: AtomicU64::new(0), holding: AtomicU64::new(0),
+             claim: AtomicU64::new(0), moved: AtomicU64::new(0), probed: AtomicU64::new(NEVER), unsent: AtomicU64::new(0),
+             inside: Mutex::new(inside), changed: Condvar::new(),
++            turn: AtomicU64::new(0), asleep: AtomicU64::new(0), cost: AtomicU64::new(0),
++            shift: Mutex::new(Shift { held: false, second: false }), call: Condvar::new(), relief: Condvar::new(),
+         })
+     }
+ 
+@@ -719,18 +734,35 @@
+     pub(super) fn work(&self, index: usize, listener: &TcpListener, addresses: &Arc<AddressLimit>, second: bool,
+                        accept: &impl Fn() -> Option<Accepted>, serve: &impl Fn(Guest) -> Option<Guest>) {
+         let mut next: Option<Guest> = None;
++        let mut holds = false;
++        let mut mine = NEVER;
++        let mut start;
+         loop {
++            // The visit is over. Keep the watch unless somebody took it.
++            if mine != NEVER && next.is_none() {
++                holds = self.turn.compare_exchange(mine, mine + 1, ORDER, ORDER).is_ok();
++                mine = NEVER;
++            }
+             let guest = match next.take() {
+-                Some(guest) => guest,
++                Some(guest) => { start = self.now(); guest }
+                 None => {
+                     let mut entry = event(0, 0);
+                     self.free.fetch_add(1, ORDER);
++                    if !holds { self.stand_by(); holds = true; }
+                     let count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, u32::MAX);
+                     self.free.fetch_sub(1, ORDER);
+                     if count != 1 { continue; }
+                     let [_, _, _, _, a, b, c, d, e, f, g, h] = entry;
+                     let data = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
+-                    if data == BELL { return; }
++                    if data == BELL { self.release(); return; }
++                    let began = self.now();
++                    if self.cost.load(ORDER) > 50_000 { self.release(); holds = false; }
++                    else {
++                        mine = self.turn.load(ORDER) + 1;
++                        self.turn.store(mine, ORDER);
++                        if self.asleep.load(ORDER) != 0 && self.asleep.swap(0, ORDER) != 0 { drop(self.shift.lock().unwrap()); self.call.notify_one(); }
++                    }
++                    start = began;
+                     let found = if data == LISTENER {
+                         // #276. Count before taking the accept lock. A successful
+                         // accept can still be between the syscall and open/held.
+@@ -751,7 +783,9 @@
+                 let left = guest.budget.as_ref().map_or(0, |it| it.remaining());
+                 finish_output(&mut guest.socket, Duration::from_nanos(left));
+                 drop(guest);
+-            } else if let Some(guest) = serve(guest) {
++            } else if let Some(guest) = { let mut guest = guest; guest.mine = mine; let back = serve(guest);
++                let spent = self.now() - start; let old = self.cost.load(ORDER);
++                self.cost.store((old * 15 + spent.min(400_000)) / 16, ORDER); back } {
+                 let Some(refused) = self.sit(guest) else { continue; };
+                 drop(refused);
+             }
+@@ -759,6 +793,40 @@
+         }
+     }
+ 
++    fn release(&self) {
++        self.shift.lock().unwrap().held = false;
++        self.call.notify_one();
++        self.relief.notify_one();
++    }
++
++    fn stand_by(&self) {
++        let mut shift = self.shift.lock().unwrap();
++        loop {
++            if !shift.held { shift.held = true; return; }
++            if !shift.second { break; }
++            shift = self.relief.wait(shift).unwrap();
++        }
++        shift.second = true;
++        loop {
++            if !shift.held { shift.held = true; break; }
++            let seen = self.turn.load(ORDER);
++            if seen & 1 == 1 {
++                shift = self.call.wait_timeout(shift, Duration::from_millis(1)).unwrap().0;
++                if shift.held && self.turn.compare_exchange(seen, seen + 1, ORDER, ORDER).is_ok() { break; }
++            } else {
++                // Doze while the watch moves. Sleep once it is quiet.
++                shift = self.call.wait_timeout(shift, Duration::from_millis(1)).unwrap().0;
++                if self.turn.load(ORDER) != seen || !shift.held { continue; }
++                self.asleep.store(1, ORDER);
++                if self.turn.load(ORDER) == seen { shift = self.call.wait(shift).unwrap(); }
++                self.asleep.store(0, ORDER);
++            }
++        }
++        shift.second = false;
++        drop(shift);
++        self.relief.notify_one();
++    }
++
+     // Empty the accept queue. Serve the last client here, since nobody else
+     // is behind it. The others wait for a worker like any quiet connection.
+     fn admit(&self, listener: &TcpListener, addresses: &Arc<AddressLimit>, second: bool,
+@@ -1092,7 +1160,7 @@
+ fn fresh(socket: TcpStream, second: Option<TcpStream>, lease: AddressLease, now: u64) -> Guest {
+     Guest {
+         socket: Link::Bare(socket), second, lease, budget: None, kept: Vec::new(), upload: None, timers: Timers::default(), over: false, late: false, used: 0, began: now, since: now,
+-        deadline: NEVER, watched: false, closing: false,
++        deadline: NEVER, watched: false, closing: false, mine: NEVER,
+     }
+ }
+ 
