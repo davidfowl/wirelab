@@ -1,0 +1,65 @@
+diff --git a/src/csharp/SocketWatch.cs b/src/csharp/SocketWatch.cs
+index 6265724f..9087af91 100644
+--- a/src/csharp/SocketWatch.cs
++++ b/src/csharp/SocketWatch.cs
+@@ -204,7 +204,8 @@ sealed class SocketWatch
+                     if (entry.Stream is not { } stream || entry.Generation != who >> 32) continue;
+                     if ((what & Hangup) != 0) stream.PeerEnded = true;
+                     if ((what & (In | Hangup)) != 0 && stream.Reader.Report()) batch.Found[batch.Count++] = stream.Reader;
+-                    if ((what & (Out | Hangup)) != 0 && stream.Writer.Report()) batch.Found[batch.Count++] = stream.Writer;
++                    if ((what & (Out | Hangup)) != 0 && stream.Writer is { } writer && writer.Report())
++                        batch.Found[batch.Count++] = writer;
+                 }
+             }
+             if (batch.Count == 0) continue;
+@@ -367,14 +368,15 @@ sealed class WatchedStream : Stream
+     // certain, so from now on every read asks the kernel.
+     internal volatile bool PeerEnded;
+     internal readonly ReadSide Reader;
+-    internal readonly WriteSide Writer;
++    // #296. Only the serialized sender creates this. Publish before asking
++    // epoll for Out so the watch can deliver even the first notification.
++    internal volatile WriteSide? Writer;
+     bool closed;
+
+     internal WatchedStream(SocketWatch watch, Socket socket)
+     {
+         (this.watch, Socket) = (watch, socket);
+         Reader = new(this);
+-        Writer = new(this);
+     }
+
+     internal bool DataAvailable => Socket.Available > 0;
+@@ -514,11 +516,29 @@ sealed class WatchedStream : Stream
+
+     public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+         Reader.Read(buffer, cancellationToken);
+-    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+-        Writer.Write(buffer, default, cancellationToken);
++    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
++    {
++        if (Writer is { } writer) return writer.Write(buffer, default, cancellationToken);
++        if (cancellationToken.IsCancellationRequested) return ValueTask.FromCanceled(cancellationToken);
++        if (buffer.IsEmpty) return default;
++
++        // RFC 9112 §6.3. A partial send commits a prefix. Give only the
++        // remaining bytes to the ordinary write loop. The socket is already
++        // nonblocking. On WouldBlock the loop retries before arming Out.
++        int sent = Socket.Send(buffer.Span, SocketFlags.None, out var status);
++        if (status == SocketError.Success)
++        {
++            if (sent == buffer.Length) return default;
++            buffer = buffer[sent..];
++        }
++        else if (status != SocketError.WouldBlock) return ValueTask.FromException(Failed(status));
++
++        Writer = new(this);
++        return Writer.Write(buffer, default, cancellationToken);
++    }
+     // A head and its body in one call to the kernel.
+     internal ValueTask WriteAsync(ReadOnlyMemory<byte> first, ReadOnlyMemory<byte> second, CancellationToken token) =>
+-        Writer.Write(first, second, token);
++        (Writer ??= new(this)).Write(first, second, token);
+     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+         ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+     public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
