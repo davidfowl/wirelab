@@ -46,3 +46,6 @@ BenchmarkDotNet.Artifacts/
 /tests/framing/marks/blood/marks
 /tests/framing/marks/c17/marks
 /tests/framing/marks/c17/libwirelab.a
+/tests/framing/reuse/blood/reuse
+/tests/framing/reuse/c17/reuse
+/tests/framing/reuse/c17/libwirelab.a

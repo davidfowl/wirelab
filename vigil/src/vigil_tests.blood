@@ -874,3 +874,21 @@ test "five recorded stops of each of four servers meet the shutdown scenario, an
         }
     }
 }
+
+test "three servers meet the reuse scenario on its four schedules, and each mistake is refused on its own" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/reuse.vigil")?, 0, [], [])?
+        m.unit_ns = 1
+        m.scale = 1000000
+        let out = std.bytes.Bytes.new()
+        assert judge(m, std.sys.Fs.read_text("traces/reuse.trace")?, mut out)?
+        let text = out.to_str()?
+        assert text.split("every property holds").len() == 22
+        assert text.split("(as recorded)").len() == 4
+        // A reply that repeats another request's target is refused.
+        let wrong = "trace \"wrong\"\n  from scenario 2 seed 0\n  reply(1, 1) 0\n  mismatched(1, 2) 10\n  reply(1, 3) 20\n"
+        let two = std.bytes.Bytes.new()
+        assert !judge(m, wrong, mut two)?
+        assert two.to_str()?.contains("no_reply_to_another_request")
+    }
+}

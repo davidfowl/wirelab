@@ -1,0 +1,171 @@
+-- Marks of vigil/models/reuse.vigil recorded by tests/framing/reuse/run.py.
+-- Times are ns on CLOCK_MONOTONIC. `reply(1, n)` means that reply n repeated the
+-- target and the authority of request n. The controls are tests/framing/reuse/control.py.
+
+trace "csharp, three identical GETs"
+  from scenario 1 seed 0
+  expect holds
+  reply(1, 1) 1015775804532
+  reply(1, 2) 1015775810188
+  reply(1, 3) 1015775812442
+
+trace "csharp, change the target: /a /b /a"
+  from scenario 2 seed 0
+  expect holds
+  reply(1, 1) 1015791991564
+  reply(1, 2) 1015791996566
+  reply(1, 3) 1015792000643
+
+trace "csharp, change Host: x y x"
+  from scenario 3 seed 0
+  expect holds
+  reply(1, 1) 1015808192266
+  reply(1, 2) 1015808195526
+  reply(1, 3) 1015808197617
+
+trace "csharp, two requests in one write"
+  from scenario 4 seed 0
+  expect holds
+  reply(1, 1) 1015819159896
+  reply(1, 2) 1015819164644
+  reply(1, 3) 1015819167110
+
+trace "blood, three identical GETs"
+  from scenario 1 seed 0
+  expect holds
+  reply(1, 1) 1015882029546
+  reply(1, 2) 1015882034090
+  reply(1, 3) 1015882036916
+
+trace "blood, change the target: /a /b /a"
+  from scenario 2 seed 0
+  expect holds
+  reply(1, 1) 1015898231746
+  reply(1, 2) 1015898235327
+  reply(1, 3) 1015898237310
+
+trace "blood, change Host: x y x"
+  from scenario 3 seed 0
+  expect holds
+  reply(1, 1) 1015914293171
+  reply(1, 2) 1015914297751
+  reply(1, 3) 1015914300193
+
+trace "blood, two requests in one write"
+  from scenario 4 seed 0
+  expect holds
+  reply(1, 1) 1015925224935
+  reply(1, 2) 1015925229382
+  reply(1, 3) 1015925231983
+
+trace "c17, three identical GETs"
+  from scenario 1 seed 0
+  expect holds
+  reply(1, 1) 1015980608187
+  reply(1, 2) 1015980612826
+  reply(1, 3) 1015980615088
+
+trace "c17, change the target: /a /b /a"
+  from scenario 2 seed 0
+  expect holds
+  reply(1, 1) 1015996688840
+  reply(1, 2) 1015996692298
+  reply(1, 3) 1015996694466
+
+trace "c17, change Host: x y x"
+  from scenario 3 seed 0
+  expect holds
+  reply(1, 1) 1016012880427
+  reply(1, 2) 1016012884811
+  reply(1, 3) 1016012887440
+
+trace "c17, two requests in one write"
+  from scenario 4 seed 0
+  expect holds
+  reply(1, 1) 1016023756539
+  reply(1, 2) 1016023760664
+  reply(1, 3) 1016023763116
+
+trace "control stale_target, three identical GETs"
+  from scenario 1 seed 0
+  expect holds
+  reply(1, 1) 1016077699544
+  reply(1, 2) 1016077703545
+  reply(1, 3) 1016077704944
+
+trace "control stale_target, change the target: /a /b /a"
+  from scenario 2 seed 0
+  expect violates no_reply_to_another_request, three_replies
+  reply(1, 1) 1016093669763
+  mismatched(1, 2) 1016093674260
+  reply(1, 3) 1016093675566
+
+trace "control stale_target, change Host: x y x"
+  from scenario 3 seed 0
+  expect holds
+  reply(1, 1) 1016109446713
+  reply(1, 2) 1016109449686
+  reply(1, 3) 1016109451020
+
+trace "control stale_target, two requests in one write"
+  from scenario 4 seed 0
+  expect holds
+  reply(1, 1) 1016120154254
+  reply(1, 2) 1016120158654
+  reply(1, 3) 1016120160088
+
+trace "control stale_host, three identical GETs"
+  from scenario 1 seed 0
+  expect holds
+  reply(1, 1) 1016194690803
+  reply(1, 2) 1016194694594
+  reply(1, 3) 1016194696050
+
+trace "control stale_host, change the target: /a /b /a"
+  from scenario 2 seed 0
+  expect holds
+  reply(1, 1) 1016210644404
+  reply(1, 2) 1016210648787
+  reply(1, 3) 1016210650307
+
+trace "control stale_host, change Host: x y x"
+  from scenario 3 seed 0
+  expect violates no_reply_to_another_request, three_replies
+  reply(1, 1) 1016226670737
+  mismatched(1, 2) 1016226674721
+  reply(1, 3) 1016226676367
+
+trace "control stale_host, two requests in one write"
+  from scenario 4 seed 0
+  expect holds
+  reply(1, 1) 1016237387786
+  reply(1, 2) 1016237391020
+  reply(1, 3) 1016237392786
+
+trace "control drop_readahead, three identical GETs"
+  from scenario 1 seed 0
+  expect holds
+  reply(1, 1) 1016312227744
+  reply(1, 2) 1016312231730
+  reply(1, 3) 1016312233293
+
+trace "control drop_readahead, change the target: /a /b /a"
+  from scenario 2 seed 0
+  expect holds
+  reply(1, 1) 1016328209426
+  reply(1, 2) 1016328214089
+  reply(1, 3) 1016328215412
+
+trace "control drop_readahead, change Host: x y x"
+  from scenario 3 seed 0
+  expect holds
+  reply(1, 1) 1016344196938
+  reply(1, 2) 1016344200334
+  reply(1, 3) 1016344201715
+
+trace "control drop_readahead, two requests in one write"
+  from scenario 4 seed 0
+  expect violates none_unanswered, three_replies
+  reply(1, 1) 1016355001844
+  reply(1, 2) 1016355005530
+  unanswered(1, 3) 1018357738621
