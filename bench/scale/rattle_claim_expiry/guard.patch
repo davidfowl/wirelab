@@ -1,0 +1,89 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -132,2 +132,3 @@
+ struct Held {
++    promised: bool,
+     socket: TcpStream,
+@@ -145,2 +146,5 @@
+     held: Option<Held>,
++    // One former owner can occupy the waiting credit vacated when
++    // the keeper takes over its promised promotion.
++    finishing: bool,
+     // Up to REFILL real waiters including held, plus REFILL awaiting
+@@ -372,3 +376,5 @@
+         let held = room.claim.load(ORDER);
+-        if claim_live(held, now) { return false; }
++        // Expiry transfers responsibility to the keeper. The original
++        // claim word still identifies the worker until it returns.
++        if held != 0 { return false; }
+         // A departure is already promised to every waiter in draining.
+@@ -380,6 +386,9 @@
+         // the same lock that guards make_room's claim check and close.
+-        let inside = room.inside.lock().unwrap();
+-        if inside.held.is_none() || inside.stopping || room.spare() { return false; }
++        let mut inside = room.inside.lock().unwrap();
++        if inside.held.is_none() || inside.stopping || room.spare()
++            || room.open.load(ORDER) < room.rules.connections as u64
++            || !inside.draining.is_empty() || inside.finishing { return false; }
+         let now = room.now();
+         if room.claim.compare_exchange(held, claim_word(now, self.index), ORDER, ORDER).is_err() { return false; }
++        if let Some(client) = &mut inside.held { client.promised = true; }
+         room.mark("claim", &inside);
+@@ -701,3 +710,3 @@
+             queue: std::collections::VecDeque::new(), draining: std::collections::VecDeque::new(),
+-            seats: Vec::new(), vacant: Vec::new(), seated: 0, held: None, deaf: false,
++            seats: Vec::new(), vacant: Vec::new(), seated: 0, held: None, finishing: false, deaf: false,
+             rearm: NEVER, wake: NEVER, news: false, stopping: false, expired: 0, cancelled: 0,
+@@ -720,3 +729,3 @@
+             eprintln!("room {} {} {} {} {} {}", self.set.as_raw_fd(), self.now(),
+-                      event, line, inside.draining.len(), 0);
++                      event, line, inside.draining.len(), usize::from(inside.finishing));
+         }
+@@ -914,3 +923,3 @@
+                 let inside = self.inside.lock().unwrap();
+-                if inside.queue.len() + 1 >= REFILL { return last; }
++                if inside.queue.len() + 1 + usize::from(inside.finishing) >= REFILL { return last; }
+                 if inside.waiting() && self.open.load(ORDER) < self.rules.connections as u64 {
+@@ -958,3 +967,3 @@
+                 if inside.waiting() || self.open.load(ORDER) >= self.rules.connections as u64 {
+-                    let held = Held { socket, second, lease, since: now };
++                    let held = Held { promised: false, socket, second, lease, since: now };
+                     if inside.held.is_none() { inside.held = Some(held); }
+@@ -964,3 +973,3 @@
+                     self.tell(&mut inside);
+-                    if inside.queue.len() + 1 >= REFILL { return last; }
++                    if inside.queue.len() + 1 + usize::from(inside.finishing) >= REFILL { return last; }
+                     continue;
+@@ -1041,2 +1050,10 @@
+             let _ = self.claim.compare_exchange(claim, 0, ORDER, ORDER);
++            if inside.finishing {
++                // No slot is released twice. Only the extra waiting
++                // credit is returned. The keeper already filled the slot.
++                inside.finishing = false;
++                self.mark("refund", &inside);
++                self.tell(&mut inside);
++                return None;
++            }
+         }
+@@ -1232,5 +1249,15 @@
+         let soon = now + IDLE_MILLIS * MILLI;
+-        if self.open.load(ORDER) < self.rules.connections as u64 {
++        let free = self.open.load(ORDER) < self.rules.connections as u64;
++        let promised = inside.held.as_ref().is_some_and(|client| client.promised);
++        if free || promised {
++            if !free && claim_live(self.claim.load(ORDER), now) { return soon; }
+             let Some(held) = inside.promote() else { return NEVER; };
+-            self.enter_slot();
++            if free {
++                self.enter_slot();
++            } else {
++                // The last reply already promised a place. Exchange
++                // its charged slot for this waiter's staging credit.
++                inside.finishing = true;
++                self.mark("expired", inside);
++            }
+             self.mark("keeper", inside);
+@@ -1249,3 +1276,2 @@
+         if claim_live(self.claim.load(ORDER), now) { return soon; }
+-        if self.claim.load(ORDER) != 0 { self.mark("expired", inside); }
+         let since = inside.held.as_ref().map_or(now, |held| held.since);
