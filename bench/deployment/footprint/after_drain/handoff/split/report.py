@@ -88,6 +88,12 @@ def recovery(root, pins):
             [manifest[k]["Control"] for k in ("stock", "scoped", "missing filter")], "control binaries")
     require([line for line in lines if line.startswith("trace ")] ==
             ['trace "stock"', 'trace "scoped"', 'trace "missing filter"'], "trace order")
+    # Vigil honors expectations in the trace. Independently pin the scenario
+    # and verdicts so editing an expectation cannot excuse a new failure.
+    require([line for line in lines if line.startswith("  from ")] ==
+            ["  from scenario 1 seed 0"] * 3, "recovery scenario")
+    require([line for line in lines if line.startswith("  expect ")] ==
+            ["  expect holds", "  expect holds", "  expect violates classified"], "recovery expectations")
     subprocess.run(["vigil/bin/vigil", "judge", "vigil/models/accept_retry.vigil", trace, "--unit", "ms"],
                    check=True, timeout=60)
 

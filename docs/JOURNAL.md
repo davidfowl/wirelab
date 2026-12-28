@@ -10224,3 +10224,24 @@ varied widely. Reviewer `admission_gap_reviewer` independently reproduced
 the analysis from 6331bfed. Keep the shipping listener and the original
 CPU target. [#296](https://github.com/davidfowl/wirelab/issues/296)
 remains open.
+
+## 768 · Why did half a megabyte of sockets look like twelve?
+
+Moving the client to its own CPU and running longer preserved the
+[scoped handoff's memory advantage](../bench/deployment/footprint/after_drain/handoff/split/).
+Across 1,080,000 fresh GETs, PSS with four peers waiting fell 15.19%
+on JIT and 33.16% on Native AOT. The new build used less memory than
+both controls in every round, even after drain.
+
+Eight separate probes saw more Gen 0 collections and 9–13 MiB less
+heap capacity at the last GC. After two forced collections the
+difference in process memory was under 1 MiB in every pair. We cannot
+attribute the full saving to disposed sockets. Allocations per GET
+moved in both directions.
+
+Vigil also caught the missing retry guard in a native consumer that
+still served the replacement GET. Server CPU per GET rose 0.53% on
+JIT and 0.64% on AOT. Both changes were smaller than the variation
+between identical builds. Keep the CPU target and shipping listener.
+[#296](https://github.com/davidfowl/wirelab/issues/296) remains open for a
+quieter repeat and the separate 1,000-connection comparison.

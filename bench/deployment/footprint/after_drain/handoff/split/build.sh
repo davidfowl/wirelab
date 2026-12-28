@@ -5,7 +5,7 @@ umask 077
 out=$(realpath "${1:?new output directory}")
 here=bench/deployment/footprint/after_drain/handoff
 pin=3623a4994743fb2afbbf3389222076139e9ce803
-if [[ $# -gt 2 || (${2:-} != "" && $2 != --counters) ]]; then exit 2; fi
+if [[ $# -gt 2 || (${2:-} != "" && ${2:-} != --counters) ]]; then exit 2; fi
 mkdir "$out"
 for arm in stock scoped; do
     tree="$out/$arm/tree"
