@@ -9494,3 +9494,17 @@ No full collection happened naturally. The last GET sweep, elapsed
 time and cleanup all contribute to that difference. Keep the earlier
 memory miss and [#296](https://github.com/davidfowl/wirelab/issues/296)
 open. The server does not force collections.
+
+## 729 · Can a reused connection give the right response for the wrong reason?
+
+All three [controls](../tests/framing/reuse/) answer three identical GETs
+correctly. Change the middle target or Host and a handler that remembers
+the first value gives itself away. Send two requests together and the
+control that discards read-ahead misses a reply.
+
+The [native Rattle handler](../src/rattle/README.md#checking-connection-reuse)
+returned the expected target and authority in all 12 replies. That connects
+the fourth server to the same four [Vigil schedules](../vigil/models/reuse.vigil)
+for [#362](https://github.com/davidfowl/wirelab/issues/362). One write
+on the client still tells us nothing certain about how many reads the
+server made.
