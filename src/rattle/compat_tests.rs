@@ -292,6 +292,30 @@ fn imf_fixed_width() {
     assert_eq!(date::imf(253402300800), None);
 }
 
+#[test]
+fn imf_every_second_of_a_week() {
+    // Thursday 1 January 1970 and the six days after it.
+    let names = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    let mut second = 0;
+    for (day, name) in names.iter().enumerate() {
+        for h in 0..24 { for m in 0..60 { for s in 0..60 {
+            let expected = format!("{name}, {:02} Jan 1970 {h:02}:{m:02}:{s:02} GMT", day + 1);
+            assert_eq!(date::imf(second), Some(expected));
+            second += 1;
+        }}}
+    }
+}
+
+#[test]
+fn a_reply_starts_with_its_status_and_the_date_now() {
+    let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    for status in ["200 OK", "404 ", "400 Bad Request"] {
+        let before = now();
+        let line = date::start(status).unwrap();
+        assert!((before..=now()).any(|t| line == format!("HTTP/1.1 {status}\r\nDate: {}\r\n", date::imf(t).unwrap())), "{line}");
+    }
+}
+
 #[path="src/gate.rs"] mod gate;
 
 #[test]

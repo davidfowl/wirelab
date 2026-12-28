@@ -1,0 +1,193 @@
+round,position,shape,arm,cpu_us
+0,0,one at a time,plain,16.455
+0,1,one at a time,cached,15.945
+0,2,one at a time,again,16.103
+0,3,one at a time,direct,15.977
+0,0,batches of 16,plain,5.229
+0,1,batches of 16,cached,4.844
+0,2,batches of 16,again,5.197
+0,3,batches of 16,direct,4.933
+1,0,one at a time,cached,16.117
+1,1,one at a time,again,16.088
+1,2,one at a time,direct,15.941
+1,3,one at a time,plain,16.367
+1,0,batches of 16,cached,4.856
+1,1,batches of 16,again,5.250
+1,2,batches of 16,direct,4.829
+1,3,batches of 16,plain,5.496
+2,0,one at a time,again,16.733
+2,1,one at a time,direct,15.894
+2,2,one at a time,plain,16.383
+2,3,one at a time,cached,16.291
+2,0,batches of 16,again,5.316
+2,1,batches of 16,direct,4.915
+2,2,batches of 16,plain,5.188
+2,3,batches of 16,cached,4.950
+3,0,one at a time,direct,16.021
+3,1,one at a time,plain,16.584
+3,2,one at a time,cached,15.940
+3,3,one at a time,again,16.697
+3,0,batches of 16,direct,4.952
+3,1,batches of 16,plain,5.221
+3,2,batches of 16,cached,4.798
+3,3,batches of 16,again,5.162
+4,0,one at a time,direct,15.604
+4,1,one at a time,again,16.567
+4,2,one at a time,cached,16.298
+4,3,one at a time,plain,17.070
+4,0,batches of 16,direct,5.125
+4,1,batches of 16,again,5.433
+4,2,batches of 16,cached,4.897
+4,3,batches of 16,plain,5.320
+5,0,one at a time,plain,16.540
+5,1,one at a time,direct,16.127
+5,2,one at a time,again,16.676
+5,3,one at a time,cached,16.938
+5,0,batches of 16,plain,5.212
+5,1,batches of 16,direct,4.909
+5,2,batches of 16,again,5.456
+5,3,batches of 16,cached,4.898
+6,0,one at a time,cached,16.118
+6,1,one at a time,plain,16.056
+6,2,one at a time,direct,16.351
+6,3,one at a time,again,16.941
+6,0,batches of 16,cached,4.906
+6,1,batches of 16,plain,5.187
+6,2,batches of 16,direct,4.872
+6,3,batches of 16,again,5.120
+7,0,one at a time,again,16.058
+7,1,one at a time,cached,16.148
+7,2,one at a time,plain,16.755
+7,3,one at a time,direct,16.123
+7,0,batches of 16,again,5.163
+7,1,batches of 16,cached,4.823
+7,2,batches of 16,plain,5.201
+7,3,batches of 16,direct,4.810
+8,0,one at a time,plain,16.503
+8,1,one at a time,cached,16.032
+8,2,one at a time,again,16.513
+8,3,one at a time,direct,16.034
+8,0,batches of 16,plain,5.220
+8,1,batches of 16,cached,4.795
+8,2,batches of 16,again,5.131
+8,3,batches of 16,direct,4.941
+9,0,one at a time,cached,16.155
+9,1,one at a time,again,16.263
+9,2,one at a time,direct,16.204
+9,3,one at a time,plain,16.722
+9,0,batches of 16,cached,4.916
+9,1,batches of 16,again,5.178
+9,2,batches of 16,direct,4.980
+9,3,batches of 16,plain,5.186
+10,0,one at a time,again,16.388
+10,1,one at a time,direct,15.841
+10,2,one at a time,plain,16.289
+10,3,one at a time,cached,15.658
+10,0,batches of 16,again,5.216
+10,1,batches of 16,direct,4.818
+10,2,batches of 16,plain,5.200
+10,3,batches of 16,cached,4.808
+11,0,one at a time,direct,16.014
+11,1,one at a time,plain,15.793
+11,2,one at a time,cached,15.926
+11,3,one at a time,again,15.886
+11,0,batches of 16,direct,4.804
+11,1,batches of 16,plain,5.159
+11,2,batches of 16,cached,4.838
+11,3,batches of 16,again,5.227
+12,0,one at a time,direct,16.070
+12,1,one at a time,again,16.604
+12,2,one at a time,cached,16.304
+12,3,one at a time,plain,16.051
+12,0,batches of 16,direct,4.892
+12,1,batches of 16,again,5.152
+12,2,batches of 16,cached,4.756
+12,3,batches of 16,plain,5.099
+13,0,one at a time,plain,16.367
+13,1,one at a time,direct,16.239
+13,2,one at a time,again,16.742
+13,3,one at a time,cached,16.308
+13,0,batches of 16,plain,5.348
+13,1,batches of 16,direct,4.994
+13,2,batches of 16,again,5.424
+13,3,batches of 16,cached,5.019
+14,0,one at a time,cached,16.775
+14,1,one at a time,plain,16.979
+14,2,one at a time,direct,16.822
+14,3,one at a time,again,18.792
+14,0,batches of 16,cached,5.196
+14,1,batches of 16,plain,5.351
+14,2,batches of 16,direct,4.987
+14,3,batches of 16,again,5.899
+15,0,one at a time,again,19.039
+15,1,one at a time,cached,17.006
+15,2,one at a time,plain,17.727
+15,3,one at a time,direct,17.110
+15,0,batches of 16,again,6.074
+15,1,batches of 16,cached,5.240
+15,2,batches of 16,plain,5.593
+15,3,batches of 16,direct,5.000
+16,0,one at a time,plain,17.014
+16,1,one at a time,cached,16.353
+16,2,one at a time,again,17.134
+16,3,one at a time,direct,16.644
+16,0,batches of 16,plain,5.422
+16,1,batches of 16,cached,4.942
+16,2,batches of 16,again,5.350
+16,3,batches of 16,direct,4.921
+17,0,one at a time,cached,16.474
+17,1,one at a time,again,16.737
+17,2,one at a time,direct,16.025
+17,3,one at a time,plain,16.692
+17,0,batches of 16,cached,4.980
+17,1,batches of 16,again,5.330
+17,2,batches of 16,direct,4.948
+17,3,batches of 16,plain,5.257
+18,0,one at a time,again,16.978
+18,1,one at a time,direct,16.223
+18,2,one at a time,plain,16.731
+18,3,one at a time,cached,16.161
+18,0,batches of 16,again,5.282
+18,1,batches of 16,direct,4.982
+18,2,batches of 16,plain,5.509
+18,3,batches of 16,cached,4.889
+19,0,one at a time,direct,16.316
+19,1,one at a time,plain,16.765
+19,2,one at a time,cached,16.542
+19,3,one at a time,again,16.924
+19,0,batches of 16,direct,4.938
+19,1,batches of 16,plain,5.614
+19,2,batches of 16,cached,5.139
+19,3,batches of 16,again,5.393
+20,0,one at a time,direct,16.907
+20,1,one at a time,again,16.505
+20,2,one at a time,cached,16.311
+20,3,one at a time,plain,16.533
+20,0,batches of 16,direct,5.325
+20,1,batches of 16,again,5.277
+20,2,batches of 16,cached,5.172
+20,3,batches of 16,plain,5.372
+21,0,one at a time,plain,16.893
+21,1,one at a time,direct,16.469
+21,2,one at a time,again,16.766
+21,3,one at a time,cached,16.096
+21,0,batches of 16,plain,5.148
+21,1,batches of 16,direct,4.887
+21,2,batches of 16,again,5.200
+21,3,batches of 16,cached,4.894
+22,0,one at a time,cached,16.081
+22,1,one at a time,plain,16.223
+22,2,one at a time,direct,16.396
+22,3,one at a time,again,16.723
+22,0,batches of 16,cached,4.785
+22,1,batches of 16,plain,5.227
+22,2,batches of 16,direct,4.843
+22,3,batches of 16,again,5.178
+23,0,one at a time,again,15.818
+23,1,one at a time,cached,16.231
+23,2,one at a time,plain,17.341
+23,3,one at a time,direct,16.203
+23,0,batches of 16,again,5.275
+23,1,batches of 16,cached,4.842
+23,2,batches of 16,plain,5.298
+23,3,batches of 16,direct,4.953

@@ -34,22 +34,48 @@ pub fn calendar(days: u64) -> Option<(u64, usize, u64)> {
     None
 }
 
-pub fn imf(seconds: u64) -> Option<String> {
+fn two(out: &mut String, value: u64) {
+    out.push((b'0' + (value / 10 % 10) as u8) as char);
+    out.push((b'0' + (value % 10) as u8) as char);
+}
+
+// Every field has a fixed width, so the date is written digit by digit.
+fn append(out: &mut String, seconds: u64) -> Option<()> {
     let days = seconds / 86400;
     let (year, month, day) = calendar(days)?;
-    let weekdays = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
-    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    Some(format!(
-        "{}, {:02} {} {} {:02}:{:02}:{:02} GMT",
-        weekdays[(days % 7) as usize], day, months[month], year,
-        seconds / 3600 % 24, seconds / 60 % 60, seconds % 60
-    ))
+    let weekdays = ["Thu, ", "Fri, ", "Sat, ", "Sun, ", "Mon, ", "Tue, ", "Wed, "];
+    let months = [" Jan ", " Feb ", " Mar ", " Apr ", " May ", " Jun ",
+                  " Jul ", " Aug ", " Sep ", " Oct ", " Nov ", " Dec "];
+    out.push_str(weekdays[(days % 7) as usize]);
+    two(out, day);
+    out.push_str(months[month]);
+    two(out, year / 100);
+    two(out, year % 100);
+    out.push(' ');
+    two(out, seconds / 3600 % 24);
+    out.push(':');
+    two(out, seconds / 60 % 60);
+    out.push(':');
+    two(out, seconds % 60);
+    out.push_str(" GMT");
+    Some(())
+}
+
+pub fn imf(seconds: u64) -> Option<String> {
+    let mut out = String::with_capacity(29);
+    append(&mut out, seconds)?;
+    Some(out)
 }
 
 pub fn start(status: &str) -> Option<String> {
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-    Some(format!("HTTP/1.1 {}\r\nDate: {}\r\n", status, imf(seconds)?))
+    let mut out = String::with_capacity(status.len() + 48);
+    out.push_str("HTTP/1.1 ");
+    out.push_str(status);
+    out.push_str("\r\nDate: ");
+    append(&mut out, seconds)?;
+    out.push_str("\r\n");
+    Some(out)
 }
 
 pub fn reject<W: Write>(out: &mut W, status: &str) -> Option<()> {

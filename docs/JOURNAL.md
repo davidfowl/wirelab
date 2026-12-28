@@ -11002,3 +11002,14 @@ The whole process used less memory than both base launches in four of
 six batches. We required all six. The two identical builds differed by
 up to 16.59% in the same batch. Keep the current server. This allocation
 alone cannot account for the several MiB still separating it from nginx.
+
+## 814 · Should a Rattle worker remember the last Date?
+
+[#384](https://github.com/davidfowl/wirelab/issues/384) proposed keeping
+one rendered second per worker. It saved CPU: 2.2% on single GETs and
+7.0% on batches of 16. We then wrote the 29 bytes digit by digit instead
+of using `format!` twice. That [saved the same](../bench/rattle/date/),
+2.7% and 6.3%, with nothing to keep fresh or hand between workers. Rattle
+now does that. C# and Blood already did.
+
+Ask what makes the work slow before remembering its answer.
