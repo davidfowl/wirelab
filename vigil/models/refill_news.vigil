@@ -1063,3 +1063,50 @@ scenario "an idle guest must reappear" with forget_idle_stamp
   spawn Report()
   spawn BufferedHead()
   expect violates idle_restored
+
+-- Two offers to the same single slot from different rooms. Each
+-- donor owns one detached guest. The receiver can run between offers.
+var inbox_guest = 0
+mutant lose_refused "forget the linear guest returned on full"
+mutant retain_sent "restore a guest after the inbox accepted it"
+
+proc TransferGuest(id)
+  mark offered_guest(id)
+  if inbox_guest == 0
+    inbox_guest = id
+    if broken retain_sent
+      mark returned_guest(id)
+  else
+    if not broken lose_refused
+      mark returned_guest(id)
+
+proc TakeGuest()
+  if inbox_guest != 0
+    mark visiting_guest(inbox_guest)
+    inbox_guest = 0
+
+finally two_owners: count(returned_guest) + count(visiting_guest) + (if inbox_guest == 0 then 0 else inbox_size) == count(offered_guest)
+
+scenario "two offers leave each guest with one owner"
+  spawn Worker()
+  spawn Report()
+  spawn TransferGuest(1)
+  spawn TransferGuest(2)
+  spawn TakeGuest()
+  expect holds
+
+scenario "a failed offer still owns its guest" with lose_refused
+  spawn Worker()
+  spawn Report()
+  spawn TransferGuest(1)
+  spawn TransferGuest(2)
+  spawn TakeGuest()
+  expect violates two_owners
+
+scenario "an accepted guest leaves the donor" with retain_sent
+  spawn Worker()
+  spawn Report()
+  spawn TransferGuest(1)
+  spawn TransferGuest(2)
+  spawn TakeGuest()
+  expect violates two_owners
