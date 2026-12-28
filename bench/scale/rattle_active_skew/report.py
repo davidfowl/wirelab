@@ -30,9 +30,11 @@ def report(groups):
         for right in (f"spread{width}", "single8", "stock", "Hyper"):
             if left != right:
                 print(left, right, *(round(v, 4) for v in paired(groups, left, right)))
-    for width in (2, 4):
+    for width in (2, 4, 8):
         left = f"spread{width}"
-        print(left, "spread8", *(round(v, 4) for v in paired(groups, left, "spread8")))
+        for right in ("spread8", "stock", "Hyper"):
+            if left != right:
+                print(left, right, *(round(v, 4) for v in paired(groups, left, right)))
 
 
 if __name__ == "__main__":
