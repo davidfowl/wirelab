@@ -2,6 +2,7 @@
 //!
 //! One thread owns every socket and every deadline. A request that waits, for
 //! a connection or for its reply, is an entry in a table and holds no thread.
+use crate::connect::{ClientConnect, Opening};
 use crate::client_pool::{ClientPoolError, ClientPoolOptions};
 use crate::connection::{self, ClientRequest};
 use crate::message::{self, Chunks, Head};
@@ -28,11 +29,11 @@ use std::os::linux;
 use crate::shutdown::linux;
 
 // Linux x86-64.
-const CLOEXEC: u32 = 0o2_000_000;
-const NONBLOCK: u32 = 0o4_000;
+pub(crate) const CLOEXEC: u32 = 0o2_000_000;
+pub(crate) const NONBLOCK: u32 = 0o4_000;
 const EPOLL_CTL_ADD: u32 = 1;
-const EPOLLIN: u32 = 1;
-const EPOLLOUT: u32 = 4;
+pub(crate) const EPOLLIN: u32 = 1;
+pub(crate) const EPOLLOUT: u32 = 4;
 const EPOLLERR: u32 = 8;
 const EPOLLHUP: u32 = 0x10;
 const EPOLLRDHUP: u32 = 0x2000;
@@ -238,7 +239,14 @@ impl AsyncClientPool {
     /// This starts the pool's only thread.
     pub fn new(authority: &str, address: SocketAddr, connect_timeout: Duration,
                options: ClientPoolOptions) -> io::Result<Self> {
-        if options.max_connections == 0 || connect_timeout.is_zero()
+        if connect_timeout.is_zero() { return Err(io::ErrorKind::InvalidInput.into()); }
+        Self::connecting(authority, ClientConnect::fixed(address, connect_timeout), options)
+    }
+
+    /// The same for a host name, which each new connection looks up again. A
+    /// lookup runs on a thread of its own, and there is never more than one.
+    pub fn connecting(authority: &str, target: ClientConnect, options: ClientPoolOptions) -> io::Result<Self> {
+        if options.max_connections == 0
             || !connection::valid(authority, &options.client) { return Err(io::ErrorKind::InvalidInput.into()); }
         let set = own(linux::epoll_create1(CLOEXEC))?;
         let bell = own(linux::eventfd2(0, CLOEXEC | NONBLOCK))?;
@@ -248,7 +256,7 @@ impl AsyncClientPool {
             bell: File::from(bell), ended: Condvar::new(),
         });
         let mut engine = Engine {
-            shared: shared.clone(), set, address, connect_timeout, options,
+            shared: shared.clone(), set, target, options, openings: Vec::new(), opened: 0,
             seats: Vec::new(), vacant: Vec::new(), idle: Vec::new(), again: Vec::new(), go: Vec::new(), open: 0,
             waiting: VecDeque::new(), soonest: None, closing: false, woken: Vec::new(),
         };
@@ -345,7 +353,6 @@ struct Seat {
 
 struct Link {
     socket: TcpStream,
-    opening: bool,
     // None while idle.
     work: Option<Work>,
 }
@@ -360,12 +367,17 @@ struct Work {
     reply: Reply,
 }
 
+// Marks the token of an opening. A seat's index never gets this far.
+const OPENING: u64 = 1 << 31;
+
 struct Engine {
     shared: Arc<Shared>,
     set: OwnedFd,
-    address: SocketAddr,
-    connect_timeout: Duration,
+    target: ClientConnect,
     options: ClientPoolOptions,
+    // Connections on their way, each with the number in its token.
+    openings: Vec<(u64, Opening, Job)>,
+    opened: u64,
     seats: Vec<Seat>,
     vacant: Vec<usize>,
     // The one used last is at the end.
@@ -374,6 +386,7 @@ struct Engine {
     again: Vec<u64>,
     // Connections whose source or sink may have more to do.
     go: Vec<u64>,
+    // Counts the openings too.
     open: usize,
     // First come, first served.
     waiting: VecDeque<Job>,
@@ -411,7 +424,7 @@ fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
     }
 }
 
-fn own(fd: isize) -> io::Result<OwnedFd> {
+pub(crate) fn own(fd: isize) -> io::Result<OwnedFd> {
     if fd < 0 { return Err(os_error(fd)); }
     let Ok(fd) = i32::try_from(fd) else { return Err(io::ErrorKind::Other.into()); };
     // SAFETY: the kernel has just returned this descriptor and nobody else
@@ -425,14 +438,14 @@ fn event(events: u32, data: u64) -> [u8; 12] {
     [a, b, c, d, e, f, g, h, i, j, k, l]
 }
 
-fn watch(set: &OwnedFd, fd: i32, data: u64, events: u32) -> io::Result<()> {
+pub(crate) fn watch(set: &OwnedFd, fd: i32, data: u64, events: u32) -> io::Result<()> {
     let entry = event(events, data);
     let result = linux::epoll_ctl_add(set.as_raw_fd() as u32, EPOLL_CTL_ADD, fd as u32, Some(&entry));
     if result < 0 { Err(os_error(result)) } else { Ok(()) }
 }
 
 // Start to connect. The socket becomes writable when that has ended.
-fn dial(address: SocketAddr) -> io::Result<TcpStream> {
+pub(crate) fn dial(address: SocketAddr) -> io::Result<TcpStream> {
     const STREAM: u32 = 1;
     let mut name = [0u8; 28];
     name[2..4].copy_from_slice(&address.port().to_be_bytes());
@@ -515,6 +528,9 @@ impl Engine {
         self.waiting.extend(jobs);
         if gone {
             self.waiting.retain(|job| !job.ticket.gone.load(Ordering::Acquire));
+            let before = self.openings.len();
+            self.openings.retain(|(_, _, job)| !job.ticket.gone.load(Ordering::Acquire));
+            self.open -= before - self.openings.len();
             for index in 0..self.seats.len() {
                 let lost = self.seats[index].link.as_ref().and_then(|link| link.work.as_ref())
                     .is_some_and(|work| work.job.ticket.gone.load(Ordering::Acquire));
@@ -541,7 +557,11 @@ impl Engine {
             self.hang_up(index);
         }
         if !due(self.soonest, now) { return; }
-        let mut soonest = None;
+        for (id, opening, job) in std::mem::take(&mut self.openings) {
+            if due(opening.wake(), now) { self.open_on(id, opening, job, now); }
+            else { self.openings.push((id, opening, job)); }
+        }
+        let mut soonest = self.openings.iter().fold(None, |it, (_, opening, _)| earlier(it, opening.wake()));
         for index in 0..self.seats.len() {
             let Some(work) = self.seats[index].link.as_ref().and_then(|link| link.work.as_ref()) else { continue; };
             let deadline = work.deadline;
@@ -573,29 +593,46 @@ impl Engine {
     }
 
     fn connect(&mut self, job: Job, now: Instant) {
+        self.opened = (self.opened + 1) % (1 << 32);
+        let id = self.opened;
+        let started = self.target.start(now).and_then(|opening| {
+            watch(&self.set, opening.set.as_raw_fd(), id << 32 | OPENING, EPOLLIN)?;
+            Ok(opening)
+        });
+        match started {
+            Ok(opening) => { self.open += 1; self.open_on(id, opening, job, now); }
+            Err(error) => self.answer(job, Err(ClientPoolError::Failed(error))),
+        }
+    }
+
+    // Go on with a connection that is on its way. Once it is open, the request
+    // that waited for it is the first to use it.
+    fn open_on(&mut self, id: u64, mut opening: Opening, job: Job, now: Instant) {
+        let socket = match opening.step(&self.target, now) {
+            Ok(Some(socket)) => socket,
+            Ok(None) => {
+                self.soonest = earlier(self.soonest, opening.wake());
+                self.openings.push((id, opening, job));
+                return;
+            }
+            Err(error) => {
+                self.open -= 1;
+                return self.answer(job, Err(ClientPoolError::Failed(error)));
+            }
+        };
+        drop(opening);
         let index = self.vacant.pop().unwrap_or_else(|| {
             self.seats.push(Seat { turn: 0, link: None });
             self.seats.len() - 1
         });
         let token = u64::from(self.seats[index].turn) << 32 | index as u64;
-        let opened = dial(self.address).and_then(|socket| {
-            watch(&self.set, socket.as_raw_fd(), token, EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET)?;
-            Ok(socket)
-        });
-        match opened {
-            Ok(socket) => {
-                let deadline = after(now, self.connect_timeout);
-                self.soonest = earlier(self.soonest, deadline);
-                let reply = Reply::new(self.options.client.max_interim);
-                let work = Work { job, sent: 0, write_error: None, stopped: false, deadline, reply };
-                self.seats[index].link = Some(Link { socket, opening: true, work: Some(work) });
-                self.open += 1;
-            }
-            Err(error) => {
-                self.vacant.push(index);
-                self.answer(job, Err(ClientPoolError::Failed(error)));
-            }
+        if let Err(error) = watch(&self.set, socket.as_raw_fd(), token, EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET) {
+            self.vacant.push(index);
+            self.open -= 1;
+            return self.answer(job, Err(ClientPoolError::Failed(error)));
         }
+        self.seats[index].link = Some(Link { socket, work: None });
+        self.begin(index, job, now);
     }
 
     // From here on the peer may have acted on the request, so an error goes to
@@ -657,6 +694,11 @@ impl Engine {
     }
 
     fn ready(&mut self, token: u64, events: u32, now: Instant, scratch: &mut [u8]) {
+        if token & OPENING != 0 {
+            let Some(at) = self.openings.iter().position(|(id, _, _)| *id == token >> 32) else { return; };
+            let (id, opening, job) = self.openings.swap_remove(at);
+            return self.open_on(id, opening, job, now);
+        }
         let index = (token & u64::from(u32::MAX)) as usize;
         let Some(seat) = self.seats.get_mut(index) else { return; };
         if seat.turn != (token >> 32) as u32 { return; }
@@ -674,17 +716,6 @@ impl Engine {
         };
         // A late success is not a success.
         if due(work.deadline, now) { return self.fail(index, io::ErrorKind::TimedOut.into()); }
-        if link.opening {
-            if events & (EPOLLOUT | EPOLLERR | EPOLLHUP) == 0 { return; }
-            match link.socket.take_error() {
-                Ok(None) => {}
-                Ok(Some(error)) | Err(error) => return self.fail(index, error),
-            }
-            link.opening = false;
-            work.deadline = after(now, self.options.client.write_timeout);
-            self.soonest = earlier(self.soonest, work.deadline);
-            return self.write(index, now);
-        }
         if events & EPOLLOUT != 0 && work.writing() {
             self.write(index, now);
             // That may have ended the exchange.

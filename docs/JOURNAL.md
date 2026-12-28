@@ -11516,3 +11516,21 @@ each other share its connections, and one leftover byte reaches the wrong
 person. The owner put [a secure proxy client](https://github.com/davidfowl/wirelab/issues/412)
 in scope. Our RFC matrix already listed the rules that bind a proxy, more than
 40 of them, all marked out of scope. They are the starting list now.
+
+## 848 · Where does this name point now?
+
+Our clients took an address or left opening to the caller. They now
+[connect by host name](../spec/CLIENT-CONNECT.md). One limit covers the lookup
+and every attempt, and a silent address costs a quarter of a second instead of
+the whole limit.
+
+A name's owner decides where it points and can change it at any time. Checking
+the name and then connecting to it are two lookups, and the second can lead into
+our own network. So the rule sees the address that is dialed, after the lookup.
+A rule that allows only public addresses comes with the library.
+
+The altered clients improved the test. Four of them passed at first:
+a head start that was missing on loopback, a delay that stayed after a refusal, a
+limit that grew with each address and an order that only looked wrong. And one
+was caught for the wrong reason. The C# compiler had made a program from it that
+the runtime refused to run, so nothing had been tested.

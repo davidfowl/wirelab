@@ -1,0 +1,105 @@
+namespace checks
+
+// Opens connections by name with a scripted resolver, for tests/library/client_connect.py.
+priv layer ScriptDns(system: bool, answer: std.sync.Shared<std.sync.Mutex<str>>): std.sys.Dns needs { std.sys.Dns, std.sys.Stdio } {
+    fn resolve(host: str) -> Vec<str> fails { std.sys.DnsError } {
+        if system { return std.sys.Dns.resolve(host)? }
+        std.sys.Stdio.write_out("asked $host\n") ?? ()
+        let text = std.sync.Shared.with_mutex(answer, { mut it => it.clone() })
+        if text == "hang" {
+            let never = std.sync.WaitFlag.new()
+            let _ = never.wait_timeout(3600000000000)
+        }
+        if text == "fail" { fail std.sys.DnsError.NotFound { host: host.clone() } }
+        let all: Vec<str> = []
+        for part in text.split(",") { if part.len != 0 { all.push(part.clone()) } }
+        all
+    }
+}
+
+priv fn connect_error(error: std.sys.IoError) -> str {
+    if error.kind is .TimedOut { "timeout" } else if error.kind is .Denied { "none allowed" } else { "failed" }
+}
+
+priv fn connect_public(line: str) needs { std.sys.Stdio } {
+    let yes = match (try std.sys.IpAddr.parse(line.replace("public ", ""))) { .Ok(address) => wire.public_address(address), .Err(_) => false }
+    std.sys.Stdio.write_out(if yes { "yes\n" } else { "no\n" }) ?? ()
+}
+
+priv fn connect_lines(target: view wire.ClientConnect, answer: std.sync.Shared<std.sync.Mutex<str>>, dialed: std.sync.Shared<std.sync.Mutex<Dialed>>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    while (input.next_line() ?? .None) is .Some(line) {
+        if line.starts_with("answer ") { let next = line.replace("answer ", ""); std.sync.Shared.with_mutex(answer, { mut it => it = next.clone() }); continue }
+        if line.starts_with("public ") { connect_public(line); continue }
+        match move (try target.open()) {
+            .Ok(peer) => {
+                std.sys.Net.close(move peer) ?? ()
+                let last = std.sync.Shared.with_mutex(dialed, { mut s => s.last.clone() })
+                std.sys.Stdio.write_out("connected $last\n") ?? ()
+            },
+            .Err(error) => { let said = connect_error(error); std.sys.Stdio.write_out("$said\n") ?? () },
+        }
+    }
+}
+
+priv fn connect_report(names: view std.sync.Mutex<Vec<str>>, tag: u64, move result: wire.ClientPoolResult) needs { std.sys.Stdio } {
+    let name = names.with { all => all[tag].clone() }
+    let said = match move result {
+        .Reply { response } => { let body = response.body.to_str() ?? ""; "connected $body" },
+        .Unopened { error } => connect_error(error),
+        _ => "failed",
+    }
+    std.sys.Stdio.write_out("$name$said\n") ?? ()
+}
+
+priv fn connect_run(pool: view wire.AsyncClientPool, names: view std.sync.Mutex<Vec<str>>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    let _ = try pool.run(|tag: u64, move result: wire.ClientPoolResult| { connect_report(names, tag, move result) })
+}
+
+priv fn connect_async(move target: wire.ClientConnect, answer: std.sync.Shared<std.sync.Mutex<str>>) needs { std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let pool = wire.AsyncClientPool.connecting(move target, "origin.test", wire.ClientPoolOptions {})?
+    defer { pool.release() }
+    let names = std.sync.Mutex.new<Vec<str>>([])
+    defer { let _ = std.sync.Mutex.into_inner(move names) }
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    scope {
+        let looking = fork { pool.lookups() }
+        let serving = fork { connect_run(pool, names) }
+        while (input.next_line() ?? .None) is .Some(line) {
+            if line.starts_with("answer ") { let next = line.replace("answer ", ""); std.sync.Shared.with_mutex(answer, { mut it => it = next.clone() }); continue }
+            if line.starts_with("public ") { connect_public(line); continue }
+            let named = line.starts_with("begin ")
+            let path = if named { line.replace("begin ", "") } else { "/" }
+            let tag = names.with { mut all => all.push(if named { "$path " } else { "" }); all.len() - 1 }
+            let _ = pool.start(tag, wire.ClientRequest { method: "GET", target: path.clone(), close: true })
+        }
+        pool.close()
+        std.tasks.Task.join_ok(move serving)
+        std.tasks.Task.join_ok(move looking)
+    }
+}
+
+priv fn connect_probe(is_async: bool, args: Vec<str>) needs { std.sys.Dns, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let answer = std.sync.Shared.new_mutex<str>("")
+    defer { std.sync.Shared.release_mutex(move answer) }
+    let dialed = std.sync.Shared.new_mutex<Dialed>(Dialed {})
+    defer { std.sync.Shared.release_mutex(move dialed) }
+    let release = std.sync.Shared.new(std.sync.WaitFlag.new())
+    defer { std.sync.Shared.release(move release) }
+    release.with { flag => flag.notify_all() }
+    let inside: std.sys.IpAddr = .V4(std.sys.Ipv4Addr.from_octets([127, 0, 0, 2]))
+    let target = wire.ClientConnect.new(args[0], wire.port_number(args[1]) ?? 0, wire.ClientConnectOptions {
+        limit_ms: std.num.parse_u64(args[2]) ?? 0, attempt_delay_ms: std.num.parse_u64(args[3]) ?? 0,
+        allow: if args[4] == "public" { .Public } else if args[4] == "only" { .Only { networks: [wire.ClientNetwork { address: inside, bits: 31 }] } } else { .Any },
+    })?
+    provide { std.sys.Dns = ScriptDns(args[4] == "system", answer), std.sys.Net = HeldNet(release, dialed) } {
+        if is_async { return connect_async(move target, answer)? }
+        defer { target.release() }
+        scope {
+            let looking = fork { target.lookups() }
+            connect_lines(target, answer, dialed)
+            target.close()
+            std.tasks.Task.join_ok(move looking)
+        }
+    }
+}

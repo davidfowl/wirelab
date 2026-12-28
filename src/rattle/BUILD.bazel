@@ -60,6 +60,7 @@ rattle_binary(
         "checks/async_pool.rs",
         "checks/body_budget.rs",
         "checks/client_pool.rs",
+        "checks/connect.rs",
         "checks/tasks.rs",
         "checks/duplex.rs",
         "checks/eof.rs",

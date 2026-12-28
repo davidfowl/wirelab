@@ -3,12 +3,11 @@ namespace wire
 // One task serves every connection, so a waiting request costs no thread. See
 // spec/CLIENT-POOL.md and issue #321.
 
-/// Several connections to one address. Start requests from any task. One task
+/// Several connections to one origin. Start requests from any task. One task
 /// calls run and gets every result.
 pub struct AsyncClientPool {
-    priv address: std.sys.SocketAddr,
+    priv target: ClientConnect,
     priv authority: std.bytes.Bytes,
-    priv connect_timeout_ms: u64,
     priv options: ClientPoolOptions,
     priv inbox: std.sync.Mutex<AsyncInbox>,
     priv bell: std.sync.Mutex<Option<std.sys.Waker>>,
@@ -68,14 +67,41 @@ priv struct AsyncInbox {
 /// The authority is the Host of each request. Fails with EINVAL if it is not
 /// valid or an option is out of range.
 pub fn AsyncClientPool.new(address: std.sys.SocketAddr, authority: str, connect_timeout_ms: u64, options: ClientPoolOptions) -> AsyncClientPool fails { std.sys.IoError } {
+    if connect_timeout_ms == 0 || connect_timeout_ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
+    check_async_pool(authority, options)?
+    async_pool_of(new_target("", 0, .Some(address), ClientConnectOptions { limit_ms: connect_timeout_ms }), authority, options)
+}
+
+/// A pool for a host name or IP address. Each new connection looks the name up
+/// again and tries its addresses in turn. Run lookups in a task beside run.
+pub fn AsyncClientPool.connecting(move connect: ClientConnect, authority: str, options: ClientPoolOptions) -> AsyncClientPool fails { std.sys.IoError } {
+    if (try check_async_pool(authority, options)) is .Err(error) {
+        connect.release()
+        fail error
+    }
+    async_pool_of(move connect, authority, options)
+}
+
+/// Look up names for a pool made with connecting, until it is closed. See
+/// ClientConnect.lookups. The loop never waits for it.
+pub fn AsyncClientPool.lookups(pool: view AsyncClientPool) needs { std.sys.Dns } {
+    serve_lookups(pool.target, || -> () { wake_loop(pool) })
+}
+
+priv fn check_async_pool(authority: str, options: ClientPoolOptions) fails { std.sys.IoError } {
     let host = std.bytes.Bytes.new()
     host.push_str(authority)
     if options.max_connections == 0 || !valid_host(host.view_of(), false) || options.wait_timeout_ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
-    for ms in [connect_timeout_ms, options.idle_timeout_ms, options.client.exchange_timeout_ms] {
+    for ms in [options.idle_timeout_ms, options.client.exchange_timeout_ms] {
         if ms == 0 || ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
     }
+}
+
+priv fn async_pool_of(move target: ClientConnect, authority: str, options: ClientPoolOptions) -> AsyncClientPool {
+    let host = std.bytes.Bytes.new()
+    host.push_str(authority)
     AsyncClientPool {
-        address, authority: move host, connect_timeout_ms, options: options.clone(),
+        target: move target, authority: move host, options: options.clone(),
         inbox: std.sync.Mutex.new(AsyncInbox {}), bell: std.sync.Mutex.new<Option<std.sys.Waker>>(.None),
     }
 }
@@ -127,11 +153,13 @@ pub fn AsyncClientPool.close(pool: view AsyncClientPool) {
         std.mem.replace(mut inbox.asleep, false)
     }
     if asleep { wake_loop(pool) }
+    pool.target.close()
 }
 
 /// Call this when no task uses the pool any more.
 pub fn AsyncClientPool.release(move pool: AsyncClientPool) {
-    let AsyncClientPool { inbox, bell, .. } = move pool
+    let AsyncClientPool { inbox, bell, target, .. } = move pool
+    target.release()
     let _ = std.sync.Mutex.into_inner(move inbox)
     release_wake(std.sync.Mutex.into_inner(move bell))
 }
@@ -164,7 +192,6 @@ priv struct AsyncSeat {
     // -1 while the place is empty.
     peer: std.os.Fd,
     open: bool = false,
-    opening: bool = false,
     // An exchange runs, or waits for its connection to open.
     busy: bool = false,
     // NEVER unless busy.
@@ -191,7 +218,15 @@ priv fn drop_seat(move seat: AsyncSeat) needs { std.sys.Net } {
     if open { std.sys.Net.close(move peer) ?? () } else { let _ = std.os.into_raw(move peer) }
 }
 
+// A connection on its way, and the request that will use it first.
+priv struct AsyncOpening { opening: Opening, job: AsyncJob }
+
+// Marks the token of an opening. Those of the seats stay below it.
+priv const OPENING_TOKEN: u64 = 4611686018427387904
+
 priv struct AsyncEngine {
+    openings: Vec<AsyncOpening>,
+    opened: u64 = 0,
     poll: std.sys.Poller,
     seats: Vec<AsyncSeat>,
     vacant: Vec<u64> = [],
@@ -201,6 +236,7 @@ priv struct AsyncEngine {
     again: Vec<u64> = [],
     // Connections whose caller has something to give or to take.
     serve: Vec<u64> = [],
+    // Counts the openings too.
     open: u64 = 0,
     // First come, first served.
     waiting: std.VecDeque<AsyncJob> = std.VecDeque.new<AsyncJob>(),
@@ -235,13 +271,14 @@ pub fn AsyncClientPool.run_streaming(pool: view AsyncClientPool, read: |u64, mut
         release_wake(pool.bell.with { w => std.mem.replace(mut w, .None) })
     }
     let poll = std.sys.Poll.open()?
-    let engine = AsyncEngine { poll: move poll, seats: Vec.new_linear<AsyncSeat>() }
+    let engine = AsyncEngine { poll: move poll, openings: Vec.new_linear<AsyncOpening>(), seats: Vec.new_linear<AsyncSeat>() }
     let result = try async_loop(pool, mut engine, read, write, done)
     let stop = std.tasks.scope_cancelled()
     pool.inbox.with { mut inbox => inbox.closing = true }
     let _ = async_collect(pool, mut engine, done)
     async_abandon(mut engine, stop, done)
-    let AsyncEngine { poll: last, seats, .. } = move engine
+    let AsyncEngine { poll: last, seats, openings, .. } = move engine
+    openings.drain_with { move it => let _ = drop_async_opening(move it, mut last) }
     seats.drain_with { move seat => drop_seat(move seat) }
     std.sys.Poll.close(mut last) ?? ()
     if result is .Err(error) { fail error }
@@ -267,8 +304,10 @@ priv fn async_loop(pool: view AsyncClientPool, mut engine: AsyncEngine, read: |u
         let later = std.sys.Clock.now()
         let again = std.mem.replace<Vec<u64>>(mut engine.again, [])
         for token in again { async_ready(pool, mut engine, token, true, false, false, later, done) }
+        // An answer to a lookup has no event of its own.
+        async_open(pool, mut engine, events, later, done)
         for event in events {
-            if event.token == std.sys.WAKE_TOKEN { continue }
+            if event.token == std.sys.WAKE_TOKEN || event.token.raw >= OPENING_TOKEN { continue }
             let ended = event.hangup || event.error
             async_ready(pool, mut engine, event.token.raw, event.readable || ended, event.writable || event.error, ended, later, done)
         }
@@ -296,7 +335,7 @@ priv fn async_sleep(engine: AsyncEngine, options: ClientPoolOptions) -> u64 {
 
 // Take what callers left. Returns whether there was anything. Otherwise the
 // next one rings the bell.
-priv fn async_collect(pool: view AsyncClientPool, mut engine: AsyncEngine, done: |u64, move ClientPoolResult| -> ()) -> bool needs { std.sys.Net } {
+priv fn async_collect(pool: view AsyncClientPool, mut engine: AsyncEngine, done: |u64, move ClientPoolResult| -> ()) -> bool needs { std.sys.Net, std.sys.Poll } {
     let (orders, closing) = pool.inbox.with { mut inbox =>
         inbox.asleep = inbox.orders.len() == 0 && inbox.closing == engine.closing
         (std.mem.replace<Vec<AsyncOrder>>(mut inbox.orders, []), inbox.closing)
@@ -323,8 +362,12 @@ priv fn async_abandon_waiting(mut engine: AsyncEngine, stop: bool, done: |u64, m
 }
 
 // The loop has ended. Usually nothing is left.
-priv fn async_abandon(mut engine: AsyncEngine, stop: bool, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net } {
+priv fn async_abandon(mut engine: AsyncEngine, stop: bool, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll } {
     async_abandon_waiting(mut engine, stop, done)
+    while engine.openings.try_remove(0) is .Some(it) {
+        let tag = drop_async_opening(move it, mut engine.poll)
+        done(tag, if stop { .Cancelled } else { .Failed { error: .None } })
+    }
     for index in 0..engine.seats.len_linear() {
         let tag = async_tag(engine, index)
         hang_up(mut engine, index)
@@ -336,7 +379,7 @@ priv fn async_tag(engine: AsyncEngine, index: u64) -> Option<u64> {
     if engine.seats.view_linear()[index].busy { .Some(engine.seats.view_linear()[index].job.tag) } else { .None }
 }
 
-priv fn async_cancel(mut engine: AsyncEngine, tag: u64, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net } {
+priv fn async_cancel(mut engine: AsyncEngine, tag: u64, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll } {
     let found = false
     for _ in 0..engine.waiting.len() {
         // Once around, so the others keep their order.
@@ -344,6 +387,13 @@ priv fn async_cancel(mut engine: AsyncEngine, tag: u64, done: |u64, move ClientP
         if !found && job.tag == tag { found = true } else { engine.waiting.push_back(move job) }
     }
     if found { return done(tag, .Cancelled) }
+    for i in 0..engine.openings.len_linear() {
+        if engine.openings.view_linear()[i].job.tag != tag { continue }
+        let .Some(it) = engine.openings.try_remove(i) else { break }
+        let _ = drop_async_opening(move it, mut engine.poll)
+        engine.open -= 1
+        return done(tag, .Cancelled)
+    }
     for index in 0..engine.seats.len_linear() {
         if !(async_tag(engine, index) == Option<u64>.Some(tag)) { continue }
         hang_up(mut engine, index)
@@ -360,6 +410,11 @@ priv fn async_expire(mut engine: AsyncEngine, options: ClientPoolOptions, now: u
     }
     if now < engine.soonest { return }
     let soonest = NEVER
+    for i in 0..engine.openings.len_linear() {
+        // async_open follows and looks at the time itself.
+        let until = opening_wake(engine.openings.view_linear()[i].opening)
+        if until < soonest { soonest = until }
+    }
     for index in 0..engine.seats.len_linear() {
         let until = engine.seats.view_linear()[index].deadline
         if now >= until { async_fail(mut engine, index, .Some(std.sys.io_of(std.os.ETIMEDOUT, "")), done) }
@@ -416,41 +471,73 @@ priv fn async_assign(mut seat: AsyncSeat, move job: AsyncJob, options: ClientOpt
 }
 
 priv fn async_connect(pool: view AsyncClientPool, mut engine: AsyncEngine, move job: AsyncJob, now: u64, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll } {
+    engine.opened = (engine.opened + 1) % 1073741824
+    let opening = start_opening(pool.target, now, OPENING_TOKEN + engine.opened * 32)
+    engine.open += 1
+    async_step(pool, mut engine, AsyncOpening { opening: move opening, job: move job }, now, done)
+}
+
+priv fn drop_async_opening(move it: AsyncOpening, mut poll: std.sys.Poller) -> u64 needs { std.sys.Net, std.sys.Poll } {
+    let AsyncOpening { opening, job } = move it
+    drop_opening(move opening, mut poll)
+    job.tag
+}
+
+// Go on with the connections on their way.
+priv fn async_open(pool: view AsyncClientPool, mut engine: AsyncEngine, events: Vec<std.sys.PollEvent>, now: u64, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll } {
+    for i in 0..engine.openings.len_linear() {
+        for event in events {
+            if event.token.raw >= OPENING_TOKEN { opening_event(mut engine.openings[i].opening, event.token.raw) }
+        }
+    }
+    // One that still waits goes to the end.
+    for _ in 0..engine.openings.len_linear() {
+        let .Some(it) = engine.openings.try_remove(0) else { return }
+        async_step(pool, mut engine, move it, now, done)
+    }
+}
+
+priv fn async_step(pool: view AsyncClientPool, mut engine: AsyncEngine, move it: AsyncOpening, now: u64, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll } {
+    match move step_opening(pool.target, mut it.opening, mut engine.poll, now) {
+        .Wait => {
+            let until = opening_wake(it.opening)
+            if until < engine.soonest { engine.soonest = until }
+            engine.openings.push_linear(move it)
+        },
+        .Failed { error } => {
+            let tag = drop_async_opening(move it, mut engine.poll)
+            engine.open -= 1
+            done(tag, .Unopened { error })
+        },
+        .Open { peer } => {
+            let AsyncOpening { opening, job } = move it
+            drop_opening(move opening, mut engine.poll)
+            async_seat(pool, mut engine, move peer, move job, now, done)
+        },
+    }
+}
+
+// The request that waited for this connection is the first to use it.
+priv fn async_seat(pool: view AsyncClientPool, mut engine: AsyncEngine, move peer: std.os.Fd, move job: AsyncJob, now: u64, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll } {
     let index = engine.vacant.pop() ?? NEVER
     if index == NEVER {
         index = engine.seats.len_linear()
         engine.seats.push_linear(new_seat())
     }
-    match move (try async_dial(pool, mut engine, index)) {
-        .Ok(peer) => {
-            let _ = std.os.into_raw(std.mem.replace<std.os.Fd>(mut engine.seats[index].peer, move peer))
-            engine.seats[index].open = true
-            engine.seats[index].opening = true
-            async_assign(mut engine.seats[index], move job, pool.options.client)
-            set_deadline(mut engine, index, now + pool.connect_timeout_ms * 1000000)
-            engine.open += 1
-        },
-        .Err(error) => {
-            engine.vacant.push(index)
-            done(job.tag, .Unopened { error })
-        },
-    }
-}
-
-// Start to connect. The socket becomes writable when that has ended.
-priv fn async_dial(pool: view AsyncClientPool, mut engine: AsyncEngine, index: u64) -> std.os.Fd needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
-    let peer = match move std.sys.Net.connect_start(pool.address)? {
-        .Connected { fd } => move fd,
-        .InProgress { fd } => move fd,
-    }
     let interest = std.sys.Interest.of(.Readable).with(.Writable).with(.Edge)
     let token = std.sys.Token { raw: engine.seats.view_linear()[index].turn * 4294967296 + index }
-    let added = try std.sys.Poll.register_fd(mut engine.poll, peer.borrow(), token, interest)
-    if added is .Err(error) {
+    if (try std.sys.Poll.modify_fd(mut engine.poll, peer.borrow(), token, interest)) is .Err(error) {
+        std.sys.Poll.deregister_fd(mut engine.poll, peer.borrow()) ?? ()
         std.sys.Net.close(move peer) ?? ()
-        fail error
+        engine.vacant.push(index)
+        engine.open -= 1
+        return done(job.tag, .Unopened { error })
     }
-    move peer
+    let _ = std.os.into_raw(std.mem.replace<std.os.Fd>(mut engine.seats[index].peer, move peer))
+    engine.seats[index].open = true
+    async_assign(mut engine.seats[index], move job, pool.options.client)
+    set_deadline(mut engine, index, now + pool.options.client.exchange_timeout_ms * 1000000)
+    async_write(mut engine, index, now, done)
 }
 
 priv fn async_ready(pool: view AsyncClientPool, mut engine: AsyncEngine, token: u64, readable: bool, writable: bool, ended: bool, now: u64, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
@@ -469,14 +556,6 @@ priv fn async_ready(pool: view AsyncClientPool, mut engine: AsyncEngine, token: 
     }
     // A late success is not a success.
     if now >= engine.seats.view_linear()[index].deadline { return async_fail(mut engine, index, .Some(std.sys.io_of(std.os.ETIMEDOUT, "")), done) }
-    if engine.seats.view_linear()[index].opening {
-        if !writable && !ended { return }
-        let opened = try std.sys.Net.connect_finish(engine.seats.view_linear()[index].peer)
-        if opened is .Err(error) { return async_fail(mut engine, index, .Some(error), done) }
-        engine.seats[index].opening = false
-        set_deadline(mut engine, index, now + pool.options.client.exchange_timeout_ms * 1000000)
-        return async_write(mut engine, index, now, done)
-    }
     if writable {
         async_write(mut engine, index, now, done)
         // That may have ended the exchange.
@@ -588,7 +667,7 @@ priv fn async_resume(mut engine: AsyncEngine, tag: u64) {
 }
 
 priv fn list_seat(mut engine: AsyncEngine, index: u64) {
-    if engine.seats.view_linear()[index].listed || engine.seats.view_linear()[index].opening { return }
+    if engine.seats.view_linear()[index].listed { return }
     engine.seats[index].listed = true
     engine.serve.push(engine.seats.view_linear()[index].turn * 4294967296 + index)
 }
@@ -670,14 +749,10 @@ priv fn async_settle(mut engine: AsyncEngine, index: u64, move step: AsyncStep, 
 
 priv fn async_fail(mut engine: AsyncEngine, index: u64, move error: Option<std.sys.IoError>, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net } {
     let tag = async_tag(engine, index)
-    let opening = engine.seats.view_linear()[index].opening
     // Close first, so that the place is free only afterwards.
     hang_up(mut engine, index)
     let .Some(it) = tag else { return }
-    match move error {
-        .Some(e) if opening => done(it, .Unopened { error: move e }),
-        other => done(it, .Failed { error: move other }),
-    }
+    done(it, .Failed { error: move error })
 }
 
 // Closing the descriptor takes it out of the poll set.

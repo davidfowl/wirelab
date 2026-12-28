@@ -37,6 +37,12 @@ if (args is ["--pipeline-pressure", var peerPort, var millis, ..])
     return;
 }
 
+if (args is ["--connect" or "--pool-connect", var connectHost, var connectPort, var connectLimit, var connectDelay, var connectRule])
+{
+    await ConnectProbe.Run(args[0] != "--connect", connectHost, int.Parse(connectPort), int.Parse(connectLimit), int.Parse(connectDelay), connectRule);
+    return;
+}
+
 if (args is ["--pool", var poolPort, var poolMax, var poolIdle, var poolWait, .. var poolStream])
 {
     await PoolProbe.Run(int.Parse(poolPort), int.Parse(poolMax), int.Parse(poolIdle), int.Parse(poolWait), poolStream);

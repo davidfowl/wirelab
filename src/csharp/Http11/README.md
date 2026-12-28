@@ -4,7 +4,7 @@ For a [client application](../../../examples/client#c-on-net-11), pass an alread
 
 When a response or failure retires the connection, await the operation and check `client.RetirementError` for a separate cleanup failure. A failed automatic close preserves the response or original exception. The client cannot send again. An explicit `DisposeAsync` that starts the close reports its own error directly. [Ownership and cancellation](../../../spec/RETIREMENT.md).
 
-Use [ClientPool](../ClientPool.cs) to send several requests to one origin at once. Give it a function that opens a `NetworkStream` with `ownsSocket: true`. Without that, closing the stream leaves the socket open. It bounds, reuses and retires the connections, and sends each request at most once. Connections over any other stream are closed after one response, because the client cannot see what arrived on them while idle.
+Use [ClientPool](../ClientPool.cs) to send several requests to one origin at once. `ClientConnect.To(host, port)` gives it a function that [connects by host name](../../../spec/CLIENT-CONNECT.md). Or write one that opens a `NetworkStream` with `ownsSocket: true`. Without that, closing the stream leaves the socket open. It bounds, reuses and retires the connections, and sends each request at most once. Connections over any other stream are closed after one response, because the client cannot see what arrived on them while idle.
 
 Use [PipelineAsync](../ClientPipeline.cs) to send a bounded batch of bodyless GET, HEAD or OPTIONS requests. The connection awaits one callback per complete final response. [Example and ownership rules](../../../examples/client#pipeline-a-batch).
 
