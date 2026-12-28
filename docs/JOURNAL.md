@@ -9302,3 +9302,12 @@ past one GET both send correct replies, and both fail the check.
 Running as root hid the switch from nginx and nothing was sampled. The
 driver handles that now and the README says so. Codex wrote the check
 and could not run it. We reviewed it and ran it. #349.
+
+## 715 · Did replies in pieces slow anything down?
+
+No sign of it. In a new [run of all servers](../bench/scale/README.md#all-servers-at-33f09d0b-with-replies-in-pieces)
+Rattle, Blood and C# with Native AOT beat one nginx process on throughput
+and CPU in every round with 1,000 connections open. So did all four
+servers with 1 MiB replies. C# spent 13% to 40% less CPU than nginx on
+small replies. The machine was unsteady, so only differences that hold
+in every round count.
