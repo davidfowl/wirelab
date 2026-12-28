@@ -22,6 +22,7 @@ RELEASE_MOVE = "ce1fee746526327cbd74325604b2926f01e446cb7e7eea783d3cc359720a0574
 MOVE_ALIGNED = "79ad0a76169eaed0de13615ff0f7544243b3fc765135ad19febfba9d52edad0e"
 ARMED_MOVE = "93848dced3d88127cf1ca67899ff7b7656de2c2fce981f7da2d83e485dcef7dd"
 ARMED_PRESSURE = "94273d61dc8805e9a8126a112efb239848d8e3e923d0a7dc7d320e7ed8523d33"
+ONE_BUFFER = "51c9a37ec412aa3e32b450d287d2c7e450c087f472e65f578f2815855a27c061"
 WORKER_BUFFERS = "abc99ef418af05acba004d802b3700c49618c06dd85f1e3031082d792022825a"
 LONE_HEAD = "ec8f0a01c5924230921626de5b78d36ac0948e30b0af3fe12beb6e835cedf786"
 CONFIRM_COST = "0f0edb8465975a687ec83518480733085e2e423a23b4283f76408c9c50b25840"
@@ -49,6 +50,7 @@ if __name__ == "__main__":
     variant.add_argument("--move-aligned", dest="pin", action="store_const", const=MOVE_ALIGNED)
     variant.add_argument("--armed-move", dest="pin", action="store_const", const=ARMED_MOVE)
     variant.add_argument("--armed-pressure", dest="pin", action="store_const", const=ARMED_PRESSURE)
+    variant.add_argument("--one-buffer", dest="pin", action="store_const", const=ONE_BUFFER)
     variant.add_argument("--worker-buffers", dest="pin", action="store_const", const=WORKER_BUFFERS)
     variant.add_argument("--lone-head", dest="pin", action="store_const", const=LONE_HEAD)
     variant.add_argument("--confirm-cost", dest="pin", action="store_const", const=CONFIRM_COST)

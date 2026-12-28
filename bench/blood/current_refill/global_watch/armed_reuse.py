@@ -11,11 +11,12 @@ from . import public, vacancy_gate
 from ..gates import require
 
 PIN = vacancy_gate.ARMED_MOVE
+BUILDS = {"armed": PIN, "single": vacancy_gate.ONE_BUFFER}
 
 
-def order(reverse):
+def order(reverse, policy="armed"):
     for watches in ("4", "2", "1") if reverse else ("1", "2", "4"):
-        for block, case, name in controls.schedule("armed"):
+        for block, case, name in controls.schedule(policy):
             if block == int(reverse) and case in ("crowded", "cost"):
                 yield watches, (block, case, name)
 
@@ -32,11 +33,11 @@ def sample(app, binary, watches, point):
     return row
 
 
-def capture(path, binary, reverse):
+def capture(path, binary, reverse, policy="armed"):
     affinity = os.sched_getaffinity(0)
-    with public.hosts(binary.resolve(), PIN) as apps, path.open("x") as stream:
+    with public.hosts(binary.resolve(), BUILDS[policy]) as apps, path.open("x") as stream:
         try:
-            for watches, point in order(reverse):
+            for watches, point in order(reverse, policy):
                 row = sample(apps[watches], binary, watches, point)
                 print(json.dumps(row), file=stream, flush=True)
                 print(watches, row["case"], row.get("failure", row.get("error")), flush=True)
@@ -56,12 +57,12 @@ def audit(row, watches, point, pins):
     return failed
 
 
-def replay(path, reverse=False):
+def replay(path, reverse=False, policy="armed"):
     failed = False
     with path.open() as stream:
-        for line, (watches, point) in zip(stream, order(reverse), strict=True):
+        for line, (watches, point) in zip(stream, order(reverse, policy), strict=True):
             row = json.loads(line)
-            failed |= audit(row, watches, point, {"armed": PIN})
+            failed |= audit(row, watches, point, {policy: BUILDS[policy]})
     return int(failed)
 
 
@@ -70,7 +71,8 @@ if __name__ == "__main__":
     parser.add_argument("path", type=Path)
     parser.add_argument("--capture", type=Path)
     parser.add_argument("--reverse", action="store_true")
+    parser.add_argument("--policy", choices=BUILDS, default="armed")
     args = parser.parse_args()
     if args.capture:
-        capture(args.path, args.capture, args.reverse)
-    raise SystemExit(replay(args.path, args.reverse))
+        capture(args.path, args.capture, args.reverse, args.policy)
+    raise SystemExit(replay(args.path, args.reverse, args.policy))

@@ -1,0 +1,2 @@
+{"arm": "registered", "sha256": "94273d61dc8805e9a8126a112efb239848d8e3e923d0a7dc7d320e7ed8523d33", "calls": {"sendto": [41, 0]}, "checked": 41}
+{"arm": "single", "sha256": "51c9a37ec412aa3e32b450d287d2c7e450c087f472e65f578f2815855a27c061", "calls": {"sendto": [41, 0]}, "checked": 41}
