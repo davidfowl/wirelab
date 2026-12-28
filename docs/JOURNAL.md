@@ -11306,3 +11306,16 @@ Looking at that one also explained a request that failed now and then in
 C#. [A cold .NET process](../bench/soak/README.md#what-does-a-cold-c-process-do)
 can hold one request for almost two seconds while it serves thousands.
 Native AOT does not. The limits stayed as they were.
+
+## 835 · Was the tested library the one that restarted?
+
+Our original replay accepted a substituted library hash. It required
+two different builds but had no reference to compare them with.
+The [new pressure check](../tests/library/activation/failover/#upgrade-and-roll-back-the-servers-from-the-shared-suite)
+ties both C# DLLs to their independent server records. Blood and Rattle
+use separate activation programs built from the same source revisions.
+
+We upgraded and rolled back between ca6abbd3 and f6bc52f2. After the
+primary exited during drain, the standby preserved 32 queued GETs.
+Closing the last listener reset all 32 in the control runs. All 32
+fresh probes passed, including the ones after those resets.
