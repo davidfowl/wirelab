@@ -387,6 +387,8 @@ The wait accounts for about 1.6 of the 2.5 µs between them, and most of the dif
 
 Memory is what the process holds after the last request, with shared pages counted once. 1 MB is 1,024 KiB.
 
+[Run it in CI](../../docs/guide.md#benchmarks-in-ci), on three machines at once.
+
 [Run it](run.py): `python -m bench.scale.run --go-origin PATH --nginx PATH`. Add `--warmup 500000` for a server that has run for a while, or `--server Rattle` to measure only some, or `--aot` to add the .NET servers with Native AOT
 
 ### All servers at 63c49838, with C17

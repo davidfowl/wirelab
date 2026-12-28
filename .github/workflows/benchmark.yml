@@ -1,0 +1,144 @@
+name: Benchmark
+
+# By hand only. Hosted machines differ, so every machine measures every server
+# and the summary compares servers only within one round on one machine.
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to run
+        type: choice
+        options: [compare, hour]
+        default: compare
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-${{ inputs.what }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GOTOOLCHAIN: go1.27.5
+  PYTHONDONTWRITEBYTECODE: 1
+
+jobs:
+  compare:
+    if: inputs.what == 'compare' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3]
+    name: All servers, machine ${{ matrix.machine }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - &compilers
+        name: Install the pinned compilers
+        run: |
+          python3 -B -m unittest bench.scale.test_summary
+          scripts/setup-dotnet.sh
+          ln -s "${RUSTUP_HOME:-$HOME/.rustup}" ../.tools/rustup
+          ln -s "${CARGO_HOME:-$HOME/.cargo}" ../.tools/cargo
+          scripts/ci/tools.sh blood
+
+      - name: Build every server
+        run: scripts/ci/benchmark.sh "$RUNNER_TEMP/build"
+
+      - name: Measure
+        run: |
+          source env.sh
+          out="$RUNNER_TEMP/machine-${{ matrix.machine }}"
+          mkdir "$out"
+          run() {
+            python3 -m bench.scale.run --aot --c17 src/c/bin/listener \
+              --go-origin "$RUNNER_TEMP/build/go-origin" --nginx "$RUNNER_TEMP/build/nginx/objs/nginx" "${@:2}" > "$out/$1.csv"
+          }
+          # "steal" is time this machine wanted a CPU and its host gave it to someone else.
+          steal() { awk '/^cpu /{print $9, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat; }
+          { lscpu | grep 'Model name'; nproc; rustc --version; git rev-parse HEAD; echo "steal, total ticks before: $(steal)"; } | tee "$out/machine.txt"
+          run warm-small --trials 5 --warmup 500000 --case "3 B" --case "64 KiB" --case "100 open" --case "1000 open"
+          run warm-large --trials 5 --warmup 20000 --case "1 MiB"
+          run cold --trials 3
+          echo "steal, total ticks after: $(steal)" | tee -a "$out/machine.txt"
+
+      - name: Print the results
+        if: "!cancelled()"
+        run: tail -n +1 "$RUNNER_TEMP/machine-${{ matrix.machine }}"/*
+
+      - name: Keep the results
+        if: "!cancelled()"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: machine-${{ matrix.machine }}
+          path: ${{ runner.temp }}/machine-${{ matrix.machine }}
+          if-no-files-found: error
+          retention-days: 30
+
+  summary:
+    needs: compare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - *checkout
+      - name: Fetch the results of every machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --pattern 'machine-*' --dir "$RUNNER_TEMP/machines"
+      - name: Say which leads held on every machine
+        run: |
+          { echo "Rattle here is built with rustc, not its native compiler."; echo
+            python3 -B -m bench.scale.summary "$RUNNER_TEMP"/machines/machine-*; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  hour:
+    if: inputs.what == 'hour' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: csharp, server: 'C#'}
+          - {id: blood, server: Blood}
+          - {id: rattle, server: Rattle}
+    name: One hour of mixed traffic (${{ matrix.server }})
+    steps:
+      - *checkout
+      - *compilers
+
+      - name: Build the soak server
+        run: |
+          source env.sh
+          case ${{ matrix.id }} in
+            csharp) dotnet build bench/soak/csharp -c Release ;;
+            blood) (cd bench/soak/blood && blood build -o soak) ;;
+            rattle) scripts/ci/rattle-rustc.sh ;;
+          esac
+
+      - name: Run 120 periods of 30 seconds on one process
+        env:
+          SERVER: ${{ matrix.server }}
+        run: |
+          source env.sh
+          python3 -u -m bench.soak.hour "$SERVER" "$RUNNER_TEMP/periods.csv"
+
+      - name: Keep the periods
+        if: "!cancelled()"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hour-${{ matrix.id }}
+          path: ${{ runner.temp }}/periods.csv
+          if-no-files-found: error
+          retention-days: 30

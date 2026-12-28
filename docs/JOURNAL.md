@@ -11437,3 +11437,16 @@ Blood lost one round of five on small replies.
 
 One line in our architecture document was too strong. It put Rattle and
 Blood ahead of every server on CPU at 1 MiB. Node is level with both.
+
+## 843 · Three slow machines or one quiet one?
+
+Our full benchmark took an hour of a machine we also build on. It now runs
+[in CI](guide.md#benchmarks-in-ci) instead. Hosted machines are shared and no
+two are alike, so their raw numbers say little.
+
+We use that. Three machines each measure every server, and only ratios to nginx
+within one round count. A lead has to hold in every round on all three. One
+quiet machine could never show that a lead survives a change of hardware.
+
+Rattle is built with rustc there, because its native compiler has no download.
+Those numbers say nothing about the native build.

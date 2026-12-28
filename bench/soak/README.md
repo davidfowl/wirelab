@@ -44,6 +44,13 @@ rehearsal nor these jobs establish relative speed or qualify production. [#9](ht
 needs a dedicated load generator, deployment budgets and sustained
 per-connection progress evidence.
 
+## Does quiet memory level off?
+
+Ten minutes cannot tell a leak from a process that is still settling.
+[`hour.py`](hour.py) runs the same traffic for 120 periods and prints the
+highest quiet memory in each quarter. A leak keeps rising to the last.
+[Start it in CI](../../docs/guide.md#benchmarks-in-ci) with `hour`.
+
 ## What does a cold C# process do?
 
 It can keep one request waiting while it serves thousands of others. We ran this workload for six seconds on a fresh process, 15 times each, with server and clients on the same two CPUs of a shared machine.

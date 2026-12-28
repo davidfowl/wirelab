@@ -96,6 +96,26 @@ python3 -B -m scripts.ci.controls --build --part 1/4
 python3 -B -m scripts.ci.controls --build --rest --part 1/2
 ```
 
+## Benchmarks in CI
+
+[Benchmark](https://github.com/davidfowl/wirelab/actions/workflows/benchmark.yml)
+is started by hand on `main` and asks for one of two runs.
+
+- **compare** measures [every server](../bench/scale/) on three hosted machines,
+  five warm rounds and three just after launch on each. The run page then
+  gives [the medians and the leads](../bench/scale/summary.py).
+- **hour** runs [mixed traffic](../bench/soak/hour.py) against one process for an
+  hour, for C#, Blood and Rattle, and prints the highest quiet memory in each quarter.
+
+Hosted machines are shared and differ from each other. Do not compare their
+requests per second with another run. Compare each server with nginx in the
+same round on the same machine. The summary calls a server ahead only when
+every round on every machine shows it. Each machine also records its processor
+and how much CPU time its host took away.
+
+**Rattle here is [built with rustc](../scripts/ci/rattle-rustc.sh).** The native
+compiler has no download yet, so these numbers do not describe the native build.
+
 ## Run the C17 server
 
 On Linux, build the [C library and example](../src/c) with a C17 compiler,
