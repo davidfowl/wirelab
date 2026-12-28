@@ -16,6 +16,8 @@ PARTED = .3
 # Larger than both socket buffers together, so the server cannot finish early.
 LARGE = b"".join(hashlib.sha256(b"%d" % n).digest() for n in range(6 << 15))
 SMALL = b"small"
+# How many whole replies the memory limit has room for.
+FIT = (128 << 20) // len(LARGE)
 
 
 def connect(port, window=None):
@@ -129,22 +131,22 @@ def leave(port):
 
 
 def crowd(port):
-    """Past the memory limit the oldest replies make room."""
-    # The last one comes after the others were served in whatever order.
-    peers = stalled(port, 99) + stalled(port, 1)
+    """Past the memory limit the oldest replies make room, and no more of them than needed (#396)."""
+    # The last ones come after the others were served in whatever order, one for each worker.
+    peers = stalled(port, 100 - WORKERS) + stalled(port, WORKERS)
     with connect(port) as fresh:
         fresh.settimeout(2)
         exchange(fresh, b"GET", b"/small", 200, SMALL)
-    # The newest one is safe. How many fit depends on the socket buffers.
-    finish(peers[-1:])
-    whole = 1
-    for peer in peers[:-1]:
+    # The newest ones are safe. How many fit depends on the socket buffers.
+    finish(peers[-WORKERS:])
+    whole = WORKERS
+    for peer in peers[:-WORKERS]:
         try:
             finish([peer])
             whole += 1
         except (AssertionError, OSError):
             peer.close()
-    assert 20 <= whole < len(peers), f"{whole} of {len(peers)} replies"
+    assert FIT <= whole < len(peers), f"{whole} of {len(peers)} replies, {FIT} fit"
     return f"{whole} of {len(peers)} replies of {len(LARGE) >> 20} MiB"
 
 

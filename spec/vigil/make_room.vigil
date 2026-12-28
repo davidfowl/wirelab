@@ -1,0 +1,145 @@
+-- Finished replies wait for slow clients. They share one memory limit, and
+-- past it the oldest are ended to make room. How many are ended when several
+-- workers bring a reply at once?
+--
+-- A worker counts its reply first and looks for the oldest after that, under
+-- the lock of the room. The first version took the excess from its own count.
+-- That count held the replies of other workers too, and each of them ended
+-- replies for the same excess. A hosted run kept 19 replies where 21 fit.
+
+tick 1ms
+
+policy most    = 3              -- replies that fit: 21 of 6 MiB in 128 MiB
+policy workers = 2              -- 8 by default
+policy before  = 3              -- replies that wait already
+
+pool worker = workers
+pool lock = 1
+map parked                      -- by arrival
+var held = before               -- what is counted, parked or not
+var ended = 0
+var newest_ended = false
+var settled = false
+
+mutant own_count  "a worker frees the excess that it saw when it counted its reply"
+mutant no_look    "a worker that is over the limit ends nothing"
+mutant newest     "the newest waiting reply makes room"
+mutant frees_late "the count goes down after the lock is given back"
+
+proc Settle()
+  for id in 1..before
+    parked[id] = true
+  settled = true
+
+proc Reply(id)
+  wait a_worker
+    owner listener
+    holds nothing
+    on take worker
+    forever "a reply is made by a worker"
+  wait the_first
+    owner scenario
+    holds worker
+    on when settled
+    forever "the room is as the scenario says"
+  held = held + 1
+  excess = held - most
+  yield
+  again = true
+  while again
+    wait the_room
+      owner room
+      holds worker
+      on take lock
+      forever "no holder of this lock waits for anything"
+    if broken own_count
+      over = excess > 0
+    else
+      over = held > most
+    if not over or size(parked) == 0 or broken no_look
+      again = false
+      give lock
+    else
+      gone = if broken newest then newest(parked) else oldest(parked)
+      if gone != oldest(parked)
+        newest_ended = true
+      del parked[gone]
+      ended = ended + 1
+      excess = excess - 1
+      if broken frees_late
+        give lock
+        yield
+        held = held - 1
+      else
+        held = held - 1
+        give lock
+  wait a_seat
+    owner room
+    holds worker
+    on take lock
+    forever "no holder of this lock waits for anything"
+  parked[id] = true
+  give lock
+  give worker
+
+finally no_more_than_needed: size(parked) >= most
+finally the_limit:           size(parked) <= most and held == size(parked)
+always  oldest_first:        not newest_ended
+
+scenario "one reply comes to a full room"
+  spawn Settle()
+  spawn Reply(11)
+  expect holds
+
+scenario "two workers bring a reply at once"
+  spawn Settle()
+  spawn Reply(11)
+  spawn Reply(12)
+  expect holds
+
+scenario "three workers"
+  let workers = 3
+  spawn Settle()
+  spawn Reply(11)
+  spawn Reply(12)
+  spawn Reply(13)
+  expect holds
+
+scenario "one place is free"
+  let before = 2
+  spawn Settle()
+  spawn Reply(11)
+  spawn Reply(12)
+  expect holds
+
+-- Nothing can be ended while its worker still brings it. So the limit can be
+-- passed by one reply for each worker, until the next reply comes.
+scenario "all of them come to an empty room"
+  let most = 1
+  let before = 0
+  spawn Settle()
+  spawn Reply(11)
+  spawn Reply(12)
+  expect violates the_limit
+
+scenario "each frees the excess it saw" with own_count
+  spawn Settle()
+  spawn Reply(11)
+  spawn Reply(12)
+  expect violates no_more_than_needed
+
+scenario "the count is lowered outside the lock" with frees_late
+  spawn Settle()
+  spawn Reply(11)
+  spawn Reply(12)
+  expect violates no_more_than_needed
+
+scenario "nobody makes room" with no_look
+  spawn Settle()
+  spawn Reply(11)
+  expect violates the_limit
+
+scenario "the newest goes" with newest
+  spawn Settle()
+  spawn Reply(11)
+  expect violates oldest_first

@@ -302,7 +302,7 @@ def frozen(port, library):
             pass
         waited = time.monotonic() - start
     if not SHORT_SECONDS * 0.9 <= waited < SHORT_SECONDS + 3:
-        raise ValueError(f"closed after {waited:.2f} seconds, expected about {SHORT_SECONDS}")
+        raise ValueError(f"closed {'late' if waited > SHORT_SECONDS else 'early'}, after {waited:.2f} seconds, expected about {SHORT_SECONDS}")
     if reply.count(b"\0") != size or reply.endswith(LAST):
         raise ValueError(f"expected {size} echoed bytes and no last chunk, got {reply.count(0)} and {reply[-16:]!r}")
 

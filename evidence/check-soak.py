@@ -49,6 +49,7 @@ def short(copy, name, periods=5):
         raise RuntimeError(build.stdout + build.stderr)
     run.SERVERS[name] = [part.replace(str(ROOT), str(copy)) for part in ORIGINAL[name]]
     rows, missed = run.soak(name, periods, 6, lambda row: None, warm=2)
+    print(f"{name}: peak KiB {[row['peak_kib'] for row in rows]}, planned {rows[0]['ceiling_kib']}", flush=True)
     return missed, [row["quiet_kib"] for row in rows]
 
 

@@ -57,7 +57,13 @@ REPLIES = {
     "wait for input instead of room": (
         "Stage::Reply(_) => EPOLLOUT }", "Stage::Reply(_) => EPOLLIN }", replies.stall),
     "make no room": (
-        "if held > most { self.room.shed(held - most); }", "", replies.crowd),
+        "if held > most { self.room.shed(); }", "", replies.crowd),
+    # The sleep lets the other workers count their replies first, as they can on a busy machine.
+    "make room for the replies of others again": (
+        "        let mut inside = self.inside.lock().unwrap();\n        while self.unsent.load(ORDER) > self.rules.unsent as u64 {\n",
+        "        let mut excess = self.unsent.load(ORDER).saturating_sub(self.rules.unsent as u64);\n"
+        "        std::thread::sleep(Duration::from_millis(20));\n"
+        "        let mut inside = self.inside.lock().unwrap();\n        while excess != 0 {\n            excess = excess.saturating_sub(6 << 20);\n", replies.crowd),
     "never give the memory back": (
         "self.room.unsent.fetch_sub(upload.unsent as u64, ORDER);", "", replies.many),
 }
@@ -84,7 +90,11 @@ BLOOD_REPLIES = {
     "wait for input instead of room": (
         "if is_sending(guest) { space } else { news } }", "news }", replies.stall),
     "make no room": (
-        "    while excess != 0 {", "    while false {", replies.crowd),
+        "    while full {", "    while false {", replies.crowd),
+    "make room for the replies of others again": (
+        "    while full {", "    let excess = if full { held - most } else { 0 }\n    let soon = deadline(20)\n"
+        "    while full && std.sys.Clock.now() < soon {}\n    while excess != 0 {\n        excess = if excess > 6291456 { excess - 6291456 } else { 0 }",
+        replies.crowd, "if listener.room.unsent.load(.SeqCst) > most {", "if true {"),
     "never give the memory back": (
         "            take_back(full, size)\n", "", replies.many),
     "keep nothing of a stored value": (

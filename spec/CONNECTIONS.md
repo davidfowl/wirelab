@@ -368,11 +368,11 @@ A finished reply that the client does not take also leaves its worker, in Blood 
 
 - **One write deadline** covers the whole reply. Every wait spends it.
 - **Requests sent behind it wait too.** They stay in the read buffer, which moves with the connection.
-- **Waiting replies have a memory limit.** It equals the listener's body budget, 128 MiB by default. Past it the server ends the oldest waiting replies to make room. A single reply larger than the limit keeps its worker.
+- **Waiting replies have a memory limit.** It equals the listener's body budget, 128 MiB by default. Past it the server ends the oldest waiting replies to make room, and [no more of them than needed](vigil/make_room.vigil). A reply counts before it waits, and only a waiting one can be ended. So the limit can be passed by one reply for each worker until the next one comes. A single reply larger than the limit keeps its worker.
 - **A stop leaves it the grace period.** After that a worker cancels it.
 - **It is not free in Blood.** Replies up to 64 KiB cost [4% to 8% more CPU](../bench/scale/README.md#where-are-we-behind) than before, about half a microsecond on a small one.
 
-[Tests](../tests/library/slow_replies.py) stall 20 replies on 8 workers, read in small sips, disconnect halfway and go past the memory limit. The [outcome tests](../tests/library/outcomes.py) cover the deadline and both ends of a stop. [Altered builds](../evidence/check-slow-requests.py) break six of these rules in Rattle and seven in Blood, and each fails a test.
+[Tests](../tests/library/slow_replies.py) stall 20 replies on 8 workers, read in small sips, disconnect halfway and go past the memory limit. The [outcome tests](../tests/library/outcomes.py) cover the deadline and both ends of a stop. [Altered builds](../evidence/check-slow-requests.py) break seven of these rules in Rattle and eight in Blood, and each fails a test.
 
 ### What if a handler makes its reply as it goes?
 

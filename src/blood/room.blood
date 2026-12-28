@@ -607,13 +607,15 @@ priv fn look_at_clock(listener: Acceptor, options: ServerOptions, mut table: Tab
 priv fn may_wait(listener: Acceptor, size: u64, most: u64) -> bool needs { std.sys.Net, std.sys.Clock } {
     if size > most { return false }
     let held = listener.room.unsent.fetch_add(size, .SeqCst) + size
-    let excess = if held > most { held - most } else { 0 }
-    while excess != 0 {
-        let found = listener.room.table.with { table => oldest_reply(mut table) }
+    let full = held > most
+    while full {
+        // Another worker may have made room already. Look at the count again and
+        // lower it under the lock (#396, spec/vigil/make_room.vigil).
+        let found = listener.room.table.with { table =>
+            if listener.room.unsent.load(.SeqCst) > most { oldest_reply(mut table, listener.room.unsent) } else { Option<Guest>.None }
+        }
         let .Some(guest) = move found else { break }
-        let gone = drop_reply(mut guest)
-        let _ = listener.room.unsent.fetch_sub(gone, .SeqCst)
-        excess = if gone < excess { excess - gone } else { 0 }
+        drop_reply(mut guest)
         // A worker gives back what its request reserved and reports the end.
         send_job(listener, .Serve(move guest))
     }
@@ -622,30 +624,32 @@ priv fn may_wait(listener: Acceptor, size: u64, most: u64) -> bool needs { std.s
 
 priv fn take_back(listener: Acceptor, size: u64) { let _ = listener.room.unsent.fetch_sub(size, .SeqCst) }
 
-priv fn drop_reply(mut guest: Guest) -> u64 {
+priv fn drop_reply(mut guest: Guest) {
     let waited = std.mem.replace<Option<Upload>>(mut guest.upload, .None)
-    let .Some(upload) = move waited else { return 0 }
+    let .Some(upload) = move waited else { return }
     let unsent = std.mem.replace<Option<Unsent>>(mut upload.unsent, .None)
-    let .Some(rest) = move unsent else { return 0 }
-    let gone = rest.size
+    let .Some(rest) = move unsent else { return }
     rest.size = 0
     rest.dropped = true
     rest.body = std.bytes.Bytes.new()
     upload.unsent = .Some(move rest)
     guest.upload = .Some(move upload)
-    gone
 }
 
-priv fn oldest_reply(mut table: Table) -> Option<Guest> {
+// Take the oldest reply out of the room and out of the count.
+priv fn oldest_reply(mut table: Table, held: std.sync.Atomic<u64>) -> Option<Guest> {
     let found: Option<u64> = .None
+    let size = 0u64
     let least = NEVER
     for i in 0..table.seats.len() {
         if table.seats[i] is .Some(guest) && guest.until < least && guest.upload is .Some(upload) && upload.unsent is .Some(rest) && rest.size != 0 {
             least = guest.until
             found = .Some(i)
+            size = rest.size
         }
     }
     let .Some(place) = found else { return .None }
+    let _ = held.fetch_sub(size, .SeqCst)
     stand(mut table, place)
 }
 

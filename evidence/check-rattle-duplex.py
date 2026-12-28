@@ -60,7 +60,7 @@ CHANGES = [
      "        if earlier { self.budget = write.clone(); }\n        (write, earlier)",
      "rust body: unread reply at the body deadline: the server was still open after"),
     ("earn time after the transfer", "src/request_body.rs",
-     "        self.cursor.frozen = true;\n", "", "rust body: no time earned after the transfer: closed after 4."),
+     "        self.cursor.frozen = true;\n", "", "rust body: no time earned after the transfer: closed late"),
     ("forget the time earned before the transfer", "src/request_body.rs",
      "if steps != 0 && !self.frozen {", "if false {", "rust body: time earned before the transfer: closed after 0."),
     ("accept a duplex reply to HEAD", LIBRARY,

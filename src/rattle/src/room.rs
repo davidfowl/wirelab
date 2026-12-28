@@ -321,7 +321,7 @@ impl Slot<'_> {
         let most = self.room.rules.unsent as u64;
         if bytes as u64 > most { return false; }
         let held = self.room.unsent.fetch_add(bytes as u64, ORDER) + bytes as u64;
-        if held > most { self.room.shed(held - most); }
+        if held > most { self.room.shed(); }
         true
     }
 
@@ -932,10 +932,12 @@ impl Room {
     /// The shutdown monitor calls this under the admission lock.
     pub(super) fn is_empty(&self) -> bool { self.open.load(ORDER) == 0 }
 
-    // End the oldest replies here until so many bytes are on their way out.
-    fn shed(&self, mut excess: u64) {
+    // End the oldest replies here until the rest fit. Another worker may have
+    // made room already, so look at the count again under the lock (#396,
+    // spec/vigil/make_room.vigil).
+    fn shed(&self) {
         let mut inside = self.inside.lock().unwrap();
-        while excess != 0 {
+        while self.unsent.load(ORDER) > self.rules.unsent as u64 {
             let mut oldest: Option<(usize, u64, u64)> = None;
             for (index, seat) in inside.seats.iter().enumerate() {
                 let Some(guest) = &seat.guest else { continue; };
@@ -950,7 +952,6 @@ impl Room {
                 if let Some(upload) = &mut guest.upload { upload.unsent = 0; }
                 self.unsent.fetch_sub(bytes, ORDER);
             }
-            excess = excess.saturating_sub(bytes);
         }
     }
 

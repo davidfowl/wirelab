@@ -11162,3 +11162,18 @@ Four checks read the compiled C# around this code, and our first version
 changed what they read. We could have taught them the new shape. Moving
 the new work into its own method left three of them untouched and made
 the code simpler too.
+
+## 825 · Why did a full room keep 19 replies when 21 fit?
+
+A hosted run failed a test that had always passed here. We could have
+called it a slow machine. The cause was ours, in
+[Rattle and Blood](https://github.com/davidfowl/wirelab/issues/396).
+
+A worker counted its reply, took the excess from that count and then ended
+the oldest replies for it. Two workers at once saw one excess twice. Now
+each looks at the count again under the lock. With the workers held back so
+that they overlap, the old rule kept 10 of 21 replies in Blood.
+
+[Vigil](../spec/vigil/make_room.vigil) found the mistake with two replies,
+and a second one that we might have made in the fix: lowering the count
+after the lock is given back.
