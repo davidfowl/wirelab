@@ -64,7 +64,7 @@ def main():
     for round in range(ROUNDS + 1):
         random.shuffle(cases)
         for offset, length in cases:
-            spent = cost(peer, sizes, pages, offset, b"h" * length)
+            spent = cost(peer, ours, pages, offset, b"h" * length)
             if round:  # the first one warms up
                 found[offset, length].append(spent)
     ours.close()
