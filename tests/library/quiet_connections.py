@@ -136,7 +136,7 @@ def next_request(process, port):
     return "400 requests right after a reply"
 
 
-def quota(process, port):
+def quota(process, port, *, limit=1000):
     """The request limit counts across workers."""
     peer, count = connect(port), 0
     try:
@@ -150,9 +150,7 @@ def quota(process, port):
         pass
     peer.close()
     # tests.library.consumers checks what the last reply says.
-    # The C server still has the old limit (#333, #350).
-    limit = 1000 if port in {place for _, place in EXAMPLES.values()} else 100
-    assert limit - 1 <= count <= limit, f"{count} requests on one connection"
+    assert limit - 1 <= count <= limit, f"{count} requests on one connection, limit {limit}"
     return f"{limit} requests, then a close"
 
 
