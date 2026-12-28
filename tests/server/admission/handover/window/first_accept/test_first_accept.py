@@ -107,3 +107,24 @@ class First(unittest.TestCase):
             else:
                 self.assertIsNone(send)
                 self.assertIsNone(write)
+
+    def test_protected_slots(self):
+        data = [r["trace"] for name in ("first", "repeat") for r in rows(name)
+                if r["case"] == "split" and r["slots"] == 8]
+        budgets = [replay.split_budget(t) for t in data]
+        self.assertEqual([b["sleep_only"] for b in budgets],
+                         [1003299654, 999229241, 983337208, 613223666])
+        for trace, b in zip(data, budgets, strict=True):
+            waiter = trace["waiter"]
+            self.assertLess(b["margin"], 0)
+            self.assertLessEqual(b["sleep_only"], b["first_suffix"])
+            self.assertEqual(b["first_suffix"] + b["after_suffix"], waiter["received"] - waiter["start"])
+
+        # Delay every client after its final reply. None of that sleep
+        # affects when the first protected slot could become available.
+        for client in data[0]["clients"]:
+            client["sleep"][-1][-1] += 10**9
+        self.assertEqual(replay.split_budget(data[0]), budgets[0])
+        data[0]["clients"][0]["reconnected"] = [[1, 42]]
+        with self.assertRaisesRegex(ValueError, "owner changed"):
+            replay.split_budget(data[0])

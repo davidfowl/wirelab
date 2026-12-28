@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from tests.library import idle_slots
 from tests.library.busy_progress import summarize
 from ...clock.replay import client_history, ordered, require
 from ...run import percentile
@@ -44,6 +45,34 @@ def listeners(row):
         require(accepted and next(iter(accepted.values()))[2] < row["begin"], "missing startup")
         require(all(x[2] >= row["begin"] for x in list(accepted.values())[1:]), "unexpected startup")
     return accepted
+
+
+def split_budget(trace):
+    """Eight protected slots. Keep the original clock even if every suffix was late."""
+    require(trace["split"], "expected split requests")
+    summary, failures = summarize(trace, slots=SLOTS)
+    require(not failures and summary["replies"] == TARGET and summary["waiter_ms"] is not None,
+            "incomplete split run")
+    owners, waiter = trace["clients"], trace["waiter"]
+    start = waiter["start"]
+    for owner in owners:
+        require(owner["replies"][0] <= start < owner["sends"][-1], "expected full overlap")
+        require(all(i == len(owner["sends"]) - 1 for i, _ in owner.get("reconnected", [])),
+                "owner changed before last suffix")
+
+    # Hold the first follow-up and actual sleep durations fixed. Give all
+    # exchanges zero cost. The fastest projected owner can be a different one.
+    def asleep(owner):
+        return sum(end - begin for begin, end in owner["sleep"][:-1])
+
+    projected = min(c["sends"][1] + asleep(c) for c in owners)
+    first = min(owners, key=lambda c: c["sends"][-1])
+    final = first["sends"][-1]
+    require(projected <= final <= waiter["received"], "invalid eight-slot order")
+    exchanges = sum(end - begin for begin, end in zip(first["sends"][1:-1], first["replies"][1:-1], strict=True))
+    return dict(sleep_only=projected - start, first_suffix=final - start,
+                exchanges=exchanges, after_suffix=waiter["received"] - final,
+                margin=start + int(idle_slots.LIMIT * 1_000_000_000) - final)
 
 
 def split(row, accepted):
@@ -204,6 +233,8 @@ def review(path, reverse, cost_only=False):
             print(*point, len(total), ">=1s", sum(t >= 1000*MS for t in total), "max ms", round(max(total)/MS, 3),
                   "first final suffix ms", None if floor is None else round(floor/MS, 3),
                   "server/client ms", round(row["server_ns"]/MS, 2), round(row["client_ns"]/MS, 2))
+            if floor is not None and row["slots"] == SLOTS:
+                print("  split timing (ns)", split_budget(row["trace"]))
             if fresh:
                 worst = fresh[total.index(max(total))]
                 print("  worst lower / accept / worker / receive ms", *(round(t/MS, 3) for t in charge(worst)),
