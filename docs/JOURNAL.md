@@ -9863,3 +9863,26 @@ four rooms beat pinned Hyper in 8 of 12 pairs at 1,000 clients and
 workload's paired rate advantage did not hold on standalone medians
 in reverse order. Keep #368 as a measurement of the 441d535b adapter.
 It predates entry 747. The shipping server is unchanged.
+
+## 750 · Did a GC suspension start the missed deadlines?
+
+The [diagnostic Native AOT runs](../bench/deployment/footprint/residency/pauses/)
+had 30 late waves. Fourteen would have passed if the driver had counted
+from release. In one case the last check came just 15 ms after release,
+84 ms after the scheduled start. The [Vigil rule](../vigil/models/pacing.vigil)
+catches a clock reset when the previous wave stalls.
+
+Only one of 16 first misses overlapped a recorded server GC suspension,
+even when counting the time before release. Seventy on-time waves also
+overlapped one. [Lean](../bench/deployment/footprint/residency/pauses/Overlap.lean)
+checks what follows from the clock bounds. The trace cannot attribute
+a delay to the server or rule out effects outside recorded suspensions.
+The ordinary persistent p99 regression from entry 748 stands.
+
+The independent reviewer `admission_gap_reviewer` replayed 2e4ec167
+and found a 25 ms target passed the 50 ms upper bound. An exact target
+check in the projection now rejects that change. This guard matters
+when reusing the benchmark. Vigil alone still permits an early target.
+On c786c994 the same reviewer reproduced the rejection, all 11 tests,
+1,140 Vigil judgments, 1,152 Lean wave decisions and 15,552 interval
+comparisons from a fresh export. The review reused the archived data.
