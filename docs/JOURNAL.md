@@ -9652,3 +9652,27 @@ could still borrow 8,154 body bytes. One more byte forced a copy.
 On ordinary paced GETs paired median server CPU fell 1.74% but end
 memory rose 1.58%. Only one of six rounds beat both controls on memory.
 Keep the shipping reader and #296 open.
+
+## 740 · Can Vigil prove a fact for every input?
+
+Vigil explored the schedules a scenario lists. It could not say a fact
+held for every input. [It now can](../vigil/README.md#can-it-prove-a-fact-for-every-input)
+for two shapes, with no solver. A fact under `forall`s over finite
+domains is tried in every case. A machine with a start and a step is run
+under every input until no new state appears, which covers input of
+every length.
+
+[lines.vigil](../vigil/models/lines.vigil) proves that the line reader
+takes the one action the rule permits for each of 256 bytes in both
+states, in 2,048 cases, and that it ends a line exactly where a
+recogniser written from the grammar does, over 196 states. A reader that
+holds one byte more than its limit is refuted by 65 bytes of content,
+the shortest input that shows it.
+
+A search that does not close fails and says how far it got. Three
+deliberate breaks of the prover each fail a test. This is not
+[LineBridge](../lean/LineBridge.lean): the limit is the one the file
+writes, both sides are machines, and nothing checks the prover but its
+tests. Facts about unbounded data stay with Lean. Vigil's checks now
+live in `vigil/check.sh` and need nothing outside that folder. #369.
+

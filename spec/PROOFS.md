@@ -108,6 +108,12 @@ A proof covers every input of one decision. A [Vigil](../vigil) scenario covers 
 
 A scenario marked `sample` is run under a fixed set of seeds. That is a test of the model, not a search of it. [What each check shows](../vigil/README.md#what-does-this-establish) and [how Vigil differs from a contract](../vigil/README.md#how-does-it-compare-with-rattles-proof-language) have the detail.
 
+## What does a Vigil proof mean?
+
+Vigil can also [prove a fact for every input](../vigil/README.md#can-it-prove-a-fact-for-every-input) when the fact is of one of two shapes. Over a finite domain it tries every case. For a machine with finitely many states it reaches every state under every input, which covers input of every length. [lines.vigil](../vigil/models/lines.vigil) restates the decision this page began with: one action for each of 256 bytes in both states, and a reader that ends a line exactly where the grammar does.
+
+It is not the Lean theorem. [LineBridge](../lean/LineBridge.lean) holds for every limit and relates the scanner to a grammar over lists. The Vigil proof holds for the limit its file writes and relates two machines. Lean's kernel checks each step, and Vigil's only check on itself is its tests. Neither Vigil proof says anything about a build. The sections above do that for this decision, from Rattle's contract, Blood's emitted instructions and C#'s compiled table.
+
 ## Reproduce a result
 
 With Lean 4.19 and Python available, run `python evidence/check-clock.py` from the repository root. It checks the absolute deadline, changes the model to renew on progress, and requires the altered proof to fail. Then run `python evidence/check-clock-bridge.py` to compare the native source clauses with that model. These two commands do not run the native compiler.

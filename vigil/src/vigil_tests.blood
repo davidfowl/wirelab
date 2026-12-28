@@ -892,3 +892,64 @@ test "three servers meet the reuse scenario on its four schedules, and each mist
         assert two.to_str()?.contains("no_reply_to_another_request")
     }
 }
+
+// ── facts for every input ──
+
+fn proved(src: str, broken: Vec<str>, limit: u64) -> Proved fails { Bad } {
+    let prog = parse("test", src)?
+    prove(bare(prog, broken)?, prog.proofs[0], limit)?
+}
+
+test "a fact under foralls is tried in every case, and the case that fails is named" {
+    let src = "mutant off_by_one \"x\"\nfn double(n) = if broken off_by_one and n == 7 then 15 else n + n\nprove doubling: forall n in 0..9: forall flag in (false, true): double(n) == 2 * n\n"
+    let r = proved(src, [], 1000)?
+    assert r.ok && r.cases == 20
+    assert r.text == "proved: every one of 20 cases"
+    let bad = proved(src, ["off_by_one"], 1000)?
+    assert !bad.ok
+    assert bad.text == "false when n = 7, flag = false"
+    // An `exists` is one case, not a domain to cover.
+    assert proved("prove some: exists n in 0..9: n == 3\n", [], 1000)?.cases == 1
+    assert (try proved("prove none: forall n in 5..4: n == 0\n", [], 1000)) is .Err(_)
+}
+
+test "induction reaches every state, proves for every length, and gives the shortest input that breaks it" {
+    // A counter that wraps at 5: (count, parity). They agree for input of any length.
+    let src = "mutant skips \"x\"\nfn next(n) = if broken skips and n == 2 then 0 else (n + 1) % 6\nprove parity by induction\n  start (0, 0)\n  input b in 0..1\n  step (if b == 1 then next(item(state, 0)) else item(state, 0), if b == 1 then 1 - item(state, 1) else item(state, 1))\n  keeps item(state, 0) % 2 == item(state, 1)\n"
+    let r = proved(src, [], 1000)?
+    assert r.ok && r.states == 6 && r.cases == 12
+    assert r.text == "proved by induction, for input of every length: 6 states, each under 2 inputs"
+    let bad = proved(src, ["skips"], 1000)?
+    assert !bad.ok
+    assert bad.text == "after input 1, 1, 1 the state is (0, 1), and `keeps` is false"
+}
+
+test "a search that does not close is a failure that says how far it got, never a proof" {
+    let src = "prove grows by induction\n  start 0\n  input b in 0..0\n  step state + 1\n  keeps state >= 0\n"
+    let r = proved(src, [], 50)?
+    assert !r.ok
+    assert r.text == "not proved: more than 50 states, so the search did not close. Checked: input up to length 49"
+}
+
+test "a proof by induction must say all four parts, and check and mutants report proofs" {
+    assert (try parse("test", "prove p by induction\n  start 0\n  input b in 0..1\n  step state\n")) is .Err(_)
+    assert (try parse("test", "prove p by induction\n  start 0\n  start 1\n  input b in 0..1\n  step state\n  keeps true\n")) is .Err(_)
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        assert cmd_check(opts("check", ["models/lines.vigil"]), mut out)?
+        let text = out.to_str()?
+        assert text.contains("ok   one_action_for_every_byte\n     proved: every one of 2048 cases")
+        assert text.contains("ok   reader_matches_the_grammar\n     proved by induction, for input of every length: 196 states, each under 256 inputs")
+        let broken = opts("check", ["models/lines.vigil"])
+        broken.broken = ["one_too_many"]
+        let two = std.bytes.Bytes.new()
+        assert !cmd_check(broken, mut two)?
+        // The shortest input that breaks it: 65 content bytes, one more than the limit.
+        assert two.to_str()?.contains("FAIL reader_matches_the_grammar\n     after input 9 ×65 the state is")
+        let three = std.bytes.Bytes.new()
+        assert cmd_mutants(opts("mutants", ["models/lines.vigil"]), mut three)?
+        let m = three.to_str()?
+        assert m.contains("PASSES      proof one_action_for_every_byte")
+        assert m.split("caught by   proof").len() == 8
+    }
+}

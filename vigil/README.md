@@ -42,7 +42,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood --release   # 62 tests
+blood test src/vigil_tests.blood --release   # 66 tests
 blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 114 scenarios, about 8 s
 ```
@@ -324,6 +324,59 @@ What the language has for this:
 | `order NAME: from a to b` | For each first argument, the `b` marks come in the order of the `a` marks |
 
 If a run reaches something that cannot be computed, such as a slice past the end of its text, that is a violation named `error` with its timeline, and the other runs go on.
+
+## Can it prove a fact for every input?
+
+For two kinds of fact, yes, and it says `proved` only for those.
+
+A scenario covers the schedules it lists. A `prove` covers a whole domain. [lines.vigil](models/lines.vigil) is about where a line ends: one byte at a time, deciding from the byte and whether a CR came before it. Nothing waits, so the file has no scenario.
+
+**Every case.** A fact under `forall`s over finite domains is evaluated for each combination. Here the rule is written twice, once as the reader's decision and once as what any action must satisfy, and the two are shown to agree for each of 256 bytes, in both states, for each of four actions.
+
+```
+prove one_action_for_every_byte: forall b in 0..255: forall after in (false, true): forall action in 0..3: permitted(b, after, action) == (action == decide(b, after))
+```
+
+**By induction.** A machine has a start state and a step. The tool runs it from the start under every input until no new state appears. Every state that input of any length can reach has then been seen, so what they all keep holds for input of every length. Here the reader and a recogniser written from the grammar are fed the same bytes:
+
+```
+prove reader_matches_the_grammar by induction
+  start  (("scan", 0), ("content", 0))
+  input  b in 0..255
+  step   (read(item(state, 0), b, line_limit), parse(item(state, 1), b, line_limit))
+  keeps  same_place(item(state, 0), item(state, 1)) and held(item(state, 0)) == held(item(state, 1)) and held(item(state, 0)) <= line_limit
+```
+
+```
+$ vigil check models/lines.vigil
+ok   one_action_for_every_byte
+     proved: every one of 2048 cases
+ok   reader_matches_the_grammar
+     proved by induction, for input of every length: 196 states, each under 256 inputs
+ok   an_empty_line_is_cr_lf
+     proved by induction, for input of every length: 4 states, each under 256 inputs
+```
+
+A mistake is a `mutant`, as in a scenario, and a proof that fails gives the input. For induction it is the shortest one:
+
+```
+$ vigil mutants models/lines.vigil
+  one_too_many: a line may hold one byte more than its limit
+    PASSES      proof one_action_for_every_byte
+    caught by   proof reader_matches_the_grammar: after input 9 ×65 the state is (("scan", 65), ("no", 0)), and `keeps` is false
+```
+
+No test of a few short lines finds that one. It takes 65 bytes of content against a limit of 64, and the search reaches it because it does not stop until the states run out.
+
+**What `proved` means, and what it does not.**
+
+| It says | It does not say |
+| --- | --- |
+| The fact holds for every value of the domains written in the file | Anything for a value outside them. `line_limit` is 64 here. Another limit is another proof. |
+| By induction: for input of every length, because the search closed | Anything when the states do not run out. Past its limit the result is `FAIL … not proved`, with how far it checked. |
+| The functions in this file behave so | That a server's code does. A build is tied to a function by [its vectors](#can-an-implementations-tests-ask-the-spec), which for a finite domain can list every case. |
+
+This covers a decision over a finite domain and a finite machine over unbounded input. It does not cover a fact about unbounded data, such as a sum over any history or a length of any size. A proof assistant does that with symbols where this tool counts. It also has a kernel that checks each step of a proof, and this tool's only check on itself is its tests.
 
 ## How do I state a fact once and reuse it?
 
@@ -809,8 +862,9 @@ Each line is one JSON object, and the same file always gives the same bytes. A f
 
 Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-establish):
 
+- **Proved.** Each `prove` holds for every value of the domains its file writes, and by induction for input of every length when the search closed. [What that means](#can-it-prove-a-fact-for-every-input).
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 1,745 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 62 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 66 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** Four scenarios, through `judge`. The fourth is reuse: four schedules sent to C#, Blood, native Rattle and C17, once each. The first three: the clock deadlines to 27 recorded .NET trials, and the shutdown scenario to five recorded stops each of the C17, Blood, C# and Rattle servers on one machine and one schedule. The third is the framing scenario, to C#, Blood, Rattle and C17 at each of its cuts, once each. The other models are not connected to any build. They restate designs and add no evidence about C#, Blood, Rattle or C17.
 
@@ -856,6 +910,13 @@ proc NAME(params) [daemon]                 -- a daemon may still be waiting when
     within D [since expr]                  -- or: forever "reason"
 
 fn NAME(params) = expr                     -- a function: reads, computes, changes nothing
+
+prove NAME: forall x in D: expr            -- a fact, tried for every value of every leading forall
+prove NAME by induction                    -- a fact for input of every length
+  start  EXPR                              --   the first state
+  input  x in D                            --   what can arrive
+  step   EXPR                              --   the next state, from `state` and x
+  keeps  EXPR                              --   what every reachable `state` satisfies
 vector NAME(args)                          -- an input for `vigil vectors --fn NAME`
 
 deadline NAME: from MARK[(args)] to MARK within D
