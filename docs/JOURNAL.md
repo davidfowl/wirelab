@@ -10510,3 +10510,22 @@ Rattle, like Blood, served more than one nginx process on less CPU in
 every round. On small replies it served more, but still at 14% more CPU.
 C# lost its small lead over nginx on CPU for 1 MiB replies. Nothing in C#
 changed, so that lead was within the noise. #292.
+
+## 785 · Can a failed writer start again?
+
+We removed the first check in Rattle's `ResponseBody::write` in a
+disposable build. The native verification and all 261 previous vector
+schedules passed. The producer caught an error and immediately returned,
+so the tests never asked the writer to do anything else.
+
+[The new producer](../tests/library/writer_retry/) tried an empty
+write and a data write after a zero return. Both succeeded on the
+altered build and the transport received another call. The original
+writer refused both. We repeated this after a late positive write and
+checked that the server still counted a timeout.
+
+The reviewer asked what would happen if an empty retry made later data
+writes fail. Both empty-first scenarios let that [Vigil
+mutant](../vigil/models/writer_retry.vigil) pass. Both data-first
+scenarios caught it. Keep both orders. These are bounded observations
+on a scripted transport for [#385](https://github.com/davidfowl/wirelab/issues/385).

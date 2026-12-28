@@ -11,6 +11,7 @@ use std::time::Duration;
 #[derive(Default)]
 struct Observations {
     waits: Vec<Duration>,
+    output_calls: usize,
     fetched: usize,
     flushed: usize,
     entry: Option<(usize, usize)>,
@@ -49,6 +50,9 @@ impl ServerTransport for Transport<'_> {
 
 impl Write for Transport<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        // VectorPeer delegates every vector to this transport, including
+        // attempts that return zero or fail without producing a byte.
+        self.events.lock().unwrap().output_calls += 1;
         if self.trace.flushes.get() == 1 {
             if self.mode == "switch-zero" { return Ok(0); }
             if self.mode == "switch-interrupt" {
@@ -69,6 +73,7 @@ impl Write for Transport<'_> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        self.events.lock().unwrap().output_calls += 1;
         if self.mode == "flush-error" || (self.mode == "switch-error" && self.trace.flushes.get() == 1) {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
@@ -377,6 +382,34 @@ impl Write for VectorPeer<'_> {
     }
 }
 
+// #385. RFC 9112 §§7.1 and 8 describe an incomplete chunked response.
+// BrokenPipe on further producer writes is the library's local contract.
+fn retry_after_failure(out: &mut http11::ResponseBody<'_>, events: &Mutex<Observations>,
+                       first: io::ErrorKind, fault: &str, data_first: bool) {
+    use io::ErrorKind::{BrokenPipe, TimedOut, WriteZero};
+    let activity = || {
+        let log = events.lock().unwrap();
+        (log.output_calls, log.waits.len())
+    };
+    let before = activity();
+    let mut attempt = |bytes: &[u8]| out.write(bytes).err().map(|e| e.kind());
+    let (empty, data) = if data_first {
+        let data = attempt(b"again");
+        (attempt(b""), data)
+    } else {
+        (attempt(b""), attempt(b"again"))
+    };
+    let order = if data_first { "data" } else { "empty" };
+    let extra = activity() != before;
+    let code = match first { WriteZero => 1, TimedOut => 2, _ => panic!("unexpected error {first:?}") };
+    println!("writer-retry {fault} {order} {code} {} {} {}", u8::from(empty.is_none()),
+             u8::from(data.is_none()), u8::from(extra));
+    assert_eq!(first, if fault == "zero" { WriteZero } else { TimedOut });
+    assert_eq!(empty, Some(BrokenPipe), "empty retry after {fault}");
+    assert_eq!(data, Some(BrokenPipe), "data retry after {fault}");
+    assert!(!extra, "retry touched transport after {fault}");
+}
+
 fn vectored_writes() -> io::Result<()> {
     const GET: &[u8] = b"GET / HTTP/1.1\r\nHost: test\r\nConnection: TE\r\nTE: trailers\r\n\r\n";
     const NEXT: &[u8] = b"GET /next HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n";
@@ -391,16 +424,22 @@ fn vectored_writes() -> io::Result<()> {
     emit(&mut hex, GET)?;
     emit(&mut hex, NEXT)?;
     let mut schedules = 0;
-    for kind in ["fixed", "trailers", "stream"] {
-        let stream = kind == "stream";
+    for kind in ["fixed", "trailers", "stream", "stream-data-first"] {
+        let data_first = kind == "stream-data-first";
+        let stream = kind == "stream" || data_first;
         let expected = if kind == "fixed" { fixed } else { chunked.as_str() };
         let size = if stream { CHUNK.len() } else { skip + expected.len() };
         // Every possible first positive write, then three faults on the
         // last byte. A failed producer must never release the final chunk.
         let faults = ["interrupt", "zero", "late"].map(|fault| (size - 1, fault));
         for (first, second) in (1..=size).map(|n| (n, "ok")).chain(faults) {
+            if data_first && !matches!(second, "zero" | "late") { continue; }
             let timeout = if second == "late" { Duration::from_millis(50) } else { Duration::from_secs(5) };
-            let server = ServerProtocol::new(ServerOptions { write_timeout: timeout, ..options() })?;
+            let metrics = Arc::new(ServerMetrics::new());
+            let observer: Arc<dyn ExchangeObserver> = metrics.clone();
+            let server = ServerProtocol::new(ServerOptions {
+                write_timeout: timeout, observer: Some(observer), ..options()
+            })?;
             let trace = Trace { delayed: timeout, ..Trace::default() };
             let calls = Cell::new(0);
             let events = Arc::new(Mutex::new(Observations::default()));
@@ -415,10 +454,16 @@ fn vectored_writes() -> io::Result<()> {
                 // Empty fixed successors must not consume a vector call.
                 if request.path() == "/next" { return Response::new(200, Vec::new()); }
                 let mut res = if stream {
-                    Response::stream(200, None, |out| {
+                    let log = events.clone();
+                    Response::stream(200, None, move |out| {
                         out.write(b"")?;
-                        // Deliberately swallow the error to check sticky failure.
-                        let _ = out.write(b"0123456789abcdef");
+                        let written = out.write(b"0123456789abcdef");
+                        if matches!(second, "zero" | "late") {
+                            retry_after_failure(out, &log, written.unwrap_err().kind(), second, data_first);
+                        } else {
+                            written?;
+                        }
+                        // The callback cannot erase a failed write by returning success.
                         Ok(())
                     })
                 } else {
@@ -428,6 +473,24 @@ fn vectored_writes() -> io::Result<()> {
                 res
             });
             let ok = matches!(second, "ok" | "interrupt");
+            if stream && !ok {
+                use ExchangeOutcome::{ResponseTimeout, TransportFailed};
+                let expected = if second == "zero" { TransportFailed } else { ResponseTimeout };
+                let tail = trace.sent.borrow().ends_with(TAIL.as_bytes());
+                let transport = metrics.count(TransportFailed);
+                let timeout = metrics.count(ResponseTimeout);
+                let order = if data_first { "data" } else { "empty" };
+                println!("writer-end {second} {order} {} {} {transport} {timeout}", u8::from(tail), handled - 1);
+                // One head write and two vector attempts. Returning from
+                // the callback must not even rearm the transport timeout.
+                let log = events.lock().unwrap();
+                assert_eq!(log.output_calls, 1 + calls.get());
+                assert_eq!(log.waits.len(), log.output_calls);
+                for outcome in ExchangeOutcome::ALL {
+                    assert_eq!(metrics.count(outcome), u64::from(outcome == expected), "{second} {outcome:?}");
+                }
+                assert_eq!(trace.flushes.get(), 0, "flush after {second}");
+            }
             assert_eq!(result.is_some(), ok, "{kind} {first} {second}");
             assert_eq!(handled, if ok { 2 } else { 1 });
             assert_eq!(calls.get(), if first == size { 1 } else if second == "interrupt" { 3 } else { 2 });
