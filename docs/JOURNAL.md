@@ -10500,3 +10500,13 @@ widths missed whole-run CPU. At 1,000 senders scheduled p99 rose 11.64%.
 The controls varied too widely to estimate a precise penalty. Keep the
 shipping library and runtime defaults unchanged for
 [#296](https://github.com/davidfowl/wirelab/issues/296).
+
+## 784 · Did giving memory back slow Rattle down?
+
+No sign of it in a new [run of all servers](../bench/scale/README.md#all-servers-at-5e515661-with-large-blocks-given-back-in-rattle).
+The machine was a few percent slower this time, for nginx too, so only
+the ratios within a round count. With 100 or 1,000 connections open
+Rattle, like Blood, served more than one nginx process on less CPU in
+every round. On small replies it served more, but still at 14% more CPU.
+C# lost its small lead over nginx on CPU for 1 MiB replies. Nothing in C#
+changed, so that lead was within the noise. #292.
