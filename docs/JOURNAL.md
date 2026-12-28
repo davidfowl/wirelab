@@ -11388,3 +11388,19 @@ CPU 0. SHA-256 began `ac59ba0d5717133a` and `20a84609b53e8b5c`
 respectively for current and candidate. Vigil caught stale confirmation
 and extra delay in the candidate model. It assumes immediate service.
 The complete integration suite remains outstanding.
+
+## 840 · How many reads pay for preparing a task reply?
+
+Counting replacements changed the answer to [#399](https://github.com/davidfowl/wirelab/issues/399).
+In the [native board runs](../bench/representations/board/), preparing
+both C# replies and indexing headers added 352 allocated bytes per
+request with no reads. One read still cost 65 extra bytes. Two saved
+38 and eight saved 165. Sharing the Rattle vector saved eight 1 KiB
+copies at eight reads and added one allocation per edit. Blood retained
+its streaming handler and served as a reference.
+
+Neither candidate earned a default change. At eight reads, CPU rose
+29.6% in C# and 12.3% in Rattle. Reversing the order reduced those
+increases to 4.8% and 6.6%, within control variation. Rattle throughput
+still fell 10.3% on the repeat. One sequential client cannot establish
+performance with many concurrent readers.
