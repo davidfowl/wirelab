@@ -11145,3 +11145,17 @@ worker finish the admitted request? Did the new worker answer each
 waiting socket? Could a new client connect? A fourth client was still
 connecting when we abandoned its attempt. We cannot count it as a
 successful request or infer its eventual outcome.
+
+## 824 · Which executable passed?
+
+A server run starts the example for parsing, the store for pressure
+and the library harness for shutdown and handoff. Comparing just the
+example misses two of the three. We [compared the files we actually
+launch](../evidence/server_build/) in two builds per language. All six
+passed the same 3,908 schedules. Moving a split from one case to another
+kept the total green in a control. Checking each case count caught it.
+
+An extra .NET run lost the time window needed to tell the older reader's
+deadline from the shutdown grace period. The isolated repeat passed
+with the same library digest and deadlines. Matching bytes tells us
+which code ran. It cannot tell us whether the observer got enough CPU to distinguish two events.

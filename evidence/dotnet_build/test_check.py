@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+from evidence.server_build.test_coverage import sample
 from . import check
 
 
@@ -35,26 +36,7 @@ class ServerReport(TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        kit = self.root / "conformance"
-        kit.mkdir()
-        rows = []
-        cases = []
-        for profile, (name, count) in check.PROFILES.items():
-            case = dict(id=profile + ".sample", passed=True, schedules=count)
-            cases.append(case)
-            flags = ["--shutdown"] if profile == "shutdown" else []
-            rows.append(dict(profile=profile, status="passed", command=check.command(name, *flags),
-                             untested=[], passedSchedules=count, results=[case]))
-        (kit / "cases.json").write_text(json.dumps(dict(cases=cases)))
-        self.report = dict(required=sorted(check.PROFILES), candidates={check.NAME: rows},
-                           failedProfiles=0, passedSchedules=374)
-        for key, (arg, count) in check.PROBES.items():
-            self.report[key] = {check.NAME: dict(status="passed", passedSchedules=count,
-                                                 command=check.command("Checks", arg))}
-        for key, file in check.INPUTS.items():
-            (kit / file).touch()
-            self.report[key] = check.digest((kit / file).read_bytes())
-        check.validate(self.root, self.report)
+        self.report = sample(check.NAME, self.root)
 
     def test_proof_input(self):
         make_outputs(self.root)
@@ -71,7 +53,7 @@ class ServerReport(TestCase):
             check.tested_library(self.root, record)
 
     def test_different_binary(self):
-        self.report["candidates"][check.NAME][0]["command"] = check.command("Checks")
+        self.report["candidates"][check.NAME][0]["command"] = self.report["requestBodies"][check.NAME]["command"]
         with self.assertRaisesRegex(ValueError, "wrong server binary"):
             check.validate(self.root, self.report)
 

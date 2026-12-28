@@ -7,6 +7,11 @@ check](../../verification/error_writer) then read the saved library directly.
 The [record](result.json) identifies the compiler options by script digest,
 the outputs by SHA-256 and the conformance inputs and schedule counts.
 
+For a comparison using the same server suite on **C#, Blood and native
+Rattle**, see [Which server passed the suite?](../server_build/). That
+experiment also includes the repository's `Directory.Build.props` in
+the .NET build, so each application picks up the server GC setting.
+
 ## Repeat the experiment
 
 From the repository root with [the toolchains installed](../../docs/guide.md#toolchains),

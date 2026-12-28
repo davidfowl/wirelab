@@ -1,0 +1,143 @@
+# Which server passed the suite?
+
+**All six builds passed 3,908 schedules each at `ca6abbd3`.** The
+artifacts matched within each language. One [additional .NET run](#one-inconclusive-net-shutdown)
+was inconclusive. [Independent release review](https://github.com/davidfowl/wirelab/issues/11)
+remains open.
+
+The server suite starts **three different programs** per language. A correct
+hello-world example tells us little about the executable serving a full
+response queue. This check compares two builds of every program the
+[server suite](../../conformance) starts, then runs both copies on loopback.
+
+## What runs in each build?
+
+| Program | Work checked | Schedules |
+|---|---|---:|
+| Public example | Request parsing and connection reuse, storage boundaries | 297 + 28 |
+| Library checks | Streaming, admission and shutdown | 11 + 4 + 24 |
+| Store | Pressure and recovery | 10 |
+| Library checks | Request body reads and server handoffs | 48 + 3,486 |
+
+Each build must pass 3,908 schedules. The handoff schedules account for
+89% of the total. Repeating those schedules on different builds checks
+repeatability. It does not increase protocol coverage. The pressure
+profile uses 128 slots for .NET and eight for Blood and Rattle. These
+are correctness checks at the configured limits. They cannot rank speed.
+
+## One host, two roots per language
+
+On 28 December 2026 we tested
+[ca6abbd3](https://github.com/davidfowl/wirelab/tree/ca6abbd39dac38d278b8829fdc7788c225ee4b32)
+on Debian 13 x86-64 with Python 3.12.14 and four CPUs. We built in
+parallel and serialized the socket runs. The JSON records list the
+common output digests and schedule counts **per root**. The check for
+shared files across roots was added after these runs and exercised
+with deliberately linked outputs.
+
+| Record | Compared in each root | Build inputs |
+|---|---|---|
+| [.NET 11](dotnet.json) | 21 files, 15 distinct names including the library copies | SDK 11.0.101, fresh restores from the [six recorded packages](../dotnet_build/result.json), [path mapping](../../scripts/build-dotnet.sh) and server GC |
+| [Blood](blood.json) | `hello`, `checks`, `store` | Blood 0.0.19, Clang and LLD 19.1.7 on Debian with GCC 14.2.0. Each application ran check, lint and build in order in a fresh tree. |
+| [Native Rattle](rattle.json) | `hello`, `handler_checks`, `store` and their three verdicts | Installed compiler and cached Bazel dependencies. See the replay limits below. |
+
+The six .NET package digests were checked separately against the linked
+record. The build command accepts a local feed without authenticating it.
+The Blood and Rattle compiler hashes matched the [clean rebuild record](../CLEAN-REBUILD.md#hashes-compared-with-the-record).
+For Blood we set `BLOOD_CC` to the LLVM 19 clang executable, put that
+tool directory first on PATH and set `BLOOD_LD=lld`. Linker and startup
+files can affect the output even with the compiler pinned.
+
+For Rattle we replayed the cached Bazel action graph
+`085c5cb715835b0b3c228aca0e2f940193b2cffe0434a697a14a5764efe75ab1`
+after [auditing it](../check-rattle-plan.py) and comparing dependency
+sources, the module and its lock. The newer BUILD file added an unrelated
+`reuse_marks` target. With compiler source `3237c149`, each root reran
+the HTTP library checks and the three programs' proof, verdict and
+publish actions. External and typed dependencies came from the cache.
+The command below asks Bazel to build from source. We have not compared
+that fresh Bazel build with the replay on this host.
+
+### One inconclusive .NET shutdown
+
+A further pair built with [build.py](build.py) matched all 15 .NET
+digests. An additional run on the first copy stopped at
+`shutdown.olderFixed.finish` with 20 of 24 shutdown schedules passed.
+The [observer](../../conformance/shutdown.py) reported that reader setup
+consumed the deadline separation. With a 2,400 ms read budget, 1,200 ms
+age and 1,800 ms grace, the measurement needs distinct windows for the
+old and young readers. Rattle was compiling concurrently. The observation
+cannot tell us whether the server would have closed the right reader.
+
+With no other build running, we rebuilt once more and compared all 15
+digests to the first pair. All 3,908 schedules passed with unchanged
+limits. Lean 4.19.0 then checked `EOFIL`, `HeadEOF` and `WriterIL` on
+the extracted portions of that same [Http11.dll](dotnet.json).
+These [checks](../../verification/error_writer/) cover selected error
+paths. They say nothing about CPU availability or shutdown timing.
+
+## Run it
+
+Use a trusted commit on Linux x86-64 with the [project toolchains](../../docs/guide.md#toolchains)
+and Python 3.11 or newer. Build outside the network namespace. The .NET
+step fetches the SDK's packages unless you supply a local NuGet directory
+with `--feed`. Rattle needs the native compiler in the sibling `.tools`
+directory. The [build script](build.py) gives each language two fresh
+trees with different path lengths. Keep the directory for inspection.
+
+```bash
+set -euo pipefail
+source env.sh
+pin=ca6abbd39dac38d278b8829fdc7788c225ee4b32
+out=$(mktemp -d)
+export DOTNET_PROCESSOR_COUNT=4
+unset BLOOD_DB BLOOD_STORE_BRANCH BLOOD_OBJ_CACHE
+export BLOOD_CC="$(command -v clang-19)" BLOOD_LD=lld
+# Put the matching ld.lld first for Blood.
+export PATH="$(dirname "$(realpath "$BLOOD_CC")"):$PATH"
+for lang in dotnet blood rattle; do
+    python -B -m evidence.server_build.build --language "$lang" \
+        --revision "$pin" --work "$out/$lang"
+    python tools/netns.py python -B -m evidence.server_build.check \
+        --language "$lang" --revision "$pin" \
+        --roots "$out/$lang/left" "$out/$lang/longer-right" > "$out/$lang.json"
+    cmp "evidence/server_build/$lang.json" "$out/$lang.json"
+done
+```
+
+If network namespaces are unavailable, coordinate exclusive loopback
+use and omit `python tools/netns.py`. For another revision, change
+`pin` and compare against a record for that commit. A difference from
+the saved record calls for a check of the inputs, toolchain and linker.
+The two local builds must still match. Each run saves its full report
+as `server-report.json` beside the source directories in its build tree.
+
+The .NET record also works with the [compiled writer check](../../verification/error_writer).
+
+```bash
+python -B evidence/check-error-writer.py --tested-kit "$out/dotnet/left" \
+    --record "$out/dotnet.json"
+python -B -m unittest evidence.server_build.test_check \
+    evidence.server_build.test_coverage evidence.dotnet_build.test_check
+```
+
+## How could a green result mislead us?
+
+- **Right example, wrong store.** The [validator](coverage.py) compares the
+  command in the report and the manifest against the expected executable,
+  arguments and slot count. A control changes both copies of the command.
+- **Right total, missing case.** Removing one split from a request line
+  and adding it to another case leaves the total unchanged. The checks
+  require case IDs in order and the counts for each case. Scripted body
+  and handoff probes report totals only. We trust their schedule generators.
+- **Right report, changed files.** The [runner](check.py) compares archived
+  inputs against Git and checks artifact hashes before and after each run.
+  It rejects a mismatched library copy, a different Rattle verdict or one
+  inode used as both verdict and executable. It also rejects shared output
+  files across trees. The controls also swap a
+  program while its turn is pending and during a simulated run.
+
+The checker trusts the build commands, compilers, runtime, kernel and
+observers. It cannot establish how a supplied binary was produced, detect
+a temporary substitution between observations or verify the whole server
+from its digest. Keep build provenance with the results.
