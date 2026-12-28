@@ -32,7 +32,8 @@ def measure(address, pid, count):
 
 def capacity():
     # As in evidence/check-blood-threads.py, RLIMIT_NPROC=64 gives
-    # PoolTasks 14 carriers, of which 10 are available to the listener.
+    # PoolTasks 14 carriers, of which 10 are available to the listener. One of
+    # them keeps the quiet connections and each worker takes two.
     import resource
 
     def lower():
@@ -43,13 +44,13 @@ def capacity():
         if not select.select([proc.stdout], [], [], TIMEOUT)[0]:
             raise TimeoutError("limited listener startup")
         address = "127.0.0.1", int(proc.stdout.readline())
-        peers = [stack.enter_context(paused(address)) for _ in range(5)]
+        peers = [stack.enter_context(paused(address)) for _ in range(4)]
         for peer, reader in peers:
             peer.sendall(b"b")
             peer.shutdown(socket.SHUT_WR)
             assert reader.read() == b"1\r\nb\r\n0\r\n\r\n"
         control(address, "stop")
-        assert proc.wait(timeout=TIMEOUT) == 0 and proc.stdout.read() == b"drained 6 0\n"
+        assert proc.wait(timeout=TIMEOUT) == 0 and proc.stdout.read() == b"drained 5 0\n"
     refused = subprocess.run([SERVER, "excess"], capture_output=True, preexec_fn=lower, timeout=TIMEOUT)
     assert refused.returncode != 0 and b"workers" in refused.stderr, refused
 
@@ -71,7 +72,7 @@ if __name__ == "__main__":
         print("Paired and standalone writes followed the framing of each closing response.")
         if sys.platform == "linux":
             capacity()
-            print("Five duplex workers fit ten listener carriers. A sixth was refused.")
+            print("Four duplex workers and the watch fit ten listener carriers. A fifth worker was refused.")
         trial(SERVER)
         trial(SERVER, held=1)
         trial(SERVER, mode="overlap")

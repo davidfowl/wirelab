@@ -10224,3 +10224,83 @@ varied widely. Reviewer `admission_gap_reviewer` independently reproduced
 the analysis from 6331bfed. Keep the shipping listener and the original
 CPU target. [#296](https://github.com/davidfowl/wirelab/issues/296)
 remains open.
+
+## 768 · Why did half a megabyte of sockets look like twelve?
+
+Moving the client to its own CPU and running longer preserved the
+[scoped handoff's memory advantage](../bench/deployment/footprint/after_drain/handoff/split/).
+Across 1,080,000 fresh GETs, PSS with four peers waiting fell 15.19%
+on JIT and 33.16% on Native AOT. The new build used less memory than
+both controls in every round, even after drain.
+
+Eight separate probes saw more Gen 0 collections and 9–13 MiB less
+heap capacity at the last GC. After two forced collections the
+difference in process memory was under 1 MiB in every pair. We cannot
+attribute the full saving to disposed sockets. Allocations per GET
+moved in both directions.
+
+Vigil also caught the missing retry guard in a native consumer that
+still served the replacement GET. Server CPU per GET rose 0.53% on
+JIT and 0.64% on AOT. Both changes were smaller than the variation
+between identical builds. Keep the CPU target and shipping listener.
+[#296](https://github.com/davidfowl/wirelab/issues/296) remains open for a
+quieter repeat and the separate 1,000-connection comparison.
+
+## 769 · What did one more Rattle helper buy?
+
+A helper watching both neighbors reached the busy room more often.
+On concentrated demand the number of borrowed guest visits rose
+from 731 to 1,063 in [separate diagnostic runs](../bench/rattle/two_neighbors/).
+The completed waits represented 315 more calls per 4,000 replies.
+
+With tracing off and the same eight workers, the median paired
+rate fell 5.7% against the single-neighbor version under concentration
+and 13.9% with demand spread. The additional helper won four of
+16 concentrated pairs and five of 16 spread pairs against pinned
+Hyper. All 256,000 timed replies and 128,000 reuses passed. Leave
+the shipping worker unchanged. [#292](https://github.com/davidfowl/wirelab/issues/292)
+still needs a cheaper way to share the work.
+
+## 770 · Who checks the checks?
+
+The first [clean rebuild](../evidence/CLEAN-REBUILD.md) ran all of
+`verify.sh`, which takes hours, and found checks that had been failing on
+`main` unseen. Repairing those showed more behind them
+([#363](https://github.com/davidfowl/wirelab/issues/363)). None was a fault
+in a server. The tests had fallen behind the code.
+
+Most were controls. A control edits one line of a server by its exact text
+and expects a test to fail. When a change rewrote the line, the control
+stopped, and so did every control after it. Some still ran, but edited a
+reader that the example server no longer used. One was caught only when a
+read happened to leave bytes behind, so it depended on load. It now gives
+the pool turns of 8 KiB, and the pool without the fault has to pass with
+them too. The Blood pipeline check was reading a wrapper, because its loop
+had moved.
+
+[A new step in the fast checks](guide.md#fast-checks-on-main) names the
+controls whose text a push moved. Over 477 earlier merges it reports 13,
+among them two of the breakages repaired here. It cannot see a control on
+compiled code, such as the pipeline check, and it does not show that a
+control still catches its mistake. That needs a scheduled run
+([#371](https://github.com/davidfowl/wirelab/issues/371)). A whole pass of
+`verify.sh` on one commit is still to come.
+
+## 771 · How many late requests were waiting their turn?
+
+The [paced 1 KiB experiment](../bench/deployment/footprint/budget26/paced/)
+reused the earlier Native AOT binaries. At one deadline four client
+writes had returned and their responses were still unchecked. Another
+372 requests were waiting behind them on the same four senders.
+With one sender per socket, a different wave had 723 replies unchecked
+after all writes returned. Counting both as server delays would hide
+what the driver was doing.
+
+Lean checked the five client states and the bound for serial senders.
+Vigil replayed the original 50 ms targets, including missed deadlines.
+All 4,608,000 timed replies passed. The experimental store ended near
+8.95 MiB with 1,000 open connections, 136–243 KiB above four-worker
+nginx. It saved 41–44% of end PSS against paired stock processes.
+Server CPU passed the paired rule, but latency missed at both sender
+counts. Keep the shipping settings. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open. The result covers one value read repeatedly.

@@ -9,7 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- These folders have projects of their own. -->
-    <Compile Remove="cpu/**;threadpool/**" />
+    <Compile Remove="continuations/**;cpu/**;threadpool/**" />
     <ProjectReference Include="../../src/csharp/Http11/Http11.csproj" />
   </ItemGroup>
 </Project>

@@ -35,7 +35,8 @@ def build(root, name, label):
     cache = app / ".blood/store-main/k2-cache"
     private = (cache / "build/cursor/HEAD").is_file()
     selected = (cache / "selected-build/HEAD").is_file()
-    if (private, selected) != (label == "empty", label != "empty"):
+    # A build after check may use either store. A first build has only its own.
+    if private == selected or (label == "empty" and selected):
         raise RuntimeError(f"{label} {name}: unexpected store, private={private} selected={selected}")
     binary = digest(exe)
     print(label, name, "private" if private else "workspace", exe.stat().st_size, binary, flush=True)
@@ -60,7 +61,7 @@ def build(root, name, label):
             if not result.returncode or "differ from the Blood manifest" not in result.stderr:
                 raise RuntimeError(f"Missing entry control failed: {result.stderr}")
             print("Missing entry module rejected by inventory", flush=True)
-    return binary, modules
+    return binary, modules, private
 
 
 def fresh(source, name, label, contrast=False):
@@ -110,6 +111,8 @@ def main():
         second = fresh(source, name, "second", args.contrast and name == "hints")
         if first[0] != second[0]:
             raise RuntimeError(f"{name} executable differs across clean builds")
+        if first[2] != second[2]:
+            raise RuntimeError(f"{name} used a different store in each clean build")
         if first[1] != second[1]:
             raise RuntimeError(f"{name} LLVM modules differ across clean builds")
         print(name, "matched across two fresh trees", flush=True)

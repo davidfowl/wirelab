@@ -15,6 +15,11 @@ set size (PSS) of the server at the last reply with 1,000 connections
 still open. It excludes the client and kernel socket memory. These are
 snapshots. A lower endpoint does not imply a lower peak.
 
+The [paced 1 KiB comparison](paced/) repeated the combined 2 MiB
+setting against four-worker nginx. The C# store finished within
+136–243 KiB of nginx in all 12 comparisons, always above it.
+Both workloads missed latency targets.
+
 ## Native AOT versus shared JIT
 
 [Eight alternating pairs](compare.jsonl) used the new deployment

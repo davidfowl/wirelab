@@ -1,7 +1,7 @@
 # Did Lean check the library that served the requests?
 
 **Yes, for three specific checks on one .NET 11 build.** Both clean builds of
-[5ff40eb](https://github.com/davidfowl/wirelab/tree/5ff40eb) produced the same
+[aac2beea](https://github.com/davidfowl/wirelab/tree/aac2beea) produced the same
 `Http11.dll`. Each copy passed the public server suite. The [compiled writer
 check](../../verification/error_writer) then read the saved library directly.
 The [record](result.json) identifies the compiler options by script digest,
@@ -20,7 +20,7 @@ source env.sh
 export DOTNET_PROCESSOR_COUNT=2
 out=$(mktemp -d)
 python -B evidence/dotnet_build/check.py --servers --keep "$out/builds" \
-  --revision 5ff40eb27eb866ed3b8ff040e0cd53c9644cb2f8 > "$out/result.json"
+  --revision aac2beea52123cd11f3e5daa7760d3dd2774e5ca > "$out/result.json"
 cmp evidence/dotnet_build/result.json "$out/result.json"
 python -B evidence/check-error-writer.py --tested-kit "$out/builds/left" \
   --record "$out/result.json"
@@ -34,7 +34,10 @@ to that revision. Without `--servers` the script checks build identity alone.
 
 The [recipe](../../scripts/build-dotnet.sh) maps each source root to
 `/_/wirelab`. It builds framework-dependent Release assemblies with the SDK
-packs, no apphost and separate empty package directories. Each build starts
+packs, no apphost and separate empty package directories. The example
+targets Native AOT, which needs six packages from nuget.org. The script
+downloads them once, records their digests and gives the builds only that
+folder ([#363](https://github.com/davidfowl/wirelab/issues/363)). Each build starts
 from a Git archive in a fresh directory with its own CLI home.
 
 | Change | Result |
@@ -43,7 +46,9 @@ from a Git archive in a fresh directory with its own CLI home.
 | Vary checkout paths with mapping enabled | All 21 files matched byte for byte. The record stores 15 names once and checks the three extra copies of the library and symbols. |
 | Change one byte of the example greeting while holding revision metadata fixed | Only `Example.dll` and `Example.pdb` changed. |
 
-A second full run reproduced the record. Reviewer `rebuild_check` independently
+At 5ff40eb, before the example needed packages, a second full run and a
+[rebuild on another machine](../CLEAN-REBUILD.md) reproduced its record.
+Reviewer `rebuild_check` independently
 rebuilt the 21 files with the same SDK on this host and confirmed that changing
 one byte in the store's copy of the library failed the comparison. The adapter
 build emitted 14 distinct CS8632 nullable annotation warnings. Paths can explain

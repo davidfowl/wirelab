@@ -85,8 +85,8 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         let incomplete = args.len() == 1 && args[0] == "incomplete"
         let limit: u64 = if incomplete || (args.len() == 1 && args[0] == "overlap") { OVERLAP_BYTES } else { 2 }
         let options = wire.ServerOptions { workers: 2, max_body_bytes: limit, allow_duplex: true }
-        if args.len() == 1 && args[0] == "fits" { options.workers = 5 }
-        if args.len() == 1 && args[0] == "excess" { options.workers = 6 }
+        if args.len() == 1 && args[0] == "fits" { options.workers = 4 }
+        if args.len() == 1 && args[0] == "excess" { options.workers = 5 }
         let blocked = args.len() == 1 && args[0] == "blocked"
         if blocked { options.write_timeout_ms = 1000 }
         let listener = bind(options.backlog)?
