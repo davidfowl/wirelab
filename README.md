@@ -25,11 +25,11 @@ Early growth compares the first reading with the higher of periods 2 and 3. The 
 
 ## Fast checks
 
-[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52329784901/attempts/1) · 2026-12-28T15:48:41Z · [`50d4be6a`](https://github.com/davidfowl/wirelab/commit/50d4be6a2c3241aa97a797b7ec20b604c15410be) · workflow **success** · job 13 s
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52335604890/attempts/1) · 2026-12-28T16:20:54Z · [`e7588dde`](https://github.com/davidfowl/wirelab/commit/e7588dde10850e3c9b6dfbc1fa5fca8844b627a5) · workflow **success** · job 107 s
 
 | Check | Latest attempt | Step time | Last pass or failure · run start | Tested revision |
 |---|---|---:|---|---|
-| C# · .NET 11 | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52325682353/attempts/1) · 2026-12-28 15:25 UTC | [`f6bc52f2`](https://github.com/davidfowl/wirelab/commit/f6bc52f296b26f72d5aed3e9e9e2e5a3407ba695) |
+| C# · .NET 11 | **SUCCESS** | 17 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52335604890/attempts/1) · 2026-12-28 16:20 UTC | [`e7588dde`](https://github.com/davidfowl/wirelab/commit/e7588dde10850e3c9b6dfbc1fa5fca8844b627a5) |
 | Blood · native | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52322365518/attempts/1) · 2026-12-28 15:07 UTC | [`fc715deb`](https://github.com/davidfowl/wirelab/commit/fc715deb2021ec720172c80f14506aa9fef0618f) |
 | Rattle · rustc compatibility | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52322365518/attempts/1) · 2026-12-28 15:07 UTC | [`fc715deb`](https://github.com/davidfowl/wirelab/commit/fc715deb2021ec720172c80f14506aa9fef0618f) |
 | Lean · body credit | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52322365518/attempts/1) · 2026-12-28 15:07 UTC | [`fc715deb`](https://github.com/davidfowl/wirelab/commit/fc715deb2021ec720172c80f14506aa9fef0618f) |
