@@ -44,7 +44,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 cd vigil
 blood test src/vigil_tests.blood --release   # 62 tests
 blood build -o bin/vigil
-bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 111 scenarios, about 8 s
+bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil    # 114 scenarios, about 8 s
 ```
 
 ## How do we use it in WireLab?
@@ -56,6 +56,7 @@ Alongside the others. [Lean](../lean) and [Rattle's contracts](../evidence/NATIV
 | When must a reader stop, on whose clock? | [SHUTDOWN.md](../spec/SHUTDOWN.md), [reader_clock](../tests/server/shutdown/reader_clock/README.md) | [clocks.vigil](models/clocks.vigil) | Yes: 27 recorded .NET trials |
 | What is each client owed when a server stops? | [SHUTDOWN.md](../spec/SHUTDOWN.md) | [shutdown.vigil](models/shutdown.vigil) | Yes: [five recorded stops each of C17, Blood, C# and Rattle](../tests/server/shutdown/vigil/README.md), and five controls each. |
 | Which request survives when the listener fills up? | [CONNECTIONS.md](../spec/CONNECTIONS.md), [first_accept](../tests/server/admission/handover/window/first_accept/README.md) | [ninth.vigil](models/ninth.vigil), [slow.vigil](models/slow.vigil), [workload.vigil](models/workload.vigil) | Compared with two traced Blood runs |
+| Can one arrival close two idle connections? Can an owner return after a handover? | [CONNECTIONS.md](../spec/CONNECTIONS.md) | [refill.vigil](models/refill.vigil), [return_window.vigil](models/return_window.vigil) | Yes, [12 counts and 16 client timelines from native Blood builds](../bench/blood/current_refill/). |
 | How much body may a listener admit, and does the memory come back? | [CONNECTIONS.md](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) | [credit.vigil](models/credit.vigil) | No |
 | Who sends the next byte? | [ContinuePipeline.md](../tla/ContinuePipeline.md) | [continue.vigil](models/continue.vigil) | No |
 | Where does a request end, and whose reply is this? | [FRAMING.md](../spec/FRAMING.md), [PIPELINING.md](../spec/PIPELINING.md), [REQUEST-END.md](../spec/REQUEST-END.md) | [framing.vigil](models/framing.vigil), [reuse.vigil](models/reuse.vigil) | Framing: [every cut, in C#, Blood, Rattle and C17](../tests/framing/marks/README.md). Reuse: [four schedules, in C#, Blood and C17](../tests/framing/reuse/README.md). |
@@ -641,7 +642,7 @@ These are the outputs to look at, from strongest to weakest.
 
 The ninth-client agreement is not a prediction. The model's 41 rounds and 30 ms pause were read from the experiment's description, so the match shows the model computes that arithmetic correctly and that nothing else contributed much.
 
-What none of this shows: that a model matches a server's code. A model is only as faithful as its author made it. The check on that is `judge`, on marks recorded from the real thing, and today that covers the clock, shutdown and framing models.
+What none of this shows: that a model matches a server's code. A model is only as faithful as its author made it. The check on that is `judge`, on marks recorded from the real thing, including the clock, shutdown, framing, reuse, refill and return window models.
 
 ## What can a property say?
 

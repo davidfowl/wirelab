@@ -251,3 +251,34 @@ python -B -m "$m.check_window" > "$out/window.trace"
 vigil/bin/vigil mutants vigil/models/return_window.vigil
 vigil/bin/vigil judge vigil/models/return_window.vigil "$out/window.trace" --unit ns
 ```
+
+### After the handler merge
+
+[#356](https://github.com/davidfowl/wirelab/issues/356) changed the
+parked upload state while this experiment was under review. Build
+both examples and both public adapters from [c4b7d29c](https://github.com/davidfowl/wirelab/commit/c4b7d29c)
+and keep the earlier hashes and failures above.
+
+Both adapters passed [the receiving checks](handlers.txt) including
+268 splits and 160 unfinished uploads. The prompt client was served
+64 ms after the first on stock and 53 ms on bounded. [Three ordinary
+handover phases](handoffs.txt) passed on both. With 24 places and
+one arrival stock kept 22 connections usable and bounded kept 24.
+The 350 ms return still failed twice on stock. Both bounded attempts
+got announced replies. The waiter finished within 338 ms with a return
+and 684 ms without. This is a focused recheck on the merged handler.
+The complete two-order matrix above remains pinned to e97c1911.
+
+```sh
+after=$(mktemp -d)/blood
+python -B -m "$m.handlers" "$after" build
+taskset -c 0,1 python -B -m "$m.handlers" "$after" handoffs
+taskset -c 0,1 python -B -m "$m.handlers" "$after" check
+```
+
+Reviewer `refill_check` independently ran the supplied c4b7d29c
+executables once each, checked their hashes and verified all seven
+survivors. Stock lost the return and served the waiter in 250.23 ms.
+Bounded announced the last reply and served the waiter in 339.12 ms.
+Each client sent within 0.12 ms of target. These ordinary binaries
+do not record the final poll.

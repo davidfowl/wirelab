@@ -9440,3 +9440,16 @@ the client paused there. Rattle kept the end of a chunk back until the
 next chunk began, on a socket that the caller accepts itself. Both are
 now [altered builds](../evidence/check-slow-requests.py) that must fail.
 #356.
+
+## 725 · Why did a returning Blood client miss a reply?
+
+The client was on time. In [four traced runs](../bench/blood/current_refill/#the-waiter-can-be-fast-because-the-wrong-client-paid)
+the listener retired its connection 87–89 ms before it was due to
+send. Only checking the number of idle closures missed this case.
+
+Keeping an owner already idle at handover until 600 ms of idle age
+let it return at 350 ms. Waiting a full second missed the admission
+target if it stayed quiet. The result held after the upload-handler
+merge. Split busy admission left under 5 ms on a repeat. Keep the
+candidate experimental and [#303](https://github.com/davidfowl/wirelab/issues/303)
+open pending the shipping checks.
