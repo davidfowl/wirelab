@@ -26,6 +26,31 @@ class ReceiptBudget(unittest.TestCase):
         self.assertEqual(receipt.replay(HERE / "receipt-budget.jsonl.gz", False), 0)
         self.assertEqual([receipt.earlier(receipt.join(r)[0])[0] for r in self.rows], [312, 312, 311])
 
+    def test_reverse(self):
+        path = HERE / "receipt-budget-reverse.jsonl.gz"
+        self.assertEqual(receipt.replay(path, True), 1)
+        with gzip.open(path, "rt") as stream:
+            rows = list(map(json.loads, stream))
+        self.assertEqual([r["passed"] for r in rows], [False, True, True])
+        self.assertEqual([receipt.earlier(receipt.join(r)[0])[0] for r in rows], [312, 312, 311])
+
+    def test_incompatible_clocks(self):
+        row = deepcopy(self.rows[0])
+        t = row["trace"]
+        lo, hi = receipt.stamps.offsets(t["before"], t["after"])
+        self.assertLess(lo, hi)
+        first = t["clients"][0]
+        packets = t["packets"][str(first["port"])]
+        spans = receipt.service.correlate(row)[0][1]
+        for i, endpoint in enumerate((lo, hi)):
+            verified = first["verified"][i]
+            write = verified - spans[i][4]
+            packets[i+1] = (write if i == 0 else verified) + endpoint
+            # Each would pass in isolation, at opposite extremes.
+            receipt.stamps.bounds(t["before"], t["after"], packets[i+1], write, verified)
+        with self.assertRaisesRegex(ValueError, "no common offset"):
+            receipt.join(row)
+
     def test_receipt(self):
         for error in ("clock", "missing", "shift", "reconnect", "waiter", "mark"):
             row = deepcopy(self.rows[0])

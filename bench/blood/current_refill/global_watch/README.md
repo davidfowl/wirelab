@@ -1,6 +1,8 @@
 # Which idle connection can leave a shared listener?
 [Receive timestamps](receipt_budget.md) bound the time between
-output preparation, kernel receipt and client verification.
+output preparation, kernel receipt and client verification. The
+later interval was longer in 1,870 of 1,872 exchanges before the
+final requests. One of six admission waits missed the deadline.
 
 [Client wake and worker clocks](wake_budget.md) place each 30 ms
 pause and the preceding request on one timeline. The ordinary

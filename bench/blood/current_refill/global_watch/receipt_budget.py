@@ -66,6 +66,7 @@ def join(row):
     fields = [line.split() for line in row["marks"]]
     initial_writes = [int(mark[7]) for mark in fields if int(mark[2]) == 0]
     vectors = []
+    offset_lo, offset_hi = stamps.offsets(before, after)
 
     def first_write(start, end):
         # Initial GETs are serialized. The waiter is the only other
@@ -74,7 +75,13 @@ def join(row):
         return write
 
     def interval(stamp, write, verified):
+        nonlocal offset_lo, offset_hi
         lo, hi = stamps.bounds(before, after, stamp, write, verified)
+        # Retain the conservative bounds from the clock samples. Reject
+        # a set that cannot be explained by a single offset for the run.
+        offset_lo = max(offset_lo, stamp - verified)
+        offset_hi = min(offset_hi, stamp - write)
+        require(offset_lo <= offset_hi, "no common offset")
         values = (lo-write, hi-write, verified-hi, verified-lo)
         vectors.append(",".join(map(str, (write, lo, hi, verified, *values))))
         return values

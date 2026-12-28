@@ -38,6 +38,32 @@ ms, peak server RSS in KiB.
 | 2 | 995.044 | 60.165 | 62.532 | 2876 | 1.364–1.561 | 82.219–82.415 |
 | 4 | 998.367 | 81.061 | 69.608 | 3168 | 1.273–1.423 | 80.371–80.521 |
 
+## Independent reverse order
+
+The [reverse order](receipt-budget-reverse.jsonl.gz) on a fresh
+9fa87a2d build with the same binary digest again found **935 of 936**
+exchanges with a longer interval after receipt. Across the two orders
+that is 1,870 of 1,872. It says nothing about the cost *before*
+Blood prepared the response. The four-watch reverse launch missed
+the original deadline. Preserve that miss alongside the five
+successful launches. The number of watches alone does not explain
+the variation in CPU, client head starts or elapsed time.
+
+| Watches | Wait | Server CPU | Client CPU | Peak KiB | Output to receipt | Receipt to verified |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 1092.388 | 191.487 | 170.251 | 3152 | 2.731–3.066 | 360.847–361.182 |
+| 2 | 993.114 | 52.133 | 58.045 | 2912 | 1.136–1.264 | 69.281–69.409 |
+| 1 | 972.520 | 111.635 | 164.878 | 2740 | 1.352–1.536 | 70.001–70.185 |
+
+With four watches, the first final attempt came at 1087.215 ms.
+Deleting the earlier receipt-to-verification intervals on each
+client's path and taking the earliest of eight would still give
+1035.876–1035.918 ms. Deleting only output-to-receipt time gives
+1086.620–1086.662 ms. These are fixed-schedule bounds. Neither
+is a predicted wait. Even the larger cost cannot account for this
+miss by itself. Keep the driver and server costs separate when
+considering a change to the request path.
+
 ## Measurement limits
 
 The [original Linux controls](../../../../tests/server/admission/receive_stamps/control.py)
@@ -48,7 +74,13 @@ uses the final nonempty recvmsg for a checked reply. A timestamp
 can describe more than one segment. It is a software observation,
 not the time the application consumed the last byte. Realtime minus
 monotonic time must remain constant over the measurement. Two
-consistent clock samples cannot prove that assumption.
+consistent clock samples cannot prove that assumption. Replay
+requires that a single offset also explain every response in a
+launch. It intersects the clock samples with all 329 intervals from
+stamp minus verification through stamp minus pre-output time.
+Two records forced to opposite offset endpoints each pass alone
+and fail together. The published bounds retain the full original
+clock uncertainty for each reply.
 
 [Replay](receipt_budget.py) requires the existing nine lifetimes,
 tracked socket identities, worker sequence checks and 329 replies
@@ -63,6 +95,15 @@ each reply. [Tests](test_receipt_budget.py) reject a shifted
 packet, inconsistent offsets and a missing visit. No guarantee
 is made for unrelated clocks or multiple outstanding responses.
 
+## Related checks
+
+The [public .NET experiment](../../../../tests/server/admission/receive_stamps/README.md)
+uses the same reader at 128 slots. It recorded client pauses without
+these Blood worker clocks. [Native Rattle](../../../../tests/server/admission/rattle_timing.py)
+can hold a read after establishing that a reply arrived, and checks
+the ordering against its own slot events. Neither provides a matched
+timing or throughput comparison with these eight-slot Blood runs.
+
 ## Repeat
 
 Use the [marked binary and environment](wake_budget.md#repeat)
@@ -73,5 +114,6 @@ capture and replay with `--reverse` for the independent order.
 taskset -c 0,1 python -B -m tests.server.admission.receive_stamps.control --keep "$out/controls.json"
 taskset -c 0,1 python -B -m "$m.receipt_budget" "$out/stamps.jsonl.gz" --capture "$out/marked"
 python -B -m "$m.receipt_budget" "$d/receipt-budget.jsonl.gz"
+python -B -m "$m.receipt_budget" "$d/receipt-budget-reverse.jsonl.gz" --reverse
 python -B -m unittest "$m.test_receipt_budget" tests.server.admission.receive_stamps.test_stamps tests.server.admission.receive_stamps.test_report
 ```
