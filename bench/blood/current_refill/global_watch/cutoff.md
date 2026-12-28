@@ -107,7 +107,8 @@ allow the leading client to change.
 
 Run from the repository root with the pinned TLC jar in TLC_JAR.
 These checks verify the diagnosis. Use the [original commands](reply_spare.md#repeat)
-for the two admission verdicts. Both exit 1.
+for the two admission verdicts. Both exit 1. See the separate
+[client timestamp checks](cutoff_receipts.md) on this binary.
 
 ```bash
 m=bench.blood.current_refill.global_watch
