@@ -1,3 +1,4 @@
+using Microsoft.Win32.SafeHandles;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -82,7 +83,7 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
 
     // Only the private constructors select the mode. A with-expression
     // cannot turn a producer into a memory response by changing Body.
-    enum Kind : byte { Memory, Text, Fill, Stream, Duplex, Hints, Handoff }
+    enum Kind : byte { Memory, Text, Fill, Stream, Duplex, Hints, Handoff, File }
     readonly Kind kind;
     readonly object? source;
     readonly int? generatedLength;
@@ -101,11 +102,22 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
             DuplexResponseWriter => Kind.Duplex,
             Func<CancellationToken, ValueTask<HttpResponse>> => Kind.Hints,
             Switch => Kind.Handoff,
+            FileBody => Kind.File,
             _ => throw new ArgumentException("Unknown response source", nameof(source))
         };
         generatedLength = length;
         this.source = source;
     }
+
+    // #417, spec/CONNECTIONS.md. The server closes the file once, however the
+    // exchange ends. Closing twice is harmless.
+    internal sealed class FileBody(SafeFileHandle handle, long offset, bool leaveOpen)
+    {
+        internal SafeFileHandle Handle => handle;
+        internal long Offset => offset;
+        internal void Close() { if (!leaveOpen) handle.Dispose(); }
+    }
+    internal FileBody? FileContent => kind == Kind.File ? (FileBody)source! : null;
 
     internal sealed record Switch(bool Tunnel, ServerHandoffHandler Handler);
     internal Switch? Handoff => kind == Kind.Handoff ? (Switch)source! : null;
@@ -160,6 +172,20 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentOutOfRangeException.ThrowIfNegative(contentLength);
         return new(statusCode, contentLength, writer);
+    }
+
+    /// <summary>Send part of an open regular file. On Linux the kernel sends it without copying it
+    /// into the process. The server closes the file when the exchange ends, also after HEAD or a
+    /// failure. With leaveOpen the application keeps it and can share it between responses.
+    /// A file that is too short gives a 500, or an incomplete response if it shrinks later.
+    /// Never open a path taken from a request without checking it.</summary>
+    public static HttpResponse File(SafeFileHandle file, long offset, int contentLength, int statusCode = 200, bool leaveOpen = false)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        ArgumentOutOfRangeException.ThrowIfNegative(contentLength);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(offset, long.MaxValue - contentLength);
+        return new(statusCode, contentLength, new FileBody(file, offset, leaveOpen));
     }
 
     public static HttpResponse Text(string text, int statusCode = 200) =>

@@ -70,6 +70,7 @@ Alongside the others. [Lean](../../lean) and [Rattle's contracts](../../evidence
 | Is the last worker available again? | [WORKER-RECOVERY.md](../WORKER-RECOVERY.md) | [crash.vigil](../../vigil/models/crash.vigil), [restart.vigil](../../vigil/models/restart.vigil) | No |
 | When does an interrupted request give its pool place back? | [CLIENT-POOL.md](../CLIENT-POOL.md#what-if-a-request-is-interrupted) | [client_places.vigil](client_places.vigil) | No. [A test](../../tests/library/client_interrupt.py) interrupts all five clients at every byte of a reply. |
 | Who holds the pool place while a caller takes a stream? | [CLIENT-POOL.md](../CLIENT-POOL.md#how-does-it-stream) | [client_streams.vigil](client_streams.vigil) | No. [A test](../../tests/library/client_pool.py) streams through all five pools. |
+| Who closes the file that a reply is made from? | [CONNECTIONS.md](../CONNECTIONS.md#can-a-handler-reply-with-a-file) | [file_reply.vigil](file_reply.vigil) | No. [A test](../../tests/server/file_replies/checks.py) counts the open files of the C# server. |
 | Can a caller that resumes a stream be missed? | [CLIENT-POOL.md](../CLIENT-POOL.md#how-does-it-stream) | [client_resume.vigil](client_resume.vigil) | No. The same test pauses and resumes both async pools. |
 | When can a client send again? | [CLIENT-EOF.md](../CLIENT-EOF.md), [CLIENT-POOL.md](../CLIENT-POOL.md) | [retry.vigil](../../vigil/models/retry.vigil) | No |
 
