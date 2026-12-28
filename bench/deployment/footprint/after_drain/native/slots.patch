@@ -1,0 +1,24 @@
+--- a/src/csharp/Http11/Weak.cs
++++ b/src/csharp/Http11/Weak.cs
+@@ -9,0 +10 @@
++    private static readonly int[] visits = new int[peers.Length];
+@@ -11 +12 @@
+-    public static void Track(Socket peer)
++    public static void Track(Socket peer, int slot)
+@@ -17,0 +19 @@
++            visits[total] = slot;
+@@ -27,4 +29,5 @@
+-            int alive = 0;
+-            for (int i = 0; i < total; i++)
+-                if (peers[i]!.TryGetTarget(out _)) alive++;
+-            return string.Create(CultureInfo.InvariantCulture, $"{total} {alive}");
++            if (total == 0) return "0 0";
++            var alive = new char[total];
++            for (int i = 0; i < total; i++)
++                alive[i] = peers[i]!.TryGetTarget(out _) ? '1' : '0';
++            return string.Join(',', visits.AsSpan(0, total).ToArray()) + " " + new string(alive);
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -154 +154 @@
+-                SocketCensus.Track(socket);
++                SocketCensus.Track(socket, index);

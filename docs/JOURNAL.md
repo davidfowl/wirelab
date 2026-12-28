@@ -10092,3 +10092,49 @@ one-room delay control disables help. The independent reviewer rebuilt
 the first helper and used the supplied revised binary for the reverse.
 Keep the experiment off the shipping path. [#374](https://github.com/davidfowl/wirelab/issues/374)
 leaves the scaling work in #292 open.
+
+## 762 · Did we predict which sockets survived?
+
+[The JIT heap walk](../bench/deployment/footprint/after_drain/) showed
+that a free accept slot could still hold its previous socket. On Native
+AOT we could count weak targets, but eight surviving sockets after
+1,001 accepts could be any eight. We recorded the order of assignments
+and asked [Lean](../bench/deployment/footprint/after_drain/native/Slots.lean)
+for the last peer on each visited slot. A test swaps two peers without
+changing the count. The comparison catches both the missing peer and
+its replacement.
+
+At 8, 128 and 1,024 slots the prediction matched every surviving peer
+after drain on both stock builds. Clearing the local left zero on
+Native AOT and one on JIT in these runs. That JIT object survived
+graceful shutdown too. The weak targets tell us which objects survived.
+Only the earlier JIT frame walk supplies direct ownership marks for Vigil.
+
+[54 ordinary Native AOT launches](../bench/deployment/footprint/after_drain/native/)
+showed 17.47% lower median paired PSS after draining fresh connections,
+but CPU per GET rose 5.48%. The two persistent workloads also missed
+the CPU target. Stock repeats varied enough that the cost remains
+uncertain. An independent reviewer (`admission_gap_reviewer`) reproduced
+the calculations from the saved samples. Keep the shipping server
+unchanged and [#296](https://github.com/davidfowl/wirelab/issues/296)
+open. Next, measure how often ordinary collections actually reclaim
+these objects between bursts.
+
+## 763 · Should Rattle work more like Blood?
+
+With four connections Rattle spends 17% more CPU than nginx on a 3-byte
+reply. Each worker sleeps and wakes once per request. Blood and C# let one
+thread serve everything it finds, so we tried that in Rattle.
+
+It [saved 15% of the CPU](../bench/scale/README.md#should-one-rattle-worker-serve-everything-it-finds)
+and cost 11% of the throughput, in all five rounds. With more connections
+or larger replies nothing changed clearly. Blood against Rattle shows the
+same trade. We kept Rattle as it is.
+
+Two early measurements were wrong. In the first, workers fell back to the
+old way after the watch had changed hands once. In the second, the rule
+for large replies read a counter that had just been reset. A system call
+count and a 40% drop at 64 KiB showed them.
+
+#367 also has its last check now. It counts the timeout calls: two for six
+requests on one connection.
