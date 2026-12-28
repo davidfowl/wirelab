@@ -846,7 +846,15 @@ test "judge asks a recorded run the properties that read only marks, and lists t
         let good = "trace \"good\"\n  from scenario 2 seed 0\n  asked(1) 0\n  stop_began 200\n  answered(1) 600\n  stopped 1250\n"
         let out = std.bytes.Bytes.new()
         assert judge(m, good, mut out)?
+        assert out.to_str()?.contains("good: no violations observed (3 of 4 properties judged)")
         assert out.to_str()?.contains("not judged, reads the model's own state: workers_return")
+        // A matching expectation alone cannot establish any property.
+        let pool_only = "pool slot = 1\nproc A\n  mark done_it\nfinally returned: free(slot) == 1\nscenario \"test\"\n  spawn A\n"
+        let pool_model = Model.new(parse("test", pool_only)?, 0, [], [])?
+        let none = std.bytes.Bytes.new()
+        assert judge(pool_model, "trace \"pool\"\n  done_it 0\n", mut none)?
+        assert none.to_str()?.contains("pool: no properties judged")
+        assert !none.to_str()?.contains("every property holds")
         // The request in hand never got its reply.
         let lost = "trace \"lost\"\n  from scenario 2 seed 0\n  expect violates work_in_hand_finishes\n  asked(1) 0\n  stop_began 200\n  told(1) 210\n  stopped 1250\n"
         let two = std.bytes.Bytes.new()
@@ -869,8 +877,9 @@ test "five recorded stops of each of four servers meet the shutdown scenario, an
             let real = std.bytes.Bytes.new()
             assert judge(ns, traces, mut real)?
             let text = real.to_str()?
-            assert text.split("every property holds").len() == 6
-            assert text.split("violates gone_in_time (as recorded)").len() == 6
+            assert text.split("no violations observed (3 of 4 properties judged)").len() == 6
+            assert text.split("violates gone_in_time (as recorded) (3 of 4 properties judged)").len() == 6
+            assert !text.contains("every property holds")
         }
     }
 }

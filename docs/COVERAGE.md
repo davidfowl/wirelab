@@ -23,7 +23,7 @@ whole RFC section. [Direct implementation coverage](../src/README.md) is tracked
 
 ## Rules about waiting
 
-HTTP leaves these to the server. Each has a [Vigil scenario](../vigil/README.md#how-do-we-use-it-in-wirelab) that names the choice and states the outcome. A scenario is a model. The last column says what ties it to a build.
+HTTP leaves these to the server. Each has a [Vigil scenario](../vigil/docs/builds.md#how-do-we-use-it-in-wirelab) that names the choice and states the outcome. A scenario is a model. The last column says what ties it to a build.
 
 | Rule | Scenario | Checked against a build |
 | --- | --- | --- |

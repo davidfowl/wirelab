@@ -9136,7 +9136,7 @@ give the recorded verdict on each. The ninth-client scenario gives
 Blood runs, with its 41 rounds and 30 ms pause read from that
 experiment. The rest restate designs and add no evidence about C#,
 Blood, Rattle or C17. Exhaustive search still cannot take five
-identical clients acting at one instant. [The README](../vigil/README.md#what-does-this-establish)
+identical clients acting at one instant. [The README](../vigil/docs/trust.md#what-does-this-establish)
 lists what each check does and does not show.
 
 ## 706 · Does the C17 listener stop the way the scenario says?
@@ -9753,7 +9753,7 @@ original targets in #296.
 ## 745 · Can Vigil prove a fact for every input?
 
 Vigil explored the schedules a scenario lists. It could not say a fact
-held for every input. [It now can](../vigil/README.md#can-it-prove-a-fact-for-every-input)
+held for every input. [It now can](../vigil/docs/proofs.md#can-it-prove-a-fact-for-every-input)
 for two shapes, with no solver. A fact under `forall`s over finite
 domains is tried in every case. A machine with a start and a step is run
 under every input until no new state appears, which covers input of
@@ -10500,3 +10500,64 @@ widths missed whole-run CPU. At 1,000 senders scheduled p99 rose 11.64%.
 The controls varied too widely to estimate a precise penalty. Keep the
 shipping library and runtime defaults unchanged for
 [#296](https://github.com/davidfowl/wirelab/issues/296).
+
+## 784 · Did giving memory back slow Rattle down?
+
+No sign of it in a new [run of all servers](../bench/scale/README.md#all-servers-at-5e515661-with-large-blocks-given-back-in-rattle).
+The machine was a few percent slower this time, for nginx too, so only
+the ratios within a round count. With 100 or 1,000 connections open
+Rattle, like Blood, served more than one nginx process on less CPU in
+every round. On small replies it served more, but still at 14% more CPU.
+C# lost its small lead over nginx on CPU for 1 MiB replies. Nothing in C#
+changed, so that lead was within the noise. #292.
+
+## 785 · Can a failed writer start again?
+
+We removed the first check in Rattle's `ResponseBody::write` in a
+disposable build. The native verification and all 261 previous vector
+schedules passed. The producer caught an error and immediately returned,
+so the tests never asked the writer to do anything else.
+
+[The new producer](../tests/library/writer_retry/) tried an empty
+write and a data write after a zero return. Both succeeded on the
+altered build and the transport received another call. The original
+writer refused both. We repeated this after a late positive write and
+checked that the server still counted a timeout.
+
+The reviewer asked what would happen if an empty retry made later data
+writes fail. Both empty-first scenarios let that [Vigil
+mutant](../vigil/models/writer_retry.vigil) pass. Both data-first
+scenarios caught it. Keep both orders. These are bounded observations
+on a scripted transport for [#385](https://github.com/davidfowl/wirelab/issues/385).
+
+## 786 · Does Rattle's memory level off now?
+
+The earlier [long run](../bench/soak/rattle/worker_recovery/long_run/) could
+not say. Its processes kept rising, and three of eight crossed their limit.
+We repeated it with the builds before and after the change that gives
+large blocks back. After 36 waves of uploads the old one rested at 52 to
+73 MB, the new one at 11 to 18, and [none of its eight starts](../bench/soak/rattle/worker_recovery/ceiling#does-it-level-off-after-many-uploads)
+crossed the limit. The new one still rose in the last period. Five times
+as many periods showed the curve go flat, near 20 MB for fixed lengths
+and 13 for chunks. One reading in those longer runs was 2% over.
+A short run that ends on a rise shows neither a leak nor a plateau.
+
+## 787 · Can a timeout hide a missing writer guard?
+
+An expired clock can reject the next write even when the writer forgot
+the previous failure. Give the transport time to spare and stop one byte
+short instead. With the guard removed, the C# producer saw both retries
+succeed after its first exception. Blood reached the retry assertion
+after a zero return. Both controls had passed 32 earlier checks.
+
+[One Vigil rule](../tests/library/writer_retry/) now judges the same four
+cases on each library. Only C# uses an exception for the transport case.
+The public Blood producer sees a Boolean, so we had to look at the last
+vector return and the scripted clock to tell a timeout from a zero write.
+Using the final metric as the first observation would have made the
+comparison circular.
+
+All twelve recordings passed. They cover two orders of two retries with
+one pipelined successor. The [separate TLC check](../tests/server/segment_deadline/)
+still allows a stop after the final sample. [#387](https://github.com/davidfowl/wirelab/issues/387)
+adds evidence about the public API and leaves the shipping libraries unchanged.

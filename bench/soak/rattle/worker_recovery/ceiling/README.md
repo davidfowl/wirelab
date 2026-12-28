@@ -33,3 +33,20 @@ A worker that has handled a message of 256 KiB or more leaves the time when its 
 The earlier checks asked that resting memory grow by at most 10% over the first reading. The process starts near 1.6 MB, so a build that rested at 2.6 and then 4.9 MB [failed with 88%](../shared_idle/), while the ordinary one kept 53 MB. That limit rejected the improvement it was meant to find. For this issue we replace it with an absolute one: after a rest, at most 6 MiB more than before the uploads. This is a new criterion. The earlier results stay as recorded, and they fail the old one.
 
 The peak under load has not changed. It still follows the uploads in progress and their buffers.
+
+## Does it level off after many uploads?
+
+The [long run](../long_run/) could not tell. It uses 64 workers, and each of its 12 periods is three waves of eight uploads of 4 MiB. We [repeated it](longer.py) with the build before the change (3c4a16e3) and the one after (4a98b299) in turn, two starts each. The table shows resting memory after the last period, and the highest reading of either start ([every period](periods.csv)). In this section 1 MB is 1,000 KiB, the unit of the readings.
+
+| Uploads | Rest before | Rest after | Highest before | Highest after |
+|---|---:|---:|---:|---:|
+| Fixed length, connections kept | 66.9 and 72.0 MB | 17.0 and 17.4 | 72.0 | 52.6 |
+| Fixed length, new connections | 70.9 and 72.6 | 16.9 and 17.7 | 72.6 | 60.9 |
+| Chunked, connections kept | 53.0 and 56.2 | 11.4 and 11.7 | 56.2 | 43.8 |
+| Chunked, new connections | 51.9 and 59.2 | 11.6 and 11.7 | 59.2 | 52.9 |
+
+The limit for the highest reading is 67.3 MB. The old build went over it in three starts of eight and the new one in none. All requests succeeded. The new build used 6% more CPU over the whole run at the median.
+
+**It levels off, with 64 workers near 20 MB.** The new build still rose in its twelfth period, so we ran it for 60. With fixed lengths it rested at 18.7 MB after 20 periods and 19.8 after 60. With chunks it was 12.2 and 12.6. What remains fits memory below 256 KiB that each worker keeps for itself, about 0.2 to 0.3 MB per worker. We have not traced it. A server with 64 workers therefore misses the 6 MiB limit above, which we set and tested with 8.
+
+**One reading went over.** In the run of 60 periods the highest reading with fixed lengths was 68.6 MB, 2% over its limit. The 10% growth check still fails too, because the first period rests at 5 to 7 MB. These runs last minutes and use one machine.

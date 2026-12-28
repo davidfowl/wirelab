@@ -422,6 +422,11 @@ tests/library/blood/checks --response-writes
 src/rattle/bazel-bin/handler_checks --server-write-budget
 ```
 
+The [Rattle retry check](writer_retry/) follows a failed segment through
+two more writes and a successful callback return. It checks the bytes,
+transport calls, next request and outcome counters against the same
+[rule in Vigil](../../vigil/models/writer_retry.vigil).
+
 ## Retaining a C# request body
 
 [BodyLifetime.cs](csharp/BodyLifetime.cs) sends two POST requests with different binary payloads on one connection. It retains the first body without copying, then checks those bytes in the second handler and after the connection completes. A 4 KiB read window forces refills. The allocation counter includes parsing, handling and writing both 204 responses. Setup and warmup are outside the measurement.

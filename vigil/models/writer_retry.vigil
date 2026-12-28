@@ -1,0 +1,97 @@
+-- #385. One chunked producer and a pipelined GET. The producer ignores
+-- write errors and returns success. Codes: 0 completed, 1 transport
+-- failure before the deadline, 2 timeout after accepted bytes.
+-- #387. A zero return and a thrown write error both stop transport
+-- progress. The trace names distinguish these two observations.
+-- First is the result code. Empty and data are retry acceptance bits.
+-- extra(1) means a write, flush or write timeout update during retries.
+-- Last marks summarize final counts. Ticks only separate observations.
+tick 1ms
+policy result = 1
+policy data_first = 0
+
+mutant empty_ok "accept an empty retry before checking the saved failure"
+mutant data_ok "guard data only after an empty retry"
+mutant send_again "try another transport write even though the retry returns an error"
+mutant forget "the producer returns success and clears the original failure"
+mutant replace "report a retry error in place of the original timeout"
+
+proc Writer()
+  saved = result
+  mark first(saved)
+  attempts = 0
+  if saved != 0
+    sleep 1ms
+    if data_first == 1
+      mark data(if broken data_ok then 1 else 0)
+      sleep 1ms
+    mark empty(if broken empty_ok then 1 else 0)
+    if data_first == 0
+      sleep 1ms
+      mark data(0)
+    if broken send_again
+      attempts = attempts + 1
+    if broken replace
+      saved = 1
+    if broken forget
+      saved = 0
+  sleep 1ms
+  mark extra(attempts)
+  mark tail(if saved == 0 then 1 else 0)
+  mark successor(if saved == 0 then 1 else 0)
+  mark reported(saved)
+
+always order: if data_first == 1 then count(first) >= count(data) and count(data) >= count(empty) else count(first) >= count(empty) and count(empty) >= count(data)
+finally observed: count(first) == 1 and seen(first, result)
+finally refused: if result == 0 then count(empty) + count(data) == 0 else count(empty) == 1 and count(data) == 1 and seen(empty, 0) and seen(data, 0)
+finally no_work: count(extra) == 1 and seen(extra, 0)
+finally finished: count(tail) == 1 and seen(tail, if result == 0 then 1 else 0)
+finally reuse: count(successor) == 1 and seen(successor, if result == 0 then 1 else 0)
+finally original: count(reported) == 1 and seen(reported, result)
+
+scenario "transport failure makes both retries terminal"
+  spawn Writer()
+  expect holds
+
+scenario "late success is still a timeout"
+  let result = 2
+  spawn Writer()
+  expect holds
+
+scenario "data first after a transport failure"
+  let data_first = 1
+  spawn Writer()
+  expect holds
+
+scenario "data first after a timeout"
+  let data_first = 1
+  let result = 2
+  spawn Writer()
+  expect holds
+
+scenario "successful segment permits the tail and successor"
+  let result = 0
+  spawn Writer()
+  expect holds
+
+scenario "an empty retry cannot succeed" with empty_ok
+  spawn Writer()
+  expect violates refused
+
+scenario "a data retry cannot depend on an earlier empty retry" with data_ok
+  let data_first = 1
+  spawn Writer()
+  expect violates refused
+
+scenario "an unsuccessful retry can still touch the transport" with send_again
+  spawn Writer()
+  expect violates no_work
+
+scenario "successful callback cannot restore completion" with forget
+  spawn Writer()
+  expect violates finished, reuse, original
+
+scenario "retry must preserve the first error" with replace
+  let result = 2
+  spawn Writer()
+  expect violates original

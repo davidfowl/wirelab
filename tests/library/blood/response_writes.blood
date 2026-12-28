@@ -158,6 +158,14 @@ priv fn response_writes() needs { std.sys.Poll, std.sys.Stdio, std.tasks.Tasks }
         segment_case(chunked, done-1, false, .LateWrite, first)?
         segment_case(chunked, done, false, .LateWrite, first)?
         cancel_segment(chunked, first)?
+        if chunked {
+            for data_first in [false, true] {
+                // Cut in the segment with time to spare, or accept the
+                // entire segment a tick late. Neither may send the tail.
+                segment_trial(true, done+10, false, .Cut(done-1), first, .Some(data_first))?
+                segment_trial(true, done-1, false, .LateWrite, first, .Some(data_first))?
+            }
+        }
         if chunked { first.push_str("0\r\n\r\n") }
         // One spare tick covers a fixed response but not the zero chunk.
         segment_case(chunked, done+1, true, if chunked { .LateWrite } else { .Success }, first)?
@@ -171,6 +179,7 @@ priv struct SegmentApp {
     state: view std.sync.Shared<std.sync.Mutex<Script>>,
     chunked: bool,
     timely: bool,
+    data_first: bool = false,
 }
 
 impl wire.Handler for SegmentApp {
@@ -188,8 +197,19 @@ impl wire.Handler for SegmentApp {
         let accepted = write(b"abc")
         assert accepted == app.timely
         if !accepted {
-            assert !write(b"")
-            assert !write(b"abc")
+            let before = std.sync.Shared.with_mutex<Script, u64>(app.state, |mut s: Script| -> u64 {
+                s.sends + s.events.flushed
+            })
+            let a: [u8] = if app.data_first { b"abc" } else { b"" }
+            let b: [u8] = if app.data_first { b"" } else { b"abc" }
+            let one = write(a)
+            let two = write(b)
+            assert (a.len == 0) != (b.len == 0)
+            std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| {
+                s.retry = .Some(Retry { data_first: a.len != 0, empty: if a.len == 0 { one } else { two },
+                    data: if a.len != 0 { one } else { two }, before })
+            })
+            assert !one && !two
         }
         std.sync.Shared.with_mutex<Script, ()>(app.state, |mut s: Script| { s.events.committed += 1 })
         true
@@ -198,14 +218,44 @@ impl wire.Handler for SegmentApp {
 
 priv fn segment_case(chunked: bool, ms: u64, timely: bool, end: WriteEnd, first: std.bytes.Bytes)
     needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+    segment_trial(chunked, ms, timely, end, first, .None)?
+}
+
+// #387. The callback sees a Boolean, so classify the first failure from
+// the vector result and the byte clock independently of the final outcome.
+@derive(Copy)
+priv struct Retry { data_first: bool, empty: bool, data: bool, before: u64 }
+
+priv fn retry_bit(value: bool) -> u64 { if value { 1 } else { 0 } }
+
+priv fn retry_marks(s: Script, ms: u64, data_first: bool) -> str {
+    let .Some(r) = s.retry else { assert false; return "" }
+    assert r.data_first == data_first
+    let order = if r.data_first { "data" } else { "empty" }
+    let .Some(n) = s.last_vector else { assert false; return "" }
+    assert (n == 0 && s.sent < ms) || (n > 0 && s.sent > ms)
+    let fault = if n == 0 { "zero" } else { "late" }
+    let code = if n == 0 { 1u64 } else { 2 }
+    // Include failed sends and any transport work after the producer returns.
+    let extra = retry_bit(r.before != s.sends + s.events.flushed)
+    assert extra == 0
+    let tail = retry_bit(std.bytes.eq(s.writes.view_range(s.sent-5, s.sent), b"0\r\n\r\n"))
+    let successor = s.events.calls - 1
+    let transport = retry_bit(s.events.outcomes[0] == .TransportFailed)
+    let timeout = retry_bit(s.events.outcomes[0] == .ResponseTimeout)
+    "writer-retry $fault $order $code ${retry_bit(r.empty)} ${retry_bit(r.data)} $extra\nwriter-end $fault $order $tail $successor $transport $timeout\n"
+}
+
+priv fn segment_trial(chunked: bool, ms: u64, timely: bool, end: WriteEnd, first: std.bytes.Bytes, retry: Option<bool>)
+    needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let data = std.bytes.of_str("GET / HTTP/1.1\r\nHost: test\r\n\r\nGET /next HTTP/1.1\r\nHost: test\r\n\r\n")
-    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width: 1024 })
+    let state = std.sync.Shared.new_mutex<Script>(Script { input: move data, width: 1024, write_cut: write_limit(end) })
     defer std.sync.Shared.release_mutex<Script>(state)
     let options = wire.ServerOptions { max_requests: 2, write_timeout_ms: ms }
     let server = wire.ServerProtocol.new(move options)?
     provide { WindowNet(false, state), ResponseClock(state) } {
         let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(80), .None)?
-        let app = SegmentApp { state, chunked, timely }
+        let app = SegmentApp { state, chunked, timely, data_first: retry ?? false }
         let result = try server.serve_connection(move peer, app) {
             record_flush(state, end)
         }
@@ -218,6 +268,12 @@ priv fn segment_case(chunked: bool, ms: u64, timely: bool, end: WriteEnd, first:
         std.sync.Shared.with_mutex<Script, ()>(state, |mut s: Script| {
             check_segment(s, end, first)
         })
+        if retry is .Some(data_first) {
+            let marks = std.sync.Shared.with_mutex<Script, str>(state, |mut s: Script| -> str {
+                retry_marks(s, ms, data_first)
+            })
+            std.sys.Stdio.write_out(marks)?
+        }
     }
 }
 
