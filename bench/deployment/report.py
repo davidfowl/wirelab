@@ -6,20 +6,30 @@ import re
 from statistics import median
 
 from bench.scale.active.report import check, metrics
-from .run import BUILDS, SIZE, files, plan
+from .run import PROFILES, SIZE, files, plan
 
 HERE = Path(__file__).parent
 
 
 def read(lines):
     before, *rows, after = map(json.loads, lines)
-    if (before != after or sorted(before) != files() or
+    if before != after:
+        raise ValueError("build or profile changed during capture")
+    # The original eight-build records have bare fingerprints. Never
+    # infer a smaller profile from a truncated historical record.
+    profile = "full"
+    if set(before) == {"profile", "builds"}:
+        profile, before = before["profile"], before["builds"]
+    if profile not in PROFILES:
+        raise ValueError("unknown profile")
+    names = PROFILES[profile]
+    if (sorted(before) != files(names) or
             any(not re.fullmatch("[a-f0-9]{64}", digest) for digest in before.values())):
         raise ValueError("missing or changed build")
-    if before["self/Http11.dll"] == before["trim/Http11.dll"]:
+    if "trim" in names and before["self/Http11.dll"] == before["trim/Http11.dll"]:
         raise ValueError("missing trimmed library")
-    trials = {name: [] for name in BUILDS}
-    for row, (number, name) in zip(rows, plan(), strict=True):
+    trials = {name: [] for name in names}
+    for row, (number, name) in zip(rows, plan(profile), strict=True):
         if (row["round"], row["server"], row["clients"]) != (number, name, SIZE):
             raise ValueError("wrong round, deployment or socket count")
         check(row)
@@ -51,9 +61,13 @@ def report(trials):
     for name, group in trials.items():
         peaks = [count for row in group for count in row["peak_waiters"]]
         print(name, peaks.count(SIZE), max(peaks), sum(not row["samples_kib"] for row in group))
+    if len(trials) == 1:
+        return 0
     print("Paired ratios, median [min, max], count below 1")
     for name, base in (("repeat", "shared"), ("self", "shared"), ("trim", "self"),
                        ("aot", "shared"), ("aot", "nginx")):
+        if name not in trials or base not in trials:
+            continue
         for key in ("ready_kib", "end_kib", "after_kib", "cpu_ns", "wall_ns", "release_us"):
             def value(t):
                 return t[key][1] if key == "release_us" else t[key]
