@@ -1123,3 +1123,6 @@ vigil/bin/vigil mutants vigil/models/refill_news.vigil
   missed 20 of 24 split waits. Sharing missed 15 of 24.
 - [Saving partial-head storage on the worker](prefix.md) bounded
   the spare between visits. The waiter missed 13 of 24 deadlines.
+- [Correlating worker and client clocks](service.md) showed that
+  three marked misses would still be late with zero time from
+  worker notification to output start on the observed schedules.
