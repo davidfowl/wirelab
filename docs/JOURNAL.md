@@ -11237,3 +11237,19 @@ that they overlap, the old rule kept 10 of 21 replies in Blood.
 [Vigil](../spec/vigil/make_room.vigil) found the mistake with two replies,
 and a second one that we might have made in the fix: lowering the count
 after the lock is given back.
+
+## 830 · Was it only the slow machine?
+
+The first complete hosted runs of our controls left three failures, and
+"a slow machine" would have explained each. Only one was that: a test that
+expected a close after 4 seconds and saw 5.
+
+One was [our own mistake](https://github.com/davidfowl/wirelab/issues/396)
+in Rattle and Blood. The last was a check that built C# in a copy without
+the repository's build settings. It measured another garbage collector, at
+153 MiB instead of 110, and passed its limit on the larger machine.
+
+Looking at that one also explained a request that failed now and then in
+C#. [A cold .NET process](../bench/soak/README.md#what-does-a-cold-c-process-do)
+can hold one request for almost two seconds while it serves thousands.
+Native AOT does not. The limits stayed as they were.

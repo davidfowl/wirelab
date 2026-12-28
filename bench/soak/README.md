@@ -44,6 +44,20 @@ rehearsal nor these jobs establish relative speed or qualify production. [#9](ht
 needs a dedicated load generator, deployment budgets and sustained
 per-connection progress evidence.
 
+## What does a cold C# process do?
+
+It can keep one request waiting while it serves thousands of others. We ran this workload for six seconds on a fresh process, 15 times each, with server and clients on the same two CPUs of a shared machine.
+
+| C# build | Slowest small GET, median | Worst | Runs with a failed request | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| `dotnet build` | 1,560 ms | 1,996 ms | 3 | 102 to 125 MiB |
+| The same with `DOTNET_TC_QuickJitForLoops=0` | 253 ms | 335 ms | 0 | 96 to 111 MiB |
+| Native AOT | 175 ms | 302 ms | 0 | 49 to 69 MiB |
+
+A request failed when it waited past the host's two-second deadline and the server closed the connection. The stall comes only in the first period, and also with .NET's own socket code in place of [ours](../../src/csharp/SocketWatch.cs). .NET first compiles a method with a loop quickly and replaces it later. Turning that off removes the stall. We have not found which method it is. Blood stayed under 75 ms in three runs and native Rattle under 55.
+
+**Publish with [Native AOT](../scale/README.md#c-compiled-ahead-of-time), as we recommend.** Otherwise send a new process some traffic of your own before clients reach it. The [short leak check](../../evidence/check-soak.py) turns the setting off, because it has no time to warm up. The nightly run keeps the defaults.
+
 ## Workload
 
 `run.py` sends a mix of traffic to one server process for 30 seconds, disconnects every client and looks at what the server still holds. It does this 20 times without restarting the server.

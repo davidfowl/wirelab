@@ -5,6 +5,7 @@ each. A slow leak gets five: over three it grew by as little as 10.0% on two
 CPUs, which is the limit, and over five by 17.7% or more. Name a server to check only that one. The long run is
 `python -m bench.soak.run`."""
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from bench.soak import run
+
+# A cold .NET process can hold one request past the server's two-second deadlines
+# (bench/soak/README.md, "What does a cold C# process do?"). These runs are too
+# short to warm up, and they look for leaks. The long run keeps .NET's defaults.
+os.environ["DOTNET_TC_QuickJitForLoops"] = "0"
 
 SOCKET = "using var socket = accepted;"
 FIELD = "    static bool Token(char c) =>"
@@ -58,7 +64,9 @@ with tempfile.TemporaryDirectory() as tmp:
     copy = Path(tmp) / "http11"
     for part in ("src/csharp", "src/blood", "bench/soak"):
         shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns("bin", "obj"))
-    shutil.copy(ROOT / "global.json", copy)
+    # The repository's settings choose the collector, so the copy needs them.
+    for part in (*ROOT.glob("Directory.*"), ROOT / "global.json"):
+        shutil.copy(part, copy)
     (copy / "workspace.blood").write_text('Workspace { members: ["src/blood", "bench/soak/blood"] }\n')
     for name in sys.argv[1:] or CHANGES:
         changes = CHANGES[name]
