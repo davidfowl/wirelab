@@ -932,7 +932,7 @@ test "a successful retry can still hold a full receive window" {
         let m = Model.new(load("models/idle_retry.vigil")?, 0, [], [])?
         m.unit_ns = 1
         m.scale = 1000000
-        for path in ["traces/idle_retry.trace", "traces/idle_retry_reload.trace"] {
+        for path in ["traces/idle_retry.trace", "traces/idle_retry_reload.trace", "traces/idle_retry_common.trace"] {
             let out = std.bytes.Bytes.new()
             let trace = std.sys.Fs.read_text(path)?
             assert trace.split("pending(8192)").len() == 4
@@ -1014,5 +1014,54 @@ test "a proof by induction must say all four parts, and check and mutants report
         let m = three.to_str()?
         assert m.contains("PASSES      proof one_action_for_every_byte")
         assert m.split("caught by   proof").len() == 8
+    }
+}
+
+test "a rescued HTTP 200 is not evidence of unaided progress" {
+    provide { std.sys.Host } {
+        let m = Model.new(load("models/idle_race.vigil")?, 0, [], [])?
+        m.unit_ns = 1
+        m.scale = 1000000
+        let out = std.bytes.Bytes.new()
+        let trace = std.sys.Fs.read_text("traces/idle_race.trace")?
+        assert trace.split("queued(27)").len() == 17
+        assert trace.split("outcome(200)").len() == 17
+        assert trace.split("stranded(27)").len() == 9
+        assert trace.split("rescue(1)").len() == 9
+        assert judge(m, trace, mut out)?
+        let text = out.to_str()?
+        assert !text.contains("not judged")
+        assert text.split("every property holds").len() == 9
+        assert text.split("violates unaided (as recorded)").len() == 9
+
+        // A successful reply without the barrier observation proves nothing
+        // about this schedule, even if the driver recorded no intervention.
+        let partial = "trace \"missing barrier\"\n  from scenario 1 seed 0\n  parked(0) 1\n  report(1) 2\n  outcome(200) 3\n  answered(1) 4\n"
+        let missed = std.bytes.Bytes.new()
+        assert !judge(m, partial, mut missed)?
+        assert missed.to_str()?.contains("violates order")
+
+        let late = "trace \"late\"\n  from scenario 1 seed 0\n  parked(0) 1\n  report(1) 2\n  queued(27) 3\n  outcome(200) 10000000000\n  answered(1) 10000000001\n"
+        let delayed = std.bytes.Bytes.new()
+        assert !judge(m, late, mut delayed)?
+        assert delayed.to_str()?.contains("violates observed")
+
+        let reversed = "trace \"reversed\"\n  from scenario 2 seed 0\n  expect violates unaided\n  parked(0) 1\n  report(1) 2\n  queued(27) 3\n  outcome(200) 4\n  stranded(27) 5\n  rescue(1) 6\n  answered(1) 7\n"
+        let wrong = std.bytes.Bytes.new()
+        assert !judge(m, reversed, mut wrong)?
+        assert wrong.to_str()?.contains("violates completion")
+    }
+}
+
+test "the idle reader must remember queued data and release storage independently" {
+    provide { std.sys.Host } {
+        let out = std.bytes.Bytes.new()
+        assert cmd_check(opts("check", ["models/idle_race.vigil"]), mut out)?
+        assert out.to_str()?.split("proved by induction, for input of every length: 13 states, each under 5 inputs").len() == 3
+        let mutants = std.bytes.Bytes.new()
+        assert cmd_mutants(opts("mutants", ["models/idle_race.vigil"]), mut mutants)?
+        let text = mutants.to_str()?
+        assert text.contains("caught by   proof parked_data_has_an_edge: after input \"report\", \"miss\", \"arrive\", \"report\", \"rearm\"")
+        assert text.contains("caught by   proof parked_destination_is_empty: after input \"report\", \"miss\", \"rearm\"")
     }
 }

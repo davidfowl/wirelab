@@ -92,3 +92,31 @@ python -B -m "$m.reload.heap" report "$heap"
 ```
 
 Use the [second quiet trial](reload/quiet/) for fresh duration samples.
+
+## Share one empty read between transports
+
+Use the same setup and reservations as above. [Common](common/) has
+its own measurements and controlled traces. The [race](model.md#can-a-successful-response-hide-a-missed-wakeup)
+adds a barrier to both private builds. Always use a fresh directory
+for new evidence.
+
+```bash
+python -B -m "$m.common.quiet.report"
+python -B -m "$m.common.heap" report
+python -B -m "$m.report" --common
+vigil/bin/vigil judge vigil/models/idle_retry.vigil vigil/traces/idle_retry_common.trace --unit ns
+vigil/bin/vigil judge vigil/models/idle_race.vigil vigil/traces/idle_race.trace --unit ns
+
+common=$(mktemp -d)
+bash "$d/build.sh" "$common" common
+python -B -m bench.deployment.footprint.idle.session.check "$common"
+python -B -m "$n.check" "$common"
+python -B -m "$m.trace" "$common" "$common/observed.trace"
+python -B -m "$m.race" common --trace "$common/race.trace"
+taskset -c 0-3 python -B -m "$n.run" "$common"
+python -B -m "$m.report" --common "$common" "$common/observed.trace"
+python -B -m "$m.verify" --common "$common"
+```
+
+Repeat the [heap census](common/heap.md) and [quiet observations](common/quiet/)
+separately from the timed workload.

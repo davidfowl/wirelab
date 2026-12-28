@@ -12,7 +12,7 @@ def replace(path, old, new):
     path.write_text(source.replace(old, new))
 
 
-def edit(tree):
+def edit(tree, fill=None):
     src = tree / "src/csharp"
     read = "        internal ValueTask<int> Read(Memory<byte> into, CancellationToken token)"
     replace(src / "SocketWatch.cs", read, """        // A readiness report can have outlived its bytes. Consume only
@@ -41,7 +41,7 @@ def edit(tree):
             }
             end = await (late is not null && input.Length == 0
                 ? late.ReadAsync(transport, readToken) : transport.ReadAsync(ReadWindow, readToken));"""
-    replace(src / "Wire.cs", old, """            if (waiting is not null && transport is WatchedStream watched)
+    replace(src / "Wire.cs", old, fill or """            if (waiting is not null && transport is WatchedStream watched)
             {
                 // #296. A report is permission to try. On WouldBlock
                 // keep the same idle slot, deadline and cancellation token.

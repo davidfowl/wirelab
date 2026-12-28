@@ -42,7 +42,7 @@ It is hermetic. The program is given files, its arguments and standard output, a
 
 ```sh
 cd vigil
-blood test src/vigil_tests.blood --release   # 68 tests
+blood test src/vigil_tests.blood --release   # 70 tests
 blood build -o bin/vigil
 bin/vigil check std/*.vigil models/*.vigil models/classics/*.vigil
 ```
@@ -59,7 +59,8 @@ Alongside the others. [Lean](../lean) and [Rattle's contracts](../evidence/NATIV
 | Can one arrival close two idle connections? Can an owner return after a handover? | [CONNECTIONS.md](../spec/CONNECTIONS.md) | [refill.vigil](models/refill.vigil), [return_window.vigil](models/return_window.vigil) | Yes, [12 counts and 16 client timelines from native Blood builds](../bench/blood/current_refill/). |
 | How much body may a listener admit, and does the memory come back? | [CONNECTIONS.md](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) | [credit.vigil](models/credit.vigil) | No |
 | May another upload use the credit while a final write is pending? | [C# shared budget](../tests/library/csharp/BodyBudgetChecks.cs) | [response_credit.vigil](models/response_credit.vigil) | [C# completion and cancellation](../bench/deployment/footprint/idle/session/after_fields/vigil/) on stock, a split loop and an early-release control. |
-| Does a readiness report require an idle buffer? | [C# idle waits](../bench/deployment/footprint/idle/retry/) | [idle_retry.vigil](models/idle_retry.vigil) | [Linux watch traces](traces/idle_retry.trace) and [reload](traces/idle_retry_reload.trace) for reuse, EOF and graceful stop. Stock misses the empty destination target in all three. |
+| Does a readiness report require an idle buffer? | [C# idle waits](../bench/deployment/footprint/idle/retry/) | [idle_retry.vigil](models/idle_retry.vigil) | [Linux watch traces](traces/idle_retry.trace), [reload](traces/idle_retry_reload.trace) and [shared wait](traces/idle_retry_common.trace) for reuse, EOF and graceful stop. Stock misses the empty destination target in all three. |
+| Did the reader need help to answer the next GET? | [TLC schedule on loopback](../bench/deployment/footprint/idle/retry/race.py) | [idle_race.vigil](models/idle_race.vigil) | [Sixteen runs](traces/idle_race.trace) returned 200. Only the eight altered readers needed a second notification. [Two inductive checks](../bench/deployment/footprint/idle/retry/model.md#what-about-repeated-notifications) cover any number of notifications in the model. |
 | Who sends the next byte? | [ContinuePipeline.md](../tla/ContinuePipeline.md) | [continue.vigil](models/continue.vigil) | No |
 | Where does a request end, and whose reply is this? | [FRAMING.md](../spec/FRAMING.md), [PIPELINING.md](../spec/PIPELINING.md), [REQUEST-END.md](../spec/REQUEST-END.md) | [framing.vigil](models/framing.vigil), [reuse.vigil](models/reuse.vigil) | Framing: [every cut, in C#, Blood, Rattle and C17](../tests/framing/marks/README.md). Reuse: [four schedules in C#, Blood and C17](../tests/framing/reuse/README.md) and [native Rattle](../src/rattle/README.md#checking-connection-reuse). |
 | Who holds a worker while a client is slow to take a large reply? | [CONNECTIONS.md](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) | [pieces.vigil](models/pieces.vigil) | No |
@@ -866,7 +867,7 @@ Using the terms in [CONTRIBUTING.md](../CONTRIBUTING.md#what-does-the-evidence-e
 
 - **Proved.** Each `prove` holds for every value of the domains its file writes, and by induction for input of every length when the search closed. [What that means](#can-it-prove-a-fact-for-every-input).
 - **Model checked.** Each explored scenario's expectation holds over every schedule of that scenario: the listed lags, delays and choices, at the stated sizes, up to the horizon. The largest explores 1,745 states. The six scenarios that say `sample` are run under 5 or 20 seeds, and that is a test, not a model check.
-- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 68 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
+- **Tested.** [vigil_tests.blood](src/vigil_tests.blood) has 70 tests of the tool. [How do we know the simulator is right?](#how-do-we-know-the-simulator-is-right) lists what they and the other checks show.
 - **Cross-checked once.** A Python prototype came first. Before it was removed, the Blood build and the prototype printed byte-identical output for `check --full`, `mutants` and `explain` on the seven report models (21 outputs). `yield`, delay ranges, sampling, modules, routines, bounded chans and the classics came after and have no second implementation.
 - **Connected.** See the [build comparison table](#how-do-we-use-it-in-wirelab) for each model’s scope. The recorded response-credit traces exercise the two C# loop shapes and a control through the hosted API. They cover the listed schedules only. A model without a build comparison describes the design.
 

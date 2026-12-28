@@ -4,8 +4,8 @@ out=$(realpath "${1:?fresh output directory}")
 module=bench.deployment.footprint.idle.retry
 case ${2:-retry} in
     retry) ;;
-    reload) module+=.reload ;;
-    *) echo "expected retry or reload" >&2; exit 2 ;;
+    reload|common) module+=."$2" ;;
+    *) echo "expected retry, reload or common" >&2; exit 2 ;;
 esac
 native=bench/deployment/footprint/first_fill/writer/reconnect/frames/scratch/native
 sed 's/^scratch=\$module\.reconnect\.frames\.scratch$/scratch='"$module"'/' \
