@@ -23,5 +23,6 @@ bin/vigil judge models/idle_retry.vigil traces/idle_retry_reload.trace --unit ns
 bin/vigil judge models/idle_retry.vigil traces/idle_retry_common.trace --unit ns
 bin/vigil judge models/idle_race.vigil traces/idle_race.trace --unit ns
 bin/vigil judge models/pacing.vigil traces/pacing.trace --unit ns
+bin/vigil judge models/wave_progress.vigil traces/wave_progress.trace --unit ns
 # The vectors a function gives for the inputs its file lists.
 bin/vigil vectors models/framing.vigil --fn body_len | diff vectors/body_len.jsonl -

@@ -1,0 +1,73 @@
+-- Native AOT. Nanoseconds from due. The entry bounds describe one wave twice.
+
+trace "1 stock wave 0 earliest entry"
+  from scenario 1 seed 0
+  expect holds
+  due(1) 0
+  release(1) 1172
+  dispatched(1) 21911627
+  entered(1) 22116116
+  checked(1) 25924677
+
+trace "1 stock wave 0 latest entry"
+  from scenario 1 seed 0
+  expect holds
+  due(1) 0
+  release(1) 1172
+  dispatched(1) 21911627
+  entered(1) 22132034
+  checked(1) 25924677
+
+trace "1 stock wave 1 earliest entry"
+  from scenario 1 seed 0
+  expect violates complete
+  due(1) 0
+  release(1) 104186
+  dispatched(1) 12977198
+  entered(1) 27412064
+  checked(1) 106149728
+
+trace "1 stock wave 1 latest entry"
+  from scenario 1 seed 0
+  expect violates complete
+  due(1) 0
+  release(1) 104186
+  dispatched(1) 12977198
+  entered(1) 27427982
+  checked(1) 106149728
+
+trace "1 stock wave 55 earliest entry"
+  from scenario 1 seed 0
+  expect violates dispatch, entry, complete
+  due(1) 0
+  release(1) 288140
+  dispatched(1) 68723917
+  entered(1) 68792214
+  checked(1) 101557775
+
+trace "1 stock wave 55 latest entry"
+  from scenario 1 seed 0
+  expect violates dispatch, entry, complete
+  due(1) 0
+  release(1) 288140
+  dispatched(1) 68723917
+  entered(1) 68808132
+  checked(1) 101557775
+
+trace "5 limit wave 14 earliest entry"
+  from scenario 1 seed 0
+  expect violates entry, complete
+  due(1) 0
+  release(1) 41628678
+  dispatched(1) 49787396
+  entered(1) 50405239
+  checked(1) 52581575
+
+trace "5 limit wave 14 latest entry"
+  from scenario 1 seed 0
+  expect violates entry, complete
+  due(1) 0
+  release(1) 41628678
+  dispatched(1) 49787396
+  entered(1) 50415690
+  checked(1) 52581575

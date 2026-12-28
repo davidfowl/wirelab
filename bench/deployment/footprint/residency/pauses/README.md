@@ -6,6 +6,8 @@ scheduled start through the last checked reply. This held for every
 possible start time within the measured clock bounds. In the same runs,
 70 on-time waves definitely overlapped a suspension. Overlap alone
 cannot tell us why a request was late.
+The [next measurement](../progress/) separates client dispatch, handler
+entry and reply validation on the same waves.
 
 [Issue #296](https://github.com/davidfowl/wirelab/issues/296) · [Measurements](trials.jsonl) · [Replay](report.py) · [Ordinary builds](../limit/)
 
