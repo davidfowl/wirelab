@@ -10529,3 +10529,15 @@ writes fail. Both empty-first scenarios let that [Vigil
 mutant](../vigil/models/writer_retry.vigil) pass. Both data-first
 scenarios caught it. Keep both orders. These are bounded observations
 on a scripted transport for [#385](https://github.com/davidfowl/wirelab/issues/385).
+
+## 786 · Does Rattle's memory level off now?
+
+The earlier [long run](../bench/soak/rattle/worker_recovery/long_run/) could
+not say. Its processes kept rising, and three of eight crossed their limit.
+We repeated it with the builds before and after the change that gives
+large blocks back. After 36 waves of uploads the old one rested at 52 to
+73 MB, the new one at 11 to 18, and [none of its eight starts](../bench/soak/rattle/worker_recovery/ceiling#does-it-level-off-after-many-uploads)
+crossed the limit. The new one still rose in the last period. Five times
+as many periods showed the curve go flat, near 20 MB for fixed lengths
+and 13 for chunks. One reading in those longer runs was 2% over.
+A short run that ends on a rise shows neither a leak nor a plateau.
