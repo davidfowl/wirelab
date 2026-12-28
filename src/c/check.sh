@@ -1,6 +1,14 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+case "$*" in
+    "") vigil=no ;;
+    --vigil) vigil=yes; test -x ../../vigil/bin/vigil || {
+        echo "Build Vigil with scripts/ci/vigil.sh first" >&2
+        exit 1
+    } ;;
+    *) echo "usage: $0 [--vigil]" >&2; exit 2 ;;
+esac
 tests/build.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -45,6 +53,15 @@ for mode in release address undefined thread; do
         name=${source##*/test_}
         "${CC:-cc}" "$@" $ldflags "$source" "$work/echo.o" "$work/libwirelab.a" -o "$work/${name%.c}-test"
     done
+    if [ "$vigil" = yes ]; then
+        for name in marks reuse; do
+            "${CC:-cc}" "$@" $ldflags "../../tests/framing/$name/c17/$name.c" \
+                "$work/libwirelab.a" -o "$work/$name"
+        done
+        "${CC:-cc}" "$@" $ldflags ../../tests/server/shutdown/vigil/host.c \
+            "$work/libwirelab.a" -o "$work/stop"
+        PYTHONPATH=../.. run_local tests/vigil_checks.py "$work"
+    fi
     "$work/quiet-test"
     "$work/scan-test"
     "$work/target-test"

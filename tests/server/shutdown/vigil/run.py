@@ -108,9 +108,7 @@ def trial(exe, control):
     return marks, result
 
 
-def main():
-    out, server = sys.argv[1], sys.argv[2]
-    runs = int(sys.argv[3]) if len(sys.argv) > 3 else 5
+def record(out, server, runs):
     with tempfile.TemporaryDirectory() as directory:
         exe = BUILD[server](directory)
         text = ["-- Marks of vigil/models/shutdown.vigil recorded from %s by" % TITLE[server],
@@ -133,4 +131,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    record(sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 5)
