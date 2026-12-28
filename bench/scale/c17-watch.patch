@@ -1,0 +1,55 @@
+diff --git a/src/c/core/listener.c b/src/c/core/listener.c
+index 88c85dc..d4e42a0 100644
+--- a/src/c/core/listener.c
++++ b/src/c/core/listener.c
+@@ -50,0 +51,3 @@ struct wl_listener {
++    pthread_cond_t ready;
++    bool watching;
++    uint64_t busy_since;
+@@ -117,0 +121,5 @@ static struct wl_listener *bind_tcp(struct wl_settings cfg, union wl_inet addr)
++    if (pthread_cond_init(&l->ready, NULL)) {
++        pthread_mutex_destroy(&l->lock);
++        free(l);
++        return NULL;
++    }
+@@ -468,0 +477 @@ static void *worker(void *arg)
++    pthread_mutex_lock(&l->lock);
+@@ -469,0 +479,6 @@ static void *worker(void *arg)
++        if (l->watching) {
++            pthread_cond_wait(&l->ready, &l->lock);
++            continue;
++        }
++        l->watching = true;
++        pthread_mutex_unlock(&l->lock);
+@@ -472,0 +488,2 @@ static void *worker(void *arg)
++        pthread_mutex_lock(&l->lock);
++        l->watching = false;
+@@ -475 +491,0 @@ static void *worker(void *arg)
+-        pthread_mutex_lock(&l->lock);
+@@ -477,4 +493,2 @@ static void *worker(void *arg)
+-        if (seat->fd < 0 || seat->owned || seat->turn != event.data.u64 >> 16) {
+-            pthread_mutex_unlock(&l->lock);
+-            continue;
+-        }
++        if (seat->fd < 0 || seat->owned || seat->turn != event.data.u64 >> 16) continue;
++        l->busy_since = clock_ms();
+@@ -488 +501,0 @@ static void *worker(void *arg)
+-        pthread_mutex_unlock(&l->lock);
+@@ -489,0 +503 @@ static void *worker(void *arg)
++    pthread_mutex_unlock(&l->lock);
+@@ -532,0 +547 @@ int wl_serve(struct wl_listener *l)
++    int interval = 20;
+@@ -535 +550 @@ int wl_serve(struct wl_listener *l)
+-        int n = poll(p, 2, 20);
++        int n = poll(p, 2, interval);
+@@ -547,0 +563,2 @@ int wl_serve(struct wl_listener *l)
++        if (!l->watching && clock_ms() > l->busy_since)
++            pthread_cond_signal(&l->ready);
+@@ -580,0 +598 @@ int wl_serve(struct wl_listener *l)
++        interval = l->active ? 1 : 20;
+@@ -582,0 +601,3 @@ int wl_serve(struct wl_listener *l)
++    pthread_mutex_lock(&l->lock);
++    pthread_cond_broadcast(&l->ready);
++    pthread_mutex_unlock(&l->lock);
+@@ -601,0 +623 @@ void wl_destroy(struct wl_listener *l)
++    pthread_cond_destroy(&l->ready);

@@ -91,6 +91,7 @@ for mode in release address undefined thread; do
     done
     run_local ../../conformance/request_body.py -- "$work/upload-test"
     run_local ../../conformance/run.py shutdown -- "$work/shutdown-test"
+    PYTHONPATH=../../conformance run_local tests/watch.py "$work/shutdown-test"
     PYTHONPATH=../.. run_local tests/duplex_checks.py "$work/duplex-test"
     PYTHONPATH=../.. run_local tests/hint_checks.py "$work/hints-test"
     PYTHONPATH=../.. run_local tests/listener_checks.py "$work/listener-test" "$mode"

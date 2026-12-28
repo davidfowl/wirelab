@@ -1062,3 +1062,92 @@ git archive 96d0c4e7 src/c | tar -x -C "$job"
 taskset -c 1-3 python tools/netns.py python -m bench.scale.c17_trial \
     --run "$job/before" "$job/after" "$WIRELAB_NGINX" > "$job/run.csv"
 ```
+
+### Can eight C workers handle small replies like one?
+
+At [dcb5a0e4](https://github.com/davidfowl/wirelab/commit/dcb5a0e4) all eight
+workers waited on one epoll set. A new request could wake a different
+thread even if its predecessor had taken only microseconds. We tried
+keeping one worker in the loop for short requests, like the
+[nginx event loop](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/event/modules/ngx_epoll_module.c#L800-L843).
+[Blood](../../src/blood/room.blood) suggested a way to keep more workers
+available when a handler blocks. In C the thread that accepts connections
+can check for a stalled turn. No extra thread or request queue is needed.
+
+Each row below comes from its own five shuffled rounds. Each cell gives
+the original and candidate median GET/s, then CPU µs/GET in parentheses.
+Use the same row for comparisons. The machines, build flags, senders and
+warmups follow the [two-send trial](#can-one-send-replace-two-for-fixed-c-replies).
+The two one-worker controls and one nginx process ran in every round.
+
+| Policy | 3 B | 1 MiB |
+| --- | ---: | ---: |
+| [One watcher](c17-watch.csv), offer a spare after a busy tick | 57,490 → 78,946 (20.78 → 8.43) | 8,212 → 5,412 (138.98 → 166.68) |
+| [Also wake one spare](c17-handoff.csv) before sending at least 256 KiB | 59,162 → 92,899 (20.37 → 7.64) | 8,255 → 7,451 (132.38 → 153.39) |
+| [Let the whole pool wait](c17-window.csv) for a burst of large writes | 57,205 → 91,790 (20.33 → 7.17) | 8,937 → 8,458 (127.36 → 128.22) |
+
+The third trial renewed a 20 ms window at each large fixed reply. After
+a quiet spell it let the accept thread return to its usual 20 ms poll,
+with a wake on the next event. In all five rounds with 3 B, 1,000 open
+or 1 MiB, it beat one nginx process on both throughput and CPU. With
+1,000 open the median was 82,347 vs 53,951 GET/s, p99 was 187 vs 224 µs
+and end PSS was 1,437 vs 3,286 KiB. At 64 KiB it won only three rounds
+on throughput and two on CPU. At 1 MiB the original C listener still
+won four rounds on throughput. The new p99 was 1,931 vs 1,615 µs.
+The 256 KiB cutoff separates the two measured sizes. We have not found
+an optimal cutoff. The workload keeps four requests in flight and does
+not quantify CPU under idle or sustained mixed traffic.
+
+The first two prototypes are [watch](c17-watch.patch) and
+[handoff](c17-handoff.patch) patches against dcb5a0e4. Apply one at a
+time in a fresh archive as in the two-send trial. Replay the measurements
+from the repository root.
+
+```sh
+for trial in watch handoff window; do
+    python -m bench.scale.c17_trial --replay "bench/scale/c17-$trial.csv"
+done
+```
+
+#### Does the result survive longer warmups?
+
+[Five more rounds](c17-window-long.csv) with the same binaries and CPU
+placement. Before measuring each sample, the client made 500,000 GETs
+or 20,000 at 1 MiB. The first three columns give median requests/s and
+server CPU µs/GET. The last two count the rounds in which the candidate
+beat nginx on the named metric. Lower CPU is better.
+
+| Workload | Original C | C with window | One nginx process | Faster | Less CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3 B | 58,892 / 19.80 | 94,490 / 7.56 | 58,598 / 14.16 | 5/5 | 5/5 |
+| 1,000 open | 56,817 / 21.36 | 72,263 / 8.65 | 60,106 / 15.05 | 5/5 | 5/5 |
+| 64 KiB | 40,826 / 27.79 | 42,364 / 17.38 | 51,755 / 15.05 | 1/5 | 1/5 |
+| 1 MiB | 8,713 / 132.92 | 8,476 / 129.25 | 2,757 / 353.55 | 5/5 | 5/5 |
+
+**Tradeoffs.** At 3 B, p99 fell from 340 to 194 µs and end PSS grew
+from 2,822 to 3,582 KiB. At 1,000 open, end PSS fell from 2,862 to
+2,582 KiB. At 1 MiB the original C listener won three rounds on
+throughput. Its median lead was 2.8%. The p99 comparison reversed from
+the short run, falling from 2,191 to 1,519 µs with the window. At 64 KiB
+p99 went from 393 to 451 µs, against 285 µs for nginx. The new policy
+cut CPU against the original C listener in all five 64 KiB rounds.
+It still trails nginx there. The comparison measures the entire policy,
+including the quiet wake, and cannot price each part separately.
+
+For the window build use the listener with the 20 ms window. The release
+binary in both trials had SHA-256
+`794ee310aca45e0b2d50778b9ebcf9347752d6975c0e1c98cbc3be9daa2c4e45`.
+The original had
+`93f39fb88272bc18fae898ffb1fdf60b91b3dbf3d13015b3617025d702574514`.
+Use the same setup as the [write comparison](#can-one-send-replace-two-for-fixed-c-replies)
+for the original, taking the source at dcb5a0e4. From the window checkout run
+
+```sh
+src/c/build.sh "$job/window"
+taskset -c 1-3 python tools/netns.py python -m bench.scale.c17_trial \
+    --long-warmup --run "$job/before" "$job/window" "$WIRELAB_NGINX" > "$job/long.csv"
+python -m bench.scale.c17_trial --replay bench/scale/c17-window-long.csv
+```
+
+Replay checks the measured requests, body sizes, connections, trials,
+servers and metrics. Warmup counts come from the capture command.

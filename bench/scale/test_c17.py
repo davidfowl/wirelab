@@ -55,7 +55,9 @@ class Replay(unittest.TestCase):
             with Path(__file__).with_name(f"c17-{name}.csv").open(newline="") as stream:
                 return list(csv.DictReader(stream))
 
-        summarize(rows("sendmsg"), 5, NAMES, CASES)
+        for name in ("sendmsg", "watch", "handoff", "window", "window-long"):
+            with self.subTest(name=name):
+                summarize(rows(name), 5, NAMES, CASES)
         for name, servers in [
             ("partial", SERVERS[:-1]), ("reuse", SERVERS[:-1]),
             ("date", ("C17", *run.NGINX)), ("pools", (*run.C_POOLS, *run.NGINX)),
@@ -67,6 +69,15 @@ class Replay(unittest.TestCase):
                             ("hardening-repeat", 4), ("hardening-identical", 4)]:
             with self.subTest(name=name):
                 self.assertEqual(len(list(paired_changes(rows(name), pairs))), 3)
+
+    def test_trial_warmup(self):
+        from bench.scale.c17_trial import CASES, workload
+
+        for case in CASES:
+            self.assertEqual(workload(case, False), run.CASES[case])
+            size, count, _, requests = run.CASES[case]
+            warmup = 20_000 if case == "1 MiB" else 500_000
+            self.assertEqual(workload(case, True), (size, count, warmup, requests))
 
     def test_order(self):
         from bench.scale.c17_pair import CASES, paired_changes, replay

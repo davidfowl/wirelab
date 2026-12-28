@@ -1,0 +1,62 @@
+diff --git a/src/c/core/listener.c b/src/c/core/listener.c
+index 88c85dc..570581b 100644
+--- a/src/c/core/listener.c
++++ b/src/c/core/listener.c
+@@ -50,0 +51,3 @@ struct wl_listener {
++    pthread_cond_t ready;
++    bool watching;
++    uint64_t busy_since;
+@@ -117,0 +121,5 @@ static struct wl_listener *bind_tcp(struct wl_settings cfg, union wl_inet addr)
++    if (pthread_cond_init(&l->ready, NULL)) {
++        pthread_mutex_destroy(&l->lock);
++        free(l);
++        return NULL;
++    }
+@@ -369,0 +378,6 @@ static unsigned pump(struct wl_listener *l, struct session *s, int fd)
++            if (c->stage == WL_REPLY_HEAD && c->pending.len >= 256 * 1024 &&
++                l->settings.workers > 1) {
++                pthread_mutex_lock(&l->lock);
++                if (!l->watching) pthread_cond_signal(&l->ready);
++                pthread_mutex_unlock(&l->lock);
++            }
+@@ -468,0 +483 @@ static void *worker(void *arg)
++    pthread_mutex_lock(&l->lock);
+@@ -469,0 +485,6 @@ static void *worker(void *arg)
++        if (l->watching) {
++            pthread_cond_wait(&l->ready, &l->lock);
++            continue;
++        }
++        l->watching = true;
++        pthread_mutex_unlock(&l->lock);
+@@ -472,0 +494,2 @@ static void *worker(void *arg)
++        pthread_mutex_lock(&l->lock);
++        l->watching = false;
+@@ -475 +497,0 @@ static void *worker(void *arg)
+-        pthread_mutex_lock(&l->lock);
+@@ -477,4 +499,2 @@ static void *worker(void *arg)
+-        if (seat->fd < 0 || seat->owned || seat->turn != event.data.u64 >> 16) {
+-            pthread_mutex_unlock(&l->lock);
+-            continue;
+-        }
++        if (seat->fd < 0 || seat->owned || seat->turn != event.data.u64 >> 16) continue;
++        l->busy_since = clock_ms();
+@@ -488 +507,0 @@ static void *worker(void *arg)
+-        pthread_mutex_unlock(&l->lock);
+@@ -489,0 +509 @@ static void *worker(void *arg)
++    pthread_mutex_unlock(&l->lock);
+@@ -532,0 +553 @@ int wl_serve(struct wl_listener *l)
++    int interval = 20;
+@@ -535 +556 @@ int wl_serve(struct wl_listener *l)
+-        int n = poll(p, 2, 20);
++        int n = poll(p, 2, interval);
+@@ -547,0 +569,2 @@ int wl_serve(struct wl_listener *l)
++        if (!l->watching && clock_ms() > l->busy_since)
++            pthread_cond_signal(&l->ready);
+@@ -580,0 +604 @@ int wl_serve(struct wl_listener *l)
++        interval = l->active ? 1 : 20;
+@@ -582,0 +607,3 @@ int wl_serve(struct wl_listener *l)
++    pthread_mutex_lock(&l->lock);
++    pthread_cond_broadcast(&l->ready);
++    pthread_mutex_unlock(&l->lock);
+@@ -601,0 +629 @@ void wl_destroy(struct wl_listener *l)
++    pthread_cond_destroy(&l->ready);

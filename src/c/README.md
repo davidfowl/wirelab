@@ -630,6 +630,32 @@ separate head and body writes. TCP_NODELAY and MSG_MORE now let the
 listener send them together. The Linux thread-count observation includes
 one helper in the GCC TSan build. All four modes still require eight workers.
 
+### Who waits in epoll?
+
+Usually one worker waits, takes one event, serves it and goes straight
+back to the shared epoll set. The others wait on a condition variable.
+The accept thread checks at 1 ms intervals while requests are active.
+If nobody is watching and a turn started in an earlier tick, it signals
+a spare. It checks again even if the signal reached nobody. When all
+workers are busy, a worker returning from its callback can take the next
+event itself. A signal never transfers a socket or reserves a worker.
+
+After 4 ms of quiet with a watcher, the accept thread returns to its
+20 ms sweep interval. The next worker wakes it through the existing
+eventfd before entering a handler. The sleep decision and wake flag share
+the seat lock. A fixed reply with at least 256 KiB pending opens a 20 ms
+window for all workers to wait in epoll. More large writes renew it.
+The accept thread ends the window on its first check after expiry.
+Workers already in epoll can finish their waits. Stop wakes sleeping
+workers before joining them. No phase deadline or buffer limit changes.
+
+The [Vigil model](../../vigil/models/c17_watch.vigil) checks one queued
+event, a blocked worker and a spare under an ideal scheduler. Its 2 ms
+bound does not cover OS scheduling. The [socket test](tests/watch.py)
+opens eight connections, holds seven handlers and requires an answer on
+the eighth before releasing them. See the [three scheduling trials](../../bench/scale/README.md#can-eight-c-workers-handle-small-replies-like-one)
+for the costs of keeping a single worker active on large transfers.
+
 ### Admission and waiting replies
 
 The listener charges the declared length or full chunk allowance against

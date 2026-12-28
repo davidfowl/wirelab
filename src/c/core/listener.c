@@ -43,11 +43,23 @@ struct seat {
     struct session *session;
 };
 
+/* Scheduling policy only. None of these extend an HTTP deadline. */
+enum {
+    WATCH_MS = 1, QUIET_MS = 4, SWEEP_MS = 20,
+    PARALLEL_BYTES = 256 * 1024, PARALLEL_MS = 20
+};
+
 struct wl_listener {
     struct wl_settings settings;
     int socket, events, wake;
     uint16_t port;
     pthread_mutex_t lock;
+    /* Protected by lock. Count workers in epoll_wait separately from
+     * workers serving a seat. The accept thread never takes a seat. */
+    pthread_cond_t ready;
+    unsigned watchers;
+    bool guard_asleep;
+    uint64_t busy_since, parallel_until;
     atomic_bool stopping, failed;
     atomic_uint_fast64_t stop_at;
     bool expired;
@@ -112,6 +124,11 @@ static struct wl_listener *bind_tcp(struct wl_settings cfg, union wl_inet addr)
     struct wl_listener *l = calloc(1, sizeof *l + cfg.slots * sizeof(struct seat));
     if (!l) return NULL;
     if (pthread_mutex_init(&l->lock, NULL)) {
+        free(l);
+        return NULL;
+    }
+    if (pthread_cond_init(&l->ready, NULL)) {
+        pthread_mutex_destroy(&l->lock);
         free(l);
         return NULL;
     }
@@ -367,6 +384,16 @@ static unsigned pump(struct wl_listener *l, struct session *s, int fd)
         }
         if (io == WL_WRITE) {
             if (step >= 64) return EPOLLOUT;
+            /* For large fixed replies let the pool overlap transfers.
+             * Open the window once and extend it without waking everyone
+             * again for each response in a burst. */
+            if (c->stage == WL_REPLY_HEAD && c->pending.len >= PARALLEL_BYTES &&
+                l->settings.workers > 1) {
+                pthread_mutex_lock(&l->lock);
+                if (!l->parallel_until) pthread_cond_broadcast(&l->ready);
+                l->parallel_until = clock_ms() + PARALLEL_MS;
+                pthread_mutex_unlock(&l->lock);
+            }
             int flags = MSG_NOSIGNAL;
             if (c->stage == WL_REPLY_HEAD && c->pending.len) flags |= MSG_MORE;
             ssize_t n = send(fd, c->output.data, c->output.len, flags);
@@ -466,17 +493,32 @@ static void *worker(void *arg)
 {
     struct wl_listener *l = arg;
     struct session *spare = NULL;
+    pthread_mutex_lock(&l->lock);
     while (!atomic_load(&l->stopping)) {
+        /* The returning worker can take the next event immediately.
+         * A spare may do so too if the current handler is still busy.
+         * Always retest after a wake, including stop and spurious wakes. */
+        if (l->watchers && !l->parallel_until) {
+            pthread_cond_wait(&l->ready, &l->lock);
+            continue;
+        }
+        l->watchers++;
+        pthread_mutex_unlock(&l->lock);
         struct epoll_event event;
         int n = epoll_wait(l->events, &event, 1, 50);
         if (n < 0 && errno != EINTR) fail(l);
+        pthread_mutex_lock(&l->lock);
+        l->watchers--;
         if (n <= 0) continue;
         unsigned i = event.data.u64 & 65535;
-        pthread_mutex_lock(&l->lock);
         struct seat *seat = &l->seats[i];
-        if (seat->fd < 0 || seat->owned || seat->turn != event.data.u64 >> 16) {
-            pthread_mutex_unlock(&l->lock);
-            continue;
+        if (seat->fd < 0 || seat->owned || seat->turn != event.data.u64 >> 16) continue;
+        l->busy_since = clock_ms();
+        /* The guard publishes its sleep decision under this same lock.
+         * Wake it before entering a callback that might block. */
+        if (l->guard_asleep) {
+            l->guard_asleep = false;
+            notify(l);
         }
         unpark(l, seat);
         seat->owned = true;
@@ -485,8 +527,8 @@ static void *worker(void *arg)
         pthread_mutex_lock(&l->lock);
         if (!interest || !park(l, seat, interest) || !arm(l, i, EPOLL_CTL_MOD, interest))
             retire(l, seat);
-        pthread_mutex_unlock(&l->lock);
     }
+    pthread_mutex_unlock(&l->lock);
     free(spare);
     return NULL;
 }
@@ -530,9 +572,10 @@ int wl_serve(struct wl_listener *l)
         }
     bool pending = false;
     uint64_t next_sweep = 0;
+    int interval = SWEEP_MS;
     while (!atomic_load(&l->stopping)) {
         struct pollfd p[2] = {{pending ? -1 : l->socket, POLLIN, 0}, {l->wake, POLLIN, 0}};
-        int n = poll(p, 2, 20);
+        int n = poll(p, 2, interval);
         if (n < 0 && errno == EINTR) continue;
         if (n < 0) {
             fail(l);
@@ -545,13 +588,21 @@ int wl_serve(struct wl_listener *l)
         }
         if (atomic_load(&l->stopping)) break;
         pthread_mutex_lock(&l->lock);
+        uint64_t now = clock_ms();
+        /* Recheck even after offering the watch. No signal reserves a
+         * seat, and a lost signal must never strand a ready socket. */
+        if (now >= l->parallel_until) l->parallel_until = 0;
+        l->guard_asleep = l->watchers && now - l->busy_since >= QUIET_MS;
+        interval = l->guard_asleep || l->parallel_until || l->settings.workers == 1
+                 ? SWEEP_MS : WATCH_MS;
+        if (!l->watchers && now > l->busy_since)
+            pthread_cond_signal(&l->ready);
         uint64_t end = atomic_load(&l->stop_at);
         if (end) {
             if (l->socket >= 0) {
                 close(l->socket);
                 l->socket = -1;
             }
-            uint64_t now = clock_ms();
             sweep(l, false, now);
             if (!l->active || now >= end) {
                 if (l->active) l->expired = true;
@@ -569,10 +620,9 @@ int wl_serve(struct wl_listener *l)
             struct pollfd listener = {l->socket, POLLIN, 0};
             pending = poll(&listener, 1, 0) == 1 && (listener.revents & POLLIN);
         } else pending = (p[0].revents & POLLIN) != 0;
-        uint64_t now = clock_ms();
         if (now >= next_sweep || (pending && l->active == l->settings.slots)) {
             sweep(l, pending && l->active == l->settings.slots, now);
-            next_sweep = now + 20;
+            next_sweep = now + SWEEP_MS;
         }
         if (pending && l->active < l->settings.slots) {
             for (unsigned i = 0; i < 16 && admit(l); i++) {}
@@ -580,6 +630,9 @@ int wl_serve(struct wl_listener *l)
         }
         pthread_mutex_unlock(&l->lock);
     }
+    pthread_mutex_lock(&l->lock);
+    pthread_cond_broadcast(&l->ready);
+    pthread_mutex_unlock(&l->lock);
     for (unsigned i = 0; i < count; i++) pthread_join(threads[i], NULL);
     pthread_mutex_lock(&l->lock);
     if (l->socket >= 0) {
@@ -599,6 +652,7 @@ void wl_destroy(struct wl_listener *l)
     if (l->socket >= 0) close(l->socket);
     if (l->wake >= 0) close(l->wake);
     if (l->events >= 0) close(l->events);
+    pthread_cond_destroy(&l->ready);
     pthread_mutex_destroy(&l->lock);
     free(l);
 }
