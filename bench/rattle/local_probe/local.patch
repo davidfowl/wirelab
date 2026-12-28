@@ -1,0 +1,9 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -867,5 +867,5 @@
+                     }
+                     if count != 1 { continue; }
+-                    earned = direct && guest.is_some();
++                    earned = direct && !borrowed && guest.is_some();
+                     if borrowed {
+                         if data == BELL { enabled = false; continue; }

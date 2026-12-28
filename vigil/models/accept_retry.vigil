@@ -1,0 +1,70 @@
+-- #296. One failure and a replacement GET on a one-slot listener.
+-- The same exception can arise before accept or during session setup.
+-- Snapshot of counters at drain. No assumption about elapsed retry time.
+tick 1ms
+
+policy after_accept = true
+policy capacity = 1
+pool places = capacity
+
+mutant retry_session "apply the transient accept filter after the socket was handed off"
+mutant report_accept "tell the host a connection failed before there was a peer"
+mutant lose_slot "a throwing error callback leaves the only place occupied"
+
+proc Listener()
+  wait first_place
+    owner listener
+    holds nothing
+    on take places 1
+    within 0ms
+      done
+
+  serving = false
+  if after_accept
+    serving = true
+  reports = 0
+  retries = 0
+  if (not serving and not broken report_accept) or broken retry_session
+    retries = retries + 1
+  else
+    reports = reports + 1
+    -- The host callback throws. Its failure must not consume this place.
+  if reports == 0 or not broken lose_slot
+    give places 1
+
+  mark reported(reports)
+  mark retried(retries)
+  wait replacement
+    owner listener
+    holds places * (if broken lose_slot and reports == 1 then 1 else 0)
+    on take places 1
+      mark completed(1)
+      give all
+    within 0ms
+      mark completed(0)
+      give all
+
+finally classified: count(reported) == 1 and count(retried) == 1 and seen(reported, if after_accept then 1 else 0) and seen(retried, if after_accept then 0 else 1)
+finally recovered: count(completed) == 1 and seen(completed, 1)
+
+scenario "session setup fails, reporter throws, next peer completes"
+  spawn Listener()
+  expect holds
+
+scenario "transient accept failure, next peer completes"
+  let after_accept = false
+  spawn Listener()
+  expect holds
+
+scenario "a spurious retry can still serve the next peer" with retry_session
+  spawn Listener()
+  expect violates classified
+
+scenario "a failed accept is not a failed session" with report_accept
+  let after_accept = false
+  spawn Listener()
+  expect violates classified
+
+scenario "reporting alone does not guarantee recovery" with lose_slot
+  spawn Listener()
+  expect violates recovered

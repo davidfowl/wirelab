@@ -10155,7 +10155,77 @@ reverse used the supplied native binaries. Keep the shipping scheduler
 unchanged. [#375](https://github.com/davidfowl/wirelab/issues/375)
 leaves #292 open.
 
-## 765 · Why did Rattle stay large after uploads?
+## 765 · Would normal traffic collect the closed sockets?
+
+The earlier [slot study](../bench/deployment/footprint/after_drain/native/)
+forced collections. This time we watched the same 741 closed socket
+objects through a one-second pause and 131,336 more GETs. At most eight
+connections were open. With 1,024 slots, all 741 objects survived on
+both stock builds even after a generation 2 collection. With eight
+slots, the server reused those slots and the entire first group
+disappeared. Clearing the local also removed the original group on
+both builds with 1,024 slots.
+
+The [32 launches](../bench/deployment/footprint/after_drain/native/natural/)
+checked 4,250,112 GETs. Repeating with fewer measurements changed total
+survivor counts in nine of 16 pairs. The exact first-group survivors
+agreed in every pair. Reviewer `admission_gap_reviewer` reproduced the
+result from a fresh extraction of a8c22720. Lean predicted the last
+assignment per slot. Only the direct JIT frame observations in the
+earlier Vigil traces identify an owner.
+
+We [predicted a partial result](https://github.com/davidfowl/wirelab/issues/296#issuecomment-8141757356)
+before trying 512 slots. The first 741 clients used every slot and
+260 later clients displaced 260 of them. All eight runs retained
+exactly the predicted 252 original objects after forced collection.
+Before the control, 256–476 were visible. Scan frequency affected
+the original set in three of four pairs at this budget.
+
+Leave [#296](https://github.com/davidfowl/wirelab/issues/296) open.
+A smaller listener would admit fewer clients and the candidate missed
+the earlier CPU gate.
+
+## 766 · Do fewer empty checks mean less work?
+
+A Rattle worker that just helped its neighbor usually found nothing
+when it looked straight back at home. [Checking immediately only
+after local service](../bench/rattle/local_probe/) cut empty probes
+from 355 to 12 in the concentrated diagnostics. The worker then
+polled both sets more often. That path needs two calls. Across 4,000
+checked replies the calls represented by completed waits rose from
+4,652 to 4,721.
+
+In separate unmarked runs, with 100 active peers among 1,000, the
+new rule beat pinned Hyper in 12 of 16 spread pairs at 5% higher
+CPU per GET. Concentrated on one owner, it won four. It had no
+consistent advantage over the earlier probe. Keep the shipping
+worker unchanged and [#292](https://github.com/davidfowl/wirelab/issues/292)
+open.
+
+## 767 · Can a successful replacement request hide a wrong retry?
+
+A listener can see the same exception while accepting a client or
+while setting up its HTTP session. We simulated the second case
+after admission on a listener with one place. A [deliberate change](../bench/deployment/footprint/after_drain/handoff/check.py)
+let the listener retry it like a failed accept. The replacement client
+still got a complete 204. The host lost its error report and the
+listener requested an unnecessary timer. [Vigil](../vigil/models/accept_retry.vigil)
+caught the wrong decision from those two counters.
+
+The [experiment](../bench/deployment/footprint/after_drain/handoff/)
+narrowed the scope of the socket local and tracked the handoff explicitly.
+It removed 1,001 disposed socket references from waiting JIT frames
+after 1,000 clients left. That saved 460–473 kB on the collected heap.
+New allocations per connection did not consistently fall.
+
+All 7,092,000 GETs passed in ordinary processes. With fresh connections
+PSS fell 7.50% but CPU rose 2.89% and p99 rose 22.38%. Stock repeats
+varied widely. Reviewer `admission_gap_reviewer` independently reproduced
+the analysis from 6331bfed. Keep the shipping listener and the original
+CPU target. [#296](https://github.com/davidfowl/wirelab/issues/296)
+remains open.
+
+## 768 · Why did Rattle stay large after uploads?
 
 Some forty experiments on #257 looked for the cause in workers, buffers
 and connections. Most of them failed one check: resting memory may grow

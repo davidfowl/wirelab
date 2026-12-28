@@ -8,6 +8,52 @@
 [Idle buffers, GC traces and zero-byte reads](heap/) ·
 [Application boundaries](../../comparison/boundary/#which-application-does-the-benchmark-time)
 
+## Run the current C# benchmark
+
+See the [paired JIT comparison, Native AOT allocation and GC budget trials](footprint/budget26/)
+for newer measurements with 1,000 connections.
+
+The deployment runner defaults to **Native AOT with server GC**.
+It takes eight measurements of a fresh store, each with 1,000 open
+clients and 20,000 checked GETs after warmup. The report includes
+server CPU per GET, throughput, tail latency and process PSS.
+The separate functional check exercises the recorded binaries with
+pipelines and all 16 generated histories.
+
+From the repository root on Linux x64, use a clean directory for each
+publish. The AOT build requires a native linker and the .NET 11 Native
+AOT packs. Use the [repository toolchains](../../docs/guide.md).
+
+```bash
+set -eu
+source env.sh
+out=$(mktemp -d)
+app=comparison/boundary/csharp
+go build -o "$out/active" bench/scale/active/main.go
+dotnet publish "$app" -c Release --disable-build-servers -r linux-x64 --self-contained \
+  -p:PublishAot=true -p:CppCompilerAndLinker=g++ -p:ServerGarbageCollection=true -o "$out/native"
+python -B -m bench.deployment.run "$out" "$out/aot.jsonl"
+python -B -m bench.deployment.report "$out/aot.jsonl"
+python -B -m bench.deployment.check "$out" "$out/aot.jsonl"
+```
+
+To compare against the same application on the shared JIT runtime,
+continue in the same shell. The two builds take turns going first
+across eight paired rounds. Ratios use AOT divided by shared JIT.
+
+```bash
+dotnet publish "$app" -c Release --disable-build-servers -o "$out/jit"
+python -B -m bench.deployment.run "$out" "$out/pair.jsonl" --profile compare
+python -B -m bench.deployment.report "$out/pair.jsonl"
+python -B -m bench.deployment.check "$out" "$out/pair.jsonl"
+```
+
+Use `--profile full` to [repeat the original eight-build study](#reproduce-on-linux-x64).
+The report and functional check read the profile from the capture.
+Older archives must contain the complete original schedule.
+
+## Results from the original study
+
 **Native AOT reduced C# memory in all eight rounds.** Before the first
 HTTP request, its median footprint fell below four-worker nginx. At the
 last reply, with 1,000 connections open, it still used 4.12 times as much
@@ -162,7 +208,7 @@ bash comparison/boundary/build-nginx.sh comparison/sources/nginx "$out/reference
 cp "$out/reference/objs/nginx" "$out/nginx"
 go build -o "$out/active" bench/scale/active/main.go
 taskset -c 0-4 unshare --user --map-root-user --net python tools/netns.py \
-  python -B -m bench.deployment.run "$out" "$out/trials.jsonl"
+  python -B -m bench.deployment.run "$out" "$out/trials.jsonl" --profile full
 python -B -m bench.deployment.report "$out/trials.jsonl"
 taskset -c 0-4 unshare --user --map-root-user --net python tools/netns.py \
   python -B -m bench.deployment.check "$out" "$out/trials.jsonl"
