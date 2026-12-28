@@ -1,5 +1,9 @@
 # Which idle connection can leave a shared listener?
 
+[Waiting between idle checks](move_aligned.md) lowered server CPU
+in five of six quiet pauses. The whole-wave result reversed on
+independent reproduction. Ten of 24 split deadlines still missed.
+
 [Remembering when the donor actually leaves](release_move.md)
 saved all 12 returning GETs lost by the old shared directory.
 All 48 second waiters met the deadline. Two separate untraced

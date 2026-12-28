@@ -17,10 +17,10 @@ def ordered(seq):
     return all(type(t) is int and t > 0 for t in seq) and seq == sorted(seq)
 
 
-def assess(r, case):
+def assess(r, case, pins=capture.PINS):
     n, delay, arm = case
     require((r["n"], r["delay"], r["arm"], r["sha256"]) ==
-            (n, delay, arm, capture.PINS[arm]) and "failure" not in r, "case or failure")
+            (n, delay, arm, pins[arm]) and "failure" not in r, "case or failure")
     require(len(r["ports"]) == len(set(r["ports"])) == 10 and
             all(0 < port <= 65535 for port in r["ports"]), "ten connections")
     require(min(r[k] for k in ("server_ns", "client_ns", "peak_kib")) > 0, "costs")
@@ -98,17 +98,24 @@ def check_elections(rows):
     return expected
 
 
-def replay(path, reverse, trace=None):
+def replay(path, reverse, trace=None, pins=capture.PINS, pause=False):
     require(capture.LIMIT == 1 and capture.RETURN == 350 * MS, "timing policy")
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     failed = False
     marks = []
-    for r, case in zip(rows, capture.order(reverse), strict=True):
-        lost, (first, second) = assess(r, case)
+    for r, case in zip(rows, capture.order(reverse, pins, pause), strict=True):
+        lost, (first, second) = assess(r, case, pins)
+        require(("begin_ns" in r) == pause, "wrong pause mode")
+        if pause:
+            require(r["quiet"] == 8 and ordered([r["sent"] + 50 * MS, r["begin_ns"],
+                    r["begin_ns"] + 200 * MS, r["finish_ns"], r["received"]]), "quiet interval")
+            require(0 <= r["pause_server_ns"] <= r["server_ns"] and
+                    0 < r["pause_client_ns"] <= r["client_ns"], "pause costs")
         failed |= lost or max(first, second) >= LIMIT
         marks.append(projection(r, lost, second))
-        print(*case, "lost" if lost else "ok", first/MS, second/MS)
-    print('at the original notice with release protection', check_elections(rows))
+        print(*case, "lost" if lost else "ok", first/MS, second/MS, r["server_ns"]/MS)
+    if any(arm.endswith("_marked") for arm in pins):
+        print('at the original notice with release protection', check_elections(rows))
     if trace:
         with trace.open("x") as out:
             out.writelines(marks)

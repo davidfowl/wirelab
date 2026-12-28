@@ -27,10 +27,10 @@ def room(src):
     if released > turn.moved { turn.moved = released }""")
 
 
-def compile_host(binary, marked, store):
+def compile_host(binary, marked, store, aligned=False):
     guard = reservation.guard
     with patch.object(reservation, "guard", lambda src: room(guard(src))):
-        build.build(binary.resolve(), guarded=True, public=not store, marked=marked)
+        build.build(binary.resolve(), guarded=True, public=not store, marked=marked, aligned=aligned)
 
 
 if __name__ == "__main__":
@@ -39,4 +39,5 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--marked", action="store_true")
     mode.add_argument("--store", action="store_true")
+    mode.add_argument("--aligned", action="store_true")
     compile_host(**vars(parser.parse_args()))

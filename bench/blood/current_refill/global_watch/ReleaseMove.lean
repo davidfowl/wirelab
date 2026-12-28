@@ -38,6 +38,21 @@ theorem boundaries (since moved now : Nat) (s : 0 < since)
   unfold blocks
   omega
 
+-- edge.py next_idle_check, called by pace.align only for a protected
+-- eligible peer. This is a requested wake, not an OS scheduling bound.
+def nextScan (since now : Nat) : Nat :=
+  let left := 925000000 - (now - since)
+  now + if left < 100000000 then left else 100000000
+
+theorem protectedScan (since moved now : Nat) (ordered : since ≤ now)
+    (waiting : blocks since moved now 925000000) :
+    now < nextScan since now ∧
+    nextScan since now = min (now + 100000000) (since + 925000000) ∧
+    nextScan since now + 50000000 ≤ since + 975000000 := by
+  unfold blocks at waiting
+  simp only [nextScan]
+  split <;> omega
+
 -- Witness the age decision at an actual first notice. Compare against
 -- the same stamp with a lower bound on matching release, holding all
 -- other times fixed. There is no prediction of the next live schedule.

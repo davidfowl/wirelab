@@ -21,12 +21,12 @@ PINS = dict(old=public.PIN, old_marked=decision.MARKED,
 RETURN = 350_000_000
 
 
-def order(reverse):
-    plan = [(str(n), delay, arm) for n in (1, 2, 4) for delay in (RETURN, 0) for arm in PINS]
+def order(reverse, pins=PINS, pause=False):
+    plan = [(str(n), delay, arm) for n in (1, 2, 4) for delay in ((0,) if pause else (RETURN, 0)) for arm in pins]
     return plan[::-1] if reverse else plan
 
 
-def wave(port, row):
+def wave(port, row, pause_clock=None):
     with ExitStack() as stack:
         def connect():
             peer = stack.enter_context(Client(port))
@@ -58,12 +58,23 @@ def wave(port, row):
         stays(ninth.reply())
         row["ninth"] = monotonic_ns()
 
+        def sample():
+            sleep(.05)
+            row["begin_ns"] = monotonic_ns()
+            server, driver = pause_clock(), process_time_ns()
+            sleep(.2)
+            row.update(pause_server_ns=pause_clock()-server, pause_client_ns=process_time_ns()-driver,
+                       finish_ns=monotonic_ns())
+            peers = [c.peer for c in [ninth, second, *others]]
+            require(not select(peers, [], [], 0)[0], "owner readable during protection")
+            row["quiet"] = len(peers)
+
         timing = {}
         with ThreadPoolExecutor(max_workers=1) as pool:
             if row["delay"]:
                 row["target_ns"] = row["idle"] + row["delay"]
                 job = pool.submit(reuse, second, row)
-            admitted(port, timing)
+            admitted(port, timing, before_reply=sample if pause_clock else None)
             if row["delay"]:
                 job.result()
         row["ports"].append(timing.pop("port"))
@@ -78,18 +89,18 @@ def wave(port, row):
             row["checks"].append(monotonic_ns())
 
 
-def capture(path, binaries, reverse):
+def capture(path, binaries, reverse, pins=PINS, pause=False):
     with ExitStack() as stack, path.open("x") as out:
         apps = {arm: stack.enter_context(public.hosts(binary.resolve(), pin))
-                for (arm, pin), binary in zip(PINS.items(), binaries, strict=True)}
-        for n, delay, arm in order(reverse):
-            row = dict(n=n, delay=delay, arm=arm, sha256=PINS[arm], ports=[], checks=[])
+                for (arm, pin), binary in zip(pins.items(), binaries, strict=True)}
+        for n, delay, arm in order(reverse, pins, pause):
+            row = dict(n=n, delay=delay, arm=arm, sha256=pins[arm], ports=[], checks=[])
             with TemporaryFile() as log:
                 with listener(str(apps[arm][n]), output=log) as (proc, port):
                     clock = process_clock(proc.pid)
                     cpu, driver = clock(), process_time_ns()
                     try:
-                        wave(port, row)
+                        wave(port, row, clock if pause else None)
                     except (AssertionError, RuntimeError, OSError, ValueError) as error:
                         row["failure"] = repr(error)
                     row.update(server_ns=clock()-cpu, client_ns=process_time_ns()-driver,

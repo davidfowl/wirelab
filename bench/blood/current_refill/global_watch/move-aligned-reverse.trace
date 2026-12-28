@@ -1,0 +1,60 @@
+trace "aligned watches 4 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 984
+trace "release watches 4 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 940
+trace "aligned watches 4 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 313
+  reused_reply(1) 339
+  next_reply(1) 351
+trace "release watches 4 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 310
+  reused_reply(1) 311
+  next_reply(1) 311
+trace "aligned watches 2 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 971
+trace "release watches 2 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 941
+trace "aligned watches 2 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 318
+  reused_reply(1) 368
+  next_reply(1) 376
+trace "release watches 2 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 311
+  reused_reply(1) 312
+  next_reply(1) 313
+trace "aligned watches 1 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 962
+trace "release watches 1 return 0"
+  expect holds
+  next_wait(1) 0
+  next_reply(1) 941
+trace "aligned watches 1 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 314
+  reused_reply(1) 335
+  next_reply(1) 338
+trace "release watches 1 return 350"
+  expect holds
+  next_wait(1) 0
+  comes_back(1) 313
+  reused_reply(1) 313
+  next_reply(1) 315
