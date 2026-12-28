@@ -72,8 +72,10 @@ can include runs newer than the last successful dashboard publication.
 
 A pass needs both successful job and traffic outcomes and 20 ordered periods.
 [The importer](record.py) checks the limits from [the workload](../run.py)
-again where the CSV permits. The original traffic step also sees unrounded
-latency and clean shutdown. A complete sample with a missed limit or failed
+again where the CSV permits. Only the traffic job sees unrounded latency,
+clean shutdown and, since [#397](https://github.com/davidfowl/wirelab/issues/397),
+whether all 20 steady clients completed work in each period. Earlier passes
+cannot establish this last check. A complete sample with a missed limit or failed
 traffic step is a failure. Missing, partial, corrupt or unrecognized evidence
 cannot earn a pass. Charts leave a gap for incomplete attempts.
 

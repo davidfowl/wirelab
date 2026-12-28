@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from . import nightly
+from . import nightly, run
 
 
 class Nightly(unittest.TestCase):
@@ -34,6 +34,40 @@ class Nightly(unittest.TestCase):
                 self.assertEqual(nightly.run(name, path), int(bool(missed)))
                 self.assertEqual(len(path.read_text().splitlines()), 21)
                 self.assertNotIn("simulated miss", path.read_text())
+
+    def test_steady_progress_each_period(self):
+        fields = list(self.samples("C#")[0])
+        settled = dict(free=run.BUDGET, threads=2, sockets=1)
+        # Keep all aggregate samples identical. In period 9 one client
+        # compensates for a missing result or a peer with no successes.
+        healthy = [10] * 20
+        short = [20] + [10] * 18
+        for name, counts, verdict in (("all", healthy, 0), ("missing", short, 1), ("zero", short + [0], 1)):
+            periods = iter(range(20))
+
+            def traffic(instance, seconds):
+                instance.completed = counts if next(periods) == 9 else healthy
+                instance.small.append(.001)
+                instance.served = sum(instance.completed) + 8  # successful burst uploads
+                instance.refused = 8
+
+            # Synchronous stand-ins avoid even the event loop's socket pair.
+            with (self.subTest(name=name), patch.object(run, "socket"), patch.object(run, "asyncio"),
+                  patch.object(run.subprocess, "Popen") as start, patch.object(run, "ask", lambda *_: b""),
+                  patch.object(run, "memory", return_value=3000), patch.object(run, "quiet", return_value=settled),
+                  patch.object(run.Traffic, "run", traffic)):
+                child = start.return_value
+                child.communicate.return_value = ("stopped\n", None)
+                child.returncode = 0
+                path = self.path.with_name(name + ".csv")
+                result = nightly.run("C#", path)
+                with path.open() as stream:
+                    reader = csv.DictReader(stream)
+                    self.assertEqual(reader.fieldnames, fields)
+                    rows = list(reader)
+                self.assertEqual([int(row["period"]) for row in rows], list(range(20)))
+                self.assertEqual({(row["served"], row["refused"]) for row in rows}, {("208", "8")})
+                self.assertEqual(result, verdict)
 
     def test_partial_capture_fails_and_preserves_first_period(self):
         def interrupt(server, periods, seconds, record):

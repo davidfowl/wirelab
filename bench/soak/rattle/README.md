@@ -39,8 +39,8 @@ after the last row. The nightly C# and Blood jobs keep their existing CSV.
 * Check each steady or burst success against the exact query, bytes or
   checksum. A refusal is allowed only at upload admission. Small GETs
   must complete within two seconds.
-* With `--resources`, require every steady client to finish at least one
-  checked success per period. `steady_min` and `steady_max` exclude burst
+* Require every steady client to finish at least one checked success per
+  period. With `--resources`, `steady_min` and `steady_max` exclude burst
   uploads and refusals. Clients can reconnect. Even a passing minimum
   could hide one long stall or the loss of an individual connection.
 * Require all 32 MiB back after every period. Compare quiet socket and

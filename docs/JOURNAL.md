@@ -11253,3 +11253,17 @@ last listener served eight full uploads and drained. [Vigil](../spec/vigil/gener
 checked the order and balances in the recorded run. A refund between
 samples could escape this check. The balance measures admission capacity,
 not how much memory the process has returned to the OS.
+
+## 831 · Can 208 replies hide a client that made no progress?
+
+Yes. In one period we gave a second client the ten replies owed to the
+first. The nightly workload still passed because the per-client check
+only ran when we asked for extra resource columns. [The regression](../bench/soak/progress/)
+keeps both the CSV format and totals unchanged. A client missing from
+the count now fails the run too.
+
+All 20 steady clients made progress in each of two short periods on
+each native server. Admission capacity recovered in every period.
+Process memory told a different story. Quiet RSS grew 39.41% on C# and
+18.11% on Rattle, both over the 10% limit. Blood grew 5.96%. We kept
+the failed run. Two periods cannot establish a leak.

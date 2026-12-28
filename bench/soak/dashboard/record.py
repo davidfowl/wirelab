@@ -19,8 +19,9 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # Recheck the schema, budgets, adapters and toolchain labels before changing this.
 # The ae4a597 driver checks all quiet readings and requires a clean exit.
 # #391: both adapters now require Drained before reporting stopped.
+# #397: every steady client must progress even without resource columns.
 # Same 20 x 30 seconds, CSV, budgets and toolchains. Rattle is local only.
-REVIEWED = "6dc66ad93c5fa108c3080769bb461299b1944f68226e42e22e5c58be2433f698"
+REVIEWED = "acf724f207993782870a1146f7a371c69034ab2f8832a46443dd2e07211cea08"
 PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
                  "scripts/setup-dotnet.sh")
@@ -57,7 +58,7 @@ def samples(server, archive, digest):
 
 
 def measure(server, rows):
-    """Replay the CSV-visible limits. Only the job knows shutdown and unrounded times."""
+    """Replay the CSV-visible limits. Only the job sees shutdown, unrounded times and individual client progress."""
     first = rows[0]
     half = PERIODS // 2
     before = max(r["quiet_kib"] for r in rows[:half])

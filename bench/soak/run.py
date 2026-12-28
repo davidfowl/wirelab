@@ -326,8 +326,10 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic
                            before_settle_kib=before_settle,
                            steady_min=min(traffic.completed, default=0),
                            steady_max=max(traffic.completed, default=0))
-                if len(traffic.completed) != STEADY or not row["steady_min"]:
-                    missed.append(f"period {period}: missing steady client progress")
+            # #397. The nightly CSV omits the resource columns. It still
+            # needs a checked reply from every steady client in every period.
+            if len(traffic.completed) != STEADY or not all(traffic.completed):
+                missed.append(f"period {period}: missing steady client progress")
             rows.append(row)
             note(row)
             missed += [f"period {period}: {error}" for error in traffic.errors[:3]]
