@@ -1,0 +1,46 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -40,8 +40,19 @@
+     stacks.Add(MemoryMarshal.Read<AMD64Context>(context).Rsp);
+ }
+
+-var gc = heap.Segments.Where(s => s.Kind != GCSegmentKind.Frozen).Select(s => s.CommittedMemory).ToArray();
+-var code = runtime.EnumerateClrNativeHeaps()
++// Exclude frozen regions backed by assembly mappings as in the original
++// footprint study. Count free GC regions and bookkeeping separately.
++var segments = heap.Segments.Where(s => s.Kind != GCSegmentKind.Frozen).ToArray();
++var gc = segments.Select(s => s.CommittedMemory).ToArray();
++var native = runtime.EnumerateClrNativeHeaps().ToArray();
++var byKind = native.GroupBy(h => h.Kind.ToString()).ToDictionary(
++    g => g.Key, g => g.Select(h => h.MemoryRange).ToArray());
++var nativeRanges = native.Select(h => h.MemoryRange).ToArray();
++var gcFree = byKind.GetValueOrDefault(nameof(NativeHeapKind.GCFreeRegion), []);
++var gcBook = byKind.GetValueOrDefault(nameof(NativeHeapKind.GCBookkeeping), []);
++var handles = byKind.GetValueOrDefault(nameof(NativeHeapKind.HandleTable), []);
++var gcRanges = gc.Concat(gcFree).Concat(gcBook).Concat(handles).ToArray();
++var code = native
+     .Where(h => h.Kind is NativeHeapKind.LoaderCodeHeap or NativeHeapKind.HostCodeHeap)
+     .Select(h => h.MemoryRange).ToArray();
+ static long Overlap(ulong[] map, MemoryRange[] regions)
+@@ -61,10 +72,20 @@
+ var overlaps = maps.Select((map, i) => new
+ {
+     i, gc = Overlap(map, gc), code = Overlap(map, code),
++    native = byKind.Select(pair => (pair.Key, Bytes: Overlap(map, pair.Value)))
++        .Where(r => r.Bytes > 0).ToDictionary(r => r.Key, r => r.Bytes),
++    nativeUnion = Overlap(map, nativeRanges),
++    gcFree = Overlap(map, gcFree), gcBook = Overlap(map, gcBook),
++    handles = Overlap(map, handles), gcUnion = Overlap(map, gcRanges),
+     threads = stacks.Count(sp => sp >= map[0] && sp < map[1])
+-}).Where(m => m.threads + m.gc + m.code > 0).ToArray();
++}).Where(m => m.threads + m.gc + m.nativeUnion > 0).ToArray();
+ Console.WriteLine(JsonSerializer.Serialize(new
+ {
+     threads = stacks.Count, overlaps, serverGC = heap.IsServer, heaps = heap.SubHeaps.Length,
++    segments = segments.GroupBy(s => s.Kind.ToString()).ToDictionary(g => g.Key, g => new {
++        count = g.Count(),
++        committed = g.Sum(s => checked((long)s.CommittedMemory.Length)),
++        span = g.Sum(s => checked((long)s.ObjectRange.Length))
++    }),
+     buffers = Buffers.Count(heap)
+ }));
