@@ -10138,3 +10138,19 @@ count and a 40% drop at 64 KiB showed them.
 
 #367 also has its last check now. It counts the timeout calls: two for six
 requests on one connection.
+
+## 764 · Where should a Rattle helper look next?
+
+After serving a local client, an immediate check of the same room
+found another ready guest in 646 of 656 attempts with concentrated
+demand. After serving a neighbor, checking home found none in 725
+attempts. These [diagnostic runs](../bench/rattle/ready_probe/) counted
+actual guest takes. An empty check cannot tell who else got there first.
+
+Without marks the extra check won 12 of 16 concentrated pairs over
+the previous helper, but the median gain disappeared in reverse.
+It won only five of 16 against pinned Hyper in each demand pattern.
+All 256,000 timed responses and 128,000 reuses passed. The independent
+reverse used the supplied native binaries. Keep the shipping scheduler
+unchanged. [#375](https://github.com/davidfowl/wirelab/issues/375)
+leaves #292 open.
