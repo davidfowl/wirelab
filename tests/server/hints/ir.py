@@ -26,8 +26,27 @@ def refusal_pointer(body, block):
     return pointer
 
 
+# Response.early_hints writes the 103 status and then sets res.hints.
+# Check the pinned layout on both sides, even if a compiler moves them
+# together. Every exported copy must have the same entry block.
+HINT_OFFSET = 226
+
+
+def check_setter(body):
+    entry = f"""  br label %bb_0
+bb_0:
+  %gep_f_0 = getelementptr inbounds i8, ptr %arg_0, i64 224
+  store i16 103, ptr %gep_f_0, align 2
+  %gep_f_1 = getelementptr inbounds i8, ptr %arg_0, i64 {HINT_OFFSET}
+  %bz8_2 = zext i1 true to i8
+  store i8 %bz8_2, ptr %gep_f_1, align 1"""
+    if body.count("\n" + entry + "\n") != 1:
+        raise ValueError("Unexpected Early Hints setter")
+
+
 def decode(body, encoder):
     template = (HERE / "guard.template").read_text().rstrip().replace("$ENCODER", "$" + encoder)
+    template = template.replace("$HINT_OFFSET", str(HINT_OFFSET))
     template = template.replace("$CAP", refusal_pointer(body, 6))
     template = template.replace("$FIELDS", refusal_pointer(body, 13))
     pattern = re.escape(template).replace("PRED", "(eq|ne)")
@@ -47,6 +66,9 @@ def decode(body, encoder):
 
 
 def extract(modules):
+    _, setters = definitions(modules, "Response.early_hints")
+    for setter in setters:
+        check_setter(setter[0])
     encoder, _ = definitions(modules, "encode_hints")
     names = {name for text in modules.values()
              for name in re.findall(r"^define .*?@blood\$wire_wire\.(send_hints_[a-f0-9]+)\$", text, re.M)}
@@ -55,6 +77,20 @@ def extract(modules):
     [guard] = {decode(m[0], encoder) for m in copies}
     # Change one operation at a time, retaining the branch targets.
     body = copies[0][0]
+    # A different byte in either the getter or setter must fail before Lean.
+    for text, argument, check, failure in (
+        (body, 3, lambda altered: decode(altered, encoder), "Unrecognized hint admission blocks"),
+        (setters[0][0], 0, check_setter, "Unexpected Early Hints setter"),
+    ):
+        address = f"getelementptr inbounds i8, ptr %arg_{argument}, i64 "
+        changed = text.replace(address + str(HINT_OFFSET), address + "130", 1)
+        try:
+            check(changed)
+        except ValueError as error:
+            if str(error) != failure:
+                raise
+        else:
+            raise AssertionError("Accepted the stale Early Hints field")
     location = refusal_pointer(body, 6) + " = getelementptr inbounds i8, ptr %__sret, i64 "
     try:
         decode(body.replace(location + "0", location + "8"), encoder)
