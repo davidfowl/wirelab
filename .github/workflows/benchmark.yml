@@ -8,8 +8,13 @@ on:
       what:
         description: What to run
         type: choice
-        options: [compare, hour]
+        options: [compare, soak]
         default: compare
+      hours:
+        description: Hours of mixed traffic for soak, up to 5
+        type: choice
+        options: ['1', '4', '5']
+        default: '1'
 
 permissions:
   contents: read
@@ -102,10 +107,10 @@ jobs:
           { echo "Rattle here is built with rustc, not its native compiler."; echo
             python3 -B -m bench.scale.summary "$RUNNER_TEMP"/machines/machine-*; } | tee -a "$GITHUB_STEP_SUMMARY"
 
-  hour:
-    if: inputs.what == 'hour' && github.ref == 'refs/heads/main'
+  soak:
+    if: inputs.what == 'soak' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 345
     strategy:
       fail-fast: false
       matrix:
@@ -113,7 +118,7 @@ jobs:
           - {id: csharp, server: 'C#'}
           - {id: blood, server: Blood}
           - {id: rattle, server: Rattle}
-    name: One hour of mixed traffic (${{ matrix.server }})
+    name: Hours of mixed traffic (${{ matrix.server }})
     steps:
       - *checkout
       - *compilers
@@ -127,20 +132,21 @@ jobs:
             rattle) scripts/ci/rattle-rustc.sh ;;
           esac
 
-      - name: Run 120 periods of 30 seconds on one process
+      - name: Run 120 periods of 30 seconds an hour on one process
         env:
+          HOURS: ${{ inputs.hours }}
           SERVER: ${{ matrix.server }}
         run: |
           source env.sh
           # rustc uses glibc's allocator, whose pools hid our own memory (bench/soak/README.md).
           if [[ $SERVER == Rattle ]]; then export MALLOC_ARENA_MAX=1; fi
-          python3 -u -m bench.soak.hour "$SERVER" "$RUNNER_TEMP/periods.csv"
+          python3 -u -m bench.soak.hour "$SERVER" "$RUNNER_TEMP/periods.csv" --periods $((HOURS * 120))
 
       - name: Keep the periods
         if: "!cancelled()"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hour-${{ matrix.id }}
+          name: soak-hours-${{ matrix.id }}
           path: ${{ runner.temp }}/periods.csv
           if-no-files-found: error
           retention-days: 30

@@ -827,7 +827,7 @@ The first [run in CI](../../docs/guide.md#benchmarks-in-ci), on 28 December 2026
 - **Small replies, and 100 or 1,000 open:** Rattle, Blood and C# with or without AOT beat one nginx process on throughput and on CPU in every round on every machine. C17 did on throughput.
 - **64 KiB:** Rattle, Blood and C17 are ahead on throughput everywhere. CPU depends on the machine. C# used about 30% less than nginx on the two AMD machines and 4% more on the Intel one.
 - **1 MiB:** Rattle and Blood are ahead on throughput everywhere, by 6% to 9% on the Intel machine and more than twice on the others. **On the Intel machine all four of ours used 58% to 86% more CPU than nginx**, and C# served 14% less. On the AMD machines they used the same or less. We have not looked into why.
-- **C# without AOT just after launch** is not ahead of nginx anywhere in every round. With AOT it is, for small replies and open connections.
+- **Just after launch** C# without AOT leads in none of the five cases by this rule. With AOT it is, for small replies and open connections.
 
 Earlier sections come from one machine of another type. Do not compare their numbers with these.
 
