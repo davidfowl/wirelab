@@ -1,0 +1,45 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -714,14 +714,33 @@
+     /// wait here for its next request.
+     pub(super) fn work(&self, index: usize, listener: &TcpListener, addresses: &Arc<AddressLimit>, second: bool,
+                        accept: &impl Fn() -> Option<Accepted>, serve: &impl Fn(Guest) -> Option<Guest>) {
++        // #257 experiment. A finite wait follows real work. Once a
++        // worker has returned its unused pages, it sleeps indefinitely.
++        const RETURN_AFTER_MS: u32 = 500;
++        let mut used = false;
+         let mut next: Option<Guest> = None;
+         loop {
+             let guest = match next.take() {
+                 Some(guest) => guest,
+                 None => {
+                     let mut entry = event(0, 0);
++                    let timeout = if used { RETURN_AFTER_MS } else { u32::MAX };
+                     self.free.fetch_add(1, ORDER);
+-                    let count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, u32::MAX);
++                    let mut count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, timeout);
++                    if count == 0 && used {
++                        used = false;
++                        // #257. Claim cleanup only while leaving another worker
++                        // counted as available. No lock or cleanup in the retry.
++                        let claim = self.free.fetch_update(ORDER, ORDER,
++                            |n| if n > 1 { Some(n - 1) } else { None });
++                        if claim.is_ok() {
++                            std::alloc::release_kept();
++                            continue;
++                        }
++                        // Still counted. Keep the last worker ready, including
++                        // a pool of one. Another guest can rearm this worker.
++                        count = linux::epoll_wait(self.set.as_raw_fd() as u32, &mut entry, 1, u32::MAX);
++                    }
+                     self.free.fetch_sub(1, ORDER);
+                     if count != 1 { continue; }
+                     let [_, _, _, _, a, b, c, d, e, f, g, h] = entry;
+@@ -742,6 +761,7 @@
+                     guest
+                 }
+             };
++            used = true;
+             if guest.closing {
+                 let mut guest = guest;
+                 let left = guest.budget.as_ref().map_or(0, |it| it.remaining());

@@ -9586,7 +9586,21 @@ time it was steady, and all three are level with it on throughput.
 C# still spends less CPU in every round, and Rattle about a quarter more.
 A lead in five rounds out of five can still be a slow neighbour. #292.
 
-## 736 · What changes when the first byte arrives?
+## 736 · Why did memory stay high after the last upload?
+
+In a [native Rattle repeat](../bench/soak/rattle/worker_recovery/stage_owners/),
+seven simultaneous 4 MiB reservations became eight, then seven again.
+Ordinary resident pages rose by 3,812 KiB and stayed there. Each wave
+ended with zero owners and the full 32 MiB credit. The measurements
+cannot identify the retained pages.
+
+[Guarded idle cleanup](../bench/soak/rattle/worker_recovery/stage_owners/guard/)
+cut final quiet RSS on fixed uploads from about 37 MiB to 2–4 MiB.
+Both independent repeats still exceeded 10% growth. Both guarded
+mixed peaks exceeded the plan. Keep the listener unchanged and #257
+open. Cleanup after an idle interval cannot control an earlier peak.
+
+## 737 · What changes when the first byte arrives?
 
 [Two C# reader experiments](../bench/deployment/footprint/first_fill/writer/reconnect/frames/)
 explain why a smaller wait can cost more. Moving the idle EOF decision
