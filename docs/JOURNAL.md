@@ -10154,3 +10154,21 @@ All 256,000 timed responses and 128,000 reuses passed. The independent
 reverse used the supplied native binaries. Keep the shipping scheduler
 unchanged. [#375](https://github.com/davidfowl/wirelab/issues/375)
 leaves #292 open.
+
+## 765 · Why did Rattle stay large after uploads?
+
+Some forty experiments on #257 looked for the cause in workers, buffers
+and connections. Most of them failed one check: resting memory may grow
+by 10%. The process starts at 1.6 MB, so a trial that rested at 5 MB
+failed it and the server that rested at 53 MB stayed.
+
+We asked instead [whether it stops growing](../bench/soak/rattle/worker_recovery/ceiling/).
+It does, at about 60 MB, with 4, 8 or 16 workers. So the workers were not
+the cause. The allocator keeps freed large blocks in one cache for the
+whole process and never returns them on its own.
+
+Rattle has a thread that serves nobody. It now returns that cache half a
+second after the last large message. Eight uploads of 4 MiB at once leave
+3.7 MB instead of 58. The first large upload after a pause takes about
+4.3 ms instead of 2.4. We replaced the 10% check for this issue with an
+absolute one, and say so where the results are.

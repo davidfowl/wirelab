@@ -70,6 +70,7 @@ Alongside the others. [Lean](../lean) and [Rattle's contracts](../evidence/NATIV
 | Who holds a worker while a client is slow to take a large reply? | [CONNECTIONS.md](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) | [pieces.vigil](models/pieces.vigil) | No |
 | Who holds a worker while a handler takes a slow upload? | [CONNECTIONS.md](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives) | [uploads.vigil](models/uploads.vigil) | No |
 | Is a remembered socket timeout the real one? | [CONNECTIONS.md](../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection) | [timeouts.vigil](models/timeouts.vigil) | No |
+| When does the memory of large messages go back? | [CONNECTIONS.md](../spec/CONNECTIONS.md#does-returning-the-charge-return-the-memory) | [large_blocks.vigil](models/large_blocks.vigil) | No |
 | Is the last worker available again? | [WORKER-RECOVERY.md](../spec/WORKER-RECOVERY.md) | [crash.vigil](models/crash.vigil), [restart.vigil](models/restart.vigil) | No |
 | When can a client send again? | [CLIENT-EOF.md](../spec/CLIENT-EOF.md), [CLIENT-POOL.md](../spec/CLIENT-POOL.md) | [retry.vigil](models/retry.vigil) | No |
 
