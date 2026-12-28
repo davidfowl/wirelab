@@ -44,10 +44,10 @@ priv fn report(calls: std.sync.Mutex<Vec<AsyncCall>>, tag: u64, move result: wir
             else if downloads(path) { let at = call.at; if call.same { "$path $status $at\n" } else { "$path $status changed\n" } }
             else { "$path $status\n" }
         },
-        .Full => "$path full\n",
-        .Closed => "$path refused\n",
-        .Cancelled => "$path cancelled\n",
-        _ => "$path failed\n",
+        other => {
+            let said = verdict(other)
+            "$path $said\n"
+        },
     }
     std.sys.Stdio.write_out(line) ?? ()
 }
@@ -120,7 +120,7 @@ priv fn async_pool_probe(port: u16, options: wire.ClientPoolOptions) needs { std
             match started {
                 .Started => {},
                 .Closed => { std.sys.Stdio.write_out("$path refused\n") ?? () },
-                .Invalid => { std.sys.Stdio.write_out("$path failed\n") ?? () },
+                .Invalid => { std.sys.Stdio.write_out("$path invalid\n") ?? () },
             }
             // The test decides when to give up.
             if drop {

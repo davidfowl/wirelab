@@ -35,9 +35,42 @@ pub enum ClientPoolError {
     Full,
     /// The pool was closed before the request had a connection. Nothing was sent.
     Closed,
-    /// Opening a connection or the exchange failed. The peer may have acted
-    /// on the request. The pool does not send it again.
-    Failed(io::Error),
+    /// The client does not send such a request. Another try ends the same way.
+    Refused,
+    /// No connection could be opened. Nothing was sent.
+    Unopened(io::Error),
+    /// The peer may have acted on the request. The pool does not send it again.
+    Failed { fault: ClientFault, error: io::Error },
+}
+
+impl ClientPoolError {
+    /// False only if no byte of the request was offered to a connection, so that
+    /// another try cannot repeat it. See spec/CLIENT-POOL.md.
+    pub fn may_have_been_sent(&self) -> bool { matches!(self, Self::Failed { .. }) }
+}
+
+/// What ended an exchange whose request may have been sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientFault {
+    /// A time limit passed.
+    TimedOut,
+    /// The peer ended or reset the connection before its reply was complete.
+    Ended,
+    /// The reply breaks the protocol or exceeds a limit of this client.
+    BadReply,
+    /// Something on this side failed, such as the source or the sink of the caller.
+    Local,
+}
+
+pub(crate) fn failed(local: bool, error: io::Error) -> ClientPoolError {
+    let fault = match error.kind() {
+        _ if local => ClientFault::Local,
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => ClientFault::TimedOut,
+        io::ErrorKind::InvalidData => ClientFault::BadReply,
+        io::ErrorKind::Other => ClientFault::Local,
+        _ => ClientFault::Ended,
+    };
+    ClientPoolError::Failed { fault, error }
 }
 
 // Only the transport can say whether a byte was offered to it. An error kind
@@ -188,7 +221,7 @@ impl<T: ClientTransport> ClientPool<T> {
         let mut lease = self.admit()?;
         loop {
             let fresh = lease.held.is_none();
-            if fresh { lease.held = Some(self.open().map_err(ClientPoolError::Failed)?); }
+            if fresh { lease.held = Some(self.open().map_err(ClientPoolError::Unopened)?); }
             let held = lease.held.as_mut().unwrap();
             held.offered.store(false, Ordering::Release);
             let result = run(&mut held.client);
@@ -196,8 +229,14 @@ impl<T: ClientTransport> ClientPool<T> {
             // A request the client refuses leaves the connection usable, and
             // would be refused on any other. Only an idle connection is replaced,
             // and always by a new one, so there are two turns at most.
-            if fresh || result.is_ok() || held.client.can_send() || held.offered.load(Ordering::Acquire) {
-                return result.map_err(ClientPoolError::Failed);
+            let offered = held.offered.load(Ordering::Acquire);
+            if fresh || result.is_ok() || held.client.can_send() || offered {
+                let (local, open) = (held.client.local, held.client.can_send());
+                return result.map_err(|error| match offered {
+                    true => failed(local, error),
+                    false if open => ClientPoolError::Refused,
+                    false => ClientPoolError::Unopened(error),
+                });
             }
             // It closes here. The lease keeps the place.
             lease.held = None;

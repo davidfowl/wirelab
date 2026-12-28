@@ -103,9 +103,23 @@ priv fn status_code(d: [u8]) -> u64 {
     n
 }
 
+// The line reader refuses a line and leaves it in the buffer. With no bad octet
+// in it and room for more, only the end of the connection can be the reason.
+priv fn unfinished_line(bytes: [u8]) -> bool {
+    let after_cr = false
+    for b in bytes {
+        let action = line_step(b, after_cr)
+        if action != 1 && action != 2 { return false }
+        after_cr = action == 2
+    }
+    bytes.len <= MAX_LINE_BYTES
+}
+
+// The status, or 0 without a good head. Then msg.ready says that the peer ended
+// the connection inside it. Nothing else uses ready before the trailers.
 priv fn response_head(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut msg: Incoming, head_only: bool, until: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let buf = std.bytes.Bytes.new()
-    if line(peer, mut rx, mut buf, until)? != 0 { return 0 }
+    if line(peer, mut rx, mut buf, until)? != 0 { msg.ready = unfinished_line(rx.view_of()); return 0 }
     let status = status_code(buf.view_of())
     response_fields(peer, mut rx, mut msg, mut buf, status, head_only, until)?
 }
@@ -119,7 +133,7 @@ priv fn response_fields(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut msg: Incom
     let digits = std.bytes.Bytes.new()
     let budget = MAX_SECTION_BYTES - buf.len() - 2
     for count in 0..(MAX_FIELDS + 1) {
-        if line(peer, mut rx, mut buf, until)? != 0 { return 0 }
+        if line(peer, mut rx, mut buf, until)? != 0 { msg.ready = unfinished_line(rx.view_of()); return 0 }
         if buf.len()+2 > budget { return 0 }
         budget -= buf.len()+2
         if buf.len() == 0 { break }

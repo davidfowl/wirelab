@@ -1,7 +1,7 @@
 //! The pool without waiting threads, driven like client_pool.rs.
-use crate::client_pool::Content;
+use crate::client_pool::{verdict, Content};
 use crate::tasks::Tasks;
-use http11::{AsyncClientPool, ClientExchange, ClientOptions, ClientPoolError, ClientPoolOptions, ClientRequest, ClientResume, ClientStreams};
+use http11::{AsyncClientPool, ClientExchange, ClientOptions, ClientPoolOptions, ClientRequest, ClientResume, ClientStreams};
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,7 +11,7 @@ async fn echo(path: String, body: Vec<u8>, exchange: ClientExchange) {
     match exchange.await {
         Ok(reply) if reply.status == 200 && reply.body != body => println!("{path} changed"),
         Ok(reply) => println!("{path} {}", reply.status),
-        Err(_) => println!("{path} failed"),
+        Err(error) => println!("{path} {}", verdict(&error)),
     }
 }
 
@@ -19,9 +19,7 @@ async fn report(path: String, (exchange, flow): (ClientExchange, Option<Shared>)
     match exchange.await {
         Ok(reply) if is_download(&path) => println!("{path} {} {}", reply.status, flow.unwrap().lock().unwrap().content.seen()),
         Ok(reply) => println!("{path} {}", reply.status),
-        Err(ClientPoolError::Full) => println!("{path} full"),
-        Err(ClientPoolError::Closed) => println!("{path} refused"),
-        Err(ClientPoolError::Failed(_)) => println!("{path} failed"),
+        Err(error) => println!("{path} {}", verdict(&error)),
     }
 }
 
@@ -120,7 +118,7 @@ pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
                 let mut next = String::new();
                 io::stdin().read_line(&mut next)?;
                 drop(exchange);
-                println!("{path} cancelled");
+                println!("{path} dropped");
             }
             None if line == "close" => {
                 // The next line has to find it closed. Only the test's own wait blocks.

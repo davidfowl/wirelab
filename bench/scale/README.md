@@ -838,6 +838,33 @@ Just after launch, requests per second:
 
 One local round had pointed the other way, with nginx cheaper without `sendfile`. It did not repeat on any hosted machine.
 
+### What does replying with a file save C#?
+
+**At 1 MiB it closes most of nginx's lead in CPU on Intel. At 64 KiB it can cost more than it saves.** C# with Native AOT replied [from a file](../../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file) and from memory in the same five rounds, at 0d4e5910 on six hosted machines ([trials](sendfile-0d4e5910/)). nginx also opens its file for each request. Medians, CPU µs per reply:
+
+| 1 MiB | nginx | C# file | C# from memory | C# file against nginx, by round |
+|---|---:|---:|---:|---|
+| Intel Xeon 6973P-C | 121 | 138 | 192 | 1.02 to 1.24 |
+| Intel Xeon 6975P-C | 106 | 117 | 199 | 1.06 to 1.24 |
+| Intel Xeon 8370C | 195 | 192 | 275 | 0.94 to 1.17 |
+| AMD EPYC 9V74 | 188 | 204 | 228 | 1.05 to 1.11 |
+| AMD EPYC 7763 | 276 | 292 | 298 | 0.92 to 1.13 |
+| AMD EPYC 7763 | 301 | 288 | 293 | 0.91 to 1.08 |
+
+| 64 KiB | nginx | C# file | C# from memory | C# file against nginx, by round |
+|---|---:|---:|---:|---|
+| Intel Xeon 6973P-C | 15.7 | 16.2 | 16.1 | 0.88 to 1.15 |
+| Intel Xeon 6975P-C | 14.2 | 15.0 | 14.3 | 1.02 to 1.06 |
+| Intel Xeon 8370C | 21.9 | 33.7 | 21.9 | 1.46 to 1.57 |
+| AMD EPYC 9V74 | 24.5 | 34.5 | 25.0 | 1.22 to 1.50 |
+| AMD EPYC 7763 | 49.7 | 84.1 | 33.9 | 1.57 to 1.77 |
+| AMD EPYC 7763 | 49.1 | 85.4 | 33.9 | 1.64 to 1.81 |
+
+- **1 MiB:** C# from a file served more than nginx in every round on every machine. It also used less CPU than from memory in all 30 rounds, though by 4% at most on the EPYC 7763.
+- **64 KiB:** a file costs up to 2.6 times what memory does, and up to 1.8 times nginx. We have not found out where that goes. Keep small content in memory.
+
+**Native Rattle has a problem on one processor.** On both EPYC 7763 machines it used about 715 µs of CPU per 1 MiB reply. The rustc build used 259 on that processor in the [run above](#what-is-sendfile-worth-to-nginx), and nginx uses about 290. On the other four machines the two builds are close. We guessed that the address of the content mattered, since some AMD processors copy slowly at some addresses. A test of twelve addresses on eight machines, one of them an EPYC 7763, found no difference. A [profile](profile.py) comes next.
+
 ### All servers on three hosted machines at ef9522b3
 
 The first [run in CI](../../docs/guide.md#benchmarks-in-ci), on 28 December 2026 ([trials](ci-ef9522b3/)). Each machine measured every server. The table counts a server as ahead only when every round on all three shows it, so 15 rounds warm and nine after launch. Machine 1 had an AMD EPYC 9V45, machine 2 an EPYC 7763 and machine 3 an Intel Xeon 6975P-C, with four CPUs each. Their hosts took no measurable CPU time away.

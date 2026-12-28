@@ -139,8 +139,8 @@ pub fn AsyncClientPool.resume(pool: view AsyncClientPool, tag: u64) {
     let _ = tell(pool, .Resume(tag))
 }
 
-/// Give up a request. It ends with .Cancelled unless its result came first. A
-/// connection that carried it is closed, because the peer may have received it.
+/// Give up a request. It ends with .Cancelled, or with .Failed if it already had
+/// a connection, unless its result came first. That connection is closed.
 pub fn AsyncClientPool.cancel(pool: view AsyncClientPool, tag: u64) {
     let _ = tell(pool, .Cancel(tag))
 }
@@ -246,7 +246,7 @@ priv struct AsyncEngine {
 }
 
 // What a connection needs after some work on it.
-priv enum AsyncStep { Wait, Again, Finished, Failed(Option<std.sys.IoError>) }
+priv enum AsyncStep { Wait, Again, Finished, Failed { fault: ClientFault, error: Option<std.sys.IoError> } }
 
 /// Serve the pool until it is closed and its last request has ended, or until
 /// this task is cancelled. That closes the pool too. Each started request gets
@@ -366,12 +366,12 @@ priv fn async_abandon(mut engine: AsyncEngine, stop: bool, done: |u64, move Clie
     async_abandon_waiting(mut engine, stop, done)
     while engine.openings.try_remove(0) is .Some(it) {
         let tag = drop_async_opening(move it, mut engine.poll)
-        done(tag, if stop { .Cancelled } else { .Failed { error: .None } })
+        done(tag, if stop { .Cancelled } else { .Closed })
     }
     for index in 0..engine.seats.len_linear() {
         let tag = async_tag(engine, index)
         hang_up(mut engine, index)
-        if tag is .Some(it) { done(it, if stop { .Cancelled } else { .Failed { error: .None } }) }
+        if tag is .Some(it) { done(it, .Failed { fault: if stop { .Cancelled } else { .Local }, error: .None }) }
     }
 }
 
@@ -397,7 +397,7 @@ priv fn async_cancel(mut engine: AsyncEngine, tag: u64, done: |u64, move ClientP
     for index in 0..engine.seats.len_linear() {
         if !(async_tag(engine, index) == Option<u64>.Some(tag)) { continue }
         hang_up(mut engine, index)
-        done(tag, .Cancelled)
+        done(tag, .Failed { fault: .Cancelled, error: .None })
         return
     }
 }
@@ -417,7 +417,7 @@ priv fn async_expire(mut engine: AsyncEngine, options: ClientPoolOptions, now: u
     }
     for index in 0..engine.seats.len_linear() {
         let until = engine.seats.view_linear()[index].deadline
-        if now >= until { async_fail(mut engine, index, .Some(std.sys.io_of(std.os.ETIMEDOUT, "")), done) }
+        if now >= until { async_fail(mut engine, index, .TimedOut, .Some(std.sys.io_of(std.os.ETIMEDOUT, "")), done) }
         else if until < soonest { soonest = until }
     }
     engine.soonest = soonest
@@ -555,7 +555,7 @@ priv fn async_ready(pool: view AsyncClientPool, mut engine: AsyncEngine, token: 
         return
     }
     // A late success is not a success.
-    if now >= engine.seats.view_linear()[index].deadline { return async_fail(mut engine, index, .Some(std.sys.io_of(std.os.ETIMEDOUT, "")), done) }
+    if now >= engine.seats.view_linear()[index].deadline { return async_fail(mut engine, index, .TimedOut, .Some(std.sys.io_of(std.os.ETIMEDOUT, "")), done) }
     if writable {
         async_write(mut engine, index, now, done)
         // That may have ended the exchange.
@@ -631,11 +631,11 @@ priv fn async_serve(mut engine: AsyncEngine, token: u64, read: |u64, mut std.byt
     engine.seats[index].listed = false
     if async_tag(engine, index) is .None { return }
     for _ in 0..ASYNC_READS {
-        if std.sys.Clock.now() >= engine.seats.view_linear()[index].deadline { return async_fail(mut engine, index, .Some(std.sys.io_of(std.os.ETIMEDOUT, "")), done) }
+        if std.sys.Clock.now() >= engine.seats.view_linear()[index].deadline { return async_fail(mut engine, index, .TimedOut, .Some(std.sys.io_of(std.os.ETIMEDOUT, "")), done) }
         let sending = wants_source(engine.seats.view_linear()[index])
         if sending {
             let flow = next_upload(mut engine.seats[index].job, read)
-            if flow == .Stop { return async_fail(mut engine, index, .None, done) }
+            if flow == .Stop { return async_fail(mut engine, index, .Local, .None, done) }
             engine.seats[index].source_waits = flow == .Later
             engine.seats[index].sent = 0
             let _ = send_more(mut engine.seats[index])
@@ -643,14 +643,14 @@ priv fn async_serve(mut engine: AsyncEngine, token: u64, read: |u64, mut std.byt
         let content = has_content(engine.seats.view_linear()[index])
         if content {
             let flow = write(engine.seats.view_linear()[index].job.tag, engine.seats.view_linear()[index].reply.body.view_of())
-            if flow == .Stop { return async_fail(mut engine, index, .None, done) }
+            if flow == .Stop { return async_fail(mut engine, index, .Local, .None, done) }
             engine.seats[index].sink_waits = flow == .Later
             engine.seats[index].reply.body.clear()
         }
         if complete(engine.seats.view_linear()[index]) { return async_settle(mut engine, index, .Finished, std.sys.Clock.now(), done) }
         // The event for these bytes may be long gone, so read until none are left.
         let step = async_read(mut engine.seats[index], true)
-        if step is .Failed(_) || step is .Finished { return async_settle(mut engine, index, move step, std.sys.Clock.now(), done) }
+        if step is .Failed { .. } || step is .Finished { return async_settle(mut engine, index, move step, std.sys.Clock.now(), done) }
         if !sending && !content { break }
     }
     async_settle(mut engine, index, .Wait, 0, done)
@@ -696,11 +696,11 @@ priv fn async_read(mut seat: AsyncSeat, ended: bool) -> AsyncStep needs { std.sy
         let n: u64 = 0
         match (try std.sys.Net.recv_upto(seat.peer, mut seat.reply.kept, IO_BLOCK_BYTES)) {
             .Ok(count) => { n = count },
-            .Err(error) => return if error.kind is .WouldBlock { .Wait } else { .Failed(.Some(error)) },
+            .Err(error) => return if error.kind is .WouldBlock { .Wait } else { .Failed { fault: .Ended, error: .Some(error) } },
         }
         let writing = still_writing(seat)
         let good = if n == 0 { reply_ended(mut seat.reply) } else { reply_feed(mut seat.reply, seat.peer, seat.job.head_only, writing) }
-        if !good { return .Failed(.None) }
+        if !good { return .Failed { fault: if n == 0 { .Ended } else { .BadReply }, error: .None } }
         if seat.reply.refused && !seat.stopped {
             // RFC 9112 §9.5. The peer can wait for our FIN before it
             // finishes the error.
@@ -726,7 +726,7 @@ priv fn async_settle(mut engine: AsyncEngine, index: u64, move step: AsyncStep, 
             engine.again.push(engine.seats.view_linear()[index].turn * 4294967296 + index)
             return
         },
-        .Failed(error) => return async_fail(mut engine, index, move error, done),
+        .Failed { fault, error } => return async_fail(mut engine, index, fault, move error, done),
         .Finished => {},
     }
     let tag = engine.seats[index].job.tag
@@ -740,19 +740,19 @@ priv fn async_settle(mut engine: AsyncEngine, index: u64, move step: AsyncStep, 
     // request that said close.
     let again = !close && broken is .None && client_reuse(stopped || reply.msg.close, reply.kept.len())
     if again && !engine.closing { engine.idle.push((index, now)) } else { hang_up(mut engine, index) }
-    if !stopped && broken is .Some(_) { return done(tag, .Failed { error: move broken }) }
+    if !stopped && broken is .Some(_) { return done(tag, .Failed { fault: .Ended, error: move broken }) }
     let headers = std.mem.replace<Vec<Field>>(mut reply.msg.request.headers, [])
     let trailers = std.mem.replace<Vec<Field>>(mut reply.msg.request.trailers, [])
     let AsyncReply { status, body, .. } = move reply
     done(tag, .Reply { response: Response { status: status.to_u16(), headers: move headers, trailers: move trailers, body: move body } })
 }
 
-priv fn async_fail(mut engine: AsyncEngine, index: u64, move error: Option<std.sys.IoError>, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net } {
+priv fn async_fail(mut engine: AsyncEngine, index: u64, fault: ClientFault, move error: Option<std.sys.IoError>, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net } {
     let tag = async_tag(engine, index)
     // Close first, so that the place is free only afterwards.
     hang_up(mut engine, index)
     let .Some(it) = tag else { return }
-    done(it, .Failed { error: move error })
+    done(it, .Failed { fault, error: move error })
 }
 
 // Closing the descriptor takes it out of the poll set.

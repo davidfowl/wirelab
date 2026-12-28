@@ -52,7 +52,7 @@ static class ConnectProbe
         {
             string said;
             try { said = "connected " + System.Text.Encoding.ASCII.GetString((await pool.SendAsync(new("GET", path) { Close = true })).Body.Span); }
-            catch (Exception error) { said = Word(error); }
+            catch (ClientException error) when (!error.MayHaveBeenSent) { said = Word(error.InnerException!); }
             Console.WriteLine(name + said);
         }
 

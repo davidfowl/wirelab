@@ -61,9 +61,29 @@ impl ClientTrailers<'_> {
     }
 }
 
+// Tells a failed write from a failed source.
+struct Peer<'a, W> { writer: &'a mut W, failed: bool }
+
+impl<W: Write> Write for Peer<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let sent = self.writer.write(bytes);
+        self.failed |= matches!(&sent, Ok(0)) || sent.as_ref().is_err_and(|error| error.kind() != io::ErrorKind::Interrupted);
+        sent
+    }
+    fn flush(&mut self) -> io::Result<()> { self.writer.flush() }
+}
+
 impl ClientUpload<'_> {
     pub(super) fn send<W: Write>(self, writer: &mut W, limit: usize, expect: bool,
-                                stopped: &AtomicBool) -> io::Result<()> {
+                                stopped: &AtomicBool, failed: &AtomicBool) -> io::Result<()> {
+        let mut writer = Peer { writer, failed: false };
+        let sent = self.send_to(&mut writer, limit, expect, stopped);
+        // Without a failed write it was the source. After a stop nobody asks.
+        if sent.is_err() && !writer.failed && !stopped.load(Ordering::Acquire) { failed.store(true, Ordering::Release); }
+        sent
+    }
+
+    fn send_to<W: Write>(self, writer: &mut W, limit: usize, expect: bool, stopped: &AtomicBool) -> io::Result<()> {
         let chunked = self.length.is_none();
         let mut left = self.length.unwrap_or(limit);
         // One buffer for the size line, payload and trailing CRLF. Never

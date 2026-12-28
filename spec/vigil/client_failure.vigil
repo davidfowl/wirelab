@@ -1,0 +1,73 @@
+-- A request fails. Is it safe to send it again?
+--
+-- The client says one of two things: nothing was sent, or it may have been.
+-- A caller sends again only after the first. The connection can end at any
+-- moment, before the first byte, on the way or after the work was done.
+
+tick 1ms
+
+policy tries = 2
+
+chan up[]                        -- client → server, one for each connection
+var broke   = false              -- the first connection ended
+var effects = 0                  -- how often the work was really done
+var said    = ""
+
+mutant says_late  "the client counts a request as sent once the whole of it is written"
+mutant from_error "the client decides from the error, and a reset looks like a refusal"
+
+proc Server(n) daemon
+  wait request
+    owner client
+    holds nothing
+    on recv up[n] as request
+    forever "a connection waits for its request"
+  effects = effects + 1
+  mark did(request)
+
+-- Ends the first connection. The rest of the request may be on its way.
+proc Chaos
+  choose at in {0ms, 1ms, 2ms, 4ms}
+  sleep at "the peer is well until now"
+  broke = true
+
+proc Client(request)
+  said = "nothing was sent"
+  for n in 1..tries
+    if said == "nothing was sent"
+      offered = false
+      if not (n == 1 and broke)
+        spawn Server(n)
+        if not broken says_late
+          offered = true
+        send up[n] <- request
+        sleep 2ms "the rest of the content is written"
+        if not (n == 1 and broke)
+          offered = true
+        sleep 1ms "a reply on its way"
+      if n == 1 and broken from_error
+        offered = false
+      said = if n > 1 or not broke then "a reply" else if offered then "maybe" else "nothing was sent"
+  mark ended(said)
+
+always  once:   effects <= 1
+finally honest: if said == "maybe" then true else effects >= 1
+
+scenario "a connection that ends at any moment"
+  spawn Chaos
+  spawn Client("transfer 7")
+  expect holds
+
+scenario "a connection that does not end"
+  spawn Client("transfer 7")
+  expect holds
+
+scenario "the mark comes after the last byte" with says_late
+  spawn Chaos
+  spawn Client("transfer 7")
+  expect violates once
+
+scenario "the kind of the error decides" with from_error
+  spawn Chaos
+  spawn Client("transfer 7")
+  expect violates once

@@ -93,12 +93,19 @@ priv fn source_exchange(peer: std.os.Fd, until: u64, limit: u64, expect: bool, l
     // A source error must wake the response reader. Keep this token
     // alive through the writer join. A peer refusal stops just the writer.
     let stop = std.sync.WaitFlag.new()
+    let failed = std.sync.Atomic.new(false)
+    defer { if failed.load(.SeqCst) { state.fault = .Some(.Local) } }
     scope {
         let cancel = std.tasks.scope_token()
         scope {
             let writer = fork {
-                let sent = source_pump(peer, until, limit, expect, length, stop, read, names, finish) ?? false
+                // Without an error it gave up for the caller's sake or for lack of time.
+                let (sent, gave_up) = match (try source_pump(peer, until, limit, expect, length, stop, read, names, finish)) {
+                    .Ok(whole) => (whole, !whole),
+                    .Err(_) => (false, false),
+                }
                 if !sent && !stop.is_set() {
+                    if gave_up && !std.tasks.scope_cancelled() && std.sys.Clock.now() < until { failed.store(true, .SeqCst) }
                     std.sys.Net.shutdown_write(peer) ?? ()
                     cancel.cancel()
                 }

@@ -9,7 +9,7 @@ pub(crate) mod connect;
 pub use async_pool::{AsyncClientPool, ClientExchange, ClientReply, ClientResume, ClientStreams};
 pub(crate) mod client_pool;
 pub use connect::{public_address, ClientConnect, ClientConnectOptions};
-pub use client_pool::{ClientPool, ClientPoolError, ClientPoolOptions};
+pub use client_pool::{ClientFault, ClientPool, ClientPoolError, ClientPoolOptions};
 pub(crate) mod duplex;
 pub(crate) mod request_body;
 pub use request_body::RequestBody;

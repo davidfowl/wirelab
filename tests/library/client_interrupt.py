@@ -210,6 +210,11 @@ def rounds(command, plan, give_up, collected):
             collected.append(f"{len(missed)} requests never arrived, such as {missed[0]}")
 
 
+def says(case):
+    """Whether the request may have been sent, and why it failed."""
+    return "failed " + {"end": "ended", "reset": "ended", "silence": "timedout", "give up": "cancelled"}[case.event]
+
+
 def interrupt(bench, peer, now, give_up, collected):
     for case in now:
         peer.plan[case.path] = case
@@ -218,12 +223,17 @@ def interrupt(bench, peer, now, give_up, collected):
         if give_up == "drop":
             peer.wait(case.path)
             bench.tell("now")
-    wanted = {f"{case.path} {'cancelled' if give_up else 'failed'}": case for case in now}
+    # The peer has every one of these requests, so no answer may say that nothing was sent.
+    wanted = {f"{case.path} {says(case)}": case for case in now}
     for _ in now:
         line = bench.lines.get(timeout=12)
         path = str(line).split(" ")[0]
         peer.tell(path)
+        if str(line).endswith(" dropped"):  # In Rattle nobody is left to be told.
+            line = path + " failed cancelled"
         case = wanted.pop(line, None)
+        if case is None and line == f"{path} cancelled" and path not in peer.seen:
+            continue  # A busy machine: the caller gave up before the request left.
         if case is None:
             collected.append(f"{peer.plan[path].name if path in peer.plan else path}: said {line!r}")
             continue

@@ -33,6 +33,8 @@ pub struct ClientConnection {
     options: ClientOptions,
     ready: bool,
     used: bool,
+    // Who ended the last exchange, if its error does not say so.
+    fault: Option<ClientFault> = .None,
     closed: bool = false,
 }
 
@@ -161,6 +163,7 @@ priv struct ClientRead {
     closing: bool = false,
     // The caller wants the interim replies.
     observe: bool = false,
+    fault: Option<ClientFault> = .None,
 }
 
 /// Send a request and see each interim reply, such as 103 Early Hints, as it
@@ -237,6 +240,7 @@ priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Op
     let until = deadline(ms)
     std.sys.Net.set_nonblocking(client.peer, true)?
     let state = ClientRead { remaining: client.options.max_interim, observe }
+    defer { client.fault = state.fault }
     let sent: u64 = 0
     if req.expect_continue {
         transmit(client.peer, tx, until)?
@@ -339,6 +343,18 @@ priv fn read_long(peer: std.os.Fd, mut rx: std.bytes.Bytes, size: u64, mut body:
     .Some(size - body.len())
 }
 
+// Whether content was refused because the peer ended the connection. A line that
+// is not all here stays in rx, and so does a bad octet. A peer that breaks the
+// framing in its very last bytes and then ends counts as one that ended.
+priv fn reply_cut(peer: std.os.Fd, rx: std.bytes.Bytes) -> bool needs { std.sys.Net } {
+    if !unfinished_line(rx.view_of()) { return false }
+    let more = std.bytes.Bytes.new()
+    match (try std.sys.Net.recv_upto(peer, mut more, 1)) {
+        .Ok(n) => n == 0,
+        .Err(_) => false,
+    }
+}
+
 priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut state: ClientRead, streaming: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool, stop: Option<view std.sync.WaitFlag>) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let waiting = state.wait_until != 0
     loop {
@@ -350,7 +366,10 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         }
         let msg = Incoming { capture: if state.observe { .Interim } else { .Message }, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
         let status = response_head(peer, mut state.rx, mut msg, head, until)?
-        if status == 0 { return .None }
+        if status == 0 {
+            if msg.ready { state.fault = .Some(.Ended) }
+            return .None
+        }
         if waiting {
             match continue_action(status, state.remaining) {
                 .Reject => return .None,
@@ -365,6 +384,7 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
             state.remaining -= 1
             if state.observe && !interim(status.to_u16(), std.mem.replace<Vec<Field>>(mut msg.request.headers, [])) {
                 state.release = false
+                state.fault = .Some(.Local)
                 return .None
             }
             if waiting && state.release { return .None }
@@ -380,10 +400,18 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         // delivery while retaining the normal 205 framing and trailers.
         if streaming && !may_publish(status, 1) { msg.max_body = 0 }
         if !streaming && !msg.chunked && !msg.until_close && msg.length > 2 * LAST_READ_BYTES && msg.length <= msg.max_body {
-            let .Some(left) = read_long(peer, mut state.rx, msg.length, mut body, until)? else { return .None }
+            let .Some(left) = read_long(peer, mut state.rx, msg.length, mut body, until)? else { state.fault = .Some(.Ended); return .None }
             msg.length = left
         }
-        if body_to(peer, mut state.rx, mut msg, mut body, until, streaming, write)? != 0 || !may_publish(status, body.len()) { return .None }
+        let refusal = std.sync.Atomic.new(false)
+        let end = body_to(peer, mut state.rx, mut msg, mut body, until, streaming, |data: [u8]| -> bool {
+            let taken = write(data)
+            if !taken { refusal.store(true, .SeqCst) }
+            taken
+        })?
+        if refusal.load(.SeqCst) { state.fault = .Some(.Local) }
+        else if end == 400 && reply_cut(peer, state.rx) { state.fault = .Some(.Ended) }
+        if end != 0 || !may_publish(status, body.len()) { return .None }
         state.closing = msg.close
         state.ready = client_reuse(waiting || refused || msg.close, state.rx.len())
         // RFC 9110 §6.5.1. Keep trailers separate.

@@ -22,10 +22,6 @@ public sealed record ClientPoolOptions
     public ClientOptions Connection { get; init; } = new();
 }
 
-/// <summary>Every connection stayed in use for the whole wait. Nothing of the request was sent.</summary>
-public sealed class ClientPoolFullException() :
-    IOException("No connection became free in time. The request was not sent");
-
 /// <summary>A bounded set of connections to one origin. Any number of callers may send at once.
 /// A request is sent at most once. A failure never causes a second send.</summary>
 public sealed class ClientPool : IAsyncDisposable
@@ -71,9 +67,8 @@ public sealed class ClientPool : IAsyncDisposable
         sweeper = new(static pool => ((ClientPool)pool!).Sweep(), this, Timeout.Infinite, Timeout.Infinite);
     }
 
-    /// <summary>Send one request and return its complete response. <see cref="ClientPoolFullException"/>
-    /// and an <see cref="ObjectDisposedException"/> from this pool mean that nothing was sent.
-    /// After any other failure the origin may have acted on the request.</summary>
+    /// <summary>Send one request and return its complete response. Every failure is an
+    /// <see cref="IClientFailure"/> that says why, and whether the origin may have the request.</summary>
     /// <remarks>An upload is read once, and only after the request has a connection.</remarks>
     public ValueTask<ClientResponse> SendAsync(ClientRequest request, CancellationToken cancellationToken = default) =>
         SendCoreAsync(request, null, cancellationToken);
@@ -114,6 +109,7 @@ public sealed class ClientPool : IAsyncDisposable
                 // Only a reused connection can refuse this way, so the loop
                 // ends with the new one. It has already closed its transport.
                 catch (Exception) when (held.Connection.Unsent) { held = null; }
+                catch (Exception error) { throw Failure(held.Connection, error, cancellationToken); }
             }
         }
         finally { await ReturnAsync(held); }
@@ -141,14 +137,25 @@ public sealed class ClientPool : IAsyncDisposable
         await drained.Task;
     }
 
-    static ObjectDisposedException Refusal() => new(nameof(ClientPool), "The pool is closed. The request was not sent");
+    static ClientPoolClosedException Refusal() => new();
+
+    // The connection knows whether it offered a byte and who is to blame. The
+    // type of the exception cannot tell.
+    static Exception Failure(ClientConnection connection, Exception error, CancellationToken cancellationToken)
+    {
+        bool sent = connection.Offered;
+        var reason = connection.Failure ?? ClientFailureReason.Refused;
+        if (reason == ClientFailureReason.Canceled || !sent && cancellationToken.IsCancellationRequested)
+            return new ClientCanceledException(sent, error, cancellationToken);
+        return new ClientException(reason, sent, error);
+    }
 
     bool Expired(Held held) => Environment.TickCount64 - held.Since >= options.IdleTimeout.TotalMilliseconds;
 
     // The result is an idle connection, or null for the right to open one.
     async ValueTask<Held?> TakeAsync(CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested) throw new ClientCanceledException(false, null, cancellationToken);
         LinkedListNode<TaskCompletionSource<Held?>> waiter;
         lock (gate)
         {
@@ -175,7 +182,7 @@ public sealed class ClientPool : IAsyncDisposable
                 {
                     waiters.Remove(waiter);
                     if (error is TimeoutException) throw new ClientPoolFullException();
-                    throw;
+                    throw new ClientCanceledException(false, error, cancellationToken);
                 }
             }
         }
@@ -186,7 +193,7 @@ public sealed class ClientPool : IAsyncDisposable
 
     async ValueTask<Held> OpenAsync(CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested) throw new ClientCanceledException(false, null, cancellationToken);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(options.ConnectTimeout);
         Stream? stream = null;
@@ -203,9 +210,9 @@ public sealed class ClientPool : IAsyncDisposable
                 try { await stream.DisposeAsync(); }
                 catch (Exception) { } // The first error is the one to report.
             }
-            if (error is OperationCanceledException && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                throw new TimeoutException("No connection opened in time. The request was not sent", error);
-            throw;
+            if (error is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                throw new ClientCanceledException(false, error, cancellationToken);
+            throw new ClientException(ClientFailureReason.Unopened, false, error);
         }
     }
 

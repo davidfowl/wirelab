@@ -10,7 +10,7 @@ The pools are [ClientPool.cs](../src/csharp/ClientPool.cs) in C# and two each in
 2. **A maximum.** It counts connections that are opening, in use, idle or closing. A place is free only after its connection has closed, in all three. The [test](../tests/library/client_pool.py) holds a close open at the maximum and sees that nothing opens until it ends. At the maximum a request waits its turn, for a bounded time. If none comes free, it fails and nothing was sent.
 3. **Reuse only by permission.** A connection goes back only if its client may send again ([the rule](CLIENT-EOF.md)). A stale one is replaced by a new one, never by another idle one, so a request tries two at most. The one used last is taken first, so that spare ones age and go.
 4. **No stale connection.** One idle for longer than the limit is closed instead of used. One that the peer closed, or wrote to, while it was idle is closed too, and the request goes out on another.
-5. **At most one send.** After the first byte of a request is offered to a transport, the pool never sends it again. The caller gets the error and decides.
+5. **At most one send.** After the first byte of a request is offered to a transport, the pool never sends it again. The caller gets the error, which says [whether it may have been sent](#is-it-safe-to-send-again), and decides.
 6. **An end.** Closing the pool closes idle connections and refuses new and waiting requests. Running ones finish. After that no connection is left.
 
 ## Why not send it again?
@@ -23,6 +23,40 @@ A gap remains. The peer can close just after the client looked and before the re
 
 In the same gap the peer can write instead of closing, for example a 408. The client then takes those bytes as the reply. [It cannot tell them apart](CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for).
 
+## Is it safe to send again?
+
+Every failure of a pool answers that with one of two things. **Nothing was sent**, so another try cannot repeat the request. Or **it may have been sent**, and only a caller who knows the request can decide. The second is the answer from the moment the first byte is offered to a transport, whatever happened then. If a pool cannot know, it is the second too.
+
+| | C# | Blood | Rattle |
+|---|---|---|---|
+| The answer | `MayHaveBeenSent` of an `IClientFailure` | `result.may_have_been_sent()` | `error.may_have_been_sent()` |
+| Nothing was sent: | | | |
+| · the client does not send such a request | `Refused` | `Invalid` | `Refused` |
+| · no place in time | `PoolFull` | `Full` | `Full` |
+| · the pool was closed | `PoolClosed` | `Closed` | `Closed` |
+| · no connection | `Unopened` | `Unopened` | `Unopened` |
+| · the caller gave up first | `Canceled` | `Cancelled` | The future is gone |
+| It may have been sent: | | `Failed`, with a fault | `Failed`, with a fault |
+| · out of time | `TimedOut` | `TimedOut` | `TimedOut` |
+| · the caller gave up | `Canceled` | `Cancelled` | The future is gone |
+| · the peer ended or reset the connection | `Ended` | `Ended` | `Ended` |
+| · the reply breaks the protocol or a limit | `BadReply` | `BadReply` | `BadReply` |
+| · the caller's source, destination or callback failed | `Local` | `Local` | `Local` |
+
+In C# every such exception is an `IOException`, except that a cancelled call throws an `OperationCanceledException` and a closed pool an `ObjectDisposedException`, as .NET code expects. The first error is the inner exception. A program sends again like this:
+
+```csharp
+catch (Exception error) when (error is IClientFailure { MayHaveBeenSent: false, Reason: not ClientFailureReason.Refused })
+```
+
+- **The reason is a hint and the answer is a rule.** Do not send again because of a reason. A reset can come after the work was done.
+- **Two reasons can be true at once.** A peer that breaks the framing in its last bytes and then ends the connection may count as either in Blood's blocking pool. The async pools look at a head or trailer section only when all of it is here, so a peer that sends half a line of nonsense and waits counts as out of time.
+- **A connection you use without a pool** reports its errors as before. Only the pools give these answers.
+
+The tests compare the answer with what the peer received. In [every interruption](#what-if-a-request-is-interrupted) the peer has the request, and no pool may say that nothing was sent. [client_pool.py](../tests/library/client_pool.py) covers each reason. [Altered clients](../evidence/check-client-interrupt.py) that notice too late that they sent something, or blame the wrong side, fail. [client_failure.vigil](vigil/client_failure.vigil) shows why the first offered byte decides: a client that waits for the last one, or that reads it from the kind of error, does the work twice.
+
+[retry.vigil](../vigil/models/retry.vigil) states when a client may send again. No build is judged against it, because our pools never send again. The test above checks the one fact that its caller needs from us.
+
 ## What if a request is interrupted?
 
 The peer can go silent, end the connection or reset it, and the caller can give up. In every case:
@@ -31,7 +65,7 @@ The peer can go silent, end the connection or reset it, and the caller can give 
 - **A reply that was cut is a failure.** Only a reply whose length is [the end of the connection](FRAMING.md) can end that way, and only after its head.
 - **The connection closes, and then its place is free.** Nothing more is sent on it, and the request is not sent again.
 
-[The test](../tests/library/client_interrupt.py) stops four replies after every byte, an upload at five points and `100 Continue` after every byte. It does this on connections that were used before, 48 at a time, and then fills the whole pool again. That makes 760 to 1,015 interruptions for each of the five clients. Rattle's blocking client cannot be cancelled. The async pools refuse `Expect`. [29 altered clients](../evidence/check-client-interrupt.py) fail it. [client_places.vigil](vigil/client_places.vigil) states who holds the place and when.
+[The test](../tests/library/client_interrupt.py) stops four replies after every byte, an upload at five points and `100 Continue` after every byte. It does this on connections that were used before, 48 at a time, and then fills the whole pool again. That makes 760 to 1,015 interruptions for each of the five clients. Rattle's blocking client cannot be cancelled. The async pools refuse `Expect`. [38 altered clients](../evidence/check-client-interrupt.py) fail it. [client_places.vigil](vigil/client_places.vigil) states who holds the place and when.
 
 **Not tested:** a real network that loses packets, other operating systems, TLS, and streamed bodies at every byte.
 
@@ -102,5 +136,3 @@ No test holds a close open here, as the tests do for the others. The loop closes
 More than one origin, redirects, retries, TLS and pipelines. Use a connection of your own for a pipeline. The async pools of Blood and Rattle also have no `Expect`, no interim replies and no upload trailers.
 
 The number of waiting requests has no limit of its own. Each waits for at most the wait limit, and the caller bounds how many it starts. A waiting request costs least in the pools that hold no thread for it. The number matters most in the blocking Blood pool, where waiting requests hold runtime threads and a large body needs one more. With 300 callers and two connections, some 4 MB uploads ran into their exchange timeout. With 240 all succeeded.
-
-[retry.vigil](../vigil/models/retry.vigil) states when a client may send a request again on another connection. It is a model, and no build is checked against it yet.

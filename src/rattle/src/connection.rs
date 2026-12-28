@@ -306,13 +306,15 @@ pub struct ClientConnection<T = TcpStream> {
     authority: String,
     options: ClientOptions,
     used: bool,
+    // The last failure came from the caller's source, sink or callback.
+    pub(crate) local: bool,
 }
 
 impl<T: ClientTransport> ClientConnection<T> {
     pub fn new(socket: T, authority: &str, options: ClientOptions) -> io::Result<Self> {
         if !valid(authority, &options) { return Err(io::ErrorKind::InvalidInput.into()); }
         socket.configure(options.write_timeout)?;
-        Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options, used: false })
+        Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options, used: false, local: false })
     }
 
     // RFC 9112 §9.2. No request is outstanding here, so nothing the peer has
@@ -450,14 +452,17 @@ impl<T: ClientTransport> ClientConnection<T> {
                 mut sink: Sink<'_>) -> io::Result<ClientDownload> {
         let stop = AtomicBool::new(false);
         let mut delivery = Delivery { stopped: &stop, sink: sink.borrow(), count: 0, error: None, interim: request.interim };
-        let result = self.deliver(request, upload, &mut delivery);
+        let source = AtomicBool::new(false);
+        let result = self.deliver(request, upload, &mut delivery, &source);
+        // The peer did nothing wrong if the caller's source, sink or callback failed.
+        self.local = delivery.error.is_some() || source.load(Ordering::Acquire);
         match delivery.error {
             Some(error) => Err(error),
             None => result,
         }
     }
 
-    fn deliver(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, out: &mut Delivery<'_>) -> io::Result<ClientDownload> {
+    fn deliver(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, out: &mut Delivery<'_>, failed: &AtomicBool) -> io::Result<ClientDownload> {
         let mut head = Vec::new();
         request.encode_into(&mut head, &self.authority, upload.as_ref(), self.options.max_request_body_bytes)
             .ok_or(io::ErrorKind::InvalidInput)?;
@@ -479,7 +484,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         }
         let (response, close) = match upload {
             Some(source) if source.length != Some(0) =>
-                stream_exchange(&mut reader, request, source, &options, out)?,
+                stream_exchange(&mut reader, request, source, &options, out, failed)?,
             _ => exchange(&mut reader, request, offset, &options, out)?,
         };
         // RFC 9112 §9.2. With no outstanding successor, read-ahead has
@@ -539,16 +544,16 @@ fn wait_for_continue<T: ClientTransport>(reader: &mut BufReader<T>, method: &str
 // A borrowed source may block before its first byte. Keep reading
 // concurrently and join it even if parsing fails or the sink stops.
 fn stream_exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientRequest<'_>,
-    upload: ClientUpload<'_>, options: &ClientOptions, out: &mut Delivery<'_>) -> io::Result<(ClientDownload, bool)> {
+    upload: ClientUpload<'_>, options: &ClientOptions, out: &mut Delivery<'_>, failed: &AtomicBool) -> io::Result<(ClientDownload, bool)> {
     let mut writer = reader.get_ref().upload_writer()?;
     let stop = out.stopped;
     let expect = request.expect_continue;
     std::thread::scope(|scope| {
         let sending = std::thread::Builder::new().spawn_scoped(scope, move || {
-            let sent = upload.send(&mut writer, options.max_request_body_bytes, expect, stop);
+            let sent = upload.send(&mut writer, options.max_request_body_bytes, expect, stop, failed);
             if sent.is_err() && !stop.load(Ordering::Acquire) { T::abort_upload(&writer); }
             sent
-        })?;
+        }).map_err(|_| io::ErrorKind::Other)?;
         let reply = read_response(reader, request.method, options, true, out);
         if reply.is_err() {
             stop.store(true, Ordering::Release);
@@ -577,7 +582,7 @@ fn exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientReque
     std::thread::scope(|scope| {
         let sending = std::thread::Builder::new().spawn_scoped(scope, move || {
             writer.write_all(&body[offset..])
-        })?;
+        }).map_err(|_| io::ErrorKind::Other)?;
         let reply = read_response(reader, request.method, options, true, out);
         if reply.is_err() { let _ = reader.get_ref().shutdown_write(); }
         // A borrowed upload cannot outlive send, even on a parser failure.
@@ -601,7 +606,8 @@ fn read_response<T: ClientTransport>(reader: &mut BufReader<T>, method: &str, op
 // error kind when the parser stops because its next read failed.
 pub(super) fn read_failure<T>(phase: &phase::Phase<'_, T>) -> io::Error {
     if phase.timed_out { return io::ErrorKind::TimedOut.into(); }
-    phase.read_error.unwrap_or(io::ErrorKind::InvalidData).into()
+    let refused = if phase.ended { io::ErrorKind::UnexpectedEof } else { io::ErrorKind::InvalidData };
+    phase.read_error.unwrap_or(refused).into()
 }
 
 fn next_head<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, line: &mut Vec<u8>, method: &str) -> Option<message::Head> {

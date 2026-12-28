@@ -60,13 +60,19 @@ static class PoolProbe
                 outcome = $"{(await pool.DownloadAsync(request, content, cancellation)).StatusCode} {content.Seen}";
             else outcome = (await pool.SendAsync(request, cancellation)).StatusCode.ToString();
         }
-        catch (ClientPoolFullException) { outcome = "full"; }
-        catch (ObjectDisposedException error) when (error.ObjectName == nameof(ClientPool)) { outcome = "refused"; }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { outcome = "cancelled"; }
-        catch (Exception error)
+        catch (Exception error) when (error is IClientFailure)
         {
-            Console.Error.WriteLine($"{request.Target} {error.GetType().Name}: {error.Message}");
-            outcome = "failed";
+            // The word failed stands for "may have been sent".
+            var failure = (IClientFailure)error;
+            if (error is OperationCanceledException != (failure.Reason == ClientFailureReason.Canceled)) throw;
+            outcome = (failure.MayHaveBeenSent ? "failed " : "") + failure.Reason switch
+            {
+                ClientFailureReason.PoolFull => "full",
+                ClientFailureReason.PoolClosed => "refused",
+                ClientFailureReason.Refused => "invalid",
+                ClientFailureReason.Canceled => "cancelled",
+                var other => other.ToString().ToLowerInvariant()
+            };
         }
         Console.WriteLine($"{request.Target} {outcome}");
     }

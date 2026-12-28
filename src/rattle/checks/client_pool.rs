@@ -78,6 +78,18 @@ impl Write for Content {
     fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
 
+/// What a failed request says. The word failed stands for "may have been sent".
+pub fn verdict(error: &ClientPoolError) -> String {
+    let reason = match error {
+        ClientPoolError::Full => "full".to_owned(),
+        ClientPoolError::Closed => "refused".to_owned(),
+        ClientPoolError::Refused => "invalid".to_owned(),
+        ClientPoolError::Unopened(_) => "unopened".to_owned(),
+        ClientPoolError::Failed { fault, .. } => format!("{fault:?}").to_lowercase(),
+    };
+    if error.may_have_been_sent() { format!("failed {reason}") } else { reason }
+}
+
 fn send<T: ClientTransport>(pool: &ClientPool<T>, method: &str, path: &str) {
     // The path can name the request, for tests/library/client_interrupt.py.
     let big = if path.starts_with("/big") { vec![0; 4 << 20] } else { Vec::new() };
@@ -100,9 +112,7 @@ fn send<T: ClientTransport>(pool: &ClientPool<T>, method: &str, path: &str) {
     // One call per line, so that threads do not mix their lines.
     match result {
         Ok(said) => println!("{path} {said}"),
-        Err(ClientPoolError::Full) => println!("{path} full"),
-        Err(ClientPoolError::Closed) => println!("{path} refused"),
-        Err(ClientPoolError::Failed(_)) => println!("{path} failed"),
+        Err(error) => println!("{path} {}", verdict(&error)),
     }
 }
 

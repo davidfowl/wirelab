@@ -11557,7 +11557,34 @@ in the pool that a failed connection never gave back. And one
 was caught for the wrong reason. The C# compiler had made a program from it that
 the runtime refused to run, so nothing had been tested.
 
-## 851 · Which language finds the leak?
+## 851 · Did it leave?
+
+A failed payment is worse when nobody knows if it was made. Our pools never
+send a request twice, but their errors did not say whether it was sent once. They
+now give [one of two answers](../spec/CLIENT-POOL.md#is-it-safe-to-send-again):
+nothing was sent, or it may have been.
+
+The test asks the peer. It interrupts each client hundreds of times, and in
+none of those cases may a client claim that nothing left. Three answers were
+wrong or vague before. Blood's async pool said the same for a cancelled request
+in the queue and one already with the peer. Rattle's async pool would have called
+a request unsent if its loop had died around it. And Rattle's blocking client
+took a connection that ended for a reply that broke the protocol.
+
+## 852 · What may a proxy pass on?
+
+Before anyone builds the proxy client, [PROXY.md](../spec/PROXY.md) decides all 43
+rules that the RFCs set for a proxy or tunnel. nginx, Go, Apache and Caddy were
+read at their pinned revisions, and 25 published advisories got the rule that
+prevents each. Three of them, in three products, are one mistake: write our
+fields, then remove what the client named.
+
+[Proxy.lean](../lean/Proxy.lean) states that and the other rules as functions,
+and eight altered rules fail. No code is proved, since there is none. One
+advisory, about a crash after an aborted request, has no rule yet and is left to
+the tests of failures.
+
+## 853 · Which language finds the leak?
 
 Blood and Rattle [reply with a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file)
 now too. We put the open file beside the client's socket in Blood and asked the
