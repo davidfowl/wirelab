@@ -1,0 +1,78 @@
+-- #4. Two paused downloads, one later nonfinal chunk each. A queue
+-- sample shows output at that instant, not the listener's byte balance.
+-- The driver checks socket identity and bytes. Ticks record order only.
+tick 1ms
+policy workers = 2
+policy downloads = 2
+policy pending_target = 131090
+policy upload_credit = 4
+policy post = 4
+
+mutant coupled "use the upload limit to decide whether a reply can park"
+mutant early "refund the first POST after only part of its body"
+mutant rush "resume a download before checking both queues again"
+
+proc Listener()
+  free_workers = workers
+  pending = 0
+  target = if broken coupled then upload_credit else pending_target
+  piece = 65536 + len("10000\r\n") + len("\r\n")
+  for id in 1..downloads
+    mark queued
+    sleep 1ms
+    if piece > target
+      free_workers = free_workers - 1
+    else
+      pending = pending + piece
+  -- Model only the case where the pieces fit together, without shedding.
+  if free_workers == 0 or pending > target or post > upload_credit
+    done
+  free_bytes = upload_credit - post
+  mark continued
+  sleep 1ms
+  if broken early
+    free_bytes = free_bytes + post
+  if free_bytes >= post
+    mark continued
+    done
+  mark refused                   -- 503 before any 100 on the competitor
+  sleep 1ms
+  mark completed
+  free_bytes = free_bytes + post
+  sleep 1ms
+  if free_bytes >= post
+    mark reused                  -- new POST receives 100 and succeeds
+  sleep 1ms
+  for id in 1..downloads
+    mark stillQueued
+    sleep 1ms
+    if broken rush and id == 1
+      mark resumed
+      sleep 1ms
+  for id in 1..downloads
+    if not broken rush or id != 1
+      mark resumed               -- whole download and its successor GET
+      sleep 1ms
+  mark recovered                 -- fresh GET
+
+always admission: count(queued) >= downloads * count(continued) and count(continued) >= count(refused)
+always credit: count(refused) >= count(completed) and count(completed) >= count(reused)
+always pressure: downloads * count(reused) >= count(stillQueued) and (count(resumed) == 0 or count(stillQueued) == downloads)
+always recovery: count(resumed) >= downloads * count(recovered)
+finally progress: count(queued) == downloads and count(resumed) == downloads and count(recovered) == 1
+
+scenario "two parked pieces leave upload admission independent"
+  spawn Listener()
+  expect holds
+
+scenario "both pieces keep their workers" with coupled
+  spawn Listener()
+  expect violates progress
+
+scenario "a second 100 instead of 503" with early
+  spawn Listener()
+  expect violates admission, progress
+
+scenario "release before the second queue observation" with rush
+  spawn Listener()
+  expect violates pressure

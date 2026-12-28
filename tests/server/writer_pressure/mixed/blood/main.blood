@@ -1,0 +1,34 @@
+namespace mixed
+
+@derive(Copy)
+priv struct App {}
+
+impl wire.Handler for App {
+    fn handle(_app: App, req: wire.Request, mut res: wire.Response) {
+        if std.bytes.eq(req.path.view_of(), b"/pieces/large") {
+            res.pieces = .Some(wire.Pieces {})
+            return
+        }
+        assert std.bytes.eq(req.path.view_of(), b"/ok")
+        res.body.push_str("ok")
+    }
+
+    fn next_piece(_app: App, _req: wire.Request, made: u64, mut _state: std.bytes.Bytes, mut piece: std.bytes.Bytes) -> wire.Piece {
+        piece.resize(65536, 120)
+        if made + piece.len() == 8388608 { .Last } else { .More }
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 2 { return 2 }
+        let .Some(port) = wire.port_number(args[1]) else { return 2 }
+        let pending: Option<u64> = if args[0] == "inherit" { .None } else { .Some(std.num.parse_u64(args[0]) ?? 0) }
+        wire.listen(wire.ServerOptions {
+            port, workers: 2, max_body_bytes: 4, max_buffered_body_bytes: 4,
+            max_pending_response_bytes: pending, body_timeout_ms: 20000, write_timeout_ms: 20000,
+        }, App {})?
+        0
+    }
+}

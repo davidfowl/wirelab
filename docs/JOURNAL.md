@@ -11072,3 +11072,15 @@ changed the result. At 65,544 bytes all 1,998 probes were late. At 65,545
 every probe met its deadline. Another upload still got 503 while the
 four bytes were held and succeeded after release. A synchronous producer
 still held its worker. This experiment covers one stalled writer.
+
+## 819 · Does giving downloads more room take credit from uploads?
+
+[Two paused downloads](../tests/server/writer_pressure/mixed/) occupied
+both Blood workers when each reply could wait with only four bytes.
+Giving pending replies a separate allowance let the server handle a
+four-byte upload. A second upload still got 503 until the first finished.
+
+Blood, Rattle and C# then reused the upload connection and delivered
+both downloads with their pipelined replies intact. The same observable
+rule works for an async writer and a worker pool. The internal resource
+models differ, and two queue observations cannot prove a memory bound.

@@ -402,6 +402,51 @@ def writer_pressure():
         judge_writer(row["observations"])
 
 
+def judge_mixed(result):
+    modes = {"C#": ["mixed"], "Blood": ["blocked", "mixed"], "Rattle": ["blocked", "mixed"]}
+    builds = result["builds"]
+    if len(builds) != (2 if result["server"] == "C#" else 1) or any(
+            len(value) != 64 or set(value) - set("0123456789abcdef") for value in builds.values()):
+        raise ValueError("missing build identity")
+    for mode, row in zip(modes[result["server"]], result["observations"], strict=True):
+        for key in ("queued", "pending"):
+            pair = row[key]
+            if len(pair) != 2 or any(type(n) is not int or n <= 0 for n in pair):
+                raise ValueError(f"missing pressure at {key}")
+        if row["mode"] != mode:
+            raise ValueError("wrong mixed upload control")
+        if mode == "blocked":
+            if row["blocked_ns"] < 10**9 or row["events"] != ["queued", "queued"]:
+                raise ValueError("unconfirmed worker stall")
+            continue
+        for key in ("upload_ns", "recovery_ns"):
+            if not 0 < row[key] <= 10**9:
+                raise ValueError(f"{key} missed one second")
+        if min(row["held_pss_kib"], row["after_pss_kib"], row["cpu_ns"]) <= 0:
+            raise ValueError("missing resource observation")
+        allowed = {"queued", "continued", "refused", "completed", "reused", "stillQueued", "resumed", "recovered"}
+        judge_events("mixed_replies.vigil", [row], ["mixed"], allowed)
+
+
+def mixed_replies():
+    """Two queued downloads leave upload credit usable on each native host."""
+    path = HERE.parents[1] / "tests/server/writer_pressure/mixed/results.jsonl"
+    for server, line in zip(("Blood", "Rattle", "C#"), path.read_text().splitlines(), strict=True):
+        result = json.loads(line)
+        assert result["server"] == server
+        judge_mixed(result)
+        # A competing 100 instead of 503 must invalidate the recorded order.
+        events = result["observations"][-1]["events"]
+        events[events.index("refused")] = "continued"
+        try:
+            judge_mixed(result)
+        except ValueError as error:
+            if "violates admission" not in str(error):
+                raise
+        else:
+            raise ValueError(f"{server} admitted two full uploads")
+
+
 def writer_reuse():
     """Four trials per native Rattle recording missed progress even though all connections recovered."""
     # The live report fails for any missed progress. The historical check
@@ -438,6 +483,6 @@ def pacing():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, writer_reuse, occupancy_memory, pacing]:
+                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, writer_reuse, occupancy_memory, pacing]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

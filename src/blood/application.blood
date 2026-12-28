@@ -629,6 +629,10 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     let head = std.bytes.Bytes.new()
     let selection = Handler.projection(app)
     let protocol = configured_protocol(options)
+    // #4. A small upload reservation must not force a slow download to
+    // keep its worker. Charge the entire current reply or piece, including
+    // its sent prefix and chunk framing (RFC 9112 §7.1), also on resumption.
+    let pending_limit = if options.max_pending_response_bytes is .Some(limit) { limit } else { options.max_buffered_body_bytes }
     let began = visit.began
     let first = visit.used
     for i in first..options.max_requests {
@@ -643,7 +647,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 begin_phase(mut exchange, .ResponseTimeout, visit.until)
                 if rest.dropped { fail std.sys.io_of(std.os.EIO, "") }
                 let sent = rest.sent
-                if !deliver(peer, rest.first.view_of(), b"", b"", mut sent, exchange.until, full, index, rest.size, options.max_buffered_body_bytes)? {
+                if !deliver(peer, rest.first.view_of(), b"", b"", mut sent, exchange.until, full, index, rest.size, pending_limit)? {
                     if move unsent is .Some(more) { wait_to_send(mut visit, exchange.until, move more, sent) }
                     return
                 }
@@ -738,7 +742,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             let .Some(more) = move unsent else { return }
             let rest = move more
             if rest.dropped { fail std.sys.io_of(std.os.EIO, "") }
-            match send_pieces(peer, app, req.request, mut rest, exchange.until, .Some(full), index, options.max_buffered_body_bytes)? {
+            match send_pieces(peer, app, req.request, mut rest, exchange.until, .Some(full), index, pending_limit)? {
                 .Slow => {
                     let sent = rest.sent
                     wait_to_send(mut visit, exchange.until, move rest, sent)
@@ -762,7 +766,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             let sent = rest.sent
             let stored = prepared_reply(chosen)
             let content = if stored is .Some(reply) { reply.body.view_of() } else { rest.body.view_of() }
-            if !deliver(peer, rest.first.view_of(), content, rest.tail.view_of(), mut sent, exchange.until, full, index, rest.size, options.max_buffered_body_bytes)? {
+            if !deliver(peer, rest.first.view_of(), content, rest.tail.view_of(), mut sent, exchange.until, full, index, rest.size, pending_limit)? {
                 if move unsent is .Some(more) { wait_to_send(mut visit, exchange.until, move more, sent) }
                 keep_request(mut visit, mut head, taken, rx)
                 exchange.active = false
@@ -937,7 +941,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                     .Buffered => {
                         if listener is .Some(full) {
                             let sent: u64 = 0
-                            if !deliver(peer, tx.view_of(), b"", b"", mut sent, until, full, index, tx.len(), options.max_buffered_body_bytes)? {
+                            if !deliver(peer, tx.view_of(), b"", b"", mut sent, until, full, index, tx.len(), pending_limit)? {
                                 let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
                                 let size = first.len()
                                 wait_to_send(mut visit, until, Unsent { first: move first, sent, close: req.close, size }, sent)
@@ -955,7 +959,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                             // Nothing has been sent yet, so a failure can still be a 500.
                             if !next_part(app, req.request, mut rest, mut tail) { status = 500 }
                             else {
-                                let end = send_pieces(peer, app, req.request, mut rest, until, listener, index, options.max_buffered_body_bytes)?
+                                let end = send_pieces(peer, app, req.request, mut rest, until, listener, index, pending_limit)?
                                 if end == .Broken { settle(app, mut exchange, failure(exchange)); return }
                                 if end == .Slow {
                                     let sent = rest.sent
@@ -977,11 +981,11 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                                 // It counts in full, because a wait takes a copy.
                                 size += shared_size(value)
                                 visit.large = shared_size(value) >= LARGE_REPLY_BYTES
-                                deliver_shared(peer, tx.view_of(), value, tail.view_of(), mut sent, until, full, index, size, options.max_buffered_body_bytes)?
+                                deliver_shared(peer, tx.view_of(), value, tail.view_of(), mut sent, until, full, index, size, pending_limit)?
                             } else {
                                 let content = if prepared is .Some(reply) { reply.body.view_of() } else { res.body.view_of() }
                                 visit.large = content.len >= LARGE_REPLY_BYTES
-                                deliver(peer, tx.view_of(), content, tail.view_of(), mut sent, until, full, index, size, options.max_buffered_body_bytes)?
+                                deliver(peer, tx.view_of(), content, tail.view_of(), mut sent, until, full, index, size, pending_limit)?
                             }
                             if !done {
                                 // Only a client that reads slowly costs a copy. A later
@@ -1027,7 +1031,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             let until = fixed ?? (hint_until ?? deadline(options.write_timeout_ms))
             if listener is .Some(full) {
                 let sent: u64 = 0
-                if !deliver(peer, tx.view_of(), b"", b"", mut sent, until, full, index, tx.len(), options.max_buffered_body_bytes)? {
+                if !deliver(peer, tx.view_of(), b"", b"", mut sent, until, full, index, tx.len(), pending_limit)? {
                     let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
                     let size = first.len()
                     wait_to_send(mut visit, until, Unsent { first: move first, sent, close: true, last: true, size }, sent)
