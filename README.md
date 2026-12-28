@@ -25,7 +25,7 @@ Early growth compares the first reading with the higher of periods 2 and 3. The 
 
 ## Fast checks
 
-[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52277285906/attempts/1) · 2026-12-28T10:36:49Z · [`7335df37`](https://github.com/davidfowl/wirelab/commit/7335df37d54970faebf4d58df04e5b345160131e) · workflow **success** · job 75 s
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52278718340/attempts/1) · 2026-12-28T10:45:58Z · [`205b5b5e`](https://github.com/davidfowl/wirelab/commit/205b5b5e77f2609dc295aa104578665f74f5f12e) · workflow **cancelled** · job 58 s
 
 | Check | Latest attempt | Step time | Last pass or failure · run start | Tested revision |
 |---|---|---:|---|---|
@@ -38,6 +38,10 @@ Early growth compares the first reading with the higher of periods 2 and 3. The 
 [All fast results](https://github.com/davidfowl/wirelab/blob/soak-history/checks.csv) · [Workflow runs](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml) · [Scope](https://github.com/davidfowl/wirelab/blob/main/docs/guide.md#fast-checks-on-main)
 
 Skipped and missing checks provide no new evidence. The Rattle check uses rustc only. Lean and TLC check shared models. None of these checks grants release approval.
+
+## Controls
+
+No completed run of the controls recorded.
 
 ## Production readiness
 
