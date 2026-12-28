@@ -1,0 +1,47 @@
+--- a/src/csharp/Server.cs
++++ b/src/csharp/Server.cs
+@@ -107,14 +107,21 @@
+                 // Direct stop can reach the admission gate before the
+                 // separate accept token. Do not rearm in that interval.
+                 if (draining.IsCancellationRequested) return;
+-                Socket accepted;
+-                try { accepted = await listener.AcceptAsync(accepting); }
+-                catch (Exception ex) when (accepting.IsCancellationRequested &&
++                // The failure policy switches as soon as AcceptAsync succeeds.
++                // Keep the socket local to this try, including synchronous accepts.
++                bool serving = false;
++                try
++                {
++                    var accepted = await listener.AcceptAsync(accepting);
++                    serving = true;
++                    await Serve(accepted);
++                }
++                catch (Exception ex) when (!serving && accepting.IsCancellationRequested &&
+                     ex is OperationCanceledException or SocketException or InvalidOperationException)
+                 {
+                     return;
+                 }
+-                catch (Exception ex) when (ex is SocketException or OutOfMemoryException)
++                catch (Exception ex) when (!serving && ex is SocketException or OutOfMemoryException)
+                 {
+                     try { await Task.Delay(settings.AcceptRetryDelay, settings.TimeProvider, accepting); }
+                     catch (OperationCanceledException) when (accepting.IsCancellationRequested) { return; }
+@@ -130,8 +137,7 @@
+                 }
+                 // An error that escaped here would end the slot, not only the
+                 // connection, and nobody would hear of it before shutdown.
+-                try { await Serve(accepted); }
+-                catch (Exception ex)
++                catch (Exception ex) when (serving)
+                 {
+                     try { settings.ConnectionError?.Invoke(ex); }
+                     catch (Exception) { }
+@@ -140,7 +146,7 @@
+                 {
+                     // Only admitted peers installed a slot. Serve has already
+                     // disposed the socket, even on cancellation or failure.
+-                    if (slot.Peer is not null)
++                    if (serving && slot.Peer is not null)
+                     {
+                         idle.Release(slot);
+                         addresses?.Release(index);
