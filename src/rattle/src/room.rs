@@ -1384,16 +1384,18 @@ fn a_reply_nobody_reads_ends_on_time() {
     }
 }
 
-// The timeouts that each parked socket is believed to have, and has, by the
-// port of its client.
+// The port of a client, then the read and write timeouts that its socket is
+// believed to have, and has, each time the connection starts to wait
+// for a request.
 #[cfg(test)]
-static SEEN: Mutex<Vec<(u16, [u64; 2], [u64; 2])>> = Mutex::new(Vec::new());
+static SEEN: [AtomicU64; 5] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 
 #[cfg(test)]
 fn seen(guest: &Guest) {
-    let Ok(peer) = guest.socket.peer_addr() else { return; };
-    let real = [guest.socket.read_timeout(), guest.socket.write_timeout()].map(|it| it.unwrap().map_or(0, nanos));
-    SEEN.lock().unwrap().push((peer.port(), [guest.timers.read, guest.timers.write], real));
+    if guest.upload.is_some() || !guest.kept.is_empty() { return; }
+    if !guest.socket.peer_addr().is_ok_and(|peer| u64::from(peer.port()) == SEEN[0].load(ORDER)) { return; }
+    let [read, write] = [guest.socket.read_timeout(), guest.socket.write_timeout()].map(|it| it.unwrap().map_or(0, nanos));
+    for (slot, value) in SEEN[1..].iter().zip([guest.timers.read, guest.timers.write, read, write]) { slot.store(value, ORDER); }
 }
 
 #[cfg(test)]
@@ -1413,6 +1415,7 @@ fn a_waiting_connection_keeps_the_timeouts_it_has() {
         }).unwrap());
         let mut client = TcpStream::connect(address).unwrap();
         client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        SEEN[0].store(u64::from(client.local_addr().unwrap().port()), ORDER);
         let get = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
         let post = "POST / HTTP/1.1\r\nHost: x\r\n";
         let visits: [&[&str]; 6] = [
@@ -1429,22 +1432,21 @@ fn a_waiting_connection_keeps_the_timeouts_it_has() {
                 client.write_all(piece.as_bytes()).unwrap();
                 std::thread::sleep(Duration::from_millis(20));
             }
-            // A worker leaves after 100 ms.
-            std::thread::sleep(Duration::from_millis(250));
             assert!(client.read(&mut [0; 1024]).unwrap() > 0);
-            let port = client.local_addr().unwrap().port();
-            let last = SEEN.lock().unwrap().iter().rev().find(|it| it.0 == port).copied();
-            found.push((pieces.concat(), last));
+            // A worker leaves after 100 ms. The last value is stored last.
+            let start = Instant::now();
+            while SEEN[4].load(ORDER) == 0 && start.elapsed() < Duration::from_secs(5) { std::thread::sleep(Duration::from_millis(10)); }
+            found.push((pieces.concat(), [1, 2, 3, 4].map(|at| SEEN[at].swap(0, ORDER))));
         }
         drop(client);
         control.stop().unwrap();
         run.join().unwrap();
     });
     for (request, last) in found {
-        let (_, believed, real) = last.expect("the connection never waited");
-        assert_eq!(believed, [PROMPT_NANOS; 2], "{request:?}");
+        let [read, write, real @ ..] = last;
+        assert_eq!([read, write], [PROMPT_NANOS; 2], "{request:?}");
         // The kernel rounds up to its own clock tick.
-        for (believed, real) in believed.into_iter().zip(real) {
+        for (believed, real) in [read, write].into_iter().zip(real) {
             assert!((believed..believed + 10 * MILLI).contains(&real), "{request:?}: {believed} is not {real}");
         }
     }
