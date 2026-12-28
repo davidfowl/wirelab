@@ -52,6 +52,7 @@ CHANGES = {
         ("close after a reply without content", "a reply to HEAD", REPLY, "&& content) stop.Cancel();", ") stop.Cancel();"),
         ("end a short reply well", "a reply cut short never looks whole", PROXY, "await using (reply) await reply.CopyToAsync(new Sink(body));", "await using (reply) try { await reply.CopyToAsync(new Sink(body)); } catch (Exception) { }"),
         ("keep a reply that nobody reads", "a client that leaves gives its connection up", REPLY, "await destination.WriteAsync(bytes, cancellation);", "try { await destination.WriteAsync(bytes, cancellation); } catch (Exception) { }"),
+        ("use a connection with bytes left over", "another reply right after a reply 304", "src/csharp/ClientWire.cs", "ClientReuse(close, end - pos)", "ClientReuse(close, 0)"),
     ],
     "blood": [
         ("keep what Connection names", "fields that Connection names go", BLOOD, 'proxy_field(proxy, key) || listed(named, key) { continue }\n        if options', 'proxy_field(proxy, key) { continue }\n        if options'),
@@ -82,6 +83,7 @@ CHANGES = {
         ("take a full pool for a bad reply", "no place in the pool", BLOOD, '        .Full => 503,\n', ''),
         ("end a short reply well", "a reply cut short never looks whole", BLOOD, 'if !(result is .Reply { .. }) || went.output.failed { return .Broken }', 'if went.output.failed { return .Broken }'),
         ("keep a reply that nobody reads", "a client that leaves gives its connection up", BLOOD, "    outflow.with { mut out => write_out(peer, mut out, data) }", "    let _ = outflow.with { mut out => write_out(peer, mut out, data) }\n    true"),
+        ("use a connection with bytes left over", "another reply right after a reply 304", "src/blood/connection.blood", "msg.close, state.rx.len())", "msg.close, 0)"),
         ("allow a parent segment", "an encoded parent segment", BLOOD, "if target[i] == 46 || coded {", "if target[i] == 46 {"),
         ("send an absolute target on", "an absolute target", BLOOD, "if target.len == 0 || target[0] == 47 || target[0] == 42 {", "if target.len != 0 {"),
         ("ask for / instead of *", "OPTIONS for the whole server", BLOOD, 'if std.bytes.eq(method, b"OPTIONS") { "*" } else { "/" }', 'if method.len == 0 { "*" } else { "/" }'),
@@ -122,6 +124,7 @@ CHANGES = {
         ("give a reply up although it has no content", "a reply to HEAD", "src/rattle/src/connection.rs", "h.mode == Mode::Empty || h.mode == Mode::Fixed && (h.size == 0 ||", "h.mode == Mode::Fixed && (h.size == 0 ||"),
         ("end a short reply well", "a reply cut short never looks whole", RATTLE, "Err(_) => Err(io::ErrorKind::BrokenPipe.into()) }", "Err(_) => Ok(()) }"),
         ("keep a reply that nobody reads", "a client that leaves gives its connection up", RATTLE, "        self.0.write(bytes)?;\n", "        let _ = self.0.write(bytes);\n"),
+        ("use a connection with bytes left over", "another reply right after a reply 304", "src/rattle/src/lib.rs", "(!closing && buffered == 0) as u8", "(!closing) as u8"),
         ("free the place before the content", "a client that leaves gives its connection up", "src/rattle/src/client_pool.rs", "lease: left.map(|_| lease) })", "lease: None })"),
     ],
 }

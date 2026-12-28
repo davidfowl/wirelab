@@ -11676,3 +11676,12 @@ have become part of it. Now the connection ends there.
 To test that, the buffers between the two have to be full before the hint
 comes. Linux takes no new bytes until about a third of a full buffer is read, so
 the test fills it, reads until it moves again and fills most of the gap.
+
+## 859 · Did the timer do the work of the rule?
+
+Our proxies now face [the hidden requests](../comparison/proxies/README.md#and-our-own-proxies)
+that other proxies faced before them, and 24 bad replies with a second reply
+inside. No user got somebody else's reply. But a new test missed a client that
+keeps a connection with bytes left on it. It waited up to ten seconds for the
+connection to close, and the pool closes an idle one after five. The timer did
+what the rule should have done. The test now waits a second and a half.

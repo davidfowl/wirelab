@@ -649,6 +649,95 @@ def works(p):
     assert status(client) == 200 and client.take(2) == b"ok"
 
 
+# The requests of comparison/proxies/run.py turned into replies. Each holds a second
+# reply where a reader with another view of the framing would find one. The rules
+# are RFC 9112 §2.2, §5.1, §5.2, §6.1, §6.3 and §7.1.
+EVIL = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nevil"
+# Less than a pool keeps an idle connection, so only the rule can end it.
+AT_ONCE = 1.5
+SIZE, CODED = b"Content-Length: %d\r\n", b"Transfer-Encoding: chunked\r\n"
+CUT = SIZE % (5 + len(EVIL)) + b"\r\n0\r\n\r\n" + EVIL
+HEAD = {
+    "a length with a sign": b"Content-Length: +%d\r\n\r\n" % len(EVIL) + EVIL,
+    "a list of two lengths": b"Content-Length: 0, %d\r\n\r\n" % len(EVIL) + EVIL,
+    "a length with a space inside": b"Content-Length: 0 %d\r\n\r\n" % len(EVIL) + EVIL,
+    "a length too large to count": b"Content-Length: 99999999999999999999999\r\n\r\n" + EVIL,
+    "chunked spelled xchunked": b"Transfer-Encoding: xchunked\r\n" + CUT,
+    "chunked and then identity": b"Transfer-Encoding: chunked, identity\r\n" + CUT,
+    "chunked twice": CODED + CODED + b"\r\n0\r\n\r\n" + EVIL,
+    "a vertical tab before chunked": b"Transfer-Encoding: \x0bchunked\r\n" + CUT,
+    "a NUL after chunked": b"Transfer-Encoding: chunked\x00\r\n" + CUT,
+    "a space before the colon of chunked": b"Transfer-Encoding : chunked\r\n" + CUT,
+    "chunked on a folded line": b"Transfer-Encoding:\r\n chunked\r\n" + CUT,
+    "a bare LF that hides chunked": b"X: y\nTransfer-Encoding: chunked\r\n" + CUT,
+    "a bare CR that hides chunked": b"X: y\rTransfer-Encoding: chunked\r\n" + CUT,
+}
+CHUNKED = {
+    "a chunk size of 65 bits": b"10000000000000000\r\n" + EVIL + b"\r\n0\r\n\r\n",
+    "a chunk size with 0x": b"0x%x\r\n%s\r\n0\r\n\r\n" % (len(EVIL), EVIL),
+    "a chunk size with a sign": b"-%x\r\n%s\r\n0\r\n\r\n" % (len(EVIL), EVIL),
+    "a chunk size that ends in a bare LF": b"%x\n%s\r\n0\r\n\r\n" % (len(EVIL), EVIL),
+    "a bare LF inside a chunk extension": b"2;\nxx\r\n%x\r\n0\r\n\r\n%s\r\n0\r\n\r\n" % (len(EVIL) + 5, EVIL),
+    "a chunk without its CRLF": b"1\r\nx0\r\n\r\n" + EVIL,
+    "more data than the chunk says": b"1\r\nxyz\r\n0\r\n\r\n" + EVIL,
+}
+
+
+def rest(client):
+    """All that comes until the proxy closes."""
+    try:
+        while part := client.peer.recv(1 << 16):
+            client.data += part
+    except ConnectionResetError:
+        pass
+    return client.data
+
+
+for label, bytes_ in [*HEAD.items(), *((name, CODED + b"\r\n" + data) for name, data in CHUNKED.items())]:
+    def hidden(p, reply=b"HTTP/1.1 200 OK\r\n" + bytes_, chunked=label in CHUNKED):
+        client, origin = replied(p, reply)
+        code = status(client)
+        if code == 502:
+            assert b"evil" not in client.take(int(dict(names(client.fields)).get("content-length", 0)))
+        else:
+            # The head was good and went out. The end of the reply must not.
+            assert chunked and code == 200, code
+            data = rest(client)
+            assert b"evil" not in data and not data.endswith(b"0\r\n\r\n"), data
+        assert origin.ended(AT_ONCE)
+        works(p)
+    case(f"{label} in a reply")(hidden)
+
+
+for label, method, first in [("a reply to HEAD", "HEAD", SIZE % 2), ("a reply 204", "GET", b""), ("a reply 304", "GET", b"ETag: \"a\"\r\n")]:
+    def bare(p, method=method, code=int(label[8:]) if label[8:].isdigit() else 200, first=first):
+        client, origin = replied(p, b"HTTP/1.1 %d X\r\n%s\r\n" % (code, first) + EVIL, method=method)
+        assert status(client) == code
+        assert origin.ended(AT_ONCE)
+        works(p)
+        assert not client.ended(QUIET)
+    case(f"another reply right after {label}")(bare)
+
+
+@case("trailers of a reply reach nobody")
+def trailer(p):
+    client, origin = replied(p, b"HTTP/1.1 200 OK\r\n" + CODED + b"\r\n2\r\nok\r\n0\r\nX-User: eve\r\n\r\n")
+    assert status(client) == 200 and client.chunks() == b"ok" and not client.ended(QUIET)
+    p.client(get("/after"))
+    assert origin.head()[0] == "GET /after HTTP/1.1"
+
+
+@case("a reply whose trailer has a length never looks whole")
+def framing_trailer(p):
+    """RFC 9110 §6.5.1 forbids it. Our clients refuse the reply."""
+    client, origin = replied(p, b"HTTP/1.1 200 OK\r\n" + CODED + b"\r\n2\r\nok\r\n0\r\nContent-Length: %d\r\n\r\n" % len(EVIL) + EVIL)
+    assert status(client) == 200
+    data = rest(client)
+    assert b"evil" not in data and not data.endswith(b"0\r\n\r\n"), data
+    assert origin.ended(AT_ONCE)
+    works(p)
+
+
 @case("two clients share one connection")
 def shared(p):
     _, origin = sent(p, get("/", "Cookie: a=1"), "Cookie: a=1")

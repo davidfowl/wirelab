@@ -192,9 +192,8 @@ if __name__ == "__main__":
     parser.add_argument("--csv", default="interrupted.csv")
     parser.add_argument("--ours", action="store_true", help="only the proxies of this repository")
     args = parser.parse_args()
-    proxies = tuple(OURS) if args.ours else PROXIES + tuple(OURS)
     with tempfile.TemporaryDirectory() as tmp:
-        rows = run_all(SERVERS, prepare(args.nginx, Path(tmp), proxies), proxies)
+        rows = run_all(SERVERS, {}, tuple(OURS)) if args.ours else run_all(SERVERS, prepare(args.nginx, Path(tmp)))
     with open(args.csv, "w", newline="") as file:
         writer = csv.DictWriter(file, rows[0], lineterminator="\n")
         writer.writeheader()

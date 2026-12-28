@@ -159,7 +159,7 @@ From their source at our [pinned revisions](../comparison/README.md#production-s
 - An HTTP/1.0 client gets no chunks, and no request ends by closing.
 - A connection is shared only when both messages ended and nothing followed.
 
-`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [proxy.py](../tests/library/proxy.py) sends 76 cases through a build. [34 altered proxies in C#, 33 in Blood and 33 in Rattle](../evidence/check-proxy-client.py) each fail one of them. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
+`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [proxy.py](../tests/library/proxy.py) sends 101 cases through a build. [35 altered proxies in C#, 34 in Blood and 34 in Rattle](../evidence/check-proxy-client.py) each fail one of them. The same proxies also passed [the recorded hidden requests](../comparison/proxies/README.md#and-our-own-proxies) in front of six kinds of server. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
 
 ## What do our versions not do?
 
