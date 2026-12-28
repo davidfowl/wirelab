@@ -29,6 +29,7 @@ The difference matters when choosing what to optimize next.
 | How much should I budget after several bursts? | [Three groups, then zero peers](first_fill/writer/repeated/) | Ordinary process PSS before and after closing sockets |
 | How much does connection turnover cost? | [Same GETs with 1,000 to 7,000 connections](first_fill/writer/reconnect/) | Server CPU including setup and memory after all peers leave |
 | What remains after forced collection? | [Managed heap with and without peers](first_fill/writer/repeated/#what-remains-after-collection) | Estimates from diagnostic .NET 11 Native AOT builds |
+| How much goes away after the last client disconnects? | [Native AOT after drain](residency/) | The same empty listener at two and seven seconds, with a separate late collection |
 
 The smaller writer and inlined read are experiments. Their [three-byte
 result](first_fill/writer/) and the two 1 KiB runs used the same native
