@@ -147,3 +147,14 @@ Four separate diagnostic launches allocated 409.79 and 409.70 B per
 paced GET on stock versus 418.37 and 417.90 on retry. Collected heap
 estimates with peers remained between 3.018 and 3.048 MiB. These
 Native AOT counts cannot attribute individual allocations to JIT frames.
+
+## Independent replay
+
+In a clean export of [50fb9379](https://github.com/davidfowl/wirelab/commit/50fb9379),
+`admission_gap_reviewer` reproduced both sets of quiet, frame and
+paced results, including all four memory misses, and checked both
+measured DLLs against the compiled assertions. The reviewer also
+replayed the Lean proofs, 33-state TLC check, deliberate mistakes
+and both sets of six Vigil traces. This replay used the existing
+binaries and measurements. It did not repeat the traffic. The stock
+duration result in the two reports comes from one historical capture.

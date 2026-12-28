@@ -932,7 +932,7 @@ test "a successful retry can still hold a full receive window" {
         let m = Model.new(load("models/idle_retry.vigil")?, 0, [], [])?
         m.unit_ns = 1
         m.scale = 1000000
-        for path in ["traces/idle_retry.trace", "../bench/deployment/footprint/idle/retry/reload/observed.trace"] {
+        for path in ["traces/idle_retry.trace", "traces/idle_retry_reload.trace"] {
             let out = std.bytes.Bytes.new()
             let trace = std.sys.Fs.read_text(path)?
             assert trace.split("pending(8192)").len() == 4

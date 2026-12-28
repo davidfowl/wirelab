@@ -9724,3 +9724,28 @@ body or write now cost 207.125 extra bytes per POST. The JIT saved
 88 bytes per idle session but two idle reads still held arrays in
 one snapshot. Native AOT process memory beat both controls in only
 three of six rounds. Keep the current server and #296 open.
+
+## 744 · What can a successful GET hide about the preceding wait?
+
+We gave the C# Linux watch one readiness report on a quiet connection.
+Both readers returned 200 for the next GET. Until that GET arrived, the
+[stock reader waited with 8 KiB](../bench/deployment/footprint/idle/retry/)
+and a private build waited with zero. The same distinction held on EOF
+and graceful stop. These controlled reports can explain how a positive
+wait arises. They do not establish the cause of the earlier snapshots.
+
+[Vigil](../vigil/models/idle_retry.vigil) checks the window separately
+from the outcome. The [TLA+ replay](../bench/deployment/footprint/idle/retry/race.py)
+asks what happens if the next GET arrives just before the reader waits.
+We deliberately consumed a fresh notification without checking again.
+All 27 bytes sat in the socket while the reader slept. The [Lean model](../bench/deployment/footprint/idle/retry/IdleRetry.lean)
+separates the two obligations over arbitrary finite prefixes. An empty
+receive destination alone cannot establish that the next arrival will
+wake the reader.
+
+The first retry added 24 bytes to each suspended JIT Fill. Reloading
+the stream after the await cut that increase to 16. Both variants
+passed the idle target in ten launches each. [Reload](../bench/deployment/footprint/idle/retry/reload/)
+passed the paired Native AOT CPU checks, but end memory beat both
+controls in only three of six rounds. Keep the shipping code and the
+original targets in #296.
