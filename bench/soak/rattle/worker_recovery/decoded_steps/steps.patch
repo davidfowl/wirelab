@@ -1,0 +1,40 @@
+--- a/src/rattle/src/request_body.rs
++++ b/src/rattle/src/request_body.rs
+@@ -44,6 +44,8 @@
+     // A duplex reply shares one deadline between both directions. It is
+     // fixed at the transfer, so the rest of the upload earns nothing.
+     frozen: bool,
++    // Remember the configured ceiling across pauses as the chunk budget falls.
++    stage_chunks: bool,
+     chunks: message::Chunks,
+     // The last chunk has come. Only trailers follow.
+     ending: bool,
+@@ -70,6 +72,7 @@
+         let mut chunks = message::Chunks::new(limit);
+         chunks.plain = true;
+         Self { length, left: length.unwrap_or(0), earned: 0, frozen: false, chunks, ending: false,
++            stage_chunks: limit == 4 << 20,
+             trailers: if length == Some(0) { Some(Vec::new()) } else { None }, failed: false }
+     }
+
+@@ -158,6 +161,20 @@
+                         body.reserve_exact(target - len);
+                     }
+                 }
++            } else if self.stage_chunks && count != 0 {
++                // RFC 9112 §7.1. A declaration cannot grant capacity. Each
++                // earned stage covers a 64 KiB direct offer at the next cut.
++                let len = body.len();
++                let target = if len > MAX_FIXED / 2 { MAX_FIXED }
++                    else if len > 1088 * 1024 { 2176 * 1024 }
++                    else if len > 576 * 1024 { 1152 * 1024 }
++                    else if len > 320 * 1024 { 640 * 1024 }
++                    else if len > 192 * 1024 { 384 * 1024 }
++                    else if len > 128 * 1024 { 256 * 1024 }
++                    else { 0 };
++                if body.capacity() < target {
++                    body.reserve_exact(target - len);
++                }
+             }
+             window = (count * 2).clamp(DIRECT_BYTES, MAX_WINDOW);
+         }
