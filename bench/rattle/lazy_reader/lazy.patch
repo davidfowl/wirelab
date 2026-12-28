@@ -1,0 +1,43 @@
+--- a/src/rattle/src/room.rs
++++ b/src/rattle/src/room.rs
+@@ -65,4 +65,7 @@
+ }
+
++// Only a repeated bare visit allocates the short reader.
++const REPEAT_BYTES: usize = 2048;
++
+ /// A connection between two workers. It keeps the reader if that holds bytes,
+ /// such as a request sent behind one whose reply is still going out.
+@@ -73,10 +76,20 @@
+
+ impl Link {
+-    pub(super) fn reader(self) -> BufReader<TcpStream> {
+-        match self { Self::Bare(socket) => BufReader::new(socket), Self::Buffered(reader) => reader }
++    pub(super) fn reader(self, repeat: bool) -> BufReader<TcpStream> {
++        match self {
++            Self::Bare(socket) if repeat => BufReader::with_capacity(REPEAT_BYTES, socket),
++            Self::Bare(socket) => BufReader::new(socket),
++            Self::Buffered(reader) => reader,
++        }
+     }
+
+     pub(super) fn new(reader: BufReader<TcpStream>) -> Self {
+-        if reader.buffer().is_empty() { Self::Bare(reader.into_inner()) } else { Self::Buffered(reader) }
++        // Keep all read-ahead on its own socket. Only the short
++        // reader may stay with an empty socket between visits.
++        if reader.buffer().is_empty() && reader.capacity() != REPEAT_BYTES {
++            Self::Bare(reader.into_inner())
++        } else {
++            Self::Buffered(reader)
++        }
+     }
+ }
+--- a/src/rattle/src/lib.rs
++++ b/src/rattle/src/lib.rs
+@@ -1177,5 +1177,5 @@
+         // a delayed ACK before completing a response on a reused connection.
+         if slot.is_none_or(|slot| slot.used() == 0) && socket.set_nodelay(true).is_err() { return (None, None); }
+-        let mut reader = socket.reader();
++        let mut reader = socket.reader(slot.is_some_and(|s| s.used() > 0));
+         let idle: Option<room::Idle<'_, TcpStream>> = match slot {
+             Some(slot) => Some((slot, &room::readable)),
