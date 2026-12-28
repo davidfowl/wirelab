@@ -941,6 +941,8 @@ These are measurements at the limits, not proofs. They leave out kernel socket b
 
 **Blood.** Allow the empty process, 512 KiB per worker and the body budget.
 
+**Native Rattle.** Allow the empty process, 1 MiB per worker and the body budget. With the defaults of 8 workers and a 128 MiB budget, that is about 138 MiB. Rattle needs more per worker than Blood because each one [keeps about 0.7 MB of small blocks](../bench/soak/rattle/worker_recovery/ceiling/README.md#what-did-ten-minutes-of-mixed-traffic-show) for reuse. With 64 workers and a 32 MiB budget the rule gives 98 MiB. The highest peak in ten minutes of mixed traffic was 77.3 MiB, and 77.6 MiB in four [two-minute runs](https://github.com/davidfowl/wirelab/issues/4#issuecomment-8166143116). The [mixed soak](../bench/soak) still holds Rattle to Blood's 512 KiB, and Rattle misses that. This rule comes from measurements, not a proof.
+
 **C#.** Set `DOTNET_GCHeapHardLimit` to 512 KiB per connection plus twice the body budget, and allow 80 MiB of process memory on top. The budget counts twice because the server collects a chunked body in blocks and then copies them into one array. With the defaults of 128 connections and a 128 MiB budget, that is a 320 MiB heap limit and 400 MiB for the process. .NET reads the setting as hexadecimal, so this one is `0x14000000`.
 
 Our first C# rule added up live memory with no heap limit, and it was wrong. Under [mixed traffic](../bench/soak) the process reached 263 MiB where the sum was 107 MiB. The collector lets dead objects pile up until it decides to run, and only a heap limit makes it run sooner. In a container with a memory limit .NET sets one by itself.
