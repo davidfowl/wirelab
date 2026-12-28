@@ -120,7 +120,7 @@ jobs:
           }
           # "steal" is time this machine wanted a CPU and its host gave it to someone else.
           steal() { awk '/^cpu /{print $9, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat; }
-          { lscpu | grep 'Model name'; nproc; rustc --version; git rev-parse HEAD; echo "steal, total ticks before: $(steal)"; } | tee "$out/machine.txt"
+          { lscpu | grep 'Model name'; nproc; grep MemTotal /proc/meminfo; uname -sr; grep PRETTY_NAME /etc/os-release; rustc --version; git rev-parse HEAD; echo "steal, total ticks before: $(steal)"; } | tee "$out/machine.txt"
           if [[ ${{ inputs.what }} == sendfile ]]; then
             # What does it save not to copy the file (#417)? Large replies only.
             only=(); for name in nginx 'nginx copy' Rattle Blood 'C# AOT' 'C# file' 'Blood file' 'Rattle file' C17; do only+=(--server "$name"); done
