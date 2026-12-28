@@ -1323,3 +1323,53 @@ scenario "the worker must release a larger buffer" with keep_large
   spawn LendOutput()
   spawn ResumeOutput()
   expect violates spare_limit
+
+-- A full room skipped its pressure timer. An unrelated poll return
+-- can let the watch refill with an idle guest before the next snapshot.
+-- The prefix itself adds no candidate and cannot consume the request.
+policy idle_notifications = 1
+var idle_owed = 1
+var idle_refilled = 0
+var idle_sent = 0
+mutant old_idle_total "consume a wake on a prefix after another guest became idle"
+mutant repeat_idle "leave a new idle notification armed after issuing it"
+
+proc RefillBeforeClock()
+  idle_refilled = 1
+
+proc ReturnPrefix()
+  if broken old_idle_total and idle_refilled == 1 and idle_owed == 1
+    idle_owed = 0
+    mark wrong_idle_owner(1)
+
+proc ReturnIdle()
+  if idle_owed == 1
+    idle_sent = idle_sent + 1
+    if not broken repeat_idle
+      idle_owed = 0
+
+finally prefix_never_owns: count(wrong_idle_owner) == 0
+always one_idle_notice: idle_sent <= idle_notifications
+
+scenario "only the first idle return can take the pending notification"
+  spawn Worker()
+  spawn Report()
+  spawn RefillBeforeClock()
+  spawn ReturnPrefix()
+  spawn ReturnIdle()
+  spawn ReturnIdle()
+  expect holds
+
+scenario "the existing idle guest is not the returning prefix" with old_idle_total
+  spawn Worker()
+  spawn Report()
+  spawn RefillBeforeClock()
+  spawn ReturnPrefix()
+  expect violates prefix_never_owns
+
+scenario "an idle notification must be consumed" with repeat_idle
+  spawn Worker()
+  spawn Report()
+  spawn ReturnIdle()
+  spawn ReturnIdle()
+  expect violates one_idle_notice

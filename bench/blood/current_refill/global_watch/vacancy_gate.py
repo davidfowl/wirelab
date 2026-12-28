@@ -12,6 +12,7 @@ DRAIN = "849938429b37069c016a53bfd91249369498f43052ba67773d82f66e17bc5372"
 PARK = "d07496702a637974770f5a9d75ee56008dafb94df9bdcbc05840620a1161f9b6"
 OCCUPANCY = "e67b13b1c6f4a491329c2af3cb0bbac9ce9aa66826f6de5e0bbd97a9bae6292a"
 REPLY = "e6d6b0952168ccf5ca88473efa1964754e05cbc0cc3421b128d1f0aab18b8ef6"
+ARMED = "03e09f27225bc145336e50403a428f1493d61f7a4b2f382fc81b98ecce81fe43"
 
 
 if __name__ == "__main__":
@@ -26,6 +27,7 @@ if __name__ == "__main__":
     variant.add_argument("--guard-park", dest="pin", action="store_const", const=PARK)
     variant.add_argument("--occupancy", dest="pin", action="store_const", const=OCCUPANCY)
     variant.add_argument("--reply-spare", dest="pin", action="store_const", const=REPLY)
+    variant.add_argument("--armed-idle", dest="pin", action="store_const", const=ARMED)
     args = parser.parse_args()
     pin = args.pin or PIN
     if args.binary:

@@ -1,0 +1,42 @@
+1 public
+blood 8 idle after a reply, new client in 52 ms
+blood 8 never sent a byte, new client in 53 ms
+blood 7 partial requests finished, EOF by 151.21 ms, new client in 151 ms
+blood 8 busy clients finished, longest pause 38.92 ms, new client in 13 ms
+blood 8 clients always early, one gave up its slot after 100 requests, new client in 104 ms
+blood 8 queued clients behind 8 idle, slowest 149 ms
+blood 400 waits and 160 connections, 0 more descriptors
+blood one waiter in 51 ms, 24 connections reused
+blood return after 350 ms, second waiter in 337.3 ms
+blood quiet owner, second waiter in 964.8 ms
+pass
+1 handover
+pass
+2 public
+blood 8 idle after a reply, new client in 52 ms
+blood 8 never sent a byte, new client in 169 ms
+blood 7 partial requests finished, EOF by 152.17 ms, new client in 152 ms
+blood 8 busy clients finished, longest pause 32.06 ms, new client in 13 ms
+blood 8 clients always early, one gave up its slot after 100 requests, new client in 100 ms
+blood 8 queued clients behind 8 idle, slowest 152 ms
+blood 400 waits and 160 connections, 0 more descriptors
+blood one waiter in 151 ms, 24 connections reused
+blood return after 350 ms, second waiter in 337.9 ms
+blood quiet owner, second waiter in 964.2 ms
+pass
+2 handover
+pass
+4 public
+blood 8 idle after a reply, new client in 100 ms
+blood 8 never sent a byte, new client in 52 ms
+blood 7 partial requests finished, EOF by 151.66 ms, new client in 151 ms
+blood 8 busy clients finished, longest pause 49.34 ms, new client in 16 ms
+blood 8 clients always early, one gave up its slot after 100 requests, new client in 100 ms
+blood 8 queued clients behind 8 idle, slowest 150 ms
+blood 400 waits and 160 connections, 0 more descriptors
+blood one waiter in 54 ms, 24 connections reused
+blood return after 350 ms, second waiter in 337.4 ms
+blood quiet owner, second waiter in 963.0 ms
+pass
+4 handover
+pass

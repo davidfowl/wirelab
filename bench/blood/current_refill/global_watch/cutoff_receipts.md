@@ -76,6 +76,7 @@ An earlier change to scheduling can move other intervals as well.
 Look at the cost of keeping multiple watches awake while all seats
 are busy. The four-watch CPU difference warrants investigation but
 cannot identify its cause from one run per order.
+See [the follow-up with eight held prefixes](armed_idle.md).
 
 [Replay](cutoff_receipts.py) intersects the two clock samples and
 all 329 exchanges to constrain a single realtime offset. This assumes
