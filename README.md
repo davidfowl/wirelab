@@ -1,6 +1,6 @@
 # WireLab · HTTP/1.1 server health
 
-[Latest soak](https://github.com/davidfowl/wirelab/actions/runs/52216933089/attempts/1) · 2026-12-28T03:27:01Z · schedule · [`d90d202e`](https://github.com/davidfowl/wirelab/commit/d90d202e51609b3b17d9180e440b580c97b0f641) · attempt 1 · workflow **success**
+[Latest soak](https://github.com/davidfowl/wirelab/actions/runs/52441617119/attempts/1) · 2026-12-29T03:31:28Z · schedule · [`1dbbf6eb`](https://github.com/davidfowl/wirelab/commit/1dbbf6eb916eb2ba34a3e7803844c1289b689a15) · attempt 1 · workflow **success**
 
 [Dashboard](https://github.com/davidfowl/wirelab/tree/soak-history) · [Soak history](https://github.com/davidfowl/wirelab/blob/soak-history/history.csv) · [Soak runs](https://github.com/davidfowl/wirelab/actions/workflows/nightly-soak.yml) · [Recording status](https://github.com/davidfowl/wirelab/actions/workflows/soak-dashboard.yml) · [Limits and method](https://github.com/davidfowl/wirelab/tree/main/bench/soak)
 
@@ -8,8 +8,8 @@
 
 | Server | Soak | Periods | Checked replies | Errors | Worst p99 | Slowest GET | Peak / limit | Quiet RSS growth |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| [C#](https://github.com/davidfowl/wirelab/actions/runs/52216933089/job/161473619036) | **PASS** | 20/20 | 7,432,056 | 0 | 7.36 ms | 686.89 ms | 132.8 / 176.0 MiB | +1.27% |
-| [Blood](https://github.com/davidfowl/wirelab/actions/runs/52216933089/job/161473619209) | **PASS** | 20/20 | 2,899,239 | 0 | 10.40 ms | 40.92 ms | 56.7 / 74.1 MiB | +4.74% |
+| [C#](https://github.com/davidfowl/wirelab/actions/runs/52441617119/job/162225792769) | **PASS** | 20/20 | 8,334,457 | 0 | 6.39 ms | 169.05 ms | 126.9 / 176.0 MiB | -1.75% |
+| [Blood](https://github.com/davidfowl/wirelab/actions/runs/52441617119/job/162225793136) | **PASS** | 20/20 | 3,308,190 | 0 | 9.11 ms | 59.09 ms | 56.9 / 74.2 MiB | +2.03% |
 | Native Rattle | [Local runs only](https://github.com/davidfowl/wirelab/tree/main/bench/soak/rattle) | — | — | — | — | — | — | — |
 
 Each job runs 20 × 30 s on loopback. Checked replies count successful requests, excluding refusals and interrupted attempts. A pass requires all checks including shutdown. Wrong replies, any unrecovered request credit, a small GET over 2 s or quiet RSS growth above 10% fail the check. Missing evidence cannot pass.
@@ -20,8 +20,8 @@ Early growth compares the first reading with the higher of periods 2 and 3. The 
 
 | Attempt | Server | First (KiB) | Max 2–3 (KiB) | Early growth | Early >10% | Half-to-half |
 |---|---|---:|---:|---:|---|---:|
-| [52216933089-1](https://github.com/davidfowl/wirelab/actions/runs/52216933089/attempts/1) | C# | 57,596 | 59,084 | +2.58% | No | +1.27% |
-| [52216933089-1](https://github.com/davidfowl/wirelab/actions/runs/52216933089/attempts/1) | Blood | 27,596 | 27,956 | +1.30% | No | +4.74% |
+| [52441617119-1](https://github.com/davidfowl/wirelab/actions/runs/52441617119/attempts/1) | C# | 60,768 | 59,640 | -1.86% | No | -1.75% |
+| [52441617119-1](https://github.com/davidfowl/wirelab/actions/runs/52441617119/attempts/1) | Blood | 27,160 | 28,040 | +3.24% | No | +2.03% |
 
 ## Fast checks
 
@@ -107,13 +107,13 @@ Changes since the previous pass use chart order (rate, p99, peak, growth in perc
 
 ### C#
 
-**7,432,056 served** · [vs 52050410983-1](https://github.com/davidfowl/wirelab/actions/runs/52050410983/attempts/1) · +5,676.14/s / -4.63 ms / -6.85 MiB / +1.40 pp
+**8,334,457 served** · First pass
 
 ![C# recovery trends](csharp.svg)
 
 ### Blood
 
-**2,899,239 served** · [vs 52050410983-1](https://github.com/davidfowl/wirelab/actions/runs/52050410983/attempts/1) · +508.80/s / -0.91 ms / -0.18 MiB / -3.90 pp
+**3,308,190 served** · First pass
 
 ![Blood recovery trends](blood.svg)
 
@@ -123,6 +123,7 @@ Changes since the previous pass use chart order (rate, p99, peak, growth in perc
 
 | Started (UTC) | Revision | Attempt | C# | Blood | Data |
 |---|---|---|---|---|---|
+| 2026-12-29 03:31 | [`1dbbf6eb`](https://github.com/davidfowl/wirelab/commit/1dbbf6eb916eb2ba34a3e7803844c1289b689a15) | [52441617119-1](https://github.com/davidfowl/wirelab/actions/runs/52441617119/attempts/1) | **PASS** | **PASS** | [JSON](runs/52441617119-1.json) |
 | 2026-12-28 03:27 | [`d90d202e`](https://github.com/davidfowl/wirelab/commit/d90d202e51609b3b17d9180e440b580c97b0f641) | [52216933089-1](https://github.com/davidfowl/wirelab/actions/runs/52216933089/attempts/1) | **PASS** | **PASS** | [JSON](runs/52216933089-1.json) |
 | 2026-12-27 03:25 | [`47697598`](https://github.com/davidfowl/wirelab/commit/47697598dba412fc79d3271bf1c5633f9fdbee57) | [52050410983-1](https://github.com/davidfowl/wirelab/actions/runs/52050410983/attempts/1) | **PASS** | **PASS** | [JSON](runs/52050410983-1.json) |
 | 2026-12-26 06:25 | [`02bb13d4`](https://github.com/davidfowl/wirelab/commit/02bb13d407719d31c5aa0847eb1236f6fa4a8176) | [51909024818-1](https://github.com/davidfowl/wirelab/actions/runs/51909024818/attempts/1) | **PASS** | **PASS** | [JSON](runs/51909024818-1.json) |
@@ -131,6 +132,8 @@ Changes since the previous pass use chart order (rate, p99, peak, growth in perc
 
 | Attempt | Server | First (KiB) | Max 2–3 (KiB) | Early growth | Early >10% | Half-to-half |
 |---|---|---:|---:|---:|---|---:|
+| [52216933089-1](https://github.com/davidfowl/wirelab/actions/runs/52216933089/attempts/1) | C# | 57,596 | 59,084 | +2.58% | No | +1.27% |
+| [52216933089-1](https://github.com/davidfowl/wirelab/actions/runs/52216933089/attempts/1) | Blood | 27,596 | 27,956 | +1.30% | No | +4.74% |
 | [52050410983-1](https://github.com/davidfowl/wirelab/actions/runs/52050410983/attempts/1) | C# | 85,992 | 85,740 | -0.29% | No | -0.13% |
 | [52050410983-1](https://github.com/davidfowl/wirelab/actions/runs/52050410983/attempts/1) | Blood | 25,068 | 26,096 | +4.10% | No | +8.64% |
 | [51909024818-1](https://github.com/davidfowl/wirelab/actions/runs/51909024818/attempts/1) | C# | 85,612 | 85,536 | -0.09% | No | +0.51% |
