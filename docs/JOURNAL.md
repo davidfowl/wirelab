@@ -11734,3 +11734,10 @@ The reuse driver had the model's four schedules typed out again.
 [the driver](../tests/framing/reuse/README.md) reads that. Runs
 generated for a driver to follow step by step are still open in #423.
 
+## 862 · What did our benchmark not send?
+
+Headers. Each request carried only `Host`, so a faster field parser in
+Rattle showed nothing. With [a browser's header lines](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd)
+it saves 3% to 4% of CPU, and CI now runs that case for every server.
+The first trial of it also misled us. It gave C# 44 µs per request
+because .NET was still compiling. Warmed up it takes about 15.
