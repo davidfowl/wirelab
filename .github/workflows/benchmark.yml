@@ -127,7 +127,7 @@ jobs:
             run warm-medium --trials 5 --warmup 50000 --case "64 KiB" "${only[@]}"
             run warm-large --trials 5 --warmup 10000 --case "1 MiB" "${only[@]}"
           else
-            run warm-small --trials 5 --warmup 500000 --case "3 B" --case "64 KiB" --case "100 open" --case "1000 open"
+            run warm-small --trials 5 --warmup 500000 --case "3 B" --case "64 KiB" --case "100 open" --case "1000 open" --case browser
             run warm-large --trials 5 --warmup 20000 --case "1 MiB"
             run cold --trials 3
           fi
