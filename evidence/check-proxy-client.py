@@ -125,7 +125,7 @@ CHANGES = {
         ("pass a 100 on twice", "an interim reply passes before and after the origin allows the content", RATTLE, "            if asked && status == 100 { return Ok(()); }\n", ""),
         ("send an interim reply to HTTP/1.0", "an HTTP/1.0 client gets no interim reply", "src/rattle/src/lib.rs", "if !buffer && !h.legacy { input", "if !buffer { input"),
         ("answer after half an interim reply", "nothing follows half an interim reply", RATTLE, "        if cut.load(Ordering::Acquire) { body.cut(); }\n", ""),
-        ("wait for content that nobody wants", "a refusal does not wait for the content", RATTLE, "&|| { let _ = (&bell).write(&1u64.to_le_bytes()); })", "&|| {})"),
+        ("wait for content that nobody wants", "a refusal does not wait for the content", RATTLE, "&|| { let _ = (&bell).write(&1u64.to_le_bytes()); }, asker)", "&|| {}, asker)"),
         ("take a timeout for a bad reply", "an origin that never answers", RATTLE, "ClientPoolError::Failed { fault: ClientFault::TimedOut, .. } => 504,\n", ""),
         ("take a full pool for a bad reply", "no place in the pool", RATTLE, "ClientPoolError::Full | ClientPoolError::Closed => 503,\n", ""),
         ("give a reply up although it has no content", "a reply to HEAD", "src/rattle/src/connection.rs", "h.mode == Mode::Empty || h.mode == Mode::Fixed && (h.size == 0 ||", "h.mode == Mode::Fixed && (h.size == 0 ||"),
