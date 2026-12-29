@@ -1,0 +1,205 @@
+Microsoft.AspNetCore.App 11.0.1
+Microsoft.NETCore.App 11.0.1
+peers/go-origin: go1.27.5
+v24.22.3
+nginx version: nginx/1.31.12
+'PipelineEffects.getAt' depends on axioms: [propext]
+'PipelineEffects.sameShape' depends on axioms: [propext]
+Lean rejected keeping the old value on replacement.
+none weak=False 1008 states
+sticky weak=True 1008 states
+sticky Invariant PerRequest is violated Send -> Send -> Request -> Request -> Reply -> Reply
+copy Invariant Promised is violated Send -> Request
+stall Deadlock reached Send -> Send -> Request -> Request -> Reply -> Reply -> Relay -> Receive
+Kestrel 4 pipelines passed, including 2 with 100 Continue
+Kestrel 2 pipelines returned the original and replacement bytes in order
+Kestrel HEAD 200 / GET 304 / HEAD 304 Content-Length ['3', 'absent', 'absent']
+Kestrel HEAD 5 fields Content-Length, Content-Type, Date, Server, ETag
+Kestrel GET 5 fields Content-Length, Content-Type, Date, Server, ETag
+Kestrel 205 3 fields Content-Length, Date, Server
+Kestrel closing GET 6 fields Content-Length, Connection, Content-Type, Date, Server, ETag
+Kestrel 12 length pipelines passed. HEAD and 205 framing [('length', 'length')]
+Kestrel 2 empty chunked PUT pipelines passed
+Kestrel 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
+Kestrel offer body fixed length and intact successor
+Kestrel offer empty fixed length and intact successor
+Kestrel no offer body fixed length and intact successor
+Kestrel no offer empty fixed length and intact successor
+Kestrel declarations [] trailer order []
+Kestrel passed all four TLC offer pairs with policy never
+Kestrel 16 eight-request Lean histories passed
+Kestrel responses passed 12 pipelines in the C# client
+Kestrel responses passed 12 pipelines in the Blood client
+Kestrel responses passed 12 pipelines in the Rattle client
+Kestrel 2 ordered field pipelines passed in the C# client
+Kestrel 2 ordered field pipelines passed in the Blood client
+Kestrel 2 ordered field pipelines passed in the Rattle client
+Kestrel C# 9 section replays and 0 early EOF controls
+Kestrel Blood 9 section replays and 0 early EOF controls
+Kestrel Rattle 9 section replays and 0 early EOF controls
+Kestrel 35 PUT 201 then GET 200 with exact three bytes, trailer presence and absence checked
+Go 4 pipelines passed, including 2 with 100 Continue
+Go 2 pipelines returned the original and replacement bytes in order
+Go HEAD 200 / GET 304 / HEAD 304 Content-Length ['3', 'absent', 'absent']
+Go HEAD 4 fields Accept-Ranges, Content-Length, Content-Type, Date
+Go GET 4 fields Accept-Ranges, Content-Length, Content-Type, Date
+Go 205 2 fields Date, Content-Length
+Go closing GET 5 fields Accept-Ranges, Content-Length, Content-Type, Date, Connection
+Go 12 length pipelines passed. HEAD and 205 framing [('length', 'length')]
+Go 2 empty chunked PUT pipelines passed
+Go 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b' red:blue')]
+Go offer body trailer end and intact successor
+Go offer empty trailer end and intact successor
+Go no offer body trailer end and intact successor
+Go no offer empty trailer end and intact successor
+Go declarations [b'X-Zone', b'X-Note'] trailer order [b'X-Note', b'X-Zone', b'X-Zone']
+Go passed all four TLC offer pairs with policy always
+Go 16 eight-request Lean histories passed
+Go responses passed 12 pipelines in the C# client
+Go responses passed 12 pipelines in the Blood client
+Go responses passed 12 pipelines in the Rattle client
+Go 2 ordered field pipelines passed in the C# client
+Go 2 ordered field pipelines passed in the Blood client
+Go 2 ordered field pipelines passed in the Rattle client
+Go C# 9 section replays and 9 early EOF controls
+Go Blood 9 section replays and 9 early EOF controls
+Go Rattle 9 section replays and 9 early EOF controls
+Go 35 PUT 201 then GET 200 with exact three bytes, trailer presence and absence checked
+Node 4 pipelines passed, including 2 with 100 Continue
+Node 2 pipelines returned the original and replacement bytes in order
+Node HEAD 200 / GET 304 / HEAD 304 Content-Length ['absent', 'absent', 'absent']
+Node HEAD 3 fields Date, Connection, Keep-Alive
+Node GET 4 fields Date, Connection, Keep-Alive, Content-Length
+Node 205 4 fields Date, Connection, Keep-Alive, Transfer-Encoding
+Node closing GET 3 fields Date, Connection, Content-Length
+Node 12 length pipelines passed. HEAD and 205 framing [('absent', 'chunked')]
+Node 2 empty chunked PUT pipelines passed
+Node 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
+Node offer body trailer end and intact successor
+Node offer empty trailer end and intact successor
+Node no offer body trailer end and intact successor
+Node no offer empty trailer end and intact successor
+Node declarations [b'X-Zone', b'X-Note'] trailer order [b'X-Zone', b'X-Note', b'x-zone']
+Node passed all four TLC offer pairs with policy always
+Node 16 eight-request Lean histories passed
+Node responses passed 18 pipelines in the C# client
+Node responses passed 18 pipelines in the Blood client
+Node responses passed 18 pipelines in the Rattle client
+Node 2 ordered field pipelines passed in the C# client
+Node 2 ordered field pipelines passed in the Blood client
+Node 2 ordered field pipelines passed in the Rattle client
+Node C# 9 section replays and 9 early EOF controls
+Node Blood 9 section replays and 9 early EOF controls
+Node Rattle 9 section replays and 9 early EOF controls
+Node 35 PUT 201 then GET 200 with exact three bytes, trailer presence and absence checked
+nginx 4 pipelines passed, including 2 with 100 Continue
+nginx 2 pipelines returned the original and replacement bytes in order
+nginx HEAD 200 / GET 304 / HEAD 304 Content-Length ['3', 'absent', 'absent']
+nginx HEAD 8 fields Server, Date, Content-Type, Content-Length, Last-Modified, Connection, ETag, Accept-Ranges
+nginx GET 8 fields Server, Date, Content-Type, Content-Length, Last-Modified, Connection, ETag, Accept-Ranges
+nginx 205 5 fields Server, Date, Content-Type, Content-Length, Connection
+nginx closing GET 8 fields Server, Date, Content-Type, Content-Length, Last-Modified, Connection, ETag, Accept-Ranges
+nginx 12 length pipelines passed. HEAD and 205 framing [('length', 'length')]
+nginx 2 empty chunked PUT pipelines passed
+nginx 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
+nginx offer body trailer end and intact successor
+nginx offer empty trailer end and intact successor
+nginx no offer body trailer end and intact successor
+nginx no offer empty trailer end and intact successor
+nginx declarations [b'X-Zone', b'X-Note'] trailer order [b'X-Zone', b'X-Note', b'x-zone']
+nginx passed all four TLC offer pairs with policy always
+nginx 16 eight-request Lean histories passed
+nginx responses passed 12 pipelines in the C# client
+nginx responses passed 12 pipelines in the Blood client
+nginx responses passed 12 pipelines in the Rattle client
+nginx 2 ordered field pipelines passed in the C# client
+nginx 2 ordered field pipelines passed in the Blood client
+nginx 2 ordered field pipelines passed in the Rattle client
+nginx C# 9 section replays and 9 early EOF controls
+nginx Blood 9 section replays and 9 early EOF controls
+nginx Rattle 9 section replays and 9 early EOF controls
+nginx 35 PUT 201 then GET 200 with exact three bytes, trailer unobserved
+C# 4 pipelines passed, including 2 with 100 Continue
+C# 2 pipelines returned the original and replacement bytes in order
+C# HEAD 200 / GET 304 / HEAD 304 Content-Length ['3', 'absent', 'absent']
+C# HEAD 2 fields Date, Content-Length
+C# GET 2 fields Date, Content-Length
+C# 205 2 fields Date, Content-Length
+C# closing GET 3 fields Date, Connection, Content-Length
+C# 12 length pipelines passed. HEAD and 205 framing [('length', 'length')]
+C# 2 empty chunked PUT pipelines passed
+C# 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
+C# offer body trailer end and intact successor
+C# offer empty trailer end and intact successor
+C# no offer body fixed length and intact successor
+C# no offer empty fixed length and intact successor
+C# declarations [b'X-Zone, X-Note'] trailer order [b'X-Zone', b'X-Note', b'x-zone']
+C# passed all four TLC offer pairs with policy offered
+C# 16 eight-request Lean histories passed
+C# responses passed 12 pipelines in the C# client
+C# responses passed 12 pipelines in the Blood client
+C# responses passed 12 pipelines in the Rattle client
+C# 2 ordered field pipelines passed in the C# client
+C# 2 ordered field pipelines passed in the Blood client
+C# 2 ordered field pipelines passed in the Rattle client
+C# C# 9 section replays and 5 early EOF controls
+C# Blood 9 section replays and 5 early EOF controls
+C# Rattle 9 section replays and 5 early EOF controls
+C# 1 extension PUT 400 then EOF, fresh GET 404
+C# 34 PUT 201 then GET 200 with exact three bytes, trailer presence and absence checked
+Blood 4 pipelines passed, including 2 with 100 Continue
+Blood 2 pipelines returned the original and replacement bytes in order
+Blood HEAD 200 / GET 304 / HEAD 304 Content-Length ['3', 'absent', 'absent']
+Blood HEAD 2 fields Date, Content-Length
+Blood GET 2 fields Date, Content-Length
+Blood 205 2 fields Date, Content-Length
+Blood closing GET 3 fields Date, Connection, Content-Length
+Blood 12 length pipelines passed. HEAD and 205 framing [('length', 'length')]
+Blood 2 empty chunked PUT pipelines passed
+Blood 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
+Blood offer body trailer end and intact successor
+Blood offer empty trailer end and intact successor
+Blood no offer body fixed length and intact successor
+Blood no offer empty fixed length and intact successor
+Blood declarations [b'X-Zone, X-Note'] trailer order [b'X-Zone', b'X-Note', b'x-zone']
+Blood passed all four TLC offer pairs with policy offered
+Blood 16 eight-request Lean histories passed
+Blood responses passed 12 pipelines in the C# client
+Blood responses passed 12 pipelines in the Blood client
+Blood responses passed 12 pipelines in the Rattle client
+Blood 2 ordered field pipelines passed in the C# client
+Blood 2 ordered field pipelines passed in the Blood client
+Blood 2 ordered field pipelines passed in the Rattle client
+Blood C# 9 section replays and 5 early EOF controls
+Blood Blood 9 section replays and 5 early EOF controls
+Blood Rattle 9 section replays and 5 early EOF controls
+Blood 1 extension PUT 400 then EOF, fresh GET 404
+Blood 34 PUT 201 then GET 200 with exact three bytes, trailer presence and absence checked
+Rattle 4 pipelines passed, including 2 with 100 Continue
+Rattle 2 pipelines returned the original and replacement bytes in order
+Rattle HEAD 200 / GET 304 / HEAD 304 Content-Length ['3', 'absent', 'absent']
+Rattle HEAD 2 fields Date, Content-Length
+Rattle GET 2 fields Date, Content-Length
+Rattle 205 2 fields Date, Content-Length
+Rattle closing GET 3 fields Date, Connection, Content-Length
+Rattle 12 length pipelines passed. HEAD and 205 framing [('length', 'length')]
+Rattle 2 empty chunked PUT pipelines passed
+Rattle 2 Link pipelines passed. Occurrences and raw X-Label after colon [(2, b'   red:blue  ')]
+Rattle offer body trailer end and intact successor
+Rattle offer empty trailer end and intact successor
+Rattle no offer body fixed length and intact successor
+Rattle no offer empty fixed length and intact successor
+Rattle declarations [b'X-Zone, X-Note'] trailer order [b'X-Zone', b'X-Note', b'x-zone']
+Rattle passed all four TLC offer pairs with policy offered
+Rattle 16 eight-request Lean histories passed
+Rattle responses passed 12 pipelines in the C# client
+Rattle responses passed 12 pipelines in the Blood client
+Rattle responses passed 12 pipelines in the Rattle client
+Rattle 2 ordered field pipelines passed in the C# client
+Rattle 2 ordered field pipelines passed in the Blood client
+Rattle 2 ordered field pipelines passed in the Rattle client
+Rattle C# 9 section replays and 5 early EOF controls
+Rattle Blood 9 section replays and 5 early EOF controls
+Rattle Rattle 9 section replays and 5 early EOF controls
+Rattle 1 extension PUT 400 then EOF, fresh GET 404
+Rattle 34 PUT 201 then GET 200 with exact three bytes, trailer presence and absence checked
