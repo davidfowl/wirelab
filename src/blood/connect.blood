@@ -125,6 +125,40 @@ priv fn serve_lookups(target: view ClientConnect, told: () -> ()) needs { std.sy
     }
 }
 
+// ---- The host of a connection ----
+
+/// Which host each new connection is for. A layer below the client sees addresses only,
+/// and one that does TLS has to check the name. The client says it when the attempt begins.
+pub struct HostNames { priv all: std.sync.Shared<std.sync.Mutex<Vec<(i32, str)>>> }
+
+pub fn HostNames.new() -> HostNames { HostNames { all: std.sync.Shared.new_mutex<Vec<(i32, str)>>([]) } }
+
+/// Another handle to the same names. Release each one.
+pub fn HostNames.share(names: view HostNames) -> HostNames { HostNames { all: names.all.share() } }
+
+pub fn HostNames.release(move names: HostNames) {
+    let HostNames { all } = move names
+    std.sync.Shared.release_mutex(move all)
+}
+
+/// The host of this descriptor, once. Ask for it when the descriptor closes too, because
+/// the next connection can get the same number.
+pub fn HostNames.take(names: view HostNames, fd: std.os.Fd) -> Option<str> {
+    let raw = fd.borrow().raw_fd()
+    std.sync.Shared.with_mutex(names.all, { mut all =>
+        for i in 0..all.len() {
+            if all[i].0 == raw { if all.try_remove(i) is .Some(found) { return .Some(found.1) } }
+        }
+        .None
+    })
+}
+
+priv fn put_name(names: view HostNames, fd: std.os.Fd, host: str) {
+    let _ = names.take(fd)
+    let raw = fd.borrow().raw_fd()
+    std.sync.Shared.with_mutex(names.all, { mut all => all.push((raw, host.clone())) })
+}
+
 // ---- One connection on its way ----
 
 priv struct OpeningSocket { number: u64, peer: std.os.Fd, ready: bool }
@@ -141,6 +175,9 @@ priv struct Opening {
     error: Option<std.sys.IoError> = .None,
     // Its sockets have the tokens token + number, with number up to MAX_ADDRESSES.
     token: u64,
+    // For a layer that has to know the host, with the host.
+    names: Option<HostNames> = .None,
+    host: str = "",
 }
 
 priv enum OpeningStep { Wait, Open { peer: std.os.Fd }, Failed { error: std.sys.IoError } }
@@ -161,8 +198,9 @@ priv fn start_opening(target: ClientConnect, now: u64, token: u64) -> Opening {
 
 // One for a host of AsyncClientHosts. Its loop gets the answer.
 priv fn named_opening(core: view AsyncCore, to: Option<HostName>, now: u64, token: u64) -> Opening {
-    let opening = Opening { deadline: now + core.connect.limit_ms * 1000000, turn: now, sockets: Vec.new_linear<OpeningSocket>(), token }
+    let opening = Opening { deadline: now + core.connect.limit_ms * 1000000, turn: now, sockets: Vec.new_linear<OpeningSocket>(), token, names: share_names(core.secure) }
     if to is .Some(at) {
+        opening.host = at.host.clone()
         if (try std.sys.IpAddr.parse(at.host)) is .Ok(address) { opening.addresses.push(at_port(plain_address(address), at.port)) }
         else {
             opening.round = 0
@@ -239,6 +277,7 @@ priv fn step_attempts(options: ClientConnectOptions, checked: bool, mut opening:
             if checked && !address_allowed(options.allow, address) { continue }
             match move (try dial_opening(mut poll, address, opening.token + opening.next)) {
                 .Ok(peer) => {
+                    if opening.names is .Some(names) { put_name(names, peer, opening.host) }
                     opening.sockets.push_linear(OpeningSocket { number: opening.next, peer: move peer, ready: false })
                     opening.turn = now + options.attempt_delay_ms * 1000000
                 },
@@ -274,8 +313,17 @@ priv fn await_answer(mut poll: std.sys.Poller, peer: std.os.Fd, token: u64) -> b
     (try std.sys.Poll.modify_fd(mut poll, peer.borrow(), std.sys.Token { raw: token }, std.sys.Interest.of(.Readable))) is .Ok(_)
 }
 
+priv fn share_names(names: view Option<HostNames>) -> Option<HostNames> {
+    match names { .Some(it) => .Some(it.share()), .None => .None }
+}
+
+priv fn drop_names(move names: Option<HostNames>) {
+    if move names is .Some(it) { it.release() }
+}
+
 priv fn drop_opening(move opening: Opening, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
-    let Opening { sockets, .. } = move opening
+    let Opening { sockets, names, .. } = move opening
+    drop_names(move names)
     sockets.drain_with { move it =>
         let OpeningSocket { peer, .. } = move it
         std.sys.Poll.deregister_fd(mut poll, peer.borrow()) ?? ()
@@ -287,16 +335,21 @@ priv fn drop_opening(move opening: Opening, mut poll: std.sys.Poller) needs { st
 /// allowed, and ETIMEDOUT that the limit ran out. Nothing was sent. Needs a task
 /// in lookups, unless the host is an IP address.
 pub fn ClientConnect.open(target: view ClientConnect) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
-    open_found(target, .None)?
+    open_found(target, .None, .None)?
 }
 
 // With the answer of a lookup made elsewhere, and the time when it all has to end.
-priv fn open_found(target: view ClientConnect, found: Option<(Vec<std.sys.IpAddr>, u64)>) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
-    let poll = std.sys.Poll.open()?
+priv fn open_found(target: view ClientConnect, found: Option<(Vec<std.sys.IpAddr>, u64)>, move names: Option<HostNames>) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let poll = match move (try std.sys.Poll.open()) {
+        .Ok(it) => move it,
+        .Err(error) => { drop_names(move names); fail error },
+    }
     let opening = match found {
         .Some((all, until)) => Opening { deadline: until, turn: std.sys.Clock.now(), sockets: Vec.new_linear<OpeningSocket>(), token: 0, addresses: order_addresses(all, target.port) },
         .None => start_opening(target, std.sys.Clock.now(), 0),
     }
+    opening.host = target.host.clone()
+    drop_names(std.mem.replace(mut opening.names, move names))
     let result = try wait_opening(target, mut opening, mut poll)
     drop_opening(move opening, mut poll)
     std.sys.Poll.close(mut poll) ?? ()

@@ -245,7 +245,7 @@ Run `python -m tests.library.interim` to check that a caller sees [each interim 
 
 Run `python -m tests.library.client_pool` for the [connection pool](../../spec/CLIENT-POOL.md): reuse, the maximum, waiting, stale connections, a request that must not be sent twice and 1,000 waiting requests on a few threads.
 
-Run `python -m tests.library.client_hosts` for [one client that serves many hosts](../../spec/CLIENT-HOSTS.md): which spellings are one host, both limits, who goes first and what stays behind. `python evidence/check-client-hosts.py` alters each of the five clients in 11 to 14 ways and requires the test to notice. `python -m tests.library.client_hosts_tls` runs the same cases over TLS for C#.
+Run `python -m tests.library.client_hosts` for [one client that serves many hosts](../../spec/CLIENT-HOSTS.md): which spellings are one host, both limits, who goes first and what stays behind. `python evidence/check-client-hosts.py` alters each of the five clients in 11 to 14 ways and requires the test to notice. `python -m tests.library.client_hosts_tls` runs the same cases over TLS for C# and Blood.
 
 Run `python -m tests.library.client_large` to send and receive [more than 4 GiB](../../spec/CLIENT-POOL.md#how-large-may-it-be) through each client in little memory, and to check where its limits end. `python evidence/check-client-large.py` alters each client in nine or ten ways and requires the test to notice.
 

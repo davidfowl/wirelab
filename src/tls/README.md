@@ -28,7 +28,8 @@ This folder is also a Blood package, `https`. Its library becomes part of your p
 
 - **A connection counts as open only after the handshake.** That includes the check of the certificate, so before it no request can leave.
 - **Set `secure: true` in `ClientOptions`.** Then the client sends nothing if you forget the layer.
-- **Every connection opened under the layer goes to its one host.** Use one `ClientTls` and one `provide` for each. Descriptors that a server accepts are left alone.
+- **`ClientTls.new` is for one host.** Every connection opened under the layer goes there, so use one `ClientTls` and one `provide` for each. Descriptors that a server accepts are left alone.
+- **`ClientTls.many` is for [a client of many hosts](../../spec/CLIENT-HOSTS.md#can-it-speak-https).** The client names the host of each connection.
 - **Your package needs `ffi: Ffi {}`** if it provides the layer outside `main`.
 
 **You must follow its releases.** rustls and aws-lc are part of the file, so an update of your system does not fix them. `Cargo.lock` has the versions.

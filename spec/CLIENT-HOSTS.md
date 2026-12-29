@@ -24,18 +24,26 @@ let result = client.send("api.internal:8080", wire.ClientRequest { method: "GET"
 
 ### Can it speak HTTPS?
 
-In C#, yes. Blood and Rattle speak cleartext here. [A pool for one host](TLS.md) can use TLS in Blood too.
+In C# and Blood, yes. Rattle speaks cleartext only.
 
 ```csharp
 await using var client = new ClientHosts(new() { Tls = new() });
 var reply = await client.SendAsync("api.example", new("GET", "/"));
 ```
 
+```blood
+let tls = https.ClientTls.many(https.TlsOptions {})?
+let .Some(names) = tls.names() else { return }
+let client = wire.ClientHosts.secure(wire.ClientHostsOptions {}, move names)?
+provide { https.Https(tls) } { client.send("api.example", request) }
+```
+
 One client speaks HTTPS with every host or with none, and trusts one set of roots. So the scheme and the roots cannot differ between two requests that share a connection. A program that needs both makes two clients. A port that is not given is then 443.
 
 - **The host of the request is the name that the certificate must have.** It comes from the same text as the `Host` field, so the two cannot differ.
 - **A session is resumed for the same host name only.** That can be another port of that host, whose certificate had to have the same name. Sessions stay when the last connection to a host closes. The client keeps them for 256 hosts, and the one that was connected to longest ago makes room.
-- **`Open` still connects, and TLS follows on its stream.** So a tunnel through a proxy works for many hosts too.
+- **C#'s `Open` still connects, and TLS follows on its stream.** So a tunnel through a proxy works for many hosts too. Blood has no tunnels here.
+- **In Blood a layer does the TLS, and it sees addresses only.** So the client says which host a connection is for when the attempt begins. Without that name, or without the layer, nothing is sent.
 
 ## What does it promise?
 
@@ -80,4 +88,4 @@ Go has [a limit for one host](https://github.com/golang/go/blob/e580d345730fd53d
 
 [client_hosts.py](../tests/library/client_hosts.py) plays every host and never closes first, so it sees how many connections there are and which hosts each one serves. Fourteen cases run on all five clients. Two more run on those with one loop: 200 waiting requests take no thread, and lookups that hang are limited. [Altered clients](../evidence/check-client-hosts.py), 11 to 14 for each, must each fail a case.
 
-[client_hosts_tls.py](../tests/library/client_hosts_tls.py) runs the fourteen again over TLS, for C#. Four more check the name that the client sends, that a certificate for another host is refused before any request, and that a session stays with its host, with TLS 1.2 and 1.3. [Four altered builds](../evidence/check-client-tls.py) are caught.
+[client_hosts_tls.py](../tests/library/client_hosts_tls.py) runs the same cases again over TLS, for C# and Blood. Four more check the name that the client sends, that a certificate for another host is refused before any request, and that a session stays with its host, with TLS 1.2 and 1.3. In Blood a fifth forgets the layer. [Eight altered builds](../evidence/check-client-tls.py) are caught.

@@ -58,6 +58,15 @@ pub fn main() -> u8 fails { std.sys.IoError, https.TlsRefused } {
         // --bare PORT asks for TLS and forgets the layer.
         if args.len() == 2 && args[0] == "--bare" { one(wire.port_number(args[1]) ?? 0, "origin.test", 5000000000)?; return 0 }
         if args.len() == 4 && args[0] == "--tls-apart" { apart(wire.port_number(args[1]) ?? 0, load(args[2])?, load(args[3])?)?; return 0 }
+        // [--async] --hosts ... ROOTS|bare
+        if args.len() > 6 && (args[0] == "--hosts" || args[1] == "--hosts") {
+            let roots = args.pop() ?? ""
+            if roots == "bare" { return if checks.hosts_command(args, .Some(wire.HostNames.new()))? { 0 } else { 2 } }
+            let tls = https.ClientTls.many(https.TlsOptions { roots: .Some(load(roots)?) })?
+            defer { tls.release() }
+            provide { https.Https(tls) } { if checks.hosts_command(args, tls.names())? { return 0 } }
+            return 2
+        }
         // [--async] --pool ... tls|tunnel ROOTS
         if args.len() > 6 {
             let roots = args.pop() ?? ""

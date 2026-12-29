@@ -16,6 +16,7 @@ from tests.library import client_hosts, client_tls
 from tests.library.client_tls import VERSIONS
 
 NAMES = [f"DNS:{name}.test" for name in ("a", "b", "c", "d", "e", "f", "g", "aa", "slow", "busy")] + ["DNS:slow.names", "IP:127.0.0.1", "IP:::1"]
+NAMES += [f"DNS:{'ab'[i % 2]}{i}.test" for i in range(7)] + [f"DNS:{'ba'[i % 2]}{i}.test" for i in range(7)]
 CASES = []
 
 
@@ -23,26 +24,29 @@ class Bench(client_hosts.Bench):
     usual = 443
     folder = None
 
-    def __init__(self, command, version=None, **options):
+    def __init__(self, command, version=None, bare=False, **options):
+        self.bare = bare
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(self.folder / "hosts.pem", self.folder / "hosts.key")
         self.context.sni_callback = lambda tls, name, _: self.named.__setitem__(tls, name)
         if version:
             self.context.minimum_version = self.context.maximum_version = version
         self.named = {}
-        self.extra = [str(self.folder / "root.pem")]
+        self.extra = ["bare" if bare else str(self.folder / "root.pem")]
         super().__init__(command, **options)
 
     def over(self, peer, end):
+        if self.bare:
+            raise OSError(end.recv(100))
         secure = client_tls.Peer(end, self.context)
         end.settimeout(None)
         peer.name, peer.resumed = self.named.get(secure.tls), secure.tls.session_reused
         return secure
 
 
-def own(name, **options):
+def own(name, only="", **options):
     def add(run):
-        CASES.append((name, run, options, ""))
+        CASES.append((name, run, options, only))
         return run
     return add
 
@@ -68,6 +72,13 @@ def wrong(b):
     b.ask("2", "b.test")
 
 
+@own("a program that has no layer for TLS sends nothing", only="blood", bare=True)
+def bare(b):
+    b.fails("1", "a.test", "unopened")
+    b.until(lambda: b.refused, "it did not connect")
+    assert b.refused[0].args == (b"",), b.refused
+
+
 def sessions(b):
     """Two connections go. The next one to each host resumes, and one to a third host does not."""
     first = [b.ask(f"f{host}", host) for host in ("a.test", "b.test")]
@@ -91,7 +102,7 @@ def prepare(folder):
 
 
 def own_cases(name):
-    return client_hosts.own_cases(name) + CASES
+    return [item for item in client_hosts.CASES + CASES if item[3] in name]
 
 
 def failures(command, cases):
@@ -102,7 +113,7 @@ def failures(command, cases):
 def main():
     with tempfile.TemporaryDirectory() as folder:
         prepare(folder)
-        for name in sys.argv[1:] or ["csharp"]:
+        for name in sys.argv[1:] or client_tls.COMMANDS:
             cases = own_cases(name)
             if found := failures(client_tls.COMMANDS[name], cases):
                 raise SystemExit("\n  ".join([name, *found]))

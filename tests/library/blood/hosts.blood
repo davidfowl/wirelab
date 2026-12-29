@@ -98,14 +98,34 @@ priv fn hosts_loop(hosts: view wire.AsyncClientHosts, sent: std.sync.Mutex<Vec<s
     std.sys.Stdio.write_out("closed\n") ?? ()
 }
 
-priv fn hosts_probe(threadless: bool, port: u16, options: wire.ClientHostsOptions) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+/// Whether args ask for this. With names every host speaks HTTPS, under the caller's layer.
+pub fn hosts_command(args: Vec<str>, move names: Option<wire.HostNames>) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let threadless = args.len() > 1 && args[0] == "--async" && args[1] == "--hosts"
+    let first: u64 = if threadless { 1 } else { 0 }
+    let asked = (args.len() == first + 6 || args.len() == first + 7) && args[first] == "--hosts"
+    let port = if asked { wire.port_number(args[first + 1]) ?? 0 } else { 0 }
+    if port == 0 {
+        if move names is .Some(it) { it.release() }
+        return false
+    }
+    hosts_probe(threadless, port, wire.ClientHostsOptions {
+        max_connections: std.num.parse_u64(args[first + 2]) ?? 0,
+        each: wire.ClientPoolOptions {
+            max_connections: std.num.parse_u64(args[first + 3]) ?? 0, wait_timeout_ms: std.num.parse_u64(args[first + 4]) ?? 0, idle_timeout_ms: std.num.parse_u64(args[first + 5]) ?? 0,
+        },
+        connect: wire.ClientConnectOptions { limit_ms: if args.len() == first + 7 { std.num.parse_u64(args[first + 6]) ?? 0 } else { 10000 } },
+    }, move names)?
+    true
+}
+
+priv fn hosts_probe(threadless: bool, port: u16, options: wire.ClientHostsOptions, move names: Option<wire.HostNames>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let dialed = std.sync.Shared.new_mutex<Dialed>(Dialed { port })
     defer { std.sync.Shared.release_mutex(move dialed) }
     let release = std.sync.Shared.new(std.sync.WaitFlag.new())
     defer { std.sync.Shared.release(move release) }
     release.with { flag => flag.notify_all() }
     if threadless {
-        let hosts = wire.AsyncClientHosts.new(options)?
+        let hosts = match move names { .Some(it) => wire.AsyncClientHosts.secure(options, move it)?, .None => wire.AsyncClientHosts.new(options)? }
         let sent = std.sync.Mutex.new<Vec<str>>([])
         provide { std.sys.Dns = HostsDns(dialed), std.sys.Net = HeldNet(release, dialed) } {
             scope {
@@ -122,7 +142,7 @@ priv fn hosts_probe(threadless: bool, port: u16, options: wire.ClientHostsOption
         let _ = std.sync.Mutex.into_inner(move sent)
         return
     }
-    let hosts = wire.ClientHosts.new(options)?
+    let hosts = match move names { .Some(it) => wire.ClientHosts.secure(options, move it)?, .None => wire.ClientHosts.new(options)? }
     provide { std.sys.Dns = HostsDns(dialed), std.sys.Net = HeldNet(release, dialed) } {
         scope {
             let first = fork { hosts.lookups() }

@@ -30,6 +30,8 @@ priv struct AsyncCore {
     target: ClientConnect,
     many: bool,
     connect: ClientConnectOptions,
+    // Only with HTTPS.
+    secure: Option<HostNames>,
     names: std.sync.Mutex<NameJobs>,
     // Hosts in use.
     hosts: std.sync.Mutex<u64>,
@@ -131,19 +133,20 @@ priv fn check_async_pool(authority: str, options: ClientPoolOptions) fails { std
 priv fn async_pool_of(move target: ClientConnect, authority: str, options: ClientPoolOptions) -> AsyncClientPool {
     let host = std.bytes.Bytes.new()
     host.push_str(authority)
-    AsyncClientPool { authority: move host, core: new_core(options, options.max_connections, move target, false, ClientConnectOptions {}) }
+    AsyncClientPool { authority: move host, core: new_core(options, options.max_connections, move target, false, ClientConnectOptions {}, .None) }
 }
 
-priv fn new_core(options: ClientPoolOptions, most: u64, move target: ClientConnect, many: bool, connect: ClientConnectOptions) -> AsyncCore {
+priv fn new_core(options: ClientPoolOptions, most: u64, move target: ClientConnect, many: bool, connect: ClientConnectOptions, move secure: Option<HostNames>) -> AsyncCore {
     let names = NameJobs { all: Vec.new_linear<NameJob>(), wanted: std.sync.Shared.new(std.sync.WaitFlag.new()) }
     AsyncCore {
-        options: options.clone(), most, target: move target, many, connect: connect.clone(), names: std.sync.Mutex.new(move names),
+        options: options.clone(), most, target: move target, many, connect: connect.clone(), secure: move secure, names: std.sync.Mutex.new(move names),
         inbox: std.sync.Mutex.new(AsyncInbox {}), bell: std.sync.Mutex.new<Option<std.sys.Waker>>(.None), hosts: std.sync.Mutex.new<u64>(0),
     }
 }
 
 priv fn drop_core(move core: AsyncCore) {
-    let AsyncCore { inbox, bell, target, names, hosts, .. } = move core
+    let AsyncCore { inbox, bell, target, names, hosts, secure, .. } = move core
+    drop_names(move secure)
     let _ = std.sync.Mutex.into_inner(move hosts)
     target.release()
     let NameJobs { all, wanted, .. } = std.sync.Mutex.into_inner(move names)
@@ -220,10 +223,23 @@ pub fn AsyncClientPool.release(move pool: AsyncClientPool) {
 // ---- Many hosts ----
 
 /// Fails with EINVAL if an option is out of range.
-pub fn AsyncClientHosts.new(options: ClientHostsOptions) -> AsyncClientHosts fails { std.sys.IoError } {
-    check_async_pool("host", options.each)?
-    if options.max_connections < options.each.max_connections || !valid_target("host", 80, options.connect) { fail std.sys.io_of(std.os.EINVAL, "") }
-    AsyncClientHosts { core: new_core(options.each, options.max_connections, new_target("", 0, .None, options.connect), true, options.connect) }
+pub fn AsyncClientHosts.new(options: ClientHostsOptions) -> AsyncClientHosts fails { std.sys.IoError } { async_hosts_of(options, .None)? }
+
+/// As ClientHosts.secure.
+pub fn AsyncClientHosts.secure(options: ClientHostsOptions, move names: HostNames) -> AsyncClientHosts fails { std.sys.IoError } { async_hosts_of(options, .Some(move names))? }
+
+priv fn async_hosts_of(options: ClientHostsOptions, move secure: Option<HostNames>) -> AsyncClientHosts fails { std.sys.IoError } {
+    let checked = try {
+        check_async_pool("host", options.each)?
+        check_hosts(options)?
+    }
+    if checked is .Err(error) {
+        drop_names(move secure)
+        fail error
+    }
+    let each = options.each.clone()
+    if secure is .Some(_) { each.client.secure = true }
+    AsyncClientHosts { core: new_core(each, options.max_connections, new_target("", 0, .None, options.connect), true, options.connect, move secure) }
 }
 
 /// As AsyncClientPool.start, for a host[:port]. One that is not valid gives Invalid.
@@ -233,7 +249,7 @@ pub fn AsyncClientHosts.start(hosts: view AsyncClientHosts, tag: u64, authority:
 
 /// As AsyncClientPool.start_streaming.
 pub fn AsyncClientHosts.start_streaming(hosts: view AsyncClientHosts, tag: u64, authority: str, req: ClientRequest, upload: Option<Stream>, download: bool) -> ClientStart needs { std.sys.Clock } {
-    let .Some(at) = split_host(authority) else { return .Invalid }
+    let .Some(at) = split_host(authority, hosts.core.secure is .Some(_)) else { return .Invalid }
     let name = std.bytes.Bytes.new()
     name.push_str(at.name)
     async_start(hosts.core, name.view_of(), .Some(at), tag, req, upload, download)

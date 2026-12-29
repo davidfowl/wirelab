@@ -12145,3 +12145,16 @@ host to another. The store keeps them apart by name. Two altered builds take any
 find, and the test sees the second host resume. We also asked for a session of port 443 not to
 serve port 8443, and dropped that: the certificate names a host and no port, so the server behind
 both has proved the same.
+
+## 895 · How does a layer learn the name of the host?
+
+Blood does TLS in [a layer below the client](#893--where-does-tls-go-in-the-blood-client). That
+layer sees a descriptor and an address. A certificate is for a name, and only the client knows it.
+
+A service of its own for the name would reach into the type of every function that sends, also for
+programs without TLS. Sending the name through the socket's functions would leak it if the layer
+is missing. So the two share a small table: descriptor to name. The client writes when an attempt
+begins, and the layer takes the entry before the handshake. No entry means no handshake.
+
+A program can still forget the layer. The client for many hosts turns `secure` on by itself, and
+an altered build that does not sends cleartext to a test that waits for it.

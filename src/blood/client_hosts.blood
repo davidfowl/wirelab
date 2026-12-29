@@ -1,6 +1,6 @@
 namespace wire
 
-// One client for many hosts, over cleartext HTTP. See spec/CLIENT-HOSTS.md.
+// One client for many hosts, over cleartext HTTP or HTTPS. See spec/CLIENT-HOSTS.md.
 
 pub struct ClientHostsOptions {
     /// Open connections to all hosts together, counting those being opened or
@@ -45,6 +45,8 @@ priv struct NameJobs { all: Vec<NameJob>, next_id: u64 = 0, closed: bool = false
 
 priv struct HostsGate {
     options: ClientHostsOptions,
+    // Only with HTTPS.
+    secure: Option<HostNames>,
     state: std.sync.Mutex<HostsState>,
     names: std.sync.Mutex<NameJobs>,
     // Set once it is closed and no connection is open.
@@ -58,12 +60,30 @@ pub struct ClientHosts {
 }
 
 /// Fails with EINVAL if an option is out of range.
-pub fn ClientHosts.new(options: ClientHostsOptions) -> ClientHosts fails { std.sys.IoError } {
-    check_pool("host", options.each)?
+pub fn ClientHosts.new(options: ClientHostsOptions) -> ClientHosts fails { std.sys.IoError } { hosts_of(options, .None)? }
+
+/// Speak HTTPS with every host. A port that is not given is then 443. Run it under a layer
+/// that has these names too, such as https.Https. Without a layer nothing is sent.
+pub fn ClientHosts.secure(options: ClientHostsOptions, move names: HostNames) -> ClientHosts fails { std.sys.IoError } { hosts_of(options, .Some(move names))? }
+
+priv fn check_hosts(options: ClientHostsOptions) fails { std.sys.IoError } {
     if options.max_connections < options.each.max_connections || !valid_target("host", 80, options.connect) { fail std.sys.io_of(std.os.EINVAL, "") }
+}
+
+priv fn hosts_of(options: ClientHostsOptions, move secure: Option<HostNames>) -> ClientHosts fails { std.sys.IoError } {
+    let checked = try {
+        check_pool("host", options.each)?
+        check_hosts(options)?
+    }
+    if checked is .Err(error) {
+        drop_names(move secure)
+        fail error
+    }
+    let all = options.clone()
+    if secure is .Some(_) { all.each.client.secure = true }
     let state = HostsState { idle: Vec.new_linear<HostIdle>(), waiting: Vec.new_linear<HostWaiter>(), turns: Vec.new_linear<HostWaiter>() }
     let names = NameJobs { all: Vec.new_linear<NameJob>(), wanted: std.sync.Shared.new(std.sync.WaitFlag.new()) }
-    ClientHosts { gate: HostsGate { options: options.clone(), state: std.sync.Mutex.new(move state), names: std.sync.Mutex.new(move names), drained: std.sync.WaitFlag.new() } }
+    ClientHosts { gate: HostsGate { options: move all, secure: move secure, state: std.sync.Mutex.new(move state), names: std.sync.Mutex.new(move names), drained: std.sync.WaitFlag.new() } }
 }
 
 /// Send one request to a host[:port]. Results are those of ClientPool.send. An
@@ -112,7 +132,8 @@ pub fn ClientHosts.close(hosts: view ClientHosts) -> bool needs { std.sys.Net, s
 pub fn ClientHosts.release(move hosts: ClientHosts) needs { std.sys.Net, std.sys.Clock } {
     let _ = hosts.close()
     let ClientHosts { gate, .. } = move hosts
-    let HostsGate { state, names, .. } = move gate
+    let HostsGate { state, names, secure, .. } = move gate
+    drop_names(move secure)
     let HostsState { idle, waiting, turns, .. } = std.sync.Mutex.into_inner(move state)
     // All are empty. The checker cannot know that.
     idle.drain_with { move it =>
@@ -126,16 +147,17 @@ pub fn ClientHosts.release(move hosts: ClientHosts) needs { std.sys.Net, std.sys
     std.sync.Shared.release(move wanted)
 }
 
-// Two spellings are one origin only if they differ in case or in a port that says 80.
+// Two spellings are one origin only if they differ in case or in saying the usual port.
 priv struct HostName { name: str, host: str, port: u16 }
 
-priv fn split_host(authority: str) -> Option<HostName> {
+priv fn split_host(authority: str, secure: bool) -> Option<HostName> {
     let raw = std.bytes.Bytes.new()
     raw.push_str(authority)
     let d = raw.view_of()
     if !valid_host(d, false) { return .None }
     let end = d.len
-    let port: u64 = 80
+    let usual: u64 = if secure { 443 } else { 80 }
+    let port = usual
     if d[d.len - 1] != 93 {
         for i in 0..d.len { if d[i] == 58 { end = i } }
         if end != d.len {
@@ -149,11 +171,11 @@ priv fn split_host(authority: str) -> Option<HostName> {
     for i in 0..end { name.push_byte(if d[i] >= 65 && d[i] <= 90 { d[i] + 32 } else { d[i] }) }
     let .Ok(whole) = (try name.to_str_ascii()) else { return .None }
     let bare = if d[0] == 91 { whole.replace("[", "").replace("]", "") } else { whole.clone() }
-    .Some(HostName { name: if port == 80 { whole } else { "$whole:$port" }, host: bare, port: port.to_u16() })
+    .Some(HostName { name: if port == usual { whole } else { "$whole:$port" }, host: bare, port: port.to_u16() })
 }
 
 priv fn hosts_exchange(hosts: view ClientHosts, authority: str, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, streaming: bool, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
-    let .Some(at) = split_host(authority) else { return .Invalid }
+    let .Some(at) = split_host(authority, hosts.gate.secure is .Some(_)) else { return .Invalid }
     let slot = match move acquire_host(hosts.gate, at.name) {
         .Ok(taken) => move taken,
         .Err(refusal) => return move refusal,
@@ -474,5 +496,5 @@ priv fn open_named(gate: HostsGate, at: HostName) -> std.os.Fd needs { std.sys.N
     if found.len() == 0 { fail std.sys.io_of(std.os.ENOENT, "") }
     let target = new_target(at.host, at.port, .None, gate.options.connect)
     defer { target.release() }
-    open_found(target, .Some((found, until)))?
+    open_found(target, .Some((found, until)), share_names(gate.secure))?
 }

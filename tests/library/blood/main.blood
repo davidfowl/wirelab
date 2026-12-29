@@ -277,19 +277,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             return 0
         }
         // [--async] --hosts PORT MOST EACH WAIT_MS IDLE_MS [CONNECT_LIMIT_MS]
-        let threadless = args.len() > 1 && args[0] == "--async" && args[1] == "--hosts"
-        let first: u64 = if threadless { 1 } else { 0 }
-        if (args.len() == first + 6 || args.len() == first + 7) && args[first] == "--hosts" {
-            let .Some(port) = wire.port_number(args[first + 1]) else { return 2 }
-            hosts_probe(threadless, port, wire.ClientHostsOptions {
-                max_connections: std.num.parse_u64(args[first + 2]) ?? 0,
-                each: wire.ClientPoolOptions {
-                    max_connections: std.num.parse_u64(args[first + 3]) ?? 0, wait_timeout_ms: std.num.parse_u64(args[first + 4]) ?? 0, idle_timeout_ms: std.num.parse_u64(args[first + 5]) ?? 0,
-                },
-                connect: wire.ClientConnectOptions { limit_ms: if args.len() == first + 7 { std.num.parse_u64(args[first + 6]) ?? 0 } else { 10000 } },
-            })?
-            return 0
-        }
+        if hosts_command(args, .None)? { return 0 }
         if args.len() == 5 && args[0] == "--proxy" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }
             proxy_probe(port, std.num.parse_u64(args[2]) ?? 0, std.num.parse_u64(args[3]) ?? 0, std.num.parse_u64(args[4]) ?? 0)?

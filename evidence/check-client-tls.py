@@ -3,7 +3,7 @@
     python3 evidence/check-client-tls.py [csharp|rust|blood...]
 
 Each change is made in a copy of a client or of the Rust library below it, and must fail the
-named case. It needs cargo and takes about three minutes."""
+named case. It needs cargo and takes about four minutes."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import importlib
@@ -29,7 +29,7 @@ BLOOD_FOLDERS = ("src/blood", "src/tls", "tests/library/blood", "tests/library/t
 
 def of_hosts(name):
     """One case of client_hosts_tls.py."""
-    item, = [item for item in client_hosts_tls.own_cases("") if item[0] == name]
+    item, = [item for item in client_hosts_tls.client_hosts.CASES + client_hosts_tls.CASES if item[0] == name]
 
     def case(command, how):
         if how == "tls" and (found := client_hosts.attempt(command, item, client_hosts_tls.Bench)):
@@ -72,6 +72,8 @@ def of_pool(case):
 
 
 BLOOD, CLIENT, ASYNC = "src/tls/blood/tls.blood", "src/blood/connection.blood", "src/blood/async_pool.blood"
+MANY, HOST_BARE = "src/blood/client_hosts.blood", of_hosts("a program that has no layer for TLS sends nothing")
+HOST_NAME = '        name.push_str(names.take(fd) ?? "")\n'
 BLOOD_CHANGES = [
     ("take a cut for the end", client_tls.cut_reply, BLOOD, "                if got != 0 { return .Some(got) }\n                fail error\n", "                if error.kind is .WouldBlock { fail error }\n                return .Some(got)\n"),
     ("end without a close message", client_tls.says_goodbye, BLOOD, "    let _ = Library.close(place.all[at].tls)\n", ""),
@@ -82,11 +84,15 @@ BLOOD_CHANGES = [
     ("let a handshake wait without end", "silence", BLOOD, "if now >= until || std.tasks", "if std.tasks"),
     ("do not say why it refuses", client_tls.refusal, BLOOD, "    flush_some(mut place, at, fd)\n    if n < 0", "    if n < 0"),
     ("leave a refused connection open", client_tls.refusal, BLOOD, "            std.sys.Net.close(move fd) ?? ()\n            fail error", "            let _ = std.os.into_raw(move fd)\n            fail error"),
+    ("check every host for the same name", HOST_CHECK, BLOOD, HOST_NAME, '        let _ = names.take(fd)\n        name.push_str("a.test")\n'),
+    ("take 80 for the usual port", HOST_AGAIN, MANY, "if secure { 443 } else { 80 }", "if secure { 80 } else { 80 }"),
+    ("send to many hosts without a layer", HOST_BARE, MANY, "    if secure is .Some(_) { all.each.client.secure = true }\n", ""),
 ]
 # For the pool without a thread for each request.
 ASYNC_CHANGES = [
     ("look only for content on an idle connection", client_tls.idle_bytes, ASYNC, " && !half_record(options, engine.seats.view_linear()[index].peer)", ""),
     ("wait for an event that never comes", client_tls.cut_reply, ASYNC, "ended || core.options.client.secure)", "ended)"),
+    ("send to many hosts without a layer", HOST_BARE, ASYNC, "    if secure is .Some(_) { each.client.secure = true }\n", ""),
     ("send content twice", of_pool(client_pool.large), BLOOD, "    place.all[at].owed = taken\n", ""),
 ]
 

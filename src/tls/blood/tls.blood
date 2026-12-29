@@ -6,9 +6,10 @@ namespace https
 
 /// The C functions of src/tls. Provide it in main.
 pub shareable extern service Library {
-    fn client(host: [u8], @ptr roots: Option<[u8]>, roots_size: u64, mut error: [u8], mut used: u64) -> u64 = "http11_tls_client";
+    fn client(@ptr host: Option<[u8]>, host_size: u64, @ptr roots: Option<[u8]>, roots_size: u64, mut error: [u8], mut used: u64) -> u64 = "http11_tls_client";
     fn client_free(client: u64) = "http11_tls_client_free";
     fn connect(client: u64) -> u64 = "http11_tls_connect";
+    fn connect_to(client: u64, host: [u8]) -> u64 = "http11_tls_connect_to";
     fn put(session: u64, data: [u8]) -> i64 = "http11_tls_put";
     fn read(session: u64, mut out: [u8]) -> i64 = "http11_tls_read";
     fn write(session: u64, data: [u8]) -> i64 = "http11_tls_write";
@@ -33,16 +34,18 @@ pub struct TlsOptions {
     /// The only roots to trust, as PEM. None means those of the system.
     pub roots: Option<str> = .None,
     /// Ask this proxy for a tunnel first, on each new connection. The address that is
-    /// dialed is then the proxy's. Only for ClientOrigin, not for ClientConnect.
+    /// dialed is then the proxy's. Only for ClientOrigin, not for ClientConnect or many hosts.
     pub tunnel: Option<wire.ClientHandshake> = .None,
     /// For the tunnel and the handshake together, if the caller gives no limit.
     pub limit_ms: u64 = 30000,
 }
 
-/// What the connections to one host share: the name to check, the roots and the
-/// sessions to resume. A second one shares nothing with it.
+/// What connections share: the name to check, the roots and the sessions to resume. A
+/// second one shares nothing with it.
 pub struct ClientTls {
     priv client: u64,
+    // Where a client for many hosts says which one a connection is for.
+    priv names: Option<wire.HostNames>,
     priv options: TlsOptions,
     priv places: Vec<std.sync.Shared<std.sync.Mutex<Place>>>,
 }
@@ -66,23 +69,39 @@ priv struct Session {
 }
 
 /// host is the name or the IP address that the certificate must have.
-pub fn ClientTls.new(host: str, move options: TlsOptions) -> ClientTls needs { Library } fails { TlsRefused } {
+pub fn ClientTls.new(host: str, move options: TlsOptions) -> ClientTls needs { Library } fails { TlsRefused } { create(.Some(host.clone()), move options)? }
+
+/// For wire.ClientHosts and wire.AsyncClientHosts. Give their function secure the names.
+/// Each certificate must have the host of the request. A session is resumed for the same
+/// name only.
+pub fn ClientTls.many(move options: TlsOptions) -> ClientTls needs { Library } fails { TlsRefused } { create(.None, move options)? }
+
+/// The names for one client. None unless this came from many.
+pub fn ClientTls.names(tls: view ClientTls) -> Option<wire.HostNames> {
+    match tls.names { .Some(it) => .Some(it.share()), .None => .None }
+}
+
+priv fn create(host: Option<str>, move options: TlsOptions) -> ClientTls needs { Library } fails { TlsRefused } {
+    let name = std.bytes.Bytes.new()
+    if host is .Some(it) { name.push_str(it) }
+    let given: Option<[u8]> = if host is .Some(_) { .Some(name.view_of()) } else { .None }
     let text = Vec.filled(400, 0u8)
     let used = 0u64
     let client = if options.roots is .Some(pem) {
         let data = std.bytes.Bytes.new()
         data.push_str(pem)
-        Library.client(host, .Some(data.view_of()), data.len(), mut text, mut used)
-    } else { Library.client(host, .None, 0, mut text, mut used) }
+        Library.client(given, name.len(), .Some(data.view_of()), data.len(), mut text, mut used)
+    } else { Library.client(given, name.len(), .None, 0, mut text, mut used) }
     if client == 0 { fail TlsRefused { reason: std.text.from_utf8_lossy(text[0..used]) } }
     let places = Vec.new_linear<std.sync.Shared<std.sync.Mutex<Place>>>()
     for _ in 0..PLACES { places.push_linear(std.sync.Shared.new_mutex<Place>(Place {})) }
-    ClientTls { client, options: move options, places: move places }
+    ClientTls { client, names: if host is .None { .Some(wire.HostNames.new()) } else { .None }, options: move options, places: move places }
 }
 
 /// Close the connections first. One that is left keeps its descriptor and loses its keys.
 pub fn ClientTls.release(move tls: ClientTls) needs { Library } {
-    let ClientTls { client, places, .. } = move tls
+    let ClientTls { client, places, names, .. } = move tls
+    if move names is .Some(it) { it.release() }
     places.drain_with { move place =>
         std.sync.Shared.with_mutex(place, { mut p => for it in p.all { Library.free(it.tls) } })
         std.sync.Shared.release_mutex(move place)
@@ -228,8 +247,13 @@ priv fn send(mut place: Place, fd: std.os.Fd, a: [u8], b: [u8]) -> Option<u64> n
 
 priv fn begin(tls: ClientTls, fd: std.os.Fd, first: [u8]) needs { Library } fails { std.sys.IoError } {
     let raw = fd.borrow().raw_fd()
-    let session = Library.connect(tls.client)
-    if session == 0 { fail std.sys.io_of(std.os.ENOMEM, "TLS") }
+    let session = if tls.names is .Some(names) {
+        let name = std.bytes.Bytes.new()
+        name.push_str(names.take(fd) ?? "")
+        if name.len() == 0 { fail std.sys.io_of(std.os.EINVAL, "TLS: nobody said which host this is") }
+        Library.connect_to(tls.client, name.view_of())
+    } else { Library.connect(tls.client) }
+    if session == 0 { fail std.sys.io_of(std.os.EINVAL, "TLS: the host is not a name or an address") }
     let it = Session { fd: raw, tls: session }
     it.kept.push_bytes(first)
     drop_session(tls, raw)
@@ -293,7 +317,7 @@ priv fn tunnel(move fd: std.os.Fd, request: wire.ClientHandshake, until: u64) ->
 }
 
 /// Encrypts every connection that is opened under it, and checks that it leads to the
-/// host of tls. A connection counts as open only after the handshake. Other descriptors,
+/// host of tls, or the one that the client named. A connection counts as open only after the handshake. Other descriptors,
 /// such as those a server accepts, pass unchanged. A descriptor under TLS never blocks.
 /// Close it here, or its number keeps the old keys.
 pub layer Https(tls: ClientTls): std.sys.Net needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Library } {
@@ -337,6 +361,8 @@ pub layer Https(tls: ClientTls): std.sys.Net needs { std.sys.Net, std.sys.Poll, 
     fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
         std.sync.Shared.with_mutex(tls.places.view_linear()[place(tls, fd)], { mut p => goodbye(mut p, fd) })
         drop_session(tls, fd.borrow().raw_fd())
+        // The next connection can get this number.
+        if tls.names is .Some(names) { let _ = names.take(fd) }
         std.sys.Net.close(move fd)?
     }
     fn shutdown_write(fd: std.os.Fd) fails { std.sys.IoError } {
