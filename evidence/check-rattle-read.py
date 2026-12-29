@@ -69,13 +69,9 @@ def check(lines, stale):
         baseline = expected(mode, cut, tick, live=tick < LIMIT)
         want = baseline
         if stale and tick >= LIMIT:
-            if cut in ("chunk", "chunk-last"):
-                # Another refill check precedes the delimiter. Only an
-                # application pull exposes the bytes before that check.
-                if mode == "pull":
-                    want = f"pull,{cut},{tick},SabcdF,false,false"
-            else:
-                want = expected(mode, cut, tick, live=True)
+            # Bytes at hand are taken without another look at the clock, so
+            # nothing after this one check catches them.
+            want = expected(mode, cut, tick, live=True)
         if line != want:
             raise ValueError(f"Expected {want!r}, got {line!r}")
         failures += line != baseline

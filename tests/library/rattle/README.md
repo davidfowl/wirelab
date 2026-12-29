@@ -39,18 +39,18 @@ The five cuts, three completion times and three handler paths give 45 cases. Eac
 | E | The body is complete and trailers are available |
 | N | The server dispatched the next request |
 
-For example, `pull,chunk-last,1000000000,SabcF,false,false` means that the handler read three timely bytes and then failed. In the altered build the events become `SabcdF`. The next framing check still closes the connection without sending the attempted reply.
+For example, `pull,chunk-last,1000000000,SabcF,false,false` means that the handler read three timely bytes and then failed. In the altered build the events become `SabcdEN`: the late bytes complete the body and the next request runs too.
 
 On success the fixture checks a 204 followed by a closing 200, in full and in order. Only the two 29-byte dates can vary. It checks printable bytes and the GMT suffix. Calendar validation is outside this test. On failure it requires silence, no successor, unchanged caller bytes on error, a failed retry for streaming handlers and no published trailers. A short successful read must preserve the rest of the destination.
 
-## Why the altered build fails 22 cases
+## Why the altered build fails 30 cases
 
 | Cases | Effect of the stale sample |
 |---:|---|
 | 15 timely | All three paths still complete and dispatch the successor |
-| 18 late fixed or trailer | Both fixed cuts and the trailer cut now release the result and allow the successor, across all three paths and both late times |
-| 4 late chunk pulls | Both chunk cuts expose late bytes before the next framing check catches expiry |
-| 8 late chunk buffers or drains | The next framing check catches expiry before the application can observe the late bytes |
+| 30 late | Every cut releases the result and allows the successor, across all three paths and both late times |
+
+It was 22 while Rattle looked at the clock again for each line of framing, because the next line caught both chunk cuts. [Bytes at hand](../../../spec/TEARDOWN.md#can-the-correct-remaining-time-give-the-wrong-answer) are now taken without that look, so the check after the read stands alone.
 
 Both native builds can satisfy the [remaining-time contract](../../../src/rattle/clock/src/lib.rt). [Lean](../../../lean/ClockBridge.lean) compares its two possible inputs. Neither proof connects the sample selection to the production binary. The experiment exercises the public transport entry points in instrumented builds. It does not test OS timer precision, asynchronous cancellation, simultaneous connections or clean compiler bootstrap.
 
@@ -61,7 +61,7 @@ The [447427d fixture and driver](https://github.com/davidfowl/wirelab/tree/44742
 | Sample controlling publication | Violations | Verdict SHA-256 |
 |---|---:|---|
 | After refill | 0/45 | `022be03e8e2cc0289498b1ce44580ac87e7e62a7cde9e3c584af437bfcb1344b` |
-| Before refill | 22/45 | `5aa183deea425571f60b4108dce5441526672c0b21c767a1bb05263b33f3276a` |
+| Before refill, with a check for each framing line as well | 22/45 | `5aa183deea425571f60b4108dce5441526672c0b21c767a1bb05263b33f3276a` |
 
 ## Which upload operation failed?
 

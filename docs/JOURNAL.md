@@ -11875,3 +11875,7 @@ and for the other twelve there was nothing to wait for. Without them
 Our first version changed the function that a proof follows through the
 compiled server, and would have cost the proof. The second asks one line earlier
 and leaves that function as it was.
+
+One old check disagreed, and it was right to. It breaks the reader on purpose, and
+expected the next line of framing to catch the mistake in 12 of 30 cases. Those extra looks at the clock had been a second guard that nobody had
+planned. Now one check stands alone, and [the test](../tests/library/rattle/README.md#why-the-altered-build-fails-30-cases) says so.

@@ -394,16 +394,15 @@ sequenceDiagram
     else Reuse the earlier sample
         R-->>H: d
         H->>R: Read to the end
-        R-->>H: Error at the next framing check
+        R-->>H: Complete, and the next request runs
     end
-    Note over H,T: Both paths end without sending a reply
 ```
 
-The application can act on that one extra byte. A test that only waits for the socket to close misses the difference.
+The check after the read is the only one that can tell. Until we stopped asking the time for bytes at hand, the next line of framing caught this mistake too, after the handler had already seen the late byte.
 
 **What Lean establishes.** For any representable budget `L`, elapsed time `t` before the read and wait `w`, [ClockBridge.staleSample](../lean/ClockBridge.lean) proves the earlier result admits a read that the later one rejects exactly when `t < L ≤ t + w`. Both results must satisfy the translated Rattle contract. With time left, `needCompletion` shows that a fixed decision based on the earlier observation cannot classify both an immediate success and a tie correctly.
 
-**What we tested.** The [native test](../tests/library/rattle/README.md) checks 45 schedules with a controlled clock. Using the earlier value at the second check still passes the native theorem and verdict steps. It breaks 22 schedules. These cases use a body clock already in progress. As in Blood, Rattle starts that clock after any 100 Continue write.
+**What we tested.** The [native test](../tests/library/rattle/README.md) checks 45 schedules with a controlled clock. Using the earlier value at the second check still passes the native theorem and verdict steps. It breaks all 30 late schedules. These cases use a body clock already in progress. As in Blood, Rattle starts that clock after any 100 Continue write.
 
 **Which sample does the binary use?** We [traced the compiled reader](../evidence/REFILL.md) from each clock call to the branch that tests its result. In both native versions of `Phase::fill_buf`, every modeled successful refill uses the second observation to decide whether to return success. Lean rejects a change that keeps both calls but reloads the first value. This checks the return decision under the stated ABI and clock assumptions. The handler test above checks which bytes actually arrive.
 
