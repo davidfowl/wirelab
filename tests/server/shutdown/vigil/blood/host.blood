@@ -91,8 +91,7 @@ priv fn watch(app: App) needs { std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } 
 
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        // GRACE_MS PORT [ignore-cancel|race]. In a race all work is short, so
-        // nobody may be cancelled. The driver chooses a free port: this
+        // GRACE_MS PORT [ignore-cancel|race]. The driver chooses a free port: this
         // Blood cannot hand a descriptor it opened to the task that serves it.
         let args = std.os.args()
         if args.len() < 2 { return 2 }
@@ -121,7 +120,8 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             app.finished.store(1, std.sync.Ordering.Release)
             let _ = std.tasks.Task.join_ok(move watcher)
         }
-        if noticed == (app.ignore_cancel || race) { return 1 }
+        // Whether a handler is cancelled in a race is for the scenario to judge.
+        if !race && noticed == app.ignore_cancel { return 1 }
         std.sys.Stdio.write_out("result $word\n")?
         0
     }

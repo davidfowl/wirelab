@@ -19,7 +19,8 @@ pub enum Go { To, Stay, Fail }
 pub struct Rule { line: u64, mark: str, pats: Vec<Pat>, guard: Option<Expr>, sets: Vec<Named>, go: Go, to: str, why: str }
 
 // `limit` is how long a machine may be in the state. A `hot` state is one a run may not end in.
-pub struct MState { name: str, line: u64, hot: bool, limit: Option<Expr>, exact: bool, rules: Vec<Rule> }
+// With `next` the limit is no duty: the machine moves there by itself once that time is over.
+pub struct MState { name: str, line: u64, hot: bool, limit: Option<Expr>, exact: bool, rules: Vec<Rule>, next: str = "" }
 
 pub struct Monitor { params: Vec<str>, keep: Vec<Named>, states: Vec<MState> }
 
@@ -123,6 +124,20 @@ pub fn monitor(mut p: P, n: Node) -> Monitor fails { Bad } {
     for kid in n.kids {
         if kid.toks[0].text == "keep" { continue }
         for line in kid.kids {
+            let q = P.of(line)
+            if q.eat("after") {
+                if mon.states[at].limit is .Some(_) { fail q.bad("state ${mon.states[at].name} already has a limit") }
+                if at == 0 { fail q.bad("the first state is where a monitor waits for something to happen: time does not end it") }
+                mon.states[at].limit = .Some(q.expr()?)
+                q.need("->")?
+                let to = q.ident()?
+                q.end()?
+                let known = false
+                for s in mon.states { if s.name == to { known = true } }
+                if !known { fail q.bad("no state named $to") }
+                mon.states[at].next = move to
+                continue
+            }
             let r = rule(line, mon)?
             let known = r.go != Go.To
             for s in mon.states { if s.name == r.to { known = true } }
@@ -281,6 +296,22 @@ fn allowed(m: Model, s: MState) -> i64 fails { Bad } {
     match s.limit { .Some(e) => int(cv(m, [], e)?)? * m.scale, .None => -1 }
 }
 
+// Make the moves that time alone has made by `now`. They come before a mark
+// at that very instant, so `after 5ms` leaves five whole milliseconds behind.
+fn elapse(m: Model, mon: Monitor, mut c: Machine, now: i64, mut visited: Vec<bool>) fails { Bad } {
+    let still: u64 = 0
+    while c.bad is .None && mon.states[c.at].next != "" {
+        let limit = allowed(m, mon.states[c.at])?
+        if now - c.since < limit { return }
+        still = if limit > 0 { 0 } else { still + 1 }
+        if still > mon.states.len() { fail Bad { msg: "a monitor goes round from state ${mon.states[c.at].name} without time passing" } }
+        c.since = c.since + limit
+        c.entries = c.entries + 1
+        let to = mon.states[c.at].next.clone()
+        for i in 0..mon.states.len() { if mon.states[i].name == to { c.at = i; visited[i] = true } }
+    }
+}
+
 fn overdue(m: Model, pr: Prop, mon: Monitor, mut c: Machine, now: i64) fails { Bad } {
     let s = mon.states[c.at]
     let limit = allowed(m, s)?
@@ -330,8 +361,8 @@ fn read(m: Model, pr: Prop, mon: Monitor, mut c: Machine, blank: bool, mk: Mark)
     false
 }
 
-// Read the marks from the first to the last.
-pub fn watch(m: Model, pr: Prop, mon: Monitor, marks: Vec<Mark>) -> Watched fails { Bad } {
+// Read the marks from the first to the last, and go on to `now`.
+pub fn watch(m: Model, pr: Prop, mon: Monitor, marks: Vec<Mark>, now: i64) -> Watched fails { Bad } {
     let vars: Vec<Val> = []
     for k in mon.keep { vars.push(cv(m, [], k.e)?) }
     let blank = Machine { key: [], at: 0, since: 0, vars: move vars, bad: .None }
@@ -355,11 +386,17 @@ pub fn watch(m: Model, pr: Prop, mon: Monitor, marks: Vec<Mark>) -> Watched fail
             }
         }
         for i in 0..out.all.len() {
+            elapse(m, mon, mut out.all[i], mk.t, mut out.visited)?
             if read(m, pr, mon, mut out.all[i], false, mk)? { out.moved = true }
             out.visited[out.all[i].at] = true
         }
-        if !one { let _ = read(m, pr, mon, mut blank, true, mk)? }
+        if !one {
+            elapse(m, mon, mut blank, mk.t, mut out.visited)?
+            let _ = read(m, pr, mon, mut blank, true, mk)?
+        }
     }
+    for i in 0..out.all.len() { elapse(m, mon, mut out.all[i], now, mut out.visited)? }
+    elapse(m, mon, mut blank, now, mut out.visited)?
     out.blank = move blank
     out
 }
@@ -367,11 +404,11 @@ pub fn watch(m: Model, pr: Prop, mon: Monitor, marks: Vec<Mark>) -> Watched fail
 // What each machine has against the run so far, or against the whole of it.
 pub fn complaints(m: Model, pr: Prop, mon: Monitor, marks: Vec<Mark>, now: i64, last: bool) -> Vec<Viol> fails { Bad } {
     let out: Vec<Viol> = []
-    let seen = watch(m, pr, mon, marks)?
+    let seen = watch(m, pr, mon, marks, now)?
     for c in mut seen.all {
         if c.bad is .None { overdue(m, pr, mon, mut c, now)? }
         let s = mon.states[c.at]
-        if c.bad is .None && last && (s.hot || s.limit is .Some(_)) {
+        if c.bad is .None && last && (s.hot || (s.limit is .Some(_) && s.next == "")) {
             c.bad = .Some(Viol { name: pr.name.clone(), text: "${called(pr, c)} entered ${s.name} at ${fmt(m, c.since)} and was still there when the run ended", since: c.since })
         }
         if c.bad is .Some(v) { out.push(v.clone()) }
@@ -386,7 +423,7 @@ pub fn complaints(m: Model, pr: Prop, mon: Monitor, marks: Vec<Mark>, now: i64, 
 pub fn ordered(m: Model, i: u64, pr: Prop, marks: Vec<Mark>, names: IdNames) -> Vec<str> {
     let out: Vec<str> = []
     if pr.mon is .Some(mon) {
-        let got = try watch(m, pr, mon, marks)
+        let got = try watch(m, pr, mon, marks, names.now)
         match got {
             .Ok(seen) => {
                 for c in seen.all {
@@ -474,7 +511,7 @@ fn remembered(m: Model, i: u64, pr: Prop, marks: Vec<Mark>, names: IdNames) -> V
     let out: Vec<str> = []
     let now = names.now
     if pr.mon is .Some(mon) {
-        let seen = watch(m, pr, mon, marks)?
+        let seen = watch(m, pr, mon, marks, now)?
         let all = seen.all.clone()
         all.push(seen.blank.clone())
         for k in 0..all.len() {
@@ -575,12 +612,12 @@ fn ended_after(pr: Prop, marks: Vec<Mark>, key: Vec<Val>, start: i64) -> i64 {
 // done, so the same `n` later means that it never was in between.
 pub struct Owed { prop: u64, what: str, n: u64 }
 
-pub fn owed(m: Model, marks: Vec<Mark>) -> Vec<Owed> fails { Bad } {
+pub fn owed(m: Model, marks: Vec<Mark>, now: i64) -> Vec<Owed> fails { Bad } {
     let out: Vec<Owed> = []
     for i in 0..m.prog.props.len() {
         let pr = m.prog.props[i]
         if pr.mon is .Some(mon) {
-            for c in watch(m, pr, mon, marks)?.all {
+            for c in watch(m, pr, mon, marks, now)?.all {
                 let s = mon.states[c.at]
                 if s.hot && s.limit is .None && c.bad is .None { out.push(Owed { prop: i, what: "${called(pr, c)} stays in ${s.name}", n: c.entries }) }
             }

@@ -333,6 +333,8 @@ if [[ ${1:-native} == native ]]; then
   for server in c17 blood csharp rattle; do
     python -u tests/server/shutdown/vigil/race.py "../scratch/stop_race_$server.trace" "$server" 10
     vigil/bin/vigil judge spec/vigil/stop_race.vigil "../scratch/stop_race_$server.trace" --unit ns > /dev/null
+    python -u tests/server/shutdown/vigil/race.py --cut "../scratch/stop_cut_$server.trace" "$server" 10
+    vigil/bin/vigil judge spec/vigil/stop_cut.vigil "../scratch/stop_cut_$server.trace" --unit ns > /dev/null
   done
   python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes

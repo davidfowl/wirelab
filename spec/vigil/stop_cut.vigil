@@ -1,0 +1,171 @@
+-- #10. The grace period runs out while handlers finish and uploads arrive.
+-- Who gets in before the end may differ from run to run. What may not: nobody
+-- is cut off before the whole period has passed, and nobody is waited for after it.
+--
+-- stop_race.vigil is the other end of the same stop: requests that arrive with it.
+tick 1ms
+
+policy grace = 6ms        -- how long work in hand may still run
+policy allowance = 0ms    -- how much later the listener may return
+
+mutant short     "the grace period is over a moment early"
+mutant forgets   "a stop waits for handlers and ends the uploads at once"
+mutant endless   "an upload is not ended when the grace period is"
+mutant silent    "a request that is cut off is dropped without a word"
+
+chan up[]
+chan down[]
+var stopping = false
+var over = false
+map in_hand               -- accepted, and not yet at an end
+
+proc Conn(id, upload) daemon
+  wait request
+    owner listener
+    holds nothing
+    on recv up[id] as work
+    forever "a connection may be quiet"
+  if stopping
+    send down[id] <- "closed"
+    done
+  in_hand[id] = now
+  if upload
+    wait rest_of_body
+      owner client
+      holds nothing
+      on recv up[id] as last
+      on when (over and not broken endless) or (stopping and broken forgets)
+        if not broken silent
+          send down[id] <- "closed"
+        del in_hand[id]
+        done
+      forever "only the end of the grace period limits it here"
+  mark started(id)
+  wait handler
+    owner listener
+    holds nothing
+    on when over
+      mark expired(id)
+      if not broken silent
+        send down[id] <- "closed"
+      del in_hand[id]
+      done
+    within work
+  send down[id] <- "200"
+  del in_hand[id]
+
+proc Stop()
+  sleep 3ms
+  mark stop_began
+  stopping = true
+  wait drain
+    owner listener
+    holds nothing
+    on when size(in_hand) == 0
+      mark stopped
+      done
+    within if broken short then grace - 1ms else grace
+  over = true
+  wait join
+    owner listener
+    holds nothing
+    on when size(in_hand) == 0
+    forever "handlers here return when they are told"
+  mark stopped
+
+-- Everyone asks well before the stop. Their work ends around the end of the period.
+proc Client(id, upload)
+  choose length in {1ms, 7ms, 8ms, 9ms}
+  sleep 1ms
+  spawn Conn(id, upload)
+  mark asked(id)
+  if upload
+    send up[id] <- 0ms
+    sleep length
+    send up[id] <- 0ms
+  else
+    send up[id] <- length
+  wait reply
+    owner client
+    holds nothing
+    on recv down[id] as status
+      if status == "200"
+        mark answered(id)
+      else
+        mark told(id)
+    within 20ms
+      mark left_in_the_dark(id)
+
+monitor whole_grace(id)
+  state idle
+    on stop_began -> late         -- asked after the stop: another scenario's question
+    on asked(id) -> open
+  state open hot
+    on answered(id) -> settled
+    on told(id) -> fail "it was turned away before there was a stop"
+    on stop_began -> running
+  state running hot
+    on answered(id) -> settled
+    on told(id) -> fail "it was cut off before the grace period was over"
+    on expired(id) -> fail "its handler was cancelled before the grace period was over"
+    after grace -> over
+  state over hot
+    on answered(id) -> settled    -- it got in just before the listener's own clock
+    on told(id) -> settled
+  state settled
+    on answered(id) -> fail "a second outcome"
+    on told(id) -> fail "a second outcome"
+  state late
+    on answered(id) -> fail "it asked after the stop and was served"
+    on told(id) -> settled
+
+never  late_start: started after stopped
+finally all_heard: count(left_in_the_dark) == 0
+finally it_returns: count(stopped) == 1
+deadline in_time: from stop_began to stopped within grace + allowance
+
+sometimes work_gets_in: count(answered) > 0 and count(stopped) == 1 and over
+sometimes work_is_cut: count(expired) > 0
+sometimes nobody_was_left: count(stopped) == 1 and not over
+
+scenario "a handler and an upload that end about when the grace period does"
+  spawn Client(1, false)
+  spawn Client(2, true)
+  spawn Stop()
+
+scenario "the period is over a moment early" with short
+  spawn Client(1, false)
+  spawn Client(2, true)
+  spawn Stop()
+  expect violates whole_grace
+
+scenario "an upload does not count as work in hand" with forgets
+  spawn Client(1, true)
+  spawn Stop()
+  expect violates whole_grace
+
+scenario "an upload is waited for without end" with endless
+  spawn Client(1, true)
+  spawn Stop()
+  expect violates in_time
+
+scenario "whoever is cut off hears nothing" with silent
+  spawn Client(1, false)
+  spawn Client(2, true)
+  spawn Stop()
+  expect violates whole_grace, all_heard
+
+-- A client that asks after the stop is nobody's business here.
+scenario "the stop comes first"
+  spawn Client(1, false)
+  spawn Stop()
+  lag Client 5ms
+
+-- tests/server/shutdown/vigil/race.py --cut, whose hosts have a grace of 150 ms.
+-- The listener has 1,000 ms to return, as in spec/SHUTDOWN.md.
+scenario "the recorded runs: sixty clients around the end of the grace period"
+  let grace = 150ms
+  let allowance = 1000ms
+  spawn Client(1, false)
+  spawn Client(2, true)
+  spawn Stop()

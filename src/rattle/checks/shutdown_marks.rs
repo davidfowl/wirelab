@@ -41,13 +41,15 @@ fn handle(control: &ShutdownHandle, cooperates: bool, request: Request) -> Respo
     Response::text(200, "done")
 }
 
-// GRACE_MS PORT [ignore-cancel]
+// GRACE_MS PORT [ignore-cancel|race]
 fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let number = |i: usize| args.get(i).and_then(|s| s.parse::<u64>().ok()).ok_or(io::ErrorKind::InvalidInput);
     let (grace, port) = (number(0)?, number(1)?);
     let cooperates = args.get(2).map(String::as_str) != Some("ignore-cancel");
-    let options = ServerOptions { workers: 2, ..ServerOptions::default() }; // the scenario's pool
+    // The pool of shutdown.vigil. In a race of sixty clients nobody waits for a worker.
+    let workers = if args.get(2).map(String::as_str) == Some("race") { 64 } else { 2 };
+    let options = ServerOptions { workers, ..ServerOptions::default() };
     let server = Server::bind(&format!("127.0.0.1:{port}"), options)?.graceful(Duration::from_millis(grace))?;
     let control = server.shutdown_handle();
     let stopper = control.clone();

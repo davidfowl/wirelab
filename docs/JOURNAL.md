@@ -12040,3 +12040,17 @@ came out right. The nightly run missed it once in Rattle, and here Blood got awa
 
 The test now also starts from a server that is just full, where nothing can hide a missing
 reply. It caught both broken servers in 12 of 12 runs, and no correct one failed.
+
+## 887 · When is a grace period over?
+
+Not before it is over, which none of our checks could say. Vigil knew "within" and "exactly".
+Now a monitor can [move on by time alone](../vigil/docs/language.md#what-is-a-monitor), and a
+rule can forbid something until then.
+
+Then we let [the period run out](../tests/server/shutdown/vigil/#what-if-the-grace-period-runs-out-just-then)
+on thirty handlers and thirty uploads at once. C17 cut clients off up to 0.6 ms early: its
+clock drops what is short of a millisecond. It now counts from the next one. C#, Blood and
+Rattle had it right.
+
+A broken Blood server passed our first version, because our uploads were silent during the
+stop. They now send a byte, and it fails every time.

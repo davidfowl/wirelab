@@ -399,6 +399,30 @@ def stop_race():
         assert not ok and rule in text, text
 
 
+def stop_cut():
+    """Nobody is cut off before the grace period is over, by a nanosecond."""
+    model = HERE / "stop_cut.vigil"
+    for server in ("c17", "blood", "csharp", "rattle"):
+        trace = (HERE / f"traces/stop_cut_{server}.trace").read_text()
+        ok, text = judge_text(model, trace)
+        assert ok and count(text, "every property holds") == 5, text
+        assert trace.count(" answered(") > 50 and trace.count(" told(") > 50
+    # Move the first cut of the first stop to the end of the period, and then just before it.
+    first = trace.index("\ntrace ")
+    second = trace.index("\ntrace ", first + 1)
+    began = int(re.search(r"stop_began (\d+)", trace)[1])
+    lines = trace[first:second].strip("\n").split("\n")
+    at = next(i for i, line in enumerate(lines) if " told(" in line)
+    who = re.search(r"told\((\d+)\)", lines[at])[1]
+    over = began + 150_000_000
+    for when, holds in ((over, True), (over - 1, False)):
+        marks = [line for i, line in enumerate(lines[2:], 2) if i != at and f"expired({who})" not in line]
+        marks.append(f"  told({who}) {when}")
+        marks.sort(key=lambda line: int(line.split()[1]))
+        ok, text = judge_text(model, "\n".join(lines[:2] + marks) + "\n")
+        assert ok == holds and (holds or "violates whole_grace" in text), text
+
+
 def dial_release():
     """Every warmup waits for both the dial-start target and permission."""
     import json
@@ -719,6 +743,6 @@ def client_again():
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
                   native_listeners, generation_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, writer_reuse, occupancy_memory, pacing, client_again]:
+                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, pacing, client_again]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

@@ -80,7 +80,9 @@ void wl_stop(struct wl_listener *l)
 {
     pthread_mutex_lock(&l->lock);
     if (!atomic_load(&l->stop_at)) {
-        uint64_t end = clock_ms() + l->settings.grace_ms;
+        /* The clock drops what is short of a millisecond. Count from the next
+         * one, or requests lose the end of their grace (spec/vigil/stop_cut.vigil). */
+        uint64_t end = clock_ms() + 1 + l->settings.grace_ms;
         atomic_store(&l->stop_at, end ? end : 1);
         if (l->socket >= 0) shutdown(l->socket, SHUT_RDWR);
     }

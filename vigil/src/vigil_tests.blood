@@ -1340,6 +1340,13 @@ monitor md(id)
     on asked(id) -> waiting
   state waiting within 2
     on got(id) -> idle
+monitor mt(id)
+  state idle
+    on asked(id) -> waiting
+  state waiting hot
+    on got(id) -> idle
+    after 3 -> late
+  state late hot
 monitor me(id)
   state idle
     on asked(id) -> waiting
@@ -1413,6 +1420,8 @@ test "each fixed form is a small machine: written as a monitor it gives the same
             assert (if bad.contains(form) != bad.contains("m$form") { "$form: $run gives [${std.text.join(bad, ",")}]" } else { "" }) == ""
             if bad.contains(form) { broken.insert(form.clone(), (broken.lookup(form) ?? 0) + 1) }
         }
+        // `within 2` said the other way: at 3 the time has moved the machine on.
+        assert bad.contains("d") == bad.contains("mt")
     }
     // None of them agreed by never failing.
     for form in ["d", "e", "l", "n", "b", "w", "o", "f"] { assert (broken.lookup(form) ?? 0) > 5 }
@@ -1469,6 +1478,52 @@ test "a mark without a key reaches machines that do not exist yet, and an exact 
     assert out.to_str()?.contains("must leave it after exactly 2000000ns; got(1) ended it after 1999999ns")
 }
 
+test "time alone moves a monitor on, so a rule can say not before" {
+    let src = "proc A(at)\n  mark asked(1)\n  mark stop\n  sleep at\n  mark cut(1)\nmonitor p(id)\n  state idle\n    on asked(id) -> open\n  state open\n    on stop -> grace\n  state grace\n    on cut(id) -> fail \"cut short\"\n    after 3ms -> over\n  state over\n    on cut(id) -> gone\n  state gone\nscenario \"s\"\n  spawn A(AT)\n"
+    assert names_of(src.replace("AT", "2ms"), [])? == ["p"]
+    assert names_of(src.replace("AT", "3ms"), [])?.len() == 0
+    assert names_of(src.replace("AT", "9ms"), [])?.len() == 0
+    // Not a duty: the run may end while the time still runs, or long after it.
+    assert names_of(src.replace("AT", "2ms").replace("  mark cut(1)\n", "  if at == 0\n    mark cut(1)\n"), [])?.len() == 0
+    // The state it moves to has a life of its own: a run may not end in a hot one, nor stay past its limit.
+    let hot = src.replace("AT", "9ms").replace("  mark cut(1)\n", "  if at == 0\n    mark cut(1)\n").replace("state over", "state over hot")
+    assert names_of(hot, [])? == ["p"]
+    let twice = src.replace("AT", "9ms").replace("state over", "state over within 6ms")
+    assert names_of(twice, [])?.len() == 0
+    assert names_of(twice.replace("within 6ms", "within 5ms"), [])? == ["p"]
+    // Several moves can lie between two marks. Each starts where the one before ended.
+    let chain = src.replace("AT", "9ms").replace("after 3ms -> over\n", "after 3ms -> more\n  state more\n    after 6ms -> over\n    on cut(id) -> fail \"cut short\"\n")
+    assert names_of(chain, [])?.len() == 0
+    assert names_of(chain.replace("6ms", "7ms"), [])? == ["p"]
+    // It is a state that a run was in, also when nothing happens there.
+    assert checked(src.replace("AT", "3ms"), opts("check", []))?.starts_with("passes\n")
+    let quiet = "proc A\n  mark asked(1)\n  sleep 5ms\nmonitor p(id)\n  state idle\n    on asked(id) -> open\n  state open\n    after 4ms -> over\n  state over\nscenario \"s\"\n  spawn A\n"
+    assert checked(quiet, opts("check", []))?.starts_with("passes\n")
+    assert checked(quiet.replace("sleep 5ms", "sleep 3ms"), opts("check", []))?.contains("never in state over")
+    // Time passes for a request that no mark has named yet.
+    let later = "proc A\n  mark stop\n  sleep AT\n  mark asked(1)\nmonitor p(id)\n  state open\n    on stop -> closing\n  state closing\n    after 2ms -> closed\n    on asked(id) -> open\n  state closed\n    on asked(id) -> fail \"late\"\nscenario \"s\"\n  spawn A\n"
+    assert names_of(later.replace("AT", "1ms"), [])?.len() == 0
+    assert names_of(later.replace("AT", "2ms"), [])? == ["p"]
+    // One nanosecond short is short.
+    let m = Model.new(parse("test", src.replace("AT", "3ms"))?, 0, [], [])?
+    m.unit_ns = 1
+    m.scale = 1000000
+    let out = std.bytes.Bytes.new()
+    assert judge(m, "trace \"t\"\n  asked(1) 5\n  stop 7\n  cut(1) 3000007\n", mut out)?
+    assert !judge(m, "trace \"t\"\n  asked(1) 5\n  stop 7\n  cut(1) 3000006\n", mut out)?
+    assert out.to_str()?.contains("p(1): cut short. cut(1) at")
+    // A run without end: the age of the state is what tells two states apart.
+    let loops = "proc A\n  loop\n    mark asked(1)\n    choose d in {1ms, 3ms}\n    sleep d\n    d = 0\n    sleep 2ms\n    mark got(1)\nmonitor p(id)\n  state idle\n    on asked(id) -> waiting\n  state waiting\n    on got(id) -> idle\n    after LIMIT -> late\n  state late\n    on got(id) -> fail \"late\"\nscenario \"s\"\n  forever\n  spawn A\n"
+    assert endless(loops.replace("LIMIT", "5ms"), 1000)?.names() == ["p"]
+    assert endless(loops.replace("LIMIT", "6ms"), 1000)?.names().len() == 0
+    // A loop that nobody leaves is owed also when time alone led there.
+    let stays = "proc A\n  mark asked(1)\n  loop\n    sleep 1ms\nmonitor p(id)\n  state idle\n    on asked(id) -> waiting\n  state waiting\n    after 2ms -> late\n  state late hot\nscenario \"s\"\n  forever\n  spawn A\n"
+    assert endless(stays, 1000)?.names() == ["p"]
+    let spin = src.replace("AT", "3ms").replace("after 3ms -> over", "after 0ms -> grace")
+    let went = try names_of(spin, [])
+    match went { .Err(e) => { assert e.msg.contains("without time passing") }, .Ok(names) => { assert names == ["error"] } }
+}
+
 test "a monitor that waits for what never comes fails, and names the state nothing reached" {
     let src = "proc A\n  mark asked(1)\n  if 1 == 2\n    mark got(1)\nmonitor p(id)\n  state idle\n    on asked(id) -> waiting\n  state waiting\n    on got(id) -> served\n  state served\nscenario \"s\"\n  spawn A\n"
     assert checked(src, opts("check", []))?.contains("FAIL p\n     monitor: never in state served, in any run of any scenario\n")
@@ -1491,6 +1546,11 @@ test "a monitor reads only what a recording has, and its mistakes are found befo
         ["  state a\n    on asked(id) set n = 1 -> stay\n", "n is not one of this monitor's `keep` variables"],
         ["  state a hot\n    on asked(id) -> stay\n", "the first state"],
         ["  state a\n  state a\n", "state a is already declared"],
+        ["  state a\n    after 2 -> a\n", "the first state"],
+        ["  state a\n    on asked(id) -> b\n  state b\n    after 2 -> c\n", "no state named c"],
+        ["  state a\n    on asked(id) -> b\n  state b within 1\n    after 2 -> a\n", "already has a limit"],
+        ["  state a\n    on asked(id) -> b\n  state b\n    after 2 -> a\n    after 3 -> a\n", "already has a limit"],
+        ["  state a\n    on asked(id) -> b\n  state b\n    after total -> a\n", "the limit of state b reads total"],
         ["  keep n = 1\n", "a monitor needs a `state`"],
         ["  keep n = total\n  state a\n    on asked(id) -> stay\n", "n starts from total"],
     ]

@@ -361,7 +361,7 @@ pub fn witness(m: Model, w: World, mut seen: Vec<str>) fails { Bad } {
             let missing = false
             for st in mon.states { if !seen.contains("${pr.name}/${st.name}") { missing = true } }
             if !missing { continue }
-            let got = watch(m, pr, mon, w.marks)?
+            let got = watch(m, pr, mon, w.marks, w.now)?
             if !got.moved { continue }
             for i in 0..mon.states.len() {
                 let id = "${pr.name}/${mon.states[i].name}"

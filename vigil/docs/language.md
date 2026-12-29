@@ -56,6 +56,7 @@ monitor  NAME[(KEY, ...)]                  -- a small machine that reads marks, 
   keep x = expr, ...                       --   what it remembers beside its state
   state NAME [hot] [within D | exactly D]  --   the first state is where it starts
     on MARK(k, x, _) [if expr] [set x = expr, ...] -> STATE | stay | fail "why"
+    after D -> STATE                       --   it moves there by itself, D after it came here
 drives  MARK, ...                          -- marks of what the environment does,
 answers MARK, ...                          --   and of what comes back, for `vigil plans`
 sometimes NAME: expr                       -- true in some state of some run, in some scenario of the file
@@ -127,7 +128,7 @@ Properties over marks need no guard for their own marks. `deadline p: from asked
 
 ### What is a monitor?
 
-A property written as a small machine. It reads marks and moves between states. It cannot see a pool, a variable or the clock, so `judge` can always ask it of a recording. This one is from [shutdown.vigil](../models/shutdown.vigil):
+A property written as a small machine. It reads marks and moves between states. It cannot see a pool or a variable, and of time only how long it has been in a state, so `judge` can always ask it of a recording. This one is from [shutdown.vigil](../models/shutdown.vigil):
 
 ```
 monitor one_outcome(id)
@@ -152,6 +153,7 @@ monitor one_outcome(id)
 
 - **One machine for each key.** A machine exists from the first mark that names its key. A mark in a rule names every part of the key or none. One that names none reaches every machine, also those that come later: `stop_began` counts for a client that asks afterwards.
 - **A run may not end in a `hot` state.** `within D` and `exactly D` also limit the time in it. `stay` does not start that time again, and moving to the same state by name does.
+- **`after D -> STATE` moves the machine by time alone.** Use it for "not before": in the state it leaves, the mark fails, and in the one it moves to, the mark is fine. A mark exactly `D` later finds the machine already moved. The first state cannot have one, and neither can a state with a limit.
 - **Rules are tried from the top**, and the first that fits is taken. A mark that no rule fits is passed over, so write `-> fail` for what must not happen.
 - **In a mark**, a name is a new variable, `_` is anything and a value must be equal. `keep` variables hold what a state cannot. A tuple of one is `(x,)`.
 - **Marks at one instant are read in the order they were made.** A `deadline` goes by the time alone.

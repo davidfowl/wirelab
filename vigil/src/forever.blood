@@ -48,7 +48,7 @@ pub fn rounds(model: Model, max_states: u64) -> Outcome fails { Bad } {
         for item in move level {
             if r.capped { continue }
             let id = item.id
-            let before = owed(m, item.w.marks)?
+            let before = owed(m, item.w.marks, item.w.now)?
             let since = item.w.now
             match successors(m, move item.w)? {
                 .Quiet(w) => {
@@ -81,7 +81,7 @@ pub fn rounds(model: Model, max_states: u64) -> Outcome fails { Bad } {
                         // A failed assertion or a broken hold ends the run.
                         if over { ends.push(id); continue }
                         let owes: Vec<Owed> = []
-                        for o in owed(m, w2.marks)? {
+                        for o in owed(m, w2.marks, w2.now)? {
                             for b in before { if b.prop == o.prop && b.what == o.what && b.n == o.n { owes.push(o.clone()) } }
                         }
                         let to: u64 = 0

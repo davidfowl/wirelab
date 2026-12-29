@@ -71,7 +71,8 @@ int main(int argc, char **argv)
     if (argc < 2) return 2;
     struct wl_settings settings = wl_settings(handle);
     settings.grace_ms = (unsigned)atoi(argv[1]);
-    settings.workers = 2; /* the scenario's pool */
+    /* The pool of shutdown.vigil. In a race of sixty clients nobody waits for a worker. */
+    settings.workers = argc > 2 && !strcmp(argv[2], "race") ? 64 : 2;
     ignore_cancel = argc > 2 && !strcmp(argv[2], "ignore-cancel");
     struct sockaddr_in addr = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     listener = wl_bind(settings, addr);

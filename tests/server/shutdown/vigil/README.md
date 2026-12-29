@@ -80,18 +80,40 @@ vigil/bin/vigil judge spec/vigil/stop_race.vigil ../scratch/race.trace --unit ns
 
 | In 40 stops on 29 December 2026 | C17 | Blood | C# | Rattle |
 | --- | --- | --- | --- | --- |
-| Requests answered | 784 | 1,674 | 1,889 | 791 |
-| Clients told | 1,616 | 726 | 511 | 1,609 |
-| Slowest stop | 68 ms | 7 ms | 11 ms | 5 ms |
+| Requests answered | 1,791 | 1,674 | 1,889 | 1,791 |
+| Clients told | 609 | 726 | 511 | 609 |
+| Slowest stop | 54 ms | 7 ms | 11 ms | 10 ms |
 | Broken rules | 0 | 0 | 0 | 0 |
 
-The C17 and Rattle hosts have two workers, so many of their clients were still in line when the stop came. Do not compare the servers by the first two rows. Five stops of each are [kept](../../../../spec/vigil/traces), and `verify.sh` runs ten.
+The first two rows depend on when the clients got to run. Do not compare the servers by them. Five stops of each are [kept](../../../../spec/vigil/traces), and `verify.sh` runs ten.
 
 **Does it notice a mistake?** We changed copies of two servers so that the stop also ends the grace period. Then started requests were cut off in 5 of 5 stops of C# and 2 of 5 of Blood. That is a matter of luck, so run ten or more. We did not break C17 or Rattle.
 
 **Two mistakes of ours came first.** The Blood host answered 404 to every client but three, and then nothing can go wrong. The driver now refuses a race that one side wins too often. The same host also stamped `started` with a time from before it looked, so a handler seemed to start before its request.
 
-It does not cover uploads, replies longer than a few bytes, or a grace period that runs out during the race.
+## What if the grace period runs out just then?
+
+`race.py --cut` looks at the other end of the stop. Sixty requests are in hand when it comes: thirty handlers at work and thirty uploads that still miss their last bytes. The grace period is 150 ms, and every one of them ends between 8 ms before its end and 16 ms after. An upload also sends a byte during the stop. [stop_cut.vigil](../../../../spec/vigil/stop_cut.vigil) says what each is owed:
+
+- Nobody is cut off before the whole period has passed, counted from the order to stop.
+- After it, everybody hears: a reply, a 503 or a closed connection.
+- The listener returns within the period plus the [scheduling allowance](../../../../spec/SHUTDOWN.md).
+
+| In 40 stops on 29 December 2026 | C17 | Blood | C# | Rattle |
+| --- | --- | --- | --- | --- |
+| Handlers answered, told | 441, 759 | 418, 782 | 750, 450 | 431, 769 |
+| Uploads answered, told | 430, 770 | 382, 818 | 758, 442 | 402, 798 |
+| First client cut off after | 150.06 ms | 150.19 ms | 152.43 ms | 150.06 ms |
+| Slowest stop | 209 ms | 154 ms | 164 ms | 162 ms |
+| Broken rules | 0 | 0 | 0 | 0 |
+
+**It found a mistake in C17.** Its clock counts whole milliseconds and drops the rest, so the period ended up to a millisecond early. Three of the first five stops cut somebody off too soon, by 0.6 ms at most. The period now starts at the next whole millisecond. The other three servers were right.
+
+C# answers more requests because its timer goes off a few milliseconds late. C17 is the slowest to return because it looks at the clock every 50 ms.
+
+**Does it notice a mistake?** A copy of Blood that ends an upload when it sends its next byte during a stop failed 10 of 10 stops. Before our uploads sent that byte, the same copy passed all ten. A copy of C# whose period is 8 ms short failed 4 of 10. We did not break Rattle.
+
+Neither race covers replies longer than a few bytes.
 
 ## What this does not show
 
