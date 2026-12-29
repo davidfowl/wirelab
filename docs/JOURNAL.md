@@ -11981,3 +11981,16 @@ in which two clients hand it to each other and the third waits.
 The state had one more gap. `alive` and `stop` go by what a process was started with, and
 the state held only what its variables say now. Two processes that had overwritten theirs
 looked the same. No scenario of ours did that.
+
+## 882 · Can the model drive the build?
+
+[Vigil](../vigil) could ask whether a recording is a run of a model. Going the other way,
+a driver knew a scenario's parameters and had to know for itself what a client does with
+them. A file can now say which marks are the environment's and which the system's, and
+[`vigil plans`](../vigil/docs/builds.md#can-a-driver-be-told-what-to-do-step-by-step)
+writes each run as steps: do this, expect that.
+
+[The connection reuse driver](../tests/framing/reuse) walks them. It records what it wrote
+as well as what came back, so the judge also sees that it did as planned. C#, Blood, C17
+and Rattle give a run of the model on all four schedules, and each of the three wrong
+servers is refused at the reply that betrays it.

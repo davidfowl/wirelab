@@ -1,6 +1,6 @@
 # Does a server answer each request on a reused connection as itself?
 
-[reuse.vigil](../../../vigil/models/reuse.vigil) puts three requests on one connection. Between them a server must keep the bytes it read past the end of a request and forget what it worked out for that request. [run.py](run.py) asks `vigil scenarios` what the four schedules are, so none of them is retyped here, and sends them to a small server on the public API of each library. Each reply repeats the target and the authority its handler saw.
+[reuse.vigil](../../../vigil/models/reuse.vigil) puts three requests on one connection. Between them a server must keep the bytes it read past the end of a request and forget what it worked out for that request. [run.py](run.py) walks the steps that [`vigil plans`](../../../vigil/docs/builds.md#can-a-driver-be-told-what-to-do-step-by-step) writes for the four schedules, so nothing is retyped here. It writes to a small server on the public API of each library where a step says so and reads a reply where one is due. Each reply repeats the target and the authority its handler saw.
 
 | Schedule | What changes | The mistake it is for |
 | --- | --- | --- |
@@ -11,6 +11,7 @@
 
 | Mark | When the driver writes it |
 | --- | --- |
+| `wrote(1, t, h, t2, h2)` | It wrote one request, or two at once |
 | `reply(1, n)` | Reply n repeated the target and the authority of request n |
 | `mismatched(1, n)` | Reply n repeated something else |
 | `unanswered(1, n)` | No whole reply came within the scenario's 2 s |
@@ -25,7 +26,7 @@ vigil/bin/vigil judge vigil/models/reuse.vigil spec/vigil/traces/reuse.trace --u
 
 ## What the recorded runs show
 
-[The trace](../../../spec/vigil/traces/reuse.trace) was recorded at a35b05b6 on Linux 6.18, x86-64, with .NET SDK 11.0.101, Blood 0.0.19 and cc 13.3.0.
+[The trace](../../../spec/vigil/traces/reuse.trace) was recorded on 707e3206 with the driver that walks plans, on Linux 6.18, x86-64, with .NET SDK 11.0.101, Blood 0.0.19 and cc 13.3.0.
 
 | | C# | Blood | C17 |
 | --- | --- | --- | --- |

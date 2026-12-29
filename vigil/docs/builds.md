@@ -100,7 +100,34 @@ $ bin/vigil scenarios models/reuse.vigil
 {"scenario":2,"name":"change the target: /a /b /a","tick_us":1000,"policies":{"idle_budget":1000},"spawns":[{"proc":"Conn","args":[1]},{"proc":"Client","args":[1,"/a","x","/b","x","/a","x",false]}],"with":[],"expect":[]}
 ```
 
-Durations are in ticks, and `tick_us` says how long a tick is. This gives a driver the scenario's parameters. It does not yet give it a run: which marks are the environment's to make and which the system's to answer, step by step.
+Durations are in ticks, and `tick_us` says how long a tick is.
+
+## Can a driver be told what to do, step by step?
+
+Yes, once the file says whose move each mark is. [reuse.vigil](../models/reuse.vigil) has
+
+```
+drives  wrote
+answers reply, mismatched, unanswered
+```
+
+and `plans` writes out each run of each scenario:
+
+```
+$ bin/vigil plans models/reuse.vigil
+{"scenario":4,"name":"two requests in one write","plan":1,"of":1,"tick_us":1000,
+ "observes":["wrote","reply","mismatched","unanswered"],
+ "steps":[{"do":"wrote","args":[1,"/a","x","/a","x"],"at":0},
+          {"do":"wrote","args":[1,"/a","x",null,null],"at":0},
+          {"expect":"reply","args":[1,1],"at":0}, ...],
+ "answers_allowed":1}
+```
+
+It is one line in the output. A driver does the `do` steps, waits at the `expect` steps, and records both. `at` is in ticks. `observes` is the line its trace needs.
+
+- **Two runs are one plan when they do the same at the same times and at the same place among the answers.** `answers_allowed` says how many answers the model has to it. The steps show one of them. `judge` knows them all, so let it decide and do not compare with the steps.
+- **Every run is there** if the scenario is one to explore. For one that says `sample` or `forever`, the plans are the runs of some seeds. Marks at one instant are given in one order that the model allows.
+- **A plan is for a build that is right.** Scenarios with a mutant have none, and a scenario that breaks a property is refused.
 
 ## Where is it used?
 

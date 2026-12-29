@@ -316,7 +316,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
             let prog = load(path)?
             for i in 0..prog.scenarios.len() {
                 let m = Model.new(prog, i, [], [])?
-                let all = search(m, 400000)?      // every final state, not one for each way to name it
+                let all = search(m, 400000, false)?      // every final state, not one for each way to name it
                 let possible = all.names()
                 for seed in 0..40 {
                     let r = sampled(m, seed, false, false)?
@@ -334,7 +334,7 @@ test "enough seeds reach every final state the exhaustive search finds" {
     provide { std.sys.Host } {
         let prog = load("models/tour.vigil")?
         let m = Model.new(prog, 1, [], [])?
-        let all = search(m, 400000)?
+        let all = search(m, 400000, false)?
         assert all.finals.len() == 8
         let reached: Vec<str> = []
         for seed in 0..200 {
@@ -1757,3 +1757,82 @@ test "a scenario is written out for a driver: its policies, what it starts and w
     assert lines[1] == "{\"scenario\":2,\"name\":\"changed\",\"tick_us\":1000,\"policies\":{\"budget\":2000},\"spawns\":[{\"proc\":\"C\",\"args\":[1,\"/b\",true]},{\"proc\":\"C\",\"args\":[2,\"/c\",false]}],\"with\":[\"slow\"],\"expect\":[\"fine\"]}"
 }
 
+
+// ── plans for a driver ──
+
+// What a build that does exactly as planned would record.
+fn as_recorded(m: Model, p: Planned) -> str {
+    let names = m.prog.drives.clone()
+    for n in m.prog.answers { names.push(n.clone()) }
+    let lines: Vec<str> = ["trace \"planned\"", "  from scenario ${m.index + 1} seed 0", "  observes ${std.text.join(names, ", ")}"]
+    for mk in p.marks { lines.push("  ${mark_text(mk)} ${mk.t}") }
+    "${std.text.join(lines, "\n")}\n"
+}
+
+test "every plan is a run of its scenario, and one changed answer is not" {
+    provide { std.sys.Host } {
+        let plans: u64 = 0
+        for path in ["models/reuse.vigil", "models/shutdown.vigil"] {
+            let prog = load(path)?
+            for i in 0..prog.scenarios.len() {
+                let m = Model.new(prog, i, [], [])?
+                if m.broken.len() > 0 { continue }
+                for p in planned(m, opts("plans", []))? {
+                    plans = plans + 1
+                    let jm = m.clone()
+                    jm.unit_ns = 1000000
+                    jm.scale = 1
+                    let out = std.bytes.Bytes.new()
+                    let good = judge(jm, as_recorded(m, p), mut out)?
+                    assert (if good { "" } else { out.to_str()? }) == ""
+                    assert out.to_str()?.contains("a run of the scenario")
+                    // The last answer left out: no longer a whole run.
+                    let short = Planned { key: p.key.clone(), marks: [p.marks[k].clone() for k in 0..p.marks.len() - 1], others: [] }
+                    assert !judge(jm, as_recorded(m, short), mut out)?
+                }
+            }
+        }
+        assert plans >= 9
+    }
+}
+
+const ASKS: str = "chan up[]\nchan down[]\nproc Server daemon\n  wait request\n    owner server\n    holds nothing\n    on recv up[1] as x\n    forever \"idle\"\n  choose status in {200, 503}\n  send down[1] <- status\nproc Client\n  choose pause in {1ms, 4ms}\n  sleep pause\n  mark asked(1)\n  send up[1] <- 0\n  wait reply\n    owner client\n    holds nothing\n    on recv down[1] as status\n      mark got(1, status)\n    within 1s\nscenario \"s\"\n  spawn Server\n  spawn Client\n"
+
+fn planned_text(src: str) -> str fails { Bad } {
+    let out = std.bytes.Bytes.new()
+    plans(parse("test", src)?, "test", opts("plans", []), mut out)?
+    out.to_str() ?? ""
+}
+
+test "a plan is what to do and when, and says how many answers the model allows to it" {
+    let whose = "drives asked\nanswers got\n$ASKS"
+    // Two times to ask at. At each the server may give either answer.
+    let text = planned_text(whose)?
+    assert text.split("\n").len() == 3
+    assert text.contains("\"plan\":2,\"of\":2")
+    assert text.contains("\"observes\":[\"asked\",\"got\"]")
+    assert text.contains("\"steps\":[{\"do\":\"asked\",\"args\":[1],\"at\":1},{\"expect\":\"got\",\"args\":[1,")
+    assert text.contains("\"steps\":[{\"do\":\"asked\",\"args\":[1],\"at\":4},")
+    assert text.split("\"answers_allowed\":2").len() == 3
+    // The same runs by seed when the scenario is one to sample.
+    let some = planned_text(whose.replace("scenario \"s\"\n", "scenario \"s\"\n  sample 40\n"))?
+    assert some.split("\"answers_allowed\":2").len() == 3
+    // What is done after an answer is another plan than what is done before it.
+    let after = planned_text("drives asked, thanked\nanswers got\n${ASKS.replace("      mark got(1, status)\n", "      mark got(1, status)\n      if status == 200\n        mark thanked(1)\n")}")?
+    assert after.split("\n").len() == 5
+    // At one instant too: a driver that must wait for the answer first does something else.
+    let order = planned_text("drives asked\nanswers got\nproc A\n  choose x in {0, 1}\n  if x == 0\n    mark asked\n    mark got\n  else\n    mark got\n    mark asked\nscenario \"s\"\n  spawn A\n")?
+    assert order.split("\n").len() == 3
+}
+
+test "a plan needs to know whose marks are whose, and a run that is right" {
+    let said = try planned_text(ASKS)
+    match said { .Ok(_) => { assert false }, .Err(e) => { assert e.msg.contains("does not say whose marks are whose") } }
+    let wrong = try planned_text("drives asked\nanswers got\nalways never_refused: not seen(got, 1, 503)\n$ASKS")
+    match wrong { .Ok(_) => { assert false }, .Err(e) => { assert e.msg.contains("breaks never_refused") } }
+    assert refusal("drives asked, got\nanswers got\n$ASKS").contains("already said to be a mark that drives or answers")
+    assert refusal("drives asked\nanswers replied\n$ASKS").contains("answers refers to mark replied, which no proc records")
+    // A scenario of a broken build has no plan.
+    let broken = planned_text("mutant slow \"x\"\ndrives asked\nanswers got\n${ASKS.replace("scenario \"s\"", "scenario \"s\" with slow")}")?
+    assert broken == ""
+}

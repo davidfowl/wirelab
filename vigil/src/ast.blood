@@ -151,6 +151,8 @@ pub struct Program {
     procs: Vec<Proc>,
     props: Vec<Prop>,
     scenarios: Vec<Scenario>,
+    drives: Vec<str> = [],    // marks of what the environment does
+    answers: Vec<str> = [],   // and of what the system gives back
     counted: Vec<str> = [],   // marks some expression counts,
     sought: Vec<str> = [],    // or asks for by its arguments
 }

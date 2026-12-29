@@ -1,0 +1,85 @@
+// The runs of a scenario, written out for a driver to walk.
+//
+// `judge` takes what a build did and asks whether the model could do it. A plan
+// goes the other way: it says what to do to the build, when, and what a run of
+// the model that was treated so gave back. The driver does the `do` steps and
+// waits at the `expect` steps. What it saw goes to `judge`, which knows every
+// answer the model allows and not only the one written here.
+namespace vigil
+
+// Two runs that do the same things at the same times, after the same answers
+// or fewer, are one plan with more than one answer.
+struct Planned { key: str, marks: Vec<Mark>, others: Vec<str> }
+
+fn cmd_plans(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
+    for path in o.files { plans(load(path)?, path, o, mut out)? }
+    true
+}
+
+fn plans(prog: Program, path: str, o: Options, mut out: std.bytes.Bytes) fails { Bad } {
+    if prog.drives.len() == 0 || prog.answers.len() == 0 {
+        fail Bad { msg: "$path does not say whose marks are whose: add `drives MARK, ...` for what the environment does and `answers MARK, ...` for what the system gives back" }
+    }
+    let observes: Vec<str> = [json(Val.Str(name.clone())) for name in prog.drives]
+    for name in prog.answers { observes.push(json(Val.Str(name.clone()))) }
+    for i in 0..prog.scenarios.len() {
+        if o.scenario > 0 && i + 1 != o.scenario { continue }
+        let m = Model.new(prog, i, [], o.defines)?
+        // A plan is what a build that is right does. A scenario of a broken one has none.
+        if m.broken.len() > 0 { continue }
+        let found = planned(m, o)?
+        for k in 0..found.len() {
+            let steps: Vec<str> = []
+            for mk in found[k].marks {
+                let what = if prog.drives.contains(mk.name) { "do" } else { "expect" }
+                steps.push("{\"$what\":${json(Val.Str(mk.name.clone()))},\"args\":${json(Val.Tup(mk.args.clone()))},\"at\":${mk.t}}")
+            }
+            out.push_str("{\"scenario\":${i + 1},\"name\":${json(Val.Str(m.name.clone()))},\"plan\":${k + 1},\"of\":${found.len()},\"tick_us\":${prog.tick_us},\"observes\":[${std.text.join(observes, ",")}],\"steps\":[${std.text.join(steps, ",")}],\"answers_allowed\":${found[k].others.len()}}\n")
+        }
+    }
+}
+
+fn planned(m: Model, o: Options) -> Vec<Planned> fails { Bad } {
+    let found: Vec<Planned> = []
+    let at: Map<str, u64> = Map.new()
+    for run in whole_runs(m, o)? {
+        let marks: Vec<Mark> = []
+        let doing: Vec<str> = []
+        let given: Vec<str> = []
+        for mk in run {
+            let drives = m.prog.drives.contains(mk.name)
+            if !drives && !m.prog.answers.contains(mk.name) { continue }
+            if drives { doing.push("${mark_text(mk)}@${mk.t}#${given.len()}") } else { given.push(mark_text(mk)) }
+            marks.push(mk.clone())
+        }
+        let answer = std.text.join(given, " ")
+        let id = std.text.join(doing, " ")
+        match at.lookup(id) {
+            .Some(k) => { if !found[k].others.contains(answer) { found[k].others.push(move answer) } },
+            .None => {
+                at.insert(id.clone(), found.len())
+                found.push(Planned { key: move id, marks: move marks, others: [move answer] })
+            },
+        }
+    }
+    found
+}
+
+// The marks of every run that breaks nothing. Of a scenario too large to
+// explore, or without an end, the runs of some seeds.
+fn whole_runs(model: Model, o: Options) -> Vec<Vec<Mark>> fails { Bad } {
+    let m = model.clone()
+    if m.sample > 0 || m.forever {
+        let out: Vec<Vec<Mark>> = []
+        for s in 0..(if m.sample > 0 { m.sample } else { o.seeds }) {
+            let r = sampled(m, o.seed + s, false, false)?
+            if r.bad.len() == 0 { out.push(r.w.marks.clone()) }
+        }
+        return out
+    }
+    m.reduce = false
+    let r = search(m, o.max_states, true)?
+    if r.capped { fail Bad { msg: "\"${m.name}\": the search passed ${o.max_states} states, so its runs are not all known" } }
+    if r.found.len() > 0 { fail Bad { msg: "\"${m.name}\" breaks ${std.text.join(r.names(), ", ")}, so its runs are no plan for a build" } }
+    r.ended
+}

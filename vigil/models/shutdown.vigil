@@ -120,6 +120,10 @@ proc Client(id, at, work)
     within patience
       mark left_in_the_dark(id)
 
+-- Whose move each mark is, for a driver that does the same to a real server.
+drives  asked, stop_began
+answers started, answered, told, cut, stopped
+
 finally nobody_left_in_the_dark: count(left_in_the_dark) == 0
 finally work_in_hand_finishes:   seen(answered, 1)
 deadline gone_in_time:           from stop_began to stopped within grace + allowance

@@ -46,13 +46,18 @@ proc Conn(id) daemon
       seen_host = host
     send down[id] <- (route, seen_host)
 
+-- One write to the connection, for a driver to repeat.
+routine write(id, t1, h1, t2, h2)
+  mark wrote(id, t1, h1, t2, h2)
+  send up[id] <- (t1, h1, t2, h2)
+
 proc Client(id, t1, h1, t2, h2, t3, h3, pipelined)
   if pipelined
-    send up[id] <- (t1, h1, t2, h2)
+    do write(id, t1, h1, t2, h2)
   else
-    send up[id] <- (t1, h1, none, none)
-    send up[id] <- (t2, h2, none, none)
-  send up[id] <- (t3, h3, none, none)
+    do write(id, t1, h1, none, none)
+    do write(id, t2, h2, none, none)
+  do write(id, t3, h3, none, none)
   for n in 1..3
     wait reply
       owner client
@@ -73,6 +78,10 @@ proc Client(id, t1, h1, t2, h2, t3, h3, pipelined)
         mark unanswered(id, n)
         assert false "a request was never answered"
   send up[id] <- ("eof", none, none, none)
+
+-- Whose move each mark is. `vigil plans` writes the runs out for a driver.
+drives  wrote
+answers reply, mismatched, unanswered
 
 leads all_answered: from reply(1, 1) to reply
 always  no_reply_to_another_request: count(mismatched) == 0

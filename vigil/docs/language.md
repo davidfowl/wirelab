@@ -56,6 +56,8 @@ monitor  NAME[(KEY, ...)]                  -- a small machine that reads marks, 
   keep x = expr, ...                       --   what it remembers beside its state
   state NAME [hot] [within D | exactly D]  --   the first state is where it starts
     on MARK(k, x, _) [if expr] [set x = expr, ...] -> STATE | stay | fail "why"
+drives  MARK, ...                          -- marks of what the environment does,
+answers MARK, ...                          --   and of what comes back, for `vigil plans`
 sometimes NAME: expr                       -- true in some state of some run, in some scenario of the file
 
 scenario "title" [with MUTANT, ...]
@@ -67,7 +69,7 @@ scenario "title" [with MUTANT, ...]
 
 Values are integers, booleans, strings, `none` and tuples. `now` is the current time. Functions: `free`, `held`, `cap` and `mine` for pools; `size`, `has`, `oldest` and `newest` for maps; `count(mark)`, `seen(mark, args)`, `waiting(owner)`, `pending(chan)`, `alive(proc, args)`, `min`, `max`; `len`, `slice`, `find`, `num`, `str` and `item` for text and tuples. Expressions also have `if C then A else B`, `forall x in M: e` and `exists x in M: e`, and `+` joins text and tuples. Comments start with `--`. A string may escape `\r`, `\n`, `\t`, `\"` and `\\`.
 
-Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for every wait), `mutants`, `judge`, `vectors` and `scenarios` (what each scenario is made of, as JSON, for a driver). Options: `--scenario N`, `--seed S`, `--shrink`, `--picks a,b,c` and `--only i,j` for `run`, `--seeds N`, `--trace OUT`, `--otlp OUT`, `--otlp-metrics OUT`, `--epoch SECONDS`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`, `--fn NAME`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
+Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for every wait), `mutants`, `judge`, `vectors`, `scenarios` (what each scenario is made of, as JSON, for a driver) and `plans` ([its runs as steps](builds.md#can-a-driver-be-told-what-to-do-step-by-step)). Options: `--scenario N`, `--seed S`, `--shrink`, `--picks a,b,c` and `--only i,j` for `run`, `--seeds N`, `--trace OUT`, `--otlp OUT`, `--otlp-metrics OUT`, `--epoch SECONDS`, `--broken NAME`, `-D POLICY=TICKS`, `--full`, `--no-reduce`, `--max-states N`, `--unit ns|us|ms|s|tick`, `--fn NAME`. Exit status is 0 when every expectation was met, 1 when one was not and 2 for a program that could not be run.
 
 | Source | Contents |
 | --- | --- |
@@ -78,6 +80,7 @@ Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for
 | [monitor.blood](../src/monitor.blood) | Monitors, and what the order of marks adds to a state |
 | [explore.blood](../src/explore.blood) | Properties, exhaustive search, sampled runs, the report |
 | [forever.blood](../src/forever.blood) | The search for scenarios without an end, and loops that starve a request |
+| [plans.blood](../src/plans.blood) | Runs written out as steps for a driver |
 | [observe.blood](../src/observe.blood) | One run accounted for: waits, pools, queues, causes |
 | [otlp.blood](../src/otlp.blood) | One run as OpenTelemetry spans and metrics |
 | [main.blood](../src/main.blood) | Commands, and loading a file with the modules it uses |

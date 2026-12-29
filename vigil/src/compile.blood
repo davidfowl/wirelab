@@ -612,6 +612,15 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
             }
             p.end()?
             prog.props.push(move prop)
+        } else if head == "drives" || head == "answers" {
+            // Whose move each mark is, for `vigil plans`.
+            loop {
+                let name = p.ident()?
+                if prog.drives.contains(name) || prog.answers.contains(name) { fail p.bad("$name is already said to be a mark that drives or answers") }
+                if head == "drives" { prog.drives.push(move name) } else { prog.answers.push(move name) }
+                if !p.eat(",") { break }
+            }
+            p.end()?
         } else if head == "monitor" {
             let name = p.ident()?
             fresh(prop_names, name, "the property", p)?
@@ -719,6 +728,8 @@ fn lint(prog: Program) -> () fails { Bad } {
             if pr.c != "" && !marks.contains(pr.c) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.c}, which no proc records") }
         }
     }
+    for name in prog.drives { if !marks.contains(name) { errors.push("drives refers to mark $name, which no proc records") } }
+    for name in prog.answers { if !marks.contains(name) { errors.push("answers refers to mark $name, which no proc records") } }
     for v in prog.vectors {
         let known = false
         for f in prog.funcs {

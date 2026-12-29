@@ -1,195 +1,261 @@
 -- Marks of vigil/models/reuse.vigil recorded by tests/framing/reuse/run.py.
 -- Times are ns on CLOCK_MONOTONIC. `reply(1, n)` means that reply n repeated the
--- target and the authority of request n. The controls are tests/framing/reuse/control.py.
+-- target and the authority of request n. `wrote` says what one write held. The controls are tests/framing/reuse/control.py.
 
 trace "csharp, three identical GETs"
   from scenario 1 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1015775804532
-  reply(1, 2) 1015775810188
-  reply(1, 3) 1015775812442
+  wrote(1, "/a", "x", none, none) 1650660345104
+  wrote(1, "/a", "x", none, none) 1650665610817
+  wrote(1, "/a", "x", none, none) 1650670886484
+  reply(1, 1) 1650676127811
+  reply(1, 2) 1650676131413
+  reply(1, 3) 1650676133741
 
 trace "csharp, change the target: /a /b /a"
   from scenario 2 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1015791991564
-  reply(1, 2) 1015791996566
-  reply(1, 3) 1015792000643
+  wrote(1, "/a", "x", none, none) 1650676452051
+  wrote(1, "/b", "x", none, none) 1650681618701
+  wrote(1, "/a", "x", none, none) 1650686821721
+  reply(1, 1) 1650692098375
+  reply(1, 2) 1650692101625
+  reply(1, 3) 1650692104662
 
 trace "csharp, change Host: x y x"
   from scenario 3 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1015808192266
-  reply(1, 2) 1015808195526
-  reply(1, 3) 1015808197617
+  wrote(1, "/a", "x", none, none) 1650692352679
+  wrote(1, "/a", "y", none, none) 1650697481984
+  wrote(1, "/a", "x", none, none) 1650702687337
+  reply(1, 1) 1650707896205
+  reply(1, 2) 1650707899253
+  reply(1, 3) 1650707901886
 
 trace "csharp, two requests in one write"
   from scenario 4 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1015819159896
-  reply(1, 2) 1015819164644
-  reply(1, 3) 1015819167110
+  wrote(1, "/a", "x", "/a", "x") 1650708147775
+  wrote(1, "/a", "x", none, none) 1650713320155
+  reply(1, 1) 1650718601932
+  reply(1, 2) 1650718604520
+  reply(1, 3) 1650718605978
 
 trace "blood, three identical GETs"
   from scenario 1 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1015882029546
-  reply(1, 2) 1015882034090
-  reply(1, 3) 1015882036916
+  wrote(1, "/a", "x", none, none) 1650762154354
+  wrote(1, "/a", "x", none, none) 1650767328554
+  wrote(1, "/a", "x", none, none) 1650772479761
+  reply(1, 1) 1650777641473
+  reply(1, 2) 1650777644087
+  reply(1, 3) 1650777646318
 
 trace "blood, change the target: /a /b /a"
   from scenario 2 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1015898231746
-  reply(1, 2) 1015898235327
-  reply(1, 3) 1015898237310
+  wrote(1, "/a", "x", none, none) 1650777855767
+  wrote(1, "/b", "x", none, none) 1650783015089
+  wrote(1, "/a", "x", none, none) 1650788121008
+  reply(1, 1) 1650793337430
+  reply(1, 2) 1650793349076
+  reply(1, 3) 1650793353354
 
 trace "blood, change Host: x y x"
   from scenario 3 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1015914293171
-  reply(1, 2) 1015914297751
-  reply(1, 3) 1015914300193
+  wrote(1, "/a", "x", none, none) 1650793647015
+  wrote(1, "/a", "y", none, none) 1650798849152
+  wrote(1, "/a", "x", none, none) 1650804111462
+  reply(1, 1) 1650809311153
+  reply(1, 2) 1650809313426
+  reply(1, 3) 1650809315190
 
 trace "blood, two requests in one write"
   from scenario 4 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1015925224935
-  reply(1, 2) 1015925229382
-  reply(1, 3) 1015925231983
+  wrote(1, "/a", "x", "/a", "x") 1650809531265
+  wrote(1, "/a", "x", none, none) 1650814755349
+  reply(1, 1) 1650819982951
+  reply(1, 2) 1650819986233
+  reply(1, 3) 1650819988861
 
 trace "c17, three identical GETs"
   from scenario 1 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1015980608187
-  reply(1, 2) 1015980612826
-  reply(1, 3) 1015980615088
+  wrote(1, "/a", "x", none, none) 1650861314175
+  wrote(1, "/a", "x", none, none) 1650866471811
+  wrote(1, "/a", "x", none, none) 1650871671800
+  reply(1, 1) 1650876902214
+  reply(1, 2) 1650876904319
+  reply(1, 3) 1650876905913
 
 trace "c17, change the target: /a /b /a"
   from scenario 2 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1015996688840
-  reply(1, 2) 1015996692298
-  reply(1, 3) 1015996694466
+  wrote(1, "/a", "x", none, none) 1650877227809
+  wrote(1, "/b", "x", none, none) 1650882511444
+  wrote(1, "/a", "x", none, none) 1650887799269
+  reply(1, 1) 1650892974736
+  reply(1, 2) 1650892983602
+  reply(1, 3) 1650892986055
 
 trace "c17, change Host: x y x"
   from scenario 3 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1016012880427
-  reply(1, 2) 1016012884811
-  reply(1, 3) 1016012887440
+  wrote(1, "/a", "x", none, none) 1650893178214
+  wrote(1, "/a", "y", none, none) 1650898381083
+  wrote(1, "/a", "x", none, none) 1650903586448
+  reply(1, 1) 1650908746139
+  reply(1, 2) 1650908748909
+  reply(1, 3) 1650908750997
 
 trace "c17, two requests in one write"
   from scenario 4 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1016023756539
-  reply(1, 2) 1016023760664
-  reply(1, 3) 1016023763116
+  wrote(1, "/a", "x", "/a", "x") 1650908999590
+  wrote(1, "/a", "x", none, none) 1650914127429
+  reply(1, 1) 1650919338774
+  reply(1, 2) 1650919341602
+  reply(1, 3) 1650919343479
 
 trace "control stale_target, three identical GETs"
   from scenario 1 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1016077699544
-  reply(1, 2) 1016077703545
-  reply(1, 3) 1016077704944
+  wrote(1, "/a", "x", none, none) 1650960526606
+  wrote(1, "/a", "x", none, none) 1650965787299
+  wrote(1, "/a", "x", none, none) 1650970998006
+  reply(1, 1) 1650976121076
+  reply(1, 2) 1650976123694
+  reply(1, 3) 1650976125104
 
 trace "control stale_target, change the target: /a /b /a"
   from scenario 2 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect violates conformance, no_reply_to_another_request, three_replies
-  reply(1, 1) 1016093669763
-  mismatched(1, 2) 1016093674260
-  reply(1, 3) 1016093675566
+  wrote(1, "/a", "x", none, none) 1650976289392
+  wrote(1, "/b", "x", none, none) 1650981498783
+  wrote(1, "/a", "x", none, none) 1650986733358
+  reply(1, 1) 1650991975357
+  mismatched(1, 2) 1650991979166
+  reply(1, 3) 1650991981023
 
 trace "control stale_target, change Host: x y x"
   from scenario 3 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1016109446713
-  reply(1, 2) 1016109449686
-  reply(1, 3) 1016109451020
+  wrote(1, "/a", "x", none, none) 1650992206743
+  wrote(1, "/a", "y", none, none) 1650997364266
+  wrote(1, "/a", "x", none, none) 1651002628779
+  reply(1, 1) 1651007880143
+  reply(1, 2) 1651007882767
+  reply(1, 3) 1651007884453
 
 trace "control stale_target, two requests in one write"
   from scenario 4 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1016120154254
-  reply(1, 2) 1016120158654
-  reply(1, 3) 1016120160088
+  wrote(1, "/a", "x", "/a", "x") 1651008187346
+  wrote(1, "/a", "x", none, none) 1651013348223
+  reply(1, 1) 1651018565856
+  reply(1, 2) 1651018568727
+  reply(1, 3) 1651018570426
 
 trace "control stale_host, three identical GETs"
   from scenario 1 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1016194690803
-  reply(1, 2) 1016194694594
-  reply(1, 3) 1016194696050
+  wrote(1, "/a", "x", none, none) 1651059304947
+  wrote(1, "/a", "x", none, none) 1651064504010
+  wrote(1, "/a", "x", none, none) 1651069687464
+  reply(1, 1) 1651074919557
+  reply(1, 2) 1651074922507
+  reply(1, 3) 1651074924129
 
 trace "control stale_host, change the target: /a /b /a"
   from scenario 2 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1016210644404
-  reply(1, 2) 1016210648787
-  reply(1, 3) 1016210650307
+  wrote(1, "/a", "x", none, none) 1651075118877
+  wrote(1, "/b", "x", none, none) 1651080241694
+  wrote(1, "/a", "x", none, none) 1651085452653
+  reply(1, 1) 1651090675685
+  reply(1, 2) 1651090678945
+  reply(1, 3) 1651090681177
 
 trace "control stale_host, change Host: x y x"
   from scenario 3 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect violates conformance, no_reply_to_another_request, three_replies
-  reply(1, 1) 1016226670737
-  mismatched(1, 2) 1016226674721
-  reply(1, 3) 1016226676367
+  wrote(1, "/a", "x", none, none) 1651090934884
+  wrote(1, "/a", "y", none, none) 1651096167520
+  wrote(1, "/a", "x", none, none) 1651101341930
+  reply(1, 1) 1651106543174
+  mismatched(1, 2) 1651106546864
+  reply(1, 3) 1651106548681
 
 trace "control stale_host, two requests in one write"
   from scenario 4 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1016237387786
-  reply(1, 2) 1016237391020
-  reply(1, 3) 1016237392786
+  wrote(1, "/a", "x", "/a", "x") 1651106752522
+  wrote(1, "/a", "x", none, none) 1651112054857
+  reply(1, 1) 1651117277620
+  reply(1, 2) 1651117280122
+  reply(1, 3) 1651117281714
 
 trace "control drop_readahead, three identical GETs"
   from scenario 1 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1016312227744
-  reply(1, 2) 1016312231730
-  reply(1, 3) 1016312233293
+  wrote(1, "/a", "x", none, none) 1651157556831
+  wrote(1, "/a", "x", none, none) 1651162780554
+  wrote(1, "/a", "x", none, none) 1651167980320
+  reply(1, 1) 1651173205765
+  reply(1, 2) 1651173208694
+  reply(1, 3) 1651173210303
 
 trace "control drop_readahead, change the target: /a /b /a"
   from scenario 2 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1016328209426
-  reply(1, 2) 1016328214089
-  reply(1, 3) 1016328215412
+  wrote(1, "/a", "x", none, none) 1651173397313
+  wrote(1, "/b", "x", none, none) 1651178583856
+  wrote(1, "/a", "x", none, none) 1651183874664
+  reply(1, 1) 1651189088575
+  reply(1, 2) 1651189092758
+  reply(1, 3) 1651189095306
 
 trace "control drop_readahead, change Host: x y x"
   from scenario 3 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 1016344196938
-  reply(1, 2) 1016344200334
-  reply(1, 3) 1016344201715
+  wrote(1, "/a", "x", none, none) 1651189481171
+  wrote(1, "/a", "y", none, none) 1651194654180
+  wrote(1, "/a", "x", none, none) 1651199927807
+  reply(1, 1) 1651205170025
+  reply(1, 2) 1651205173521
+  reply(1, 3) 1651205175762
 
 trace "control drop_readahead, two requests in one write"
   from scenario 4 seed 0
-  observes reply, mismatched, unanswered
+  observes wrote, reply, mismatched, unanswered
   expect violates conformance, none_unanswered, three_replies
-  reply(1, 1) 1016355001844
-  reply(1, 2) 1016355005530
-  unanswered(1, 3) 1018357738621
+  wrote(1, "/a", "x", "/a", "x") 1651205535078
+  wrote(1, "/a", "x", none, none) 1651210798734
+  reply(1, 1) 1651216092206
+  reply(1, 2) 1651216098166
+  unanswered(1, 3) 1653218760027

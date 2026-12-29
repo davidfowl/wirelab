@@ -2,28 +2,43 @@
 
 trace "rattle, three identical GETs"
   from scenario 1 seed 0
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 19656339239824
-  reply(1, 2) 19656339243920
-  reply(1, 3) 19656339245813
+  wrote(1, "/a", "x", none, none) 1825175145495
+  wrote(1, "/a", "x", none, none) 1825180286735
+  wrote(1, "/a", "x", none, none) 1825185723337
+  reply(1, 1) 1825190927454
+  reply(1, 2) 1825190930602
+  reply(1, 3) 1825190932669
 
 trace "rattle, change the target: /a /b /a"
   from scenario 2 seed 0
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 19656354790381
-  reply(1, 2) 19656354793495
-  reply(1, 3) 19656354795168
+  wrote(1, "/a", "x", none, none) 1825191116655
+  wrote(1, "/b", "x", none, none) 1825196202079
+  wrote(1, "/a", "x", none, none) 1825201370165
+  reply(1, 1) 1825206554731
+  reply(1, 2) 1825206557645
+  reply(1, 3) 1825206559915
 
 trace "rattle, change Host: x y x"
   from scenario 3 seed 0
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 19656370580852
-  reply(1, 2) 19656370587472
-  reply(1, 3) 19656370591478
+  wrote(1, "/a", "x", none, none) 1825206937857
+  wrote(1, "/a", "y", none, none) 1825212294587
+  wrote(1, "/a", "x", none, none) 1825217530949
+  reply(1, 1) 1825222768808
+  reply(1, 2) 1825222772136
+  reply(1, 3) 1825222774609
 
 trace "rattle, two requests in one write"
   from scenario 4 seed 0
+  observes wrote, reply, mismatched, unanswered
   expect holds
-  reply(1, 1) 19656381368265
-  reply(1, 2) 19656381371420
-  reply(1, 3) 19656381373083
+  wrote(1, "/a", "x", "/a", "x") 1825223072658
+  wrote(1, "/a", "x", none, none) 1825228230256
+  reply(1, 1) 1825233411789
+  reply(1, 2) 1825233415720
+  reply(1, 3) 1825233417717

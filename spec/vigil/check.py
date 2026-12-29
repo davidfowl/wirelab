@@ -84,9 +84,9 @@ def replay():
     # the scenario's, and each control is refused at the mark that betrays it.
     ok, text = judge(CORE / "models/reuse.vigil", HERE / "traces/reuse.trace")
     assert ok and count(text, "a run of the scenario") == 21, text
-    assert "After 1 of 3 marks the recording has mismatched(1, 2). The model can only give reply(1, 2)" in text
-    assert "After 2 of 3 marks the recording has unanswered(1, 3). The model can only give reply(1, 3)" in text
-    found = runs_of_the_scenario(CORE / "models/reuse.vigil", observing(HERE / "traces/reuse_rattle.trace", "reply, mismatched, unanswered"))
+    assert "After 4 of 6 marks the recording has mismatched(1, 2). The model can only give reply(1, 2)" in text
+    assert "After 4 of 5 marks the recording has unanswered(1, 3). The model can only give reply(1, 3)" in text
+    found = runs_of_the_scenario(CORE / "models/reuse.vigil", (HERE / "traces/reuse_rattle.trace").read_text())
     assert [is_run for _, is_run, _ in found] == [True] * 4
 
     # Framing: every cut of every server, and none of the swapped controls.

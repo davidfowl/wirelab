@@ -31,6 +31,9 @@ const USAGE: str = "usage: vigil COMMAND FILE... [options]
                              look for a simpler run that fails the same way. --picks a,b,c
                              and --only i,j replay what a shrink printed.
   scenarios FILE...          what each scenario is made of, as JSON, for a driver to read
+  plans   FILE...            each run of each scenario as steps for a driver, as JSON: what to do
+                             and when, and what comes back. The file says which marks are whose
+                             with `drives MARK, ...` and `answers MARK, ...`
   simulate FILE...           many sampled schedules of each scenario (--seeds N, from --seed S)
   observe FILE               one schedule, accounted for exactly: every wait, pool and queue,
                              and the chain of causes behind the slowest case of each deadline
@@ -845,6 +848,7 @@ fn dispatch(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } f
     else if o.command == "mutants" { cmd_mutants(o, mut out)? }
     else if o.command == "judge" { cmd_judge(o, mut out)? }
     else if o.command == "vectors" { cmd_vectors(o, mut out)? }
+    else if o.command == "plans" { cmd_plans(o, mut out)? }
     else if o.command == "scenarios" { cmd_scenarios(o, mut out)? }
     else { fail Bad { msg: USAGE } }
 }

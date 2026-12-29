@@ -343,6 +343,7 @@ pub struct Outcome {
     parent: Vec<i64>,
     evs: Vec<Vec<Ev>>,
     finals: Vec<str>,
+    ended: Vec<Vec<Mark>> = [],
     forever: bool = false,
     grows: bool = false,   // a run without end had not come back to a known state
     alike: u64 = 0,   // processes' ids treated as interchangeable
@@ -420,7 +421,7 @@ pub fn explore(m: Model, max_states: u64) -> Outcome fails { Bad } {
     if m.forever { return rounds(m, max_states)? }
     if m.reduce {
         if with_ids(m) is .Some(opaque) {
-            let tried = try search(opaque, max_states)
+            let tried = try search(opaque, max_states, false)
             match tried {
                 .Ok(r) => {
                     let out = r.clone()
@@ -431,11 +432,12 @@ pub fn explore(m: Model, max_states: u64) -> Outcome fails { Bad } {
             }
         }
     }
-    search(m, max_states)?
+    search(m, max_states, false)?
 }
 
+// `keep` keeps the marks of each run that ended.
 // Breadth first, so each counterexample is a shortest one.
-fn search(m: Model, max_states: u64) -> Outcome fails { Bad } {
+pub fn search(m: Model, max_states: u64, keep: bool) -> Outcome fails { Bad } {
     let r = Outcome { found: [], states: 0, runs: 0, worst: [], capped: false, parent: [-1], evs: [[]], finals: [] }
     for p in m.prog.props { r.worst.push(-1) }
     let w0 = initial(m)?
@@ -452,12 +454,14 @@ fn search(m: Model, max_states: u64) -> Outcome fails { Bad } {
                 .Quiet(w) => {
                     r.runs = r.runs + 1
                     r.finals.push(key(m, w))
+                    if keep { r.ended.push(w.marks.clone()) }
                     let bad = check_state(m, w, 1, mut r.worst)?
                     record(mut r, bad, id, w)
                 },
                 .Horizon(w) => {
                     r.runs = r.runs + 1
                     r.finals.push(key(m, w))
+                    if keep { r.ended.push(w.marks.clone()) }
                     let bad = check_state(m, w, 2, mut r.worst)?
                     record(mut r, bad, id, w)
                 },

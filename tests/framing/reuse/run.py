@@ -1,5 +1,5 @@
-"""Send the four schedules of vigil/models/reuse.vigil to real servers and write
-what happened as marks for `vigil judge`.
+"""Walk the plans of vigil/models/reuse.vigil against real servers and write what
+happened as marks for `vigil judge`.
 
     python -m tests.framing.reuse.run OUT.trace [server ...]
 
@@ -28,18 +28,12 @@ ROOT = HERE.parents[2]
 MODEL = ROOT / "vigil/models/reuse.vigil"
 
 
-def schedules():
-    """The scenarios of the model, as `vigil scenarios` writes them out: a title,
-    three (target, host), and whether the first two requests go in one write.
-    Nothing is retyped here, so this driver cannot drift from the model."""
-    out = subprocess.run([ROOT / "vigil/bin/vigil", "scenarios", MODEL], capture_output=True, text=True, check=True).stdout
-    found = []
-    for line in out.splitlines():
-        scenario = json.loads(line)
-        client, = [spawn["args"] for spawn in scenario["spawns"] if spawn["proc"] == "Client"]
-        _, t1, h1, t2, h2, t3, h3, together = client
-        found.append((scenario["name"], [(t.encode(), h.encode()) for t, h in ((t1, h1), (t2, h2), (t3, h3))], together))
-    return found
+def plans():
+    """The runs of the model, as `vigil plans` writes them out: steps to do, and
+    steps where an answer is due. Nothing is retyped here, so this driver cannot
+    drift from the model."""
+    out = subprocess.run([ROOT / "vigil/bin/vigil", "plans", MODEL], capture_output=True, text=True, check=True).stdout
+    return [json.loads(line) for line in out.splitlines()]
 
 
 # What `judge` must say of each control on each schedule. A mismatched or
@@ -50,11 +44,6 @@ CAUGHT = {
     ("stale_host", 2): "conformance, no_reply_to_another_request, three_replies",
     ("drop_readahead", 3): "conformance, none_unanswered, three_replies",
 }
-
-
-# Every mark the scenario makes is one this driver can see, so `judge` also asks
-# whether the recording is a run of the scenario at all.
-OBSERVES = "  observes reply, mismatched, unanswered"
 
 
 def request(target, host):
@@ -82,50 +71,64 @@ def read_reply(replies):
         return None
 
 
-def trial(port, sent, together):
-    marks = []
+def text(value):
+    """A value of a plan as a trace writes it."""
+    return "none" if value is None else json.dumps(value)
+
+
+def trial(port, steps):
+    """Walk the steps: write where one says so, and read a reply where one is due."""
+    marks, sent, number = [], [], 0
     with socket.create_connection(("127.0.0.1", port), 5) as peer, peer.makefile("rb") as replies:
         peer.settimeout(2)  # the scenario's client waits 2 s for a reply
         peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        writes = [request(*sent[0]) + request(*sent[1])] if together else [request(*sent[0]), request(*sent[1])]
-        for write in writes + [request(*sent[2])]:
-            peer.sendall(write)
-            time.sleep(.005)  # so that each write is a read of its own
-        for number, wanted in enumerate(sent, 1):
+        for step in steps:
+            if "do" in step:
+                assert step["do"] == "wrote", step
+                _, *parts = step["args"]
+                # One request, or two in one write.
+                asked = [(t.encode(), h.encode()) for t, h in zip(parts[::2], parts[1::2]) if t is not None]
+                sent += asked
+                marks.append((f"wrote({', '.join(map(text, step['args']))})", time.monotonic_ns()))
+                peer.sendall(b"".join(request(*each) for each in asked))
+                time.sleep(.005)  # so that each write is a read of its own
+                continue
+            number += 1
             seen = read_reply(replies)
-            mark = "unanswered" if seen is None else "reply" if seen == wanted else "mismatched"
-            marks.append((mark, number, time.monotonic_ns()))
+            mark = "unanswered" if seen is None else "reply" if seen == sent[number - 1] else "mismatched"
+            marks.append((f"{mark}(1, {number})", time.monotonic_ns()))
             if seen is None:
                 break
     return marks
 
 
 def record(name, command, expect=lambda index: "holds"):
-    plan = schedules()
+    todo = plans()
     child, port = serve(name, command)
-    text = []
+    lines = []
     try:
-        trial(port, plan[0][1], False)  # The first request also pays for startup.
-        for index, (title, sent, together) in enumerate(plan):
-            text += ["", f'trace "{name}, {title}"', f"  from scenario {index + 1} seed 0", OBSERVES, f"  expect {expect(index)}"]
-            text += [f"  {mark}(1, {number}) {at}" for mark, number, at in trial(port, sent, together)]
+        trial(port, todo[0]["steps"])  # The first request also pays for startup.
+        for index, plan in enumerate(todo):
+            lines += ["", f'trace "{name}, {plan["name"]}"', f"  from scenario {plan['scenario']} seed 0",
+                      f"  observes {', '.join(plan['observes'])}", f"  expect {expect(index)}"]
+            lines += [f"  {mark} {at}" for mark, at in trial(port, plan["steps"])]
     finally:
         child.kill()
         child.wait()
-    print(f"{name}: {len(plan)} schedules", flush=True)
-    return text
+    print(f"{name}: {len(todo)} schedules", flush=True)
+    return lines
 
 
 def main(out, names):
-    text = ["-- Marks of vigil/models/reuse.vigil recorded by tests/framing/reuse/run.py.",
-            "-- Times are ns on CLOCK_MONOTONIC. `reply(1, n)` means that reply n repeated the",
-            "-- target and the authority of request n. The controls are tests/framing/reuse/control.py."]
+    lines = ["-- Marks of vigil/models/reuse.vigil recorded by tests/framing/reuse/run.py.",
+             "-- Times are ns on CLOCK_MONOTONIC. `reply(1, n)` means that reply n repeated the",
+             "-- target and the authority of request n. `wrote` says what one write held. The controls are tests/framing/reuse/control.py."]
     for name in names or SERVERS:
-        text += record(name, SERVERS[name])
+        lines += record(name, SERVERS[name])
     for mistake in MISTAKES:
         caught = lambda index, mistake=mistake: ("violates " + CAUGHT[mistake, index]) if (mistake, index) in CAUGHT else "holds"
-        text += record(f"control {mistake}", [sys.executable, str(HERE / "control.py"), mistake], caught)
-    Path(out).write_text("\n".join(text) + "\n")
+        lines += record(f"control {mistake}", [sys.executable, str(HERE / "control.py"), mistake], caught)
+    Path(out).write_text("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":
