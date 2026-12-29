@@ -317,6 +317,12 @@ if (args is ["--eof", var endpoint, var method, var count])
     return;
 }
 
+if (args is ["--blocked-stop", "token" or "upload", "system" or "host"])
+{
+    BlockedStopProbe.Run(args[1] == "upload", args[2] == "host");
+    return;
+}
+
 if (args is ["--shutdown", var bind, var milliseconds, ..] && args.Length <= 4)
 {
     try

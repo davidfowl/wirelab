@@ -29,6 +29,7 @@ HTTP leaves these to the server. Each has a [Vigil scenario](../spec/vigil/READM
 | --- | --- | --- |
 | A reader stops by its deadline, on the server's clock | [clocks](../vigil/models/clocks.vigil) | [27 recorded .NET trials](../tests/server/shutdown/reader_clock/README.md) |
 | At shutdown, work in hand finishes or its client is told | [shutdown](../vigil/models/shutdown.vigil) | [Five recorded stops each of C17, Blood, C# and Rattle, and five controls each](../tests/server/shutdown/vigil/README.md) |
+| The end of the grace period needs no thread that a handler may block | [stop_blocked](../spec/vigil/stop_blocked.vigil) | [A test that blocks the whole pool, and a control on .NET's timer](../tests/library/blocked_stop.py) in C#, not `vigil judge` |
 | A newcomer is admitted when a place can be freed | [ninth](../vigil/models/ninth.vigil), [slow](../vigil/models/slow.vigil), [workload](../vigil/models/workload.vigil) | Compared with [two traced Blood runs](../tests/server/admission/handover/window/first_accept/README.md) |
 | A client that is slow to take a large reply holds no worker | [pieces](../vigil/models/pieces.vigil) | [Socket tests and altered builds](../spec/CONNECTIONS.md#what-if-a-handler-makes-its-reply-as-it-goes) in Blood and Rattle, not `vigil judge` |
 | A handler that takes a slow upload holds no worker, and is never told that a cut one is whole | [uploads](../spec/vigil/uploads.vigil) | [Socket tests and altered builds](../spec/CONNECTIONS.md#what-if-a-handler-reads-its-upload-as-it-arrives) in Blood and Rattle, not `vigil judge` |

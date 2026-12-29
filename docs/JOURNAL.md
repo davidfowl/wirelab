@@ -12107,7 +12107,18 @@ asked for the verdict of a compiler that those machines do not have, so Rattle n
 from the others. While fixing that we saw a C# trace whose title had swallowed a mark, because a
 handler wrote after the listener had returned. The recorder now reads one line.
 
-## 892 · Where does TLS go in the Blood client?
+## 892 · Was the C# server late, or only the machine?
+
+RC1 has one failure we could not explain: a C# stop on a busy machine that ended a read 837 ms
+late. We ran the same stop about 9,200 times under load, with C#, Blood and Rattle side by side.
+All three were at most 113 ms late. Load alone does not do it.
+
+Then we let handlers block their threads. .NET runs its timers on the same threads, and the end
+of the grace period had to wait for a new one, in 4 of 16 stops for about a second. We cannot
+show that this happened in RC1. It was wrong all the same. The end of the grace period now has
+[a thread of its own](../spec/SHUTDOWN.md#what-if-handlers-block-every-thread).
+
+## 893 · Where does TLS go in the Blood client?
 
 Below it. The client asks a service for the network, and Blood lets a layer stand in for that
 service. So [TLS is such a layer](../src/tls/blood/tls.blood), and only programs that want HTTPS
