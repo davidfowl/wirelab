@@ -69,6 +69,30 @@ The first controls for Blood and C# did not fail. A Blood handler waiting on a f
 
 The first C# host opened the listening socket itself and lent it to the library. Client 3 was then not told until the host closed the socket, 800 ms later. With the library opening its own listener, client 3 is refused within a millisecond. The recorded runs use the second.
 
+## What if a request and the stop collide?
+
+In the runs above the requests are far from the stop. [race.py](race.py) sends sixty around it, from 12 ms before to 4 ms after, and half of them on connections that are already open. Who wins differs from run to run. [stop_race.vigil](../../../../spec/vigil/stop_race.vigil) says what may not: a request whose handler started is answered with 200, every other client is told, and nothing starts after the listener has returned.
+
+```sh
+python3 tests/server/shutdown/vigil/race.py ../scratch/race.trace csharp 40
+vigil/bin/vigil judge spec/vigil/stop_race.vigil ../scratch/race.trace --unit ns
+```
+
+| In 40 stops on 29 December 2026 | C17 | Blood | C# | Rattle |
+| --- | --- | --- | --- | --- |
+| Requests answered | 784 | 1,674 | 1,889 | 791 |
+| Clients told | 1,616 | 726 | 511 | 1,609 |
+| Slowest stop | 68 ms | 7 ms | 11 ms | 5 ms |
+| Broken rules | 0 | 0 | 0 | 0 |
+
+The C17 and Rattle hosts have two workers, so many of their clients were still in line when the stop came. Do not compare the servers by the first two rows. Five stops of each are [kept](../../../../spec/vigil/traces), and `verify.sh` runs ten.
+
+**Does it notice a mistake?** We changed copies of two servers so that the stop also ends the grace period. Then started requests were cut off in 5 of 5 stops of C# and 2 of 5 of Blood. That is a matter of luck, so run ten or more. We did not break C17 or Rattle.
+
+**Two mistakes of ours came first.** The Blood host answered 404 to every client but three, and then nothing can go wrong. The driver now refuses a race that one side wins too often. The same host also stamped `started` with a time from before it looked, so a handler seemed to start before its request.
+
+It does not cover uploads, replies longer than a few bytes, or a grace period that runs out during the race.
+
 ## What this does not show
 
 - `workers_return` and `joined` are checked on the matching model runs. The recorder cannot see either directly.

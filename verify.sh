@@ -330,6 +330,10 @@ if [[ ${1:-native} == native ]]; then
   vigil/bin/vigil judge vigil/models/framing.vigil ../scratch/framing.trace --unit ns > /dev/null
   python -u evidence/check-framing-marks.py
   python -u -m tests.framing.vectors.run spec/vigil/vectors/body_len.jsonl
+  for server in c17 blood csharp rattle; do
+    python -u tests/server/shutdown/vigil/race.py "../scratch/stop_race_$server.trace" "$server" 10
+    vigil/bin/vigil judge spec/vigil/stop_race.vigil "../scratch/stop_race_$server.trace" --unit ns > /dev/null
+  done
   python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control

@@ -95,7 +95,9 @@ the failure category, counting a nested stop or publishing a drain before
 cleanup breaks the check. Separately the [restart test](../tests/library/csharp/GenerationCreditChecks.cs)
 checks one listener timeout per wave of eight cancelled handlers across
 16 waves, then a clean drain. These checks leave simultaneous counter
-reads and arbitrary cancellation races open.
+reads and arbitrary cancellation races open. [Requests that arrive as the
+stop is given](../tests/server/shutdown/vigil/#what-if-a-request-and-the-stop-collide)
+have a check of their own.
 
 ### Which results agree across the native listeners?
 

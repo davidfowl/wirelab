@@ -377,6 +377,28 @@ def generation_credit():
         assert not ok and f"violates {rule}" in text, text
 
 
+def stop_race():
+    """Requests that collide with a stop get one outcome, and the right one."""
+    model = HERE / "stop_race.vigil"
+    for server in ("c17", "blood", "csharp", "rattle"):
+        trace = (HERE / f"traces/stop_race_{server}.trace").read_text()
+        ok, text = judge_text(model, trace)
+        assert ok and count(text, "every property holds") == 5, text
+        # Both sides won some of each race, or it says nothing.
+        assert trace.count(" answered(") > 50 and trace.count(" told(") > 50
+    # The same run with one reply lost, and with one client forgotten.
+    first = re.search(r" answered\((\d+)\)", trace)
+    who = first.group(1)
+    for old, new, rule in [
+        (f" answered({who})", f" told({who})", "fair_race"),
+        (f" answered({who})", " a_line_to_drop", "every_start_is_answered"),
+    ]:
+        altered = trace.replace(old, new, 1)
+        altered = re.sub(r"\n  a_line_to_drop \d+", "", altered)
+        ok, text = judge_text(model, altered)
+        assert not ok and rule in text, text
+
+
 def dial_release():
     """Every warmup waits for both the dial-start target and permission."""
     import json
@@ -697,6 +719,6 @@ def client_again():
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
                   native_listeners, generation_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, writer_reuse, occupancy_memory, pacing, client_again]:
+                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, writer_reuse, occupancy_memory, pacing, client_again]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

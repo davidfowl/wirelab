@@ -11995,7 +11995,28 @@ as well as what came back, so the judge also sees that it did as planned. C#, Bl
 and Rattle give a run of the model on all four schedules, and each of the three wrong
 servers is refused at the reply that betrays it.
 
-## 883 · What does a compiler's hash promise?
+## 883 · Is `SslStream` slow, or did we measure it badly?
+
+Both. Our first test turned resumption off, and then .NET makes a new OpenSSL context for
+every connection. With that put right [it was still slow](../spec/TLS.md#why-is-sslstream-slow):
+a new connection costs a C# server twice the CPU that rustls does. Most of a handshake is
+OpenSSL itself, so there is nothing for us to tune. The proposal for C# now names rustls
+first. The owner has not decided.
+
+Blood's own TLS was the surprise. It is written in Blood alone and is as fast as rustls at a
+handshake. It is also unaudited, and says so.
+
+## 884 · What if a request arrives as the server is told to stop?
+
+Every shutdown test of ours kept the requests well away from the stop. Now [sixty clients ask
+within a few milliseconds of it](../tests/server/shutdown/vigil/#what-if-a-request-and-the-stop-collide).
+A request either starts and is answered, or its client is told to go elsewhere. That held in
+forty stops of each server, and copies we broke on purpose were caught.
+
+The first Blood run passed too, and meant nothing: the host had answered 404 to nearly
+everyone. A race that one side always wins is not a race, so the driver now refuses one.
+
+## 885 · What does a compiler's hash promise?
 
 Two machines had the same Blood compiler, byte for byte, and built different servers. We had
 noted that and left it. Rebuilding [the release candidate](../evidence/server_build/819e2e5d/other-hosts.md)
