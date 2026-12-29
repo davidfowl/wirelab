@@ -1,6 +1,6 @@
 # WireLab · HTTP/1.1 server health
 
-[Latest soak](https://github.com/davidfowl/wirelab/actions/runs/52478124111/attempts/1) · 2026-12-29T08:04:07Z · workflow_dispatch · [`cec51455`](https://github.com/davidfowl/wirelab/commit/cec514550be40142c5a00a9c6d650934c4262e61) · attempt 1 · workflow **cancelled**
+[Latest soak](https://github.com/davidfowl/wirelab/actions/runs/52478179632/attempts/1) · 2026-12-29T08:04:30Z · workflow_dispatch · [`af15bbe6`](https://github.com/davidfowl/wirelab/commit/af15bbe659fd2162aca019d2ed89b617129fe97a) · attempt 1 · workflow **success**
 
 [Dashboard](https://github.com/davidfowl/wirelab/tree/soak-history) · [Soak history](https://github.com/davidfowl/wirelab/blob/soak-history/history.csv) · [Soak runs](https://github.com/davidfowl/wirelab/actions/workflows/nightly-soak.yml) · [Recording status](https://github.com/davidfowl/wirelab/actions/workflows/soak-dashboard.yml) · [Limits and method](https://github.com/davidfowl/wirelab/tree/main/bench/soak)
 
@@ -8,8 +8,8 @@
 
 | Server | Soak | Periods | Checked replies | Errors | Worst p99 | Slowest GET | Peak / limit | Quiet RSS growth |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| [C#](https://github.com/davidfowl/wirelab/actions/runs/52478124111/job/162345779144) | **INCOMPLETE** · missing or expired CSV | 0/20 | — | — | — | — | — | — |
-| [Blood](https://github.com/davidfowl/wirelab/actions/runs/52478124111/job/162345778838) | **INCOMPLETE** · missing or expired CSV | 0/20 | — | — | — | — | — | — |
+| [C#](https://github.com/davidfowl/wirelab/actions/runs/52478179632/job/162345984485) | **PASS** | 20/20 | 5,980,036 | 0 | 10.61 ms | 434.19 ms | 145.3 / 176.0 MiB | +7.93% |
+| [Blood](https://github.com/davidfowl/wirelab/actions/runs/52478179632/job/162345984876) | **PASS** | 20/20 | 4,714,621 | 0 | 7.32 ms | 34.17 ms | 57.2 / 74.3 MiB | +4.30% |
 | Native Rattle | [Local runs only](https://github.com/davidfowl/wirelab/tree/main/bench/soak/rattle) | — | — | — | — | — | — | — |
 
 Each job runs 20 × 30 s on loopback. Checked replies count successful requests, excluding refusals and interrupted attempts. A pass requires all checks including shutdown. Wrong replies, any unrecovered request credit, a small GET over 2 s or quiet RSS growth above 10% fail the check. Missing evidence cannot pass.
@@ -20,8 +20,8 @@ Early growth compares the first reading with the higher of periods 2 and 3. The 
 
 | Attempt | Server | First (KiB) | Max 2–3 (KiB) | Early growth | Early >10% | Half-to-half |
 |---|---|---:|---:|---:|---|---:|
-| [52478124111-1](https://github.com/davidfowl/wirelab/actions/runs/52478124111/attempts/1) | C# | Unavailable | — | — | — | — |
-| [52478124111-1](https://github.com/davidfowl/wirelab/actions/runs/52478124111/attempts/1) | Blood | Unavailable | — | — | — | — |
+| [52478179632-1](https://github.com/davidfowl/wirelab/actions/runs/52478179632/attempts/1) | C# | 78,276 | 83,516 | +6.69% | No | +7.93% |
+| [52478179632-1](https://github.com/davidfowl/wirelab/actions/runs/52478179632/attempts/1) | Blood | 27,324 | 28,372 | +3.84% | No | +4.30% |
 
 ## Fast checks
 
@@ -41,16 +41,16 @@ Skipped and missing checks provide no new evidence. The Rattle check uses rustc 
 
 ## Controls
 
-[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52466914531/attempts/1) · 2026-12-29T06:45:06Z · [`5a5ed267`](https://github.com/davidfowl/wirelab/commit/5a5ed2675fa95026bcd022abb3f8cb521c2a1fee) · workflow **failure** · no pass recorded
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52481604572/attempts/1) · 2026-12-29T08:26:58Z · [`c2c254dd`](https://github.com/davidfowl/wirelab/commit/c2c254ddbd0f42a495ca2db37842b0acedeaf6ce) · workflow **cancelled** · no pass recorded
 
 | Part | Result | Time |
 |---|---|---:|
-| [Other commands 1 of 2](https://github.com/davidfowl/wirelab/actions/runs/52466914531/job/162313376418) | **SUCCESS** | 26 min |
-| [Other commands 2 of 2](https://github.com/davidfowl/wirelab/actions/runs/52466914531/job/162313376433) | **SUCCESS** | 47 min |
-| [Part 1 of 4](https://github.com/davidfowl/wirelab/actions/runs/52466914531/job/162313376260) | **FAILURE** | 70 min |
-| [Part 2 of 4](https://github.com/davidfowl/wirelab/actions/runs/52466914531/job/162313376058) | **SUCCESS** | 56 min |
-| [Part 3 of 4](https://github.com/davidfowl/wirelab/actions/runs/52466914531/job/162313376479) | **FAILURE** | 58 min |
-| [Part 4 of 4](https://github.com/davidfowl/wirelab/actions/runs/52466914531/job/162313376300) | **FAILURE** | 69 min |
+| [Other commands 1 of 2](https://github.com/davidfowl/wirelab/actions/runs/52481604572/job/162357292235) | **CANCELLED** | 1 min |
+| [Other commands 2 of 2](https://github.com/davidfowl/wirelab/actions/runs/52481604572/job/162357291998) | **CANCELLED** | 1 min |
+| [Part 1 of 4](https://github.com/davidfowl/wirelab/actions/runs/52481604572/job/162357291958) | **CANCELLED** | 1 min |
+| [Part 2 of 4](https://github.com/davidfowl/wirelab/actions/runs/52481604572/job/162357292089) | **CANCELLED** | 1 min |
+| [Part 3 of 4](https://github.com/davidfowl/wirelab/actions/runs/52481604572/job/162357291675) | **CANCELLED** | 1 min |
+| [Part 4 of 4](https://github.com/davidfowl/wirelab/actions/runs/52481604572/job/162357292099) | **CANCELLED** | 1 min |
 
 Each control breaks a server on purpose and expects a test to notice. The run page names what failed and what it left out. Controls of the native Rattle build are among those left out.
 
@@ -107,13 +107,13 @@ Changes since the previous pass use chart order (rate, p99, peak, growth in perc
 
 ### C#
 
-Missing evidence
+**5,980,036 served** · [vs 52441617119-1](https://github.com/davidfowl/wirelab/actions/runs/52441617119/attempts/1) · -3,924.03/s / +4.22 ms / +18.38 MiB / +9.67 pp
 
 ![C# recovery trends](csharp.svg)
 
 ### Blood
 
-Missing evidence
+**4,714,621 served** · [vs 52441617119-1](https://github.com/davidfowl/wirelab/actions/runs/52441617119/attempts/1) · +2,344.05/s / -1.79 ms / +0.27 MiB / +2.27 pp
 
 ![Blood recovery trends](blood.svg)
 
@@ -123,6 +123,7 @@ Missing evidence
 
 | Started (UTC) | Revision | Attempt | C# | Blood | Data |
 |---|---|---|---|---|---|
+| 2026-12-29 08:04 | [`af15bbe6`](https://github.com/davidfowl/wirelab/commit/af15bbe659fd2162aca019d2ed89b617129fe97a) | [52478179632-1](https://github.com/davidfowl/wirelab/actions/runs/52478179632/attempts/1) | **PASS** | **PASS** | [JSON](runs/52478179632-1.json) |
 | 2026-12-29 08:04 | [`cec51455`](https://github.com/davidfowl/wirelab/commit/cec514550be40142c5a00a9c6d650934c4262e61) | [52478124111-1](https://github.com/davidfowl/wirelab/actions/runs/52478124111/attempts/1) | **INCOMPLETE** · missing or expired CSV | **INCOMPLETE** · missing or expired CSV | [JSON](runs/52478124111-1.json) |
 | 2026-12-29 03:31 | [`1dbbf6eb`](https://github.com/davidfowl/wirelab/commit/1dbbf6eb916eb2ba34a3e7803844c1289b689a15) | [52441617119-1](https://github.com/davidfowl/wirelab/actions/runs/52441617119/attempts/1) | **PASS** | **PASS** | [JSON](runs/52441617119-1.json) |
 | 2026-12-28 03:27 | [`d90d202e`](https://github.com/davidfowl/wirelab/commit/d90d202e51609b3b17d9180e440b580c97b0f641) | [52216933089-1](https://github.com/davidfowl/wirelab/actions/runs/52216933089/attempts/1) | **PASS** | **PASS** | [JSON](runs/52216933089-1.json) |
@@ -133,6 +134,8 @@ Missing evidence
 
 | Attempt | Server | First (KiB) | Max 2–3 (KiB) | Early growth | Early >10% | Half-to-half |
 |---|---|---:|---:|---:|---|---:|
+| [52478124111-1](https://github.com/davidfowl/wirelab/actions/runs/52478124111/attempts/1) | C# | Unavailable | — | — | — | — |
+| [52478124111-1](https://github.com/davidfowl/wirelab/actions/runs/52478124111/attempts/1) | Blood | Unavailable | — | — | — | — |
 | [52441617119-1](https://github.com/davidfowl/wirelab/actions/runs/52441617119/attempts/1) | C# | 60,768 | 59,640 | -1.86% | No | -1.75% |
 | [52441617119-1](https://github.com/davidfowl/wirelab/actions/runs/52441617119/attempts/1) | Blood | 27,160 | 28,040 | +3.24% | No | +2.03% |
 | [52216933089-1](https://github.com/davidfowl/wirelab/actions/runs/52216933089/attempts/1) | C# | 57,596 | 59,084 | +2.58% | No | +1.27% |
