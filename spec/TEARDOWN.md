@@ -377,7 +377,7 @@ Yes. [One function](../src/blood/request_body.blood) samples cancellation and th
 
 ### Can the correct remaining time give the wrong answer?
 
-Yes, if it was correct **before** the read. The [native Rattle reader](../src/rattle/src/phase.rs) computes the remaining budget twice. Its first result caps the socket wait. Its second decides whether the caller can see the result. The [clock contract](../src/rattle/clock/src/lib.rt) can validate the calculation for either sample.
+Yes, if it was correct **before** the read. The [native Rattle reader](../src/rattle/src/phase.rs) computes the remaining budget twice. Its first result caps the socket wait. Its second decides whether the caller can see the result. Bytes that an earlier read brought in time wait for nothing, so the parser takes them without asking again, as Blood's does. Bytes of a late read stay refused, though they are in the same buffer. [A scenario](vigil/at_hand.vigil) states the rule, and [a test](../evidence/check-rattle-startup.py) catches three altered readers. The [clock contract](../src/rattle/clock/src/lib.rt) can validate the calculation for either sample.
 
 Suppose a chunk contains `abcd`. The handler already read `abc`. The next successful transport read returns `d`, the end of the chunk, trailers and the next request exactly at the deadline.
 

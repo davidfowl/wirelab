@@ -11864,3 +11864,14 @@ of a line, one byte at a time. Eight at a time saves 9% to 12% of CPU per such
 request in Rattle, and 10% to 12% in Blood, which had the same loop. The
 proved table still decides every byte that is not plain text, and
 a test compares the two for every byte at every place.
+
+## 873 · How often must you look at the clock?
+
+Rattle looked twice for every header line: how long may I wait, and did it come
+in time? Both questions are about a read. But a browser's thirteen lines arrive in one,
+and for the other twelve there was nothing to wait for. Without them
+[a request costs 8% to 11% less CPU](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd).
+
+Our first version changed the function that a proof follows through the
+compiled server, and would have cost the proof. The second asks one line earlier
+and leaves that function as it was.
