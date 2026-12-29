@@ -1,0 +1,92 @@
+name: Build a release candidate
+
+# Builds one commit twice for each language, runs the server suite on both copies and
+# compares the files with the record in evidence/server_build. See docs/guide.md.
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full commit ID of the candidate
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHONDONTWRITEBYTECODE: 1
+  REVISION: ${{ inputs.revision }}
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [dotnet, blood, rattle]
+    name: Two builds (${{ matrix.language }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install the pinned tools
+        run: |
+          mkdir -p ../.tools
+          ln -s "${RUSTUP_HOME:-$HOME/.rustup}" ../.tools/rustup
+          ln -s "${CARGO_HOME:-$HOME/.cargo}" ../.tools/cargo
+          case ${{ matrix.language }} in
+            dotnet) scripts/setup-dotnet.sh ;;
+            *) scripts/ci/tools.sh ${{ matrix.language }} ;;
+          esac
+
+      - name: Build two fresh trees
+        run: |
+          source env.sh
+          python3 -B -m evidence.server_build.build --language ${{ matrix.language }} \
+            --revision "$REVISION" --work "$RUNNER_TEMP/build"
+
+      - name: Compare them and run the server suite on each
+        env:
+          DOTNET_PROCESSOR_COUNT: 4
+        run: |
+          source env.sh
+          python3 -B -m evidence.server_build.check --language ${{ matrix.language }} \
+            --revision "$REVISION" --roots "$RUNNER_TEMP/build/left" "$RUNNER_TEMP/build/longer-right" \
+            > "$RUNNER_TEMP/${{ matrix.language }}.json"
+
+      - name: Keep the files and what built them
+        if: "!cancelled()"
+        run: |
+          mkdir "$RUNNER_TEMP/kept"
+          cp "$RUNNER_TEMP/${{ matrix.language }}.json" "$RUNNER_TEMP/kept"
+          dpkg-query -W > "$RUNNER_TEMP/kept/packages.txt"
+          cd "$RUNNER_TEMP/build/left"
+          case ${{ matrix.language }} in
+            dotnet) cp -r --parents {examples,tests/library,comparison/boundary}/csharp/bin/Release "$RUNNER_TEMP/kept" ;;
+            blood) cp --parents examples/blood/hello tests/library/blood/checks comparison/boundary/blood/store "$RUNNER_TEMP/kept" ;;
+            rattle) cp -L --parents src/rattle/bazel-bin/{hello,handler_checks,store} "$RUNNER_TEMP/kept" ;;
+          esac
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled()"
+        with:
+          name: candidate-${{ matrix.language }}
+          path: ${{ runner.temp }}/kept
+          retention-days: 30
+
+      - name: Compare with the record, if there is one
+        run: |
+          record="evidence/server_build/${REVISION:0:8}/${{ matrix.language }}.json"
+          if [[ -f $record ]]; then
+            diff "$record" "$RUNNER_TEMP/${{ matrix.language }}.json"
+          else
+            echo "No record of ${REVISION:0:8}."
+          fi
