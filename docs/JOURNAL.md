@@ -12072,3 +12072,10 @@ Rattle had it right.
 
 A broken Blood server passed our first version, because our uploads were silent during the
 stop. They now send a byte, and it fails every time.
+
+## 889 · What if the server runs out of files?
+
+A process may open only so many files, and every connection is one. In C# the last one was
+fatal: .NET could not start a thread, threw where nobody can catch it, and ended the process.
+The server now [counts before it listens](../spec/CONNECTIONS.md#what-if-the-process-may-not-open-enough-files)
+and says which limit to raise. Blood and Rattle stayed up in the same test.

@@ -205,6 +205,23 @@ Consider a 16 MiB upload taking 40 seconds at a steady rate. A fixed 30 second b
 
 Report defaults separately. For a comparison under load, give each server the same CPU and memory, require the same successful requests and match the admission, body and timing rules where possible. Record any differences, including buffering in a proxy. Count successful replies, refusals and timeouts separately. Measure peak memory, CPU per successful reply, tail latency for a concurrent small GET and time to recover capacity after the uploads end. A comparison that changes which requests must succeed answers a different question.
 
+## What if the process may not open enough files?
+
+Every connection is an open file to Linux, and `ulimit -n` says how many a process may have. **On Linux the C# server refuses to start if that is too few for its connections.** Before, it started, and later the whole process could end.
+
+The .NET runtime opens files when it starts a thread. If its thread pool cannot start one because no descriptor is left, it throws an `OutOfMemoryException` on a thread of its own. No code of ours or yours can catch that, and .NET ends the process. With the default of 128 connections and a limit of 128 files, that took one client that opened connections until none was left. Most systems allow 1,024 or more, and there the default was never at risk. A `MaxConnections` above the limit was.
+
+So [the listener counts first](../src/csharp/ServerOptions.cs): the files that are open, plus `MaxConnections`, plus 64 for the runtime and your handlers. If the limit is lower, listening throws an `InvalidOperationException` that has the numbers and says what to change. The example server had 33 open at that moment and grew by 4 beyond its connections while it served 128, so 64 leaves room.
+
+It does not cover:
+
+- Files, sockets and clients that your own code opens later, beyond those 64.
+- Several listeners in one process. Each counts what is open when it starts, not what the others may still accept.
+- `ServeConnectionAsync`, where the host accepts the connections.
+- macOS and Windows. They have no `/proc`.
+
+Blood and Rattle need no such check: at a limit of 128 files with 148 clients they went on, and served again when the clients had left. [descriptors.py](../tests/library/descriptors.py) checks all three. It fails on the C# server as it was, and on one that leaves no spare descriptors.
+
 ## What if idle clients hold every slot?
 
 Keep-alive lets a client hold a connection it is not using. If such clients fill the listener, a new one has to wait for the header deadline, which is ten seconds by default. We measured 9.96 to 10.09 s with 64 slots in C# and Blood.

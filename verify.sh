@@ -526,6 +526,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.admission_timeline --replay tests/server/admission/fixtures/idle-batch.json
   python -u -m tests.library.admission_timeline
   python -u -m tests.library.idle_slots
+  python -u -m tests.library.descriptors
   python -u evidence/check-idle-slots.py
   python -u -m tests.library.quiet_connections
   python -u -m tests.library.large_messages

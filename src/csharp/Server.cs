@@ -17,6 +17,7 @@ sealed partial class Wire
     {
         try
         {
+            settings.RequireDescriptors();
             using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
             owner?.Start(settings.Backlog);
             var listener = borrowed ?? owner!.Server;
@@ -170,6 +171,7 @@ sealed partial class Wire
         CancellationToken accepting = default)
     {
         if (stopping.IsCancellationRequested) return ShutdownResult.Drained;
+        settings.RequireDescriptors();
         using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
         owner?.Start(settings.Backlog);
         var listener = borrowed ?? owner!.Server;

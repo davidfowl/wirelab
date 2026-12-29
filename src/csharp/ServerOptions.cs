@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.IO;
 using System.Net;
 
 namespace Http11;
@@ -13,6 +14,7 @@ public sealed record ServerOptions
     public int Port { get; init; } = 8080;
     /// Each slot awaits accept or serves one connection asynchronously.
     /// Choose 1 through 16,384 within the host's socket and memory limits.
+    /// On Linux a listener refuses to start if the process may not open that many files.
     public int MaxConnections { get; init; } = 128;
     /// <summary>Maximum live TCP connections per IPv4 address or IPv6 /64 on
     /// this listener. Zero disables the limit. Proxies share their own address.
@@ -74,6 +76,35 @@ public sealed record ServerOptions
     /// neither its peer's nor a handler's, such as a failed allocation. The
     /// listener keeps serving. May run on several threads at once.</summary>
     public Action<Exception>? ConnectionError { get; init; }
+
+    // For the runtime and the handlers. An idle process grew by 4 while it served 128 clients.
+    const int SpareDescriptors = 64;
+
+    // .NET opens files when it starts a thread. If the thread pool cannot, that is an unhandled
+    // OutOfMemoryException on a thread of its own, and the process ends. So do not begin a listener
+    // that can take the last descriptor. Other systems have no /proc and are not checked.
+    // spec/CONNECTIONS.md, "What if the process may not open enough files?"
+    internal void RequireDescriptors()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        long limit = 0;
+        int open;
+        try
+        {
+            const string Name = "Max open files";
+            foreach (string line in File.ReadLines("/proc/self/limits"))
+                if (line.StartsWith(Name, StringComparison.Ordinal))
+                    _ = long.TryParse(line.AsSpan(Name.Length).Trim().ToString().Split(' ')[0], out limit);
+            if (limit == 0) return;  // "unlimited", or a form we do not know
+            open = Directory.GetFileSystemEntries("/proc/self/fd").Length;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return; }
+        long needed = (long)open + MaxConnections + SpareDescriptors;
+        if (limit < needed)
+            throw new InvalidOperationException(
+                $"This process may open {limit} files, and this listener may need {needed}: {open} are open, {MaxConnections} are for " +
+                $"{nameof(MaxConnections)} and {SpareDescriptors} are for the runtime and your handlers. Raise the limit (ulimit -n) or lower {nameof(MaxConnections)}.");
+    }
 
     static void ValidateTimeout(TimeSpan timeout, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(timeout))] string? name = null)
     {
