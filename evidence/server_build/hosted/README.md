@@ -70,8 +70,11 @@ executables identified Debian LLD 19.1.7 in their ELF comments.
 
 The Ubuntu jobs installed Clang and LLD 19.1.1. We lack the full native
 invocation on that host. This isolates a local input, but leaves the
-cross-machine difference unexplained. Pin the native tools and record the
-compiler selection on both hosts before comparing again.
+cross-machine difference unexplained.
+
+We have since found [what it follows](../819e2e5d/other-hosts.md#why-does-blood-differ):
+the LLVM library Blood finds, the newest GCC and the Clang release. env.sh now
+fixes the first two.
 
 These are historical [soak adapters](../../../bench/soak/). The hosted
 jobs omitted Rattle. The [three-language server suite](../) uses different

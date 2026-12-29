@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# The Clang that turns Blood's output into machine code. env.sh names it in BLOOD_CC.
+# Without that, Blood uses whichever LLVM library it finds, and Clang links the startup
+# files of the newest GCC. Either changes the program. GCC 13 is Ubuntu 24.04's own.
+# Blood goes by the file name. Under another one it leaves optimizations out.
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+clang=$(type -aP clang-19 | grep -vxF "$here/clang-19" | head -n 1)
+gcc=/usr/lib/gcc/x86_64-linux-gnu/13
+if [[ -d $gcc ]]; then set -- "--gcc-install-dir=$gcc" "$@"; fi
+exec "$clang" "$@"

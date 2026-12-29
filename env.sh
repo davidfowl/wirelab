@@ -11,3 +11,8 @@ export XDG_CACHE_HOME="$root/scratch/cache"
 export PATH="$root/.tools/bin:$PATH"
 export BAZELISK_HOME="$XDG_CACHE_HOME/bazelisk"
 export PATH="$root/.tools/go1275/go/bin:$PATH" GOCACHE="$root/scratch/go-cache"
+# Only where Clang 19 is installed, as setup-toolchains.sh and CI do on Linux.
+if type -P clang-19 ld.lld-19 >/dev/null; then
+  BLOOD_CC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scripts/native/clang-19"
+  export BLOOD_CC BLOOD_LD=lld
+fi

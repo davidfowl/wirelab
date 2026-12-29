@@ -11994,3 +11994,14 @@ writes each run as steps: do this, expect that.
 as well as what came back, so the judge also sees that it did as planned. C#, Blood, C17
 and Rattle give a run of the model on all four schedules, and each of the three wrong
 servers is refused at the reply that betrays it.
+
+## 883 · What does a compiler's hash promise?
+
+Two machines had the same Blood compiler, byte for byte, and built different servers. We had
+noted that and left it. Rebuilding [the release candidate](../evidence/server_build/819e2e5d/other-hosts.md)
+on a third machine showed the reason. Blood looks for an LLVM library in the usual places and
+lets the one it finds write the machine code. Here that was version 20, installed for a graphics
+driver nobody uses. Clang then adds the startup files of the newest GCC.
+
+`env.sh` now names both. C# and Rattle needed nothing: a different system gave the candidate's
+own files. The hash that counts is that of everything which writes into the program.
