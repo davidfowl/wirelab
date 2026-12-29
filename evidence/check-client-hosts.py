@@ -28,8 +28,8 @@ HANGS = "lookups that hang are limited"
 CHANGES = {
     "csharp": [
         ("keep the case of a name", SAME, SHARP, "return (authority[..colon].ToLowerInvariant(), port);\n", "return (authority[..colon], port);\n"),
-        ("keep a port that says 80", ALIKE, SHARP, "port == 80 ? host : ", ""),
-        ("forget the port", ALIKE, SHARP, 'port == 80 ? host : $"{host}:{port}"', "host"),
+        ("keep a port that says 80", ALIKE, SHARP, "port == usual ? host : ", ""),
+        ("forget the port", ALIKE, SHARP, 'port == usual ? host : $"{host}:{port}"', "host"),
         ("allow port 0", BAD, SHARP, "port is < 1 or > 65535", "port is > 65535"),
         ("no limit for a host", EACH, SHARP, "options.Host, places)", "options.Host with { MaxConnections = 99 }, places)"),
         ("open one too many", TOGETHER, SHARP, "if (taken < most)", "if (taken <= most)"),
