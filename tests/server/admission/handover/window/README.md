@@ -63,6 +63,54 @@ Each [fixed-work run](first_accept/capture.py) kept 16 clients on eight places f
 
 The trial used less server CPU in these two pairs. Client CPU and the release candidate varied substantially. This does not establish a repeatable CPU improvement.
 
+### After compilation stopped
+
+On 29 December 2026 we kept the same binaries, CPUs and deadlines.
+The server ran on CPU 1 and the client on CPU 0 for the busy cases.
+The qualifier runs preceded the four fixed-work runs. No other suite
+ran during this repeat. The qualifier returned failure for both binaries.
+
+| Measurement | RC1 | Trial |
+|---|---:|---:|
+| Passing checks | 5 / 14 | 12 / 14 |
+| Retirements for 1 arrival at 24 places | 3 | 1 |
+| Retirements for 3 arrivals at 16 places | 4 | 3 |
+| Retirements for 8 arrivals at 512 places | 64 | 8 |
+| Retirements for 65 arrivals at 512 places | 128 | 65 |
+| Last of 7 arrivals at 8 places | 1,085.964 ms | 751.317 ms |
+| Last of 8 arrivals at 8 places | 1,206.336 ms | 853.519 ms |
+| Returning owner kept its place | No | Yes |
+| Quiet case, second waiter | 250.368 ms | 651.958 ms |
+| Whole requests, waiter | 14.575 ms | 13.611 ms |
+| Split, ordinary | 1,150.268 ms | 1,004.839 ms |
+| Split, timed | 1,121.080 ms | 1,001.122 ms |
+
+On the timed trial the earliest final suffix started at 1,000.142 ms.
+The waiter verified its reply 0.981 ms later. The client sleep floor
+was 977.459 ms. This run leaves some opportunity to reduce exchange
+costs. It also illustrates why a faster accept after the suffix
+cannot recover the full delay. The zero-cost projection on the timed
+RC1 run already exceeded one second at 1,044.569 ms.
+
+| Build in run order | Server CPU ms | Driver CPU ms | Admission p99 ms | Peak KiB | Lost GETs |
+|---|---:|---:|---:|---:|---:|
+| RC1 | 370.205 | 807.296 | 490.99 | 2,784 | 0 |
+| Trial | 293.582 | 602.195 | 246.03 | 2,740 | 0 |
+| Trial | 282.671 | 609.952 | 235.96 | 2,736 | 0 |
+| RC1 | 308.185 | 603.981 | 310.97 | 2,796 | 0 |
+
+All 8,192 replies passed without a lost GET. The trial used less server
+CPU in each pair, including both earlier pairs under load. The quiet
+second waiter still pays about 402 ms in this repeat. The trial also
+passed 297 server and 28 storage schedules on the same example.
+The nine [idle controls](../../../../../evidence/check-idle-slots.py)
+all caught their mutations. These results leave both split misses open.
+
+| Native Blood example | SHA-256 |
+|---|---|
+| RC1 | `9920a73c4b4a266c89ac6e8782289299fe357b3c0db9a84d1f5a89a1fb427f21` |
+| Trial | `e6c4e0e1336b617eea53d1de038b757bfb3d8ef526e2d5ae0377fcbcefcdac99` |
+
 ### Reproduce the diagnostics
 
 From the root on Linux with the project tools, two available CPUs numbered 0 and 1 and permission to use a network namespace, run the following. Both timed commands exit unsuccessfully on a missed deadline. Run them separately so a failure cannot hide a later result.
