@@ -99,7 +99,7 @@ fn expand(names: Names, mut proc: Proc, name: str, args: Vec<Expr>, p: P) -> () 
     assigned(r.body, mut own)
     for v in own {
         if names.pools.contains(v) || names.chans.contains(v) || names.maps.contains(v) || names.globals.contains(v) || names.fixed.contains(v) {
-            fail p.bad("routine $name uses $v as a variable, and $v is already a declared name")
+            fail p.bad("routine $name uses $v as a variable, and $v is already a declared name: a routine's variables are its own, so change shared state in the proc that calls it")
         }
     }
     own.push("outer")

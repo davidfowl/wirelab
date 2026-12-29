@@ -355,15 +355,40 @@ pub struct Outcome {
     evs: Vec<Vec<Ev>>,
     finals: Vec<str>,
     alike: u64 = 0,   // processes' ids treated as interchangeable
-    seen: Vec<str> = [],   // `sometimes` properties that some state reached made true
+    seen: Vec<str> = [],   // `sometimes` properties some state made true, and properties over marks that had marks to judge
 }
 
 // A `sometimes` property is about the runs taken together: it wants one state,
-// somewhere, in which it is true. Note the ones this state gives.
+// somewhere, in which it is true. Note the ones this state gives. A property
+// over marks wants marks it can judge: without them it holds, and says nothing.
 pub fn witness(m: Model, w: World, mut seen: Vec<str>) fails { Bad } {
     for pr in m.prog.props {
-        if pr.kind == "sometimes" && !seen.contains(pr.name) && truth(ev(m, w, -1, [], [], pr.e)?) { seen.push(pr.name.clone()) }
+        if seen.contains(pr.name) { continue }
+        let gives = if pr.kind == "sometimes" { truth(ev(m, w, -1, [], [], pr.e)?) } else { judged(m, w.marks, pr)? }
+        if gives { seen.push(pr.name.clone()) }
     }
+}
+
+// Whether `check_marks` compared anything for this property. A deadline or
+// `leads` needs its first mark. `fair` and `order` also need a second mark, and
+// `never` a scope mark that covers the first: no `reply(1)` is ever judged by
+// `closed(1, "reset")`.
+fn judged(m: Model, marks: Vec<Mark>, pr: Prop) -> bool fails { Bad } {
+    if pr.a == "" { return false }
+    let want: Vec<Val> = []
+    if pr.a_args is .Some(exprs) { for e in exprs { want.push(cv(m, [], e)?) } }
+    for x in marks {
+        if x.name != pr.a || (pr.a_args is .Some(_) && !same_all(m, x.args, want)?) { continue }
+        if pr.kind == "deadline" || pr.kind == "leads" || (pr.kind == "never" && pr.scope == "before") { return true }
+        for q in marks {
+            if q.name != pr.b { continue }
+            // The same marks that `check_marks` would pair.
+            let long = if pr.kind == "never" { x.args } else { q.args }
+            let short = if pr.kind == "never" { q.args } else { x.args }
+            if short.len() <= long.len() && same_all(m, prefix(long, short.len()), short)? { return true }
+        }
+    }
+    false
 }
 
 pub fn Outcome.names(r: Outcome) -> Vec<str> {
