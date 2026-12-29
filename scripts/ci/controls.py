@@ -20,7 +20,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 LINE = re.compile(r"\s*python3?(?: -[uB])* (evidence/[\w-]+\.py.*)")
-BUILD = re.compile(r"\s*(dotnet build .*|rustc .*|\(cd [\w/-]+ && .*blood build.*\))")
+BUILD = re.compile(r"\s*(dotnet build .*|rustc .*|\(cd [\w/-]+ && .*blood build.*\)|\(cd src/tls && cargo build.*\))")
 LIMIT = 2700
 # What verify.sh or the setup scripts leave ready, beyond the lines that BUILD finds.
 FIRST = ("dotnet build comparison/kestrel -c Release", "dotnet build src/csharp -c Release",
@@ -51,6 +51,7 @@ LEFT_OUT = {
     **dict.fromkeys((
         "python -u -m tests.server.upgrade.rattle.run src/rattle/bazel-bin/handler_checks",
         "python -u -m tests.library.rattle_startup",
+        "bash tests/server/shutdown/vigil/races.sh rattle",
         "python -u -m tests.library.head_timeline",
         'python -B -m tests.library.session_control rattle standard --pair "$RATTLE_EXE" "$RATTLE_EXAMPLE"',
         "python -u -m bench.recovery --trials 1"), VERDICT),
@@ -89,6 +90,7 @@ SLOW = {
     "evidence/check-proxy-client.py": 300,
     "evidence/check-client-hosts.py": 400,
     "evidence/check-client-large.py": 300,
+    "evidence/check-client-tls.py": 200,
     "evidence/check-fuzz-clients.py": 600,
     "evidence/check-upload-trailers.py": 538,
     "evidence/check-quiet-connections.py": 517,

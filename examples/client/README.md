@@ -60,6 +60,20 @@ All three validate the complete batch before the first write. The defaults allow
 
 The callback sees one buffered final at a time, including 4xx and 5xx responses. Keep a count of successful deliveries. After an interrupt the server may have processed requests you have no reply for. The libraries never replay them automatically. Check `CanSend` or `can_send` before the next operation. [Why a complete batch can still retire the connection](../../spec/CLIENT-PIPELINE.md).
 
+## HTTPS
+
+Only C# has it so far, on Linux x64. Build [the library below it](../../src/tls) first. Pass `ClientTls.To` to a pool, or put TLS on a tunnel through a proxy yourself:
+
+```csharp
+await using var pool = new ClientPool("api.test", ClientTls.To("api.test", 443));
+
+var tls = new ClientTls("api.test");   // Keep it. It remembers sessions.
+var tunnel = await proxy.OpenTunnelToAsync("api.test:443");
+await using var client = new ClientConnection(await tls.OverAsync(tunnel.Stream), "api.test");
+```
+
+The certificate and the name are always checked, against the system's roots or those in `ClientTlsOptions.Roots`. A failed handshake is an [Unopened](../../spec/CLIENT-POOL.md#is-it-safe-to-send-again) failure of the pool: no request was sent. [What it does and does not do](../../spec/TLS.md).
+
 ## Closing after the last request
 
 Set `Close = true` in C#, `close: true` in Blood or `request.close = true` in Rattle on the last request you will send. The client writes `Connection: close`, reads the final response, ends the connection and refuses another send. The server can then free the connection without waiting for its idle limit. In a pipeline only the last request may carry it. Rattle struct literals now require `close: false` for other requests. The constructor supplies that default. [What the option does and does not cover](../../spec/CONNECTIONS.md#how-does-a-caller-say-that-a-request-is-the-last).

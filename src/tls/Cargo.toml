@@ -1,0 +1,18 @@
+[package]
+name = "http11_tls"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+# spec/TLS.md says why. Nothing optional: no early data, no compressed certificates, no ring.
+rustls = { version = "=0.23.49", default-features = false, features = ["std", "aws-lc-rs", "tls12", "prefer-post-quantum"] }
+rustls-native-certs = "=0.8.5"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

@@ -20,7 +20,7 @@ let client = wire.ClientHosts.new(wire.ClientHostsOptions {})?
 let result = client.send("api.internal:8080", wire.ClientRequest { method: "GET", target: "/" })
 ```
 
-It speaks cleartext HTTP only. When TLS comes, its settings become part of what tells two origins apart. **A server that takes host names from outside must limit where it connects.** Pass the [rule for public addresses](CLIENT-CONNECT.md) in its connect options.
+It speaks cleartext HTTP only. [A pool for one host](TLS.md) can use TLS in C#. Here its settings would become part of what tells two origins apart. **A server that takes host names from outside must limit where it connects.** Pass the [rule for public addresses](CLIENT-CONNECT.md) in its connect options.
 
 ## What does it promise?
 

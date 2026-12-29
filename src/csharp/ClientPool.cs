@@ -31,11 +31,9 @@ public sealed record ClientPoolOptions
 /// A request is sent at most once, unless <see cref="ClientPoolOptions.SendIdempotentAgain"/> is on.</summary>
 public sealed class ClientPool : IAsyncDisposable
 {
-    internal sealed class Held(ClientConnection connection, bool checkable)
+    internal sealed class Held(ClientConnection connection)
     {
         public readonly ClientConnection Connection = connection;
-        // Only a NetworkStream can show what a peer did while idle.
-        public readonly bool Checkable = checkable;
         public bool Answered;
         public long Since;
     }
@@ -262,7 +260,7 @@ public sealed class ClientPool : IAsyncDisposable
         {
             stream = await open(timeout.Token);
             timeout.Token.ThrowIfCancellationRequested();
-            return new(new(stream, authority, options.Connection), stream is NetworkStream);
+            return new(new(stream, authority, options.Connection));
         }
         catch (Exception error)
         {
@@ -281,7 +279,7 @@ public sealed class ClientPool : IAsyncDisposable
     // It skips the unread check on a first use, so keep only one that answered.
     async ValueTask ReturnAsync(Held? held, bool counted)
     {
-        if (held is { Answered: true, Checkable: true, Connection.CanSend: true })
+        if (held is { Answered: true, Connection: { Checkable: true, CanSend: true } })
         {
             held.Since = Environment.TickCount64;
             // A request for another host may have waited longer than any of ours.
