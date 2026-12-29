@@ -196,10 +196,15 @@ priv fn pool_carry<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, re
         return_slot(pool.gate, move slot)
         return .Cancelled
     }
+    carry_slot(pool.gate.options, move slot, || -> Result<ClientConnection, std.sys.IoError> { open_client(pool) }, { move given => return_slot(pool.gate, move given) }, req, source, read, names, finish, streaming, observe, interim, write, heads)
+}
+
+// One exchange in a place that this request holds. Every way out calls give.
+priv fn carry_slot(options: ClientPoolOptions, move slot: PoolSlot, open: () -> Result<ClientConnection, std.sys.IoError>, give: (move PoolSlot) -> (), req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, streaming: bool, observe: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool, heads: bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     // Nothing of the request is offered to any connection in this loop.
     let client = loop {
         if std.tasks.scope_cancelled() {
-            return_slot(pool.gate, move slot)
+            give(move slot)
             return .Cancelled
         }
         match move slot {
@@ -208,17 +213,17 @@ priv fn pool_carry<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, re
                 ClientConnection.close(move old) ?? ()
                 slot = .Empty
             },
-            .Empty => match move open_client(pool) {
+            .Empty => match move open() {
                 .Ok(fresh) => break move fresh,
                 .Err(error) => {
-                    return_slot(pool.gate, .Empty)
+                    give(.Empty)
                     return .Unopened { error }
                 },
             },
         }
     }
     // The time of both tries, if the request is sent again.
-    let limit = std.sys.Clock.now() + pool.gate.options.client.exchange_timeout_ms * 1000000
+    let limit = std.sys.Clock.now() + options.client.exchange_timeout_ms * 1000000
     let again = false
     loop {
         // client_send sets used when it has accepted the request, just before the
@@ -241,10 +246,10 @@ priv fn pool_carry<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, re
         // RFC 9112 §9.3.1 and RFC 9110 §9.2.2. The origin may close an idle connection
         // just as a request arrives. On one that never served, or after any byte, it is
         // something else.
-        if pool.gate.options.send_idempotent_again && !again && served && offered && !client.heard && fault == .Ended && source is .None && idempotent(req.method) && std.sys.Clock.now() < limit {
+        if options.send_idempotent_again && !again && served && offered && !client.heard && fault == .Ended && source is .None && idempotent(req.method) && std.sys.Clock.now() < limit {
             again = true
             ClientConnection.close(move client) ?? ()
-            match move open_client(pool) {
+            match move open() {
                 .Ok(fresh) => {
                     client = move fresh
                     client.until = limit
@@ -252,12 +257,12 @@ priv fn pool_carry<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, re
                 },
                 .Err(error) => {
                     // The first try may have reached the origin.
-                    return_slot(pool.gate, .Empty)
+                    give(.Empty)
                     return .Failed { fault: if std.tasks.scope_cancelled() { .Cancelled } else { .Ended }, error: .Some(error) }
                 },
             }
         }
-        return_slot(pool.gate, .Held { client: move client })
+        give(.Held { client: move client })
         return match move result {
             .Ok(.Some(response)) => .Reply { response: move response },
             .Ok(.None) => if offered || again { .Failed { fault, error: .None } } else { .Invalid },

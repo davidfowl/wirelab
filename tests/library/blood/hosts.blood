@@ -1,0 +1,82 @@
+namespace checks
+
+// One client for many hosts, driven by lines on standard input.
+// tests/library/client_hosts.py is every host. They all are one port here.
+// Each name has an address of its own, by which HeldNet knows it again.
+priv layer HostsDns(dialed: std.sync.Shared<std.sync.Mutex<Dialed>>): std.sys.Dns {
+    fn resolve(host: str) -> Vec<str> fails { std.sys.DnsError } {
+        if host == "slow.names" {
+            let never = std.sync.WaitFlag.new()
+            let _ = never.wait_timeout(1500000000)
+        }
+        std.sync.Shared.with_mutex(dialed, { mut s =>
+            for it in s.hosts { if it.0 == host { return [it.1.clone()] } }
+            let n = s.hosts.len() + 1
+            let address = "127.1.0.$n"
+            s.hosts.push((host.clone(), address.clone()))
+            [address]
+        })
+    }
+}
+
+priv struct HostCommand { name: str, authority: str }
+
+priv fn hosts_send(hosts: view wire.ClientHosts, commands: std.sync.Channel<HostCommand>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let HostCommand { name, authority } = commands.recv() catch { std.sync.ChannelClosed {} => return }
+    let result = hosts.send(authority, wire.ClientRequest { method: "GET", target: "/$name" })
+    let sent = if result.may_have_been_sent() { " sent" } else { "" }
+    let said = match move result {
+        .Reply { response } => response.body.to_str() ?? "",
+        .Invalid => "refused",
+        .Full => "full",
+        .Closed => "closed",
+        .Cancelled => "cancelled",
+        .Unopened { .. } => "unopened",
+        .Failed { .. } => "failed$sent",
+    }
+    std.sys.Stdio.write_out("$name $said\n") ?? ()
+}
+
+priv fn hosts_close(hosts: view wire.ClientHosts) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    if hosts.close() { std.sys.Stdio.write_out("closed\n") ?? () }
+}
+
+priv fn hosts_lines(hosts: view wire.ClientHosts) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let commands = std.sync.Channel.new<HostCommand>(0)
+    defer { commands.release() }
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    scope {
+        let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        while (input.next_line() ?? .None) is .Some(line) {
+            let words: Vec<str> = []
+            for word in line.split("\t") { words.push(word.clone()) }
+            if words[0] == "send" {
+                let _ = commands.try_send(HostCommand { name: words[1].clone(), authority: words[2].clone() })
+                tasks.push_linear(fork { hosts_send(hosts, commands) })
+            }
+            if words[0] == "pools" { let n = hosts.count(); std.sys.Stdio.write_out("pools $n\n") ?? () }
+            if words[0] == "close" { tasks.push_linear(fork { hosts_close(hosts) }) }
+        }
+        tasks.drain_with { move task => std.tasks.Task.join_ok(move task) }
+    }
+}
+
+priv fn hosts_probe(port: u16, options: wire.ClientHostsOptions) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let dialed = std.sync.Shared.new_mutex<Dialed>(Dialed { port })
+    defer { std.sync.Shared.release_mutex(move dialed) }
+    let release = std.sync.Shared.new(std.sync.WaitFlag.new())
+    defer { std.sync.Shared.release(move release) }
+    release.with { flag => flag.notify_all() }
+    let hosts = wire.ClientHosts.new(options)?
+    provide { std.sys.Dns = HostsDns(dialed), std.sys.Net = HeldNet(release, dialed) } {
+        scope {
+            let first = fork { hosts.lookups() }
+            let second = fork { hosts.lookups() }
+            hosts_lines(hosts)
+            let _ = hosts.close()
+            std.tasks.Task.join_ok(move first)
+            std.tasks.Task.join_ok(move second)
+        }
+        hosts.release()
+    }
+}

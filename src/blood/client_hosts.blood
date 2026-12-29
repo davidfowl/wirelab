@@ -1,0 +1,476 @@
+namespace wire
+
+// One client for many hosts, over cleartext HTTP. See spec/CLIENT-HOSTS.md.
+
+pub struct ClientHostsOptions {
+    /// Open connections to all hosts together, counting those being opened or
+    /// closed. At least each.max_connections, which limits one host.
+    pub max_connections: u64 = 64,
+    /// Applies to each host by itself. Its wait covers both limits.
+    pub each: ClientPoolOptions = ClientPoolOptions {},
+    /// How to connect by name. A server that takes host names from outside
+    /// wants allow: .Public.
+    pub connect: ClientConnectOptions = ClientConnectOptions {},
+}
+
+priv struct HostIdle { host: str, item: IdleClient }
+
+priv struct HostWaiter { host: str, waiter: PoolWaiter }
+
+// A host with a connection or with requests that have one of its places. Others
+// have no entry, so nothing stays for a host that was asked once.
+priv struct HostCount { host: str, open: u64 = 0, uses: u64 = 0 }
+
+priv struct HostsState {
+    // The one used last is at the end, whoever's it is.
+    idle: Vec<HostIdle>,
+    // Held back by the limit of its host, first come first served. When it gets a
+    // place there it moves to the end of turns. So a host with many requests does
+    // not keep the others waiting for all of them.
+    waiting: Vec<HostWaiter>,
+    // For the shared limit, and those that have a slot but did not take it yet.
+    turns: Vec<HostWaiter>,
+    counts: Vec<HostCount> = [],
+    open: u64 = 0,
+    // Idle connections on their way out to make room.
+    leaving: u64 = 0,
+    next_id: u64 = 0,
+    closed: bool = false,
+}
+
+// A lookup cannot be stopped. Connections to one name share the one that runs.
+priv struct NameJob { host: str, id: u64, runs: bool = false, over: bool = false, found: Vec<std.sys.IpAddr> = [], users: u64 = 1, ended: std.sync.Shared<std.sync.WaitFlag> }
+
+priv struct NameJobs { all: Vec<NameJob>, next_id: u64 = 0, closed: bool = false, wanted: std.sync.Shared<std.sync.WaitFlag> }
+
+priv struct HostsGate {
+    options: ClientHostsOptions,
+    state: std.sync.Mutex<HostsState>,
+    names: std.sync.Mutex<NameJobs>,
+    // Set once it is closed and no connection is open.
+    drained: std.sync.WaitFlag,
+}
+
+/// Connects by host name or IP address, as ClientConnect does. Run lookups in tasks
+/// beside it. Share by reference between tasks. Release it when they have ended.
+pub struct ClientHosts {
+    priv gate: HostsGate,
+}
+
+/// Fails with EINVAL if an option is out of range.
+pub fn ClientHosts.new(options: ClientHostsOptions) -> ClientHosts fails { std.sys.IoError } {
+    check_pool("host", options.each)?
+    if options.max_connections < options.each.max_connections || !valid_target("host", 80, options.connect) { fail std.sys.io_of(std.os.EINVAL, "") }
+    let state = HostsState { idle: Vec.new_linear<HostIdle>(), waiting: Vec.new_linear<HostWaiter>(), turns: Vec.new_linear<HostWaiter>() }
+    let names = NameJobs { all: Vec.new_linear<NameJob>(), wanted: std.sync.Shared.new(std.sync.WaitFlag.new()) }
+    ClientHosts { gate: HostsGate { options: options.clone(), state: std.sync.Mutex.new(move state), names: std.sync.Mutex.new(move names), drained: std.sync.WaitFlag.new() } }
+}
+
+/// Send one request to a host[:port]. Results are those of ClientPool.send. An
+/// authority that is not valid gives Invalid.
+pub fn ClientHosts.send(hosts: view ClientHosts, authority: str, req: ClientRequest) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    hosts_exchange(hosts, authority, req, .None, |mut _data: std.bytes.Bytes, _n: u64| -> bool { false }, false, |_bytes: [u8]| -> bool { false })
+}
+
+/// As ClientPool.download.
+pub fn ClientHosts.download(hosts: view ClientHosts, authority: str, req: ClientRequest, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    hosts_exchange(hosts, authority, req, .None, |mut _data: std.bytes.Bytes, _n: u64| -> bool { false }, true, write)
+}
+
+/// As ClientPool.upload.
+pub fn ClientHosts.upload(hosts: view ClientHosts, authority: str, req: ClientRequest, length: Option<u64>, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    hosts_exchange(hosts, authority, req, .Some(Stream { length }), read, true, write)
+}
+
+/// Hosts with a connection right now. This closes connections that are too old.
+pub fn ClientHosts.count(hosts: view ClientHosts) -> u64 needs { std.sys.Net, std.sys.Clock } {
+    sweep_hosts(hosts.gate)
+    hosts.gate.state.with { s => s.counts.len() }
+}
+
+/// Refuse new and waiting requests, close the idle connections and wait for the
+/// running requests. See ClientPool.close.
+pub fn ClientHosts.close(hosts: view ClientHosts) -> bool needs { std.sys.Net, std.sys.Clock } {
+    hosts.gate.names.with { mut n =>
+        n.closed = true
+        n.wanted.with { flag => flag.notify_all() }
+        // Nobody may answer them any more.
+        for i in 0..n.all.len_linear() { n.all.view_linear()[i].ended.with { flag => flag.notify_all() } }
+    }
+    let unused = hosts.gate.state.with { mut s =>
+        s.closed = true
+        for i in 0..s.waiting.len_linear() { wake(s.waiting.view_linear()[i].waiter) }
+        for i in 0..s.turns.len_linear() { wake(s.turns.view_linear()[i].waiter) }
+        if s.open == 0 { hosts.gate.drained.notify_all() }
+        std.mem.replace(mut s.idle, Vec.new_linear<HostIdle>())
+    }
+    close_hosts(hosts.gate, move unused)
+    hosts.gate.drained.wait_cancel(.None)
+}
+
+/// Consume it and close what is idle. A request borrows it, so none can be running.
+pub fn ClientHosts.release(move hosts: ClientHosts) needs { std.sys.Net, std.sys.Clock } {
+    let _ = hosts.close()
+    let ClientHosts { gate, .. } = move hosts
+    let HostsGate { state, names, .. } = move gate
+    let HostsState { idle, waiting, turns, .. } = std.sync.Mutex.into_inner(move state)
+    // All are empty. The checker cannot know that.
+    idle.drain_with { move it =>
+        let HostIdle { item, .. } = move it
+        close_client(move item)
+    }
+    waiting.drain_with { move it => drop_slot(leave_host(move it)) }
+    turns.drain_with { move it => drop_slot(leave_host(move it)) }
+    let NameJobs { all, wanted, .. } = std.sync.Mutex.into_inner(move names)
+    all.drain_with { move job => drop_name(move job) }
+    std.sync.Shared.release(move wanted)
+}
+
+// Two spellings are one origin only if they differ in case or in a port that says 80.
+priv struct HostName { name: str, host: str, port: u16 }
+
+priv fn split_host(authority: str) -> Option<HostName> {
+    let raw = std.bytes.Bytes.new()
+    raw.push_str(authority)
+    let d = raw.view_of()
+    if !valid_host(d, false) { return .None }
+    let end = d.len
+    let port: u64 = 80
+    if d[d.len - 1] != 93 {
+        for i in 0..d.len { if d[i] == 58 { end = i } }
+        if end != d.len {
+            let .Some(value) = number(d[end + 1..d.len]) else { return .None }
+            if value == 0 || value > 65535 { return .None }
+            port = value
+        }
+        // The last colon can be inside the brackets only if there is no port.
+    }
+    let name = std.bytes.Bytes.new()
+    for i in 0..end { name.push_byte(if d[i] >= 65 && d[i] <= 90 { d[i] + 32 } else { d[i] }) }
+    let .Ok(whole) = (try name.to_str_ascii()) else { return .None }
+    let bare = if d[0] == 91 { whole.replace("[", "").replace("]", "") } else { whole.clone() }
+    .Some(HostName { name: if port == 80 { whole } else { "$whole:$port" }, host: bare, port: port.to_u16() })
+}
+
+priv fn hosts_exchange(hosts: view ClientHosts, authority: str, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, streaming: bool, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let .Some(at) = split_host(authority) else { return .Invalid }
+    let slot = match move acquire_host(hosts.gate, at.name) {
+        .Ok(taken) => move taken,
+        .Err(refusal) => return move refusal,
+    }
+    carry_slot(hosts.gate.options.each, move slot, || -> Result<ClientConnection, std.sys.IoError> { open_host(hosts.gate, at) },
+        { move given => return_host(hosts.gate, at.name, move given) }, req, source, read, [], |mut _fields: Vec<Field>| -> bool { false },
+        streaming, false, |_status: u16, _fields: Vec<Field>| -> bool { true }, write, false)
+}
+
+priv fn open_host(gate: HostsGate, at: HostName) -> Result<ClientConnection, std.sys.IoError> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    match move (try open_named(gate, at)) {
+        .Ok(fd) => .Ok(ClientConnection.new(move fd, at.name, gate.options.each.client)),
+        .Err(error) => .Err(error),
+    }
+}
+
+// ---- Places ----
+
+// Its entry, made if there is none.
+priv fn host_entry(mut s: HostsState, host: str) -> u64 {
+    for i in 0..s.counts.len() { if s.counts[i].host == host { return i } }
+    s.counts.push(HostCount { host: host.clone() })
+    s.counts.len() - 1
+}
+
+// A connection has closed, or a request gives its place back.
+priv fn host_less(mut s: HostsState, host: str, open: u64, uses: u64) {
+    let i = host_entry(mut s, host)
+    s.open -= open
+    s.counts[i].open -= open
+    s.counts[i].uses -= uses
+    if s.counts[i].open == 0 && s.counts[i].uses == 0 { let _ = s.counts.try_remove(i) }
+}
+
+priv fn leave_host(move it: HostWaiter) -> Option<PoolSlot> {
+    let HostWaiter { waiter, .. } = move it
+    leave(move waiter)
+}
+
+// The one of this host that was used last.
+priv fn pop_host(mut s: HostsState, host: str) -> Option<PoolSlot> {
+    let i = s.idle.len_linear()
+    while i > 0 {
+        i -= 1
+        if s.idle.view_linear()[i].host != host { continue }
+        if s.idle.try_remove(i) is .Some(found) {
+            let HostIdle { item, .. } = move found
+            let IdleClient { client, .. } = move item
+            return .Some(.Held { client: move client })
+        }
+    }
+    .None
+}
+
+// Give out what there is. A request that only the shared limit holds back makes the
+// oldest idle connection leave. Its place comes here again once it has closed.
+priv fn serve_hosts(gate: HostsGate, mut s: HostsState, mut out: Vec<HostIdle>, mut turns: Vec<std.sync.Shared<std.sync.WaitFlag>>) needs { std.sys.Net } {
+    let i: u64 = 0
+    while i < s.waiting.len_linear() {
+        let at = host_entry(mut s, s.waiting.view_linear()[i].host.clone())
+        if s.counts[at].uses >= gate.options.each.max_connections { i += 1; continue }
+        s.counts[at].uses += 1
+        if s.waiting.try_remove(i) is .Some(next) { s.turns.push_linear(move next) }
+    }
+    let promised = s.leaving
+    for i in 0..s.turns.len_linear() {
+        if s.turns.view_linear()[i].waiter.slot is .Some(_) { continue }
+        let host = s.turns.view_linear()[i].host.clone()
+        let at = host_entry(mut s, host)
+        let given = pop_host(mut s, host)
+        // One of its own may be about to close, and still counts.
+        if given is .None && s.counts[at].open < gate.options.each.max_connections {
+            if s.open < gate.options.max_connections {
+                s.open += 1
+                s.counts[at].open += 1
+                // Always None here. The checker wants every case consumed.
+                drop_slot(std.mem.replace(mut given, .Some(.Empty)))
+            } else if promised > 0 { promised -= 1 }
+            else if s.idle.len_linear() > 0 {
+                if s.idle.try_remove(0) is .Some(old) { out.push_linear(move old); s.leaving += 1 }
+            }
+        }
+        if move given is .Some(slot) {
+            // The old value is None. The checker wants every case consumed.
+            drop_slot(std.mem.replace(mut s.turns[i].waiter.slot, .Some(move slot)))
+            turns.push_linear(s.turns.view_linear()[i].waiter.ready.share())
+        }
+    }
+}
+
+// Tell them after the lock is free, then close what has to leave.
+priv fn settle_hosts(gate: HostsGate, move out: Vec<HostIdle>, move turns: Vec<std.sync.Shared<std.sync.WaitFlag>>) needs { std.sys.Net, std.sys.Clock } {
+    turns.drain_with { move flag =>
+        flag.with { ready => ready.notify_all() }
+        std.sync.Shared.release(move flag)
+    }
+    let left = move out
+    while left.len_linear() > 0 {
+        let .Some(old) = left.try_remove(0) else { break }
+        let HostIdle { host, item } = move old
+        close_client(move item)
+        free_host(gate, host, 0, true)
+    }
+    left.drain_with { move it => let HostIdle { item, .. } = move it; close_client(move item) }
+}
+
+// After the connection has closed, or without one.
+priv fn free_host(gate: HostsGate, host: str, uses: u64, left: bool) needs { std.sys.Net, std.sys.Clock } {
+    let out = Vec.new_linear<HostIdle>()
+    let turns = Vec.new_linear<std.sync.Shared<std.sync.WaitFlag>>()
+    gate.state.with { mut s =>
+        host_less(mut s, host, 1, uses)
+        if left { s.leaving -= 1 }
+        if s.closed { if s.open == 0 { gate.drained.notify_all() } }
+        else { serve_hosts(gate, mut s, mut out, mut turns) }
+    }
+    settle_hosts(gate, move out, move turns)
+}
+
+priv fn return_host(gate: HostsGate, host: str, move slot: PoolSlot) needs { std.sys.Net, std.sys.Clock } {
+    let kept: Option<ClientConnection> = match move slot {
+        .Empty => .None,
+        .Held { client } => {
+            if client.can_send() { .Some(move client) } else { ClientConnection.close(move client) ?? (); .None }
+        },
+    }
+    let .Some(good) = move kept else { free_host(gate, host, 1, false); return }
+    let out = Vec.new_linear<HostIdle>()
+    let turns = Vec.new_linear<std.sync.Shared<std.sync.WaitFlag>>()
+    let refused: Option<ClientConnection> = .Some(move good)
+    gate.state.with { mut s =>
+        if s.closed { return }
+        if std.mem.replace(mut refused, .None) is .Some(client) {
+            s.idle.push_linear(HostIdle { host: host.clone(), item: IdleClient { client: move client, since: std.sys.Clock.now() } })
+        }
+        host_less(mut s, host, 0, 1)
+        serve_hosts(gate, mut s, mut out, mut turns)
+    }
+    settle_hosts(gate, move out, move turns)
+    if move refused is .Some(client) {
+        ClientConnection.close(move client) ?? ()
+        free_host(gate, host, 1, false)
+    }
+}
+
+priv fn close_hosts(gate: HostsGate, move items: Vec<HostIdle>) needs { std.sys.Net, std.sys.Clock } {
+    items.drain_with { move it =>
+        let HostIdle { host, item } = move it
+        close_client(move item)
+        free_host(gate, host, 0, false)
+    }
+}
+
+// No timer runs, so every request closes what is too old, for all hosts.
+priv fn sweep_hosts(gate: HostsGate) needs { std.sys.Net, std.sys.Clock } {
+    let stale = Vec.new_linear<HostIdle>()
+    gate.state.with { mut s =>
+        let now = std.sys.Clock.now()
+        while s.idle.len_linear() > 0 && now > s.idle.view_linear()[0].item.since + gate.options.each.idle_timeout_ms * 1000000 {
+            if s.idle.try_remove(0) is .Some(old) { stale.push_linear(move old) }
+        }
+    }
+    close_hosts(gate, move stale)
+}
+
+priv fn acquire_host(gate: HostsGate, host: str) -> Result<PoolSlot, ClientPoolResult> needs { std.sys.Net, std.sys.Clock } {
+    let until = deadline(gate.options.each.wait_timeout_ms)
+    sweep_hosts(gate)
+    let ready = std.sync.Shared.new(std.sync.WaitFlag.new())
+    let out = Vec.new_linear<HostIdle>()
+    let turns = Vec.new_linear<std.sync.Shared<std.sync.WaitFlag>>()
+    // Everybody joins the queue, and serve_hosts is the only one to give anything out.
+    let id = gate.state.with { mut s =>
+        let id = s.next_id
+        s.next_id += 1
+        if s.closed { return id }
+        s.waiting.push_linear(HostWaiter { host: host.clone(), waiter: PoolWaiter { id, ready: ready.share(), slot: .None } })
+        serve_hosts(gate, mut s, mut out, mut turns)
+        id
+    }
+    settle_hosts(gate, move out, move turns)
+    let now = std.sys.Clock.now()
+    if !gate.state.with({ s => s.closed }) {
+        let _ = ready.with { flag => flag.wait_cancel(.Some(if until > now { until - now } else { 0 })) }
+    }
+    std.sync.Shared.release(move ready)
+    // A slot may arrive at the last moment. Under the lock it is ours or not.
+    let closed = false
+    let later = Vec.new_linear<HostIdle>()
+    let woken = Vec.new_linear<std.sync.Shared<std.sync.WaitFlag>>()
+    let slot = gate.state.with { mut s =>
+        closed = s.closed
+        for i in 0..s.waiting.len_linear() {
+            if s.waiting.view_linear()[i].waiter.id != id { continue }
+            if s.waiting.try_remove(i) is .Some(found) { return leave_host(move found) }
+        }
+        for i in 0..s.turns.len_linear() {
+            if s.turns.view_linear()[i].waiter.id != id { continue }
+            if s.turns.try_remove(i) is .Some(found) {
+                let got = leave_host(move found)
+                if got is .None {
+                    // The next one of this host may join the turns.
+                    host_less(mut s, host, 0, 1)
+                    if !s.closed { serve_hosts(gate, mut s, mut later, mut woken) }
+                }
+                return move got
+            }
+        }
+        .None
+    }
+    settle_hosts(gate, move later, move woken)
+    if move slot is .Some(taken) { return .Ok(move taken) }
+    if closed { return .Err(.Closed) }
+    .Err(if std.tasks.scope_cancelled() { .Cancelled } else { .Full })
+}
+
+// ---- Names ----
+
+/// Look up names until close, or until this task is cancelled. Each task runs one
+/// lookup at a time, and a lookup cannot be stopped. So run as many as there may be
+/// names whose resolver hangs, and one more. Without any, every connection to a name
+/// ends with ETIMEDOUT.
+pub fn ClientHosts.lookups(hosts: view ClientHosts) needs { std.sys.Dns } {
+    serve_names(hosts.gate.names)
+}
+
+priv fn serve_names(names: std.sync.Mutex<NameJobs>) needs { std.sys.Dns } {
+    while true {
+        let wanted = names.with { n => n.wanted.share() }
+        let job: Option<(u64, str)> = names.with { mut n =>
+            if n.closed { return .None }
+            for i in 0..n.all.len_linear() {
+                if n.all.view_linear()[i].runs || n.all.view_linear()[i].over { continue }
+                n.all[i].runs = true
+                return .Some((n.all.view_linear()[i].id, n.all.view_linear()[i].host.clone()))
+            }
+            .None
+        }
+        let .Some((id, host)) = job else {
+            // The flag is older than the look at the jobs, so none is missed.
+            let some = wanted.with { flag => flag.wait_cancel(.None) }
+            std.sync.Shared.release(move wanted)
+            if !some || names.with({ n => n.closed }) { return }
+            continue
+        }
+        std.sync.Shared.release(move wanted)
+        let found: Vec<std.sys.IpAddr> = []
+        if (try std.sys.Dns.resolve(host)) is .Ok(texts) {
+            for text in texts { if (try std.sys.IpAddr.parse(text)) is .Ok(address) { found.push(address) } }
+        }
+        names.with { mut n =>
+            for i in 0..n.all.len_linear() {
+                if n.all.view_linear()[i].id != id { continue }
+                n.all[i].over = true
+                n.all[i].found = found.clone()
+                n.all.view_linear()[i].ended.with { flag => flag.notify_all() }
+                if n.all.view_linear()[i].users == 0 { if n.all.try_remove(i) is .Some(done) { drop_name(move done) } }
+                return
+            }
+        }
+    }
+}
+
+priv fn drop_name(move job: NameJob) {
+    let NameJob { ended, .. } = move job
+    std.sync.Shared.release(move ended)
+}
+
+// The addresses, or None if the time is over first.
+priv fn find_host(names: std.sync.Mutex<NameJobs>, host: str, until: u64) -> Option<Vec<std.sys.IpAddr>> needs { std.sys.Clock } {
+    let fresh = std.sync.Shared.new(std.sync.WaitFlag.new())
+    // Join the lookup that runs, or ask for one.
+    let (id, ended) = names.with { mut n =>
+        for i in 0..n.all.len_linear() {
+            if n.all.view_linear()[i].over || n.all.view_linear()[i].host != host { continue }
+            n.all[i].users += 1
+            return (n.all.view_linear()[i].id, n.all.view_linear()[i].ended.share())
+        }
+        let id = n.next_id
+        n.next_id += 1
+        n.all.push_linear(NameJob { host: host.clone(), id, ended: fresh.share() })
+        if n.closed { fresh.with { flag => flag.notify_all() } }
+        let old = std.mem.replace(mut n.wanted, std.sync.Shared.new(std.sync.WaitFlag.new()))
+        old.with { flag => flag.notify_all() }
+        std.sync.Shared.release(move old)
+        (id, fresh.share())
+    }
+    std.sync.Shared.release(move fresh)
+    let now = std.sys.Clock.now()
+    let _ = ended.with { flag => flag.wait_cancel(.Some(if until > now { until - now } else { 0 })) }
+    std.sync.Shared.release(move ended)
+    names.with { mut n =>
+        for i in 0..n.all.len_linear() {
+            if n.all.view_linear()[i].id != id { continue }
+            n.all[i].users -= 1
+            let over = n.all.view_linear()[i].over
+            let found = n.all.view_linear()[i].found.clone()
+            // One that still runs stays, so that the next request can join it.
+            if n.all.view_linear()[i].users == 0 && (over || !n.all.view_linear()[i].runs) { if n.all.try_remove(i) is .Some(done) { drop_name(move done) } }
+            return if over { .Some(found) } else { .None }
+        }
+        .None
+    }
+}
+
+// As ClientConnect.open, with the one limit for the lookup and all attempts.
+priv fn open_named(gate: HostsGate, at: HostName) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let start = std.sys.Clock.now()
+    let until = start + gate.options.connect.limit_ms * 1000000
+    let found: Vec<std.sys.IpAddr> = []
+    if (try std.sys.IpAddr.parse(at.host)) is .Ok(address) { found.push(address) }
+    else {
+        let .Some(all) = find_host(gate.names, at.host, until) else { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+        found = all
+    }
+    if found.len() == 0 { fail std.sys.io_of(std.os.ENOENT, "") }
+    let target = new_target(at.host, at.port, .None, gate.options.connect)
+    defer { target.release() }
+    open_found(target, .Some((found, until)))?
+}
