@@ -2,7 +2,6 @@
 import argparse
 from contextlib import ExitStack
 import csv
-import os
 from pathlib import Path
 import select
 import socket
@@ -36,11 +35,11 @@ def capacity():
     # PoolTasks 14 carriers, of which 10 are available to the listener. One of
     # them keeps the quiet connections and each worker takes two.
     # The kernel counts every thread this user runs, so start the server in a
-    # user namespace, which has a count of its own. Root has no such limit, and
-    # there it could not read other users' files.
+    # user namespace, which has a count of its own. There root cannot enter
+    # another user's private folder, as in CI, but root has no limit to share.
     limited = ["prlimit", "--nproc=64:", SERVER]
     own = ["unshare", "--user", "--map-current-user"]
-    if os.geteuid() != 0 and subprocess.run([*own, "true"], capture_output=True).returncode == 0:
+    if subprocess.run([*own, "test", "-x", SERVER], capture_output=True).returncode == 0:
         limited = own + limited
 
     with subprocess.Popen([*limited, "fits"], stdout=subprocess.PIPE) as proc, ExitStack() as stack:

@@ -169,7 +169,7 @@ RATTLE_PIECES = {
 }
 BLOOD_PIECES = {
     "keep the worker": (
-        "send_pieces(peer, app, req.request, mut rest, until, listener, index", "send_pieces(peer, app, req.request, mut rest, until, .None, index"),
+        "req.request, mut rest, until, listener, index", "req.request, mut rest, until, .None, index"),
     "end the reply with the first piece": (
         "if flow.done { rest.tail.push_bytes", "if flow.done || flow.made == size { rest.tail.push_bytes"),
     "send a piece again": (

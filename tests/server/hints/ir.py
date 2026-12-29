@@ -35,7 +35,7 @@ HINT_OFFSET = 282
 def check_setter(body):
     entry = f"""  br label %bb_0
 bb_0:
-  %gep_f_0 = getelementptr inbounds i8, ptr %arg_0, i64 280
+  %gep_f_0 = getelementptr inbounds i8, ptr %arg_0, i64 {HINT_OFFSET - 2}
   store i16 103, ptr %gep_f_0, align 2
   %gep_f_1 = getelementptr inbounds i8, ptr %arg_0, i64 {HINT_OFFSET}
   %bz8_2 = zext i1 true to i8

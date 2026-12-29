@@ -73,7 +73,8 @@ def blood(modules):
     for body in copies:
         compare("client_reuse", body, {"EMPTY": bound})
     callers = [body for text in modules.values() for body in re.findall(
-        r"^define [^\n]*@blood\$wire_wire\.client_reply_[a-f0-9]+\$[^\n]*\n.*?^}", text, re.M | re.S)]
+        r"^define [^\n]* void @blood\$wire_wire\.client_reply_[a-f0-9]+\$[^\n]*\n.*?^}", text, re.M | re.S)]
+    # A closure of client_reply has its name too, but returns a bool.
     # Pinned Blood layout. The receive buffer starts at offset 0 in ClientRead.
     # The check follows the length result into the helper and its bit into the
     # store at offset 50. It does not derive field meanings from type metadata.
@@ -83,9 +84,7 @@ def blood(modules):
             r"  (%gep_f_\d+) = getelementptr inbounds i8, ptr %arg_4, i64 50\n"
             r"  (%bz8_\d+) = zext i1 \2 to i8\n"
             r"  store i8 \4, ptr \3, align 1\n")
-    # Two functions have that name, and one of them reads the reply.
-    callers = [body for body in callers if call in body]
-    if len(callers) != 1 or callers[0].count(call) != 1 or not re.search(flow, callers[0]):
+    if not callers or any(body.count(call) != 1 or not re.search(flow, body) for body in callers):
         raise ValueError("unexpected Blood reuse call")
     print("Blood caller passes Bytes.len and stores the returned bit.")
     return bound
