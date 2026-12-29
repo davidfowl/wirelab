@@ -12231,6 +12231,22 @@ The test for the batch found a third bug, in Rattle. It stops the server for a m
 several requests are there when it goes on. Linux ends a waiting read when that happens. Rattle
 took this for a client that had left and dropped the upload. Now it reads again.
 
+## 900 · Which work did the second read avoid?
+
+[The follow-up to #399](../bench/representations/board/first/) separated
+indexing the C# request headers from constructing a 200 or 304 on first
+use under the board lock. Indexing saved 30–36 allocated bytes per
+request across mixes with reads. Caching saved a further 55 at two reads,
+138 at eight and 141 at eight matching conditional reads. With no reads
+or one read, the cache never served a second request.
+
+In [#435](https://github.com/davidfowl/wirelab/issues/435), none of the
+CPU savings exceeded the variation between identical controls. At eight
+reads the cache raised CPU 23.5% in one order and lowered it 5.9% in
+reverse. Retained memory varied both ways. Keep both changes experimental.
+Blood already indexes fields and Rattle borrows its vector. Neither
+shares the entire reply on this route.
+
 ## 901 · Where does a reply go when we give up on it?
 
 **Into the kernel, for minutes. C# and Rattle now take it back.**

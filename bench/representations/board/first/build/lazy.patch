@@ -1,0 +1,18 @@
+--- a/examples/apps/csharp/TaskBoard.cs
++++ b/examples/apps/csharp/TaskBoard.cs
+@@ -5,3 +5,7 @@
+     const int MaxBytes = 1024;
+-    sealed record Entry(ReadOnlyMemory<byte> Text, string Tag);
++    sealed record Entry(ReadOnlyMemory<byte> Text, string Tag)
++    {
++        // Only fill these under gate. Never change a published reply or its bytes.
++        public HttpResponse? Found, Unchanged;
++    }
+     readonly Entry?[] entries = new Entry?[9];
+@@ -57,4 +61,4 @@
+                 if (condition is { Value: "*" } || condition?.Value == entry.Tag)
+-                    return new(304) { Headers = { new("ETag", entry.Tag) } };
+-                return new(200, entry.Text)
++                    return entry.Unchanged ??= new(304) { Headers = { new("ETag", entry.Tag) } };
++                return entry.Found ??= new(200, entry.Text)
+                 {
