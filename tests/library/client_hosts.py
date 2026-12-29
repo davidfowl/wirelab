@@ -51,7 +51,7 @@ class Peer:
 
 
 class Bench:
-    def __init__(self, command, most=4, each=2, wait=5000, idle=30000):
+    def __init__(self, command, most=4, each=2, wait=5000, idle=30000, limit=None):
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.lock = threading.Condition()
         self.peers, self.requests, self.said, self.opened, self.mixed = [], {}, {}, [], []
@@ -59,7 +59,7 @@ class Bench:
         self.sent = set()
         threading.Thread(target=self.accept, daemon=True).start()
         port = self.listener.getsockname()[1]
-        self.process = subprocess.Popen([*command, "--hosts", *map(str, (port, most, each, wait, idle))], text=True,
+        self.process = subprocess.Popen([*command, "--hosts", *map(str, (port, most, each, wait, idle, *([limit] if limit else [])))], text=True,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         threading.Thread(target=self.listen, daemon=True).start()
 
@@ -164,9 +164,10 @@ class Bench:
         assert self.top <= self.most, f"{self.top} connections at once, at most {self.most} allowed"
 
 
-def case(name, **options):
+def case(name, only="", **options):
+    """`only` names the clients that a case is about, by a part of their name."""
     def add(run):
-        CASES.append((name, run, options))
+        CASES.append((name, run, options, only))
         return run
     return add
 
@@ -327,8 +328,39 @@ def many(b):
     assert b.pools() <= 6
 
 
+@case("requests that wait hold no thread", only="-async", most=2, each=2, wait=60000)
+def threads(b):
+    b.send("1", "a.test"), b.send("2", "b.test")
+    before = len(os.listdir(f"/proc/{b.process.pid}/task"))
+    for i in range(200):
+        b.tell("send", f"w{i}", f"{'ab'[i % 2]}{i % 7}.test")
+    b.wait("last", "a.test")
+    assert len(os.listdir(f"/proc/{b.process.pid}/task")) <= before
+    for name in ("1", "2", *(f"w{i}" for i in range(200)), "last"):
+        b.until(lambda: name in b.requests, f"{name} got no turn")
+        b.answer(name)
+
+
+@case("lookups that hang are limited", only="-async", most=2, each=1, limit=200)
+def hanging(b):
+    """Each keeps a thread for 4 s, although its request gives up after 200 ms. Rattle
+    starts one for each, and four at most here. Blood has two tasks for them."""
+    b.ask("1", "a.test")
+    for i in range(4):
+        b.fails(f"h{i}", f"hang{i}.test", "unopened")
+    before, begin = len(os.listdir(f"/proc/{b.process.pid}/task")), time.monotonic()
+    for i in range(4, 10):
+        b.fails(f"h{i}", f"hang{i}.test", "unopened")
+    assert time.monotonic() - begin < 3, "waited for a lookup"
+    assert len(os.listdir(f"/proc/{b.process.pid}/task")) <= before, "more threads than lookups allowed"
+    b.ask("2", "a.test")
+    assert b.pools() == 1
+    time.sleep(4)
+    b.ask("3", "b.test")
+
+
 def attempt(command, item):
-    name, run, options = item
+    name, run, options, _ = item
     bench = Bench(command, **options)
     problem = None
     try:
@@ -342,6 +374,10 @@ def attempt(command, item):
     return problem
 
 
+def own_cases(name):
+    return [item for item in CASES if item[3] in name]
+
+
 def failures(command, cases=CASES):
     return [found for item in cases if (found := attempt(command, item))]
 
@@ -351,11 +387,13 @@ def main():
         raise SystemExit("Run without -O")
     # "rust" is a rustc build of the Rattle checks. It carries no native verdict.
     commands = dict(STREAMING, rust=[os.environ.get("RUST_CHECKS", "")])
+    commands |= {name + "-async": [*commands[name], "--async"] for name in ("blood", "rattle", "rust")}
     failed = False
-    for name in sys.argv[1:] or STREAMING:
-        found = failures(commands[name])
+    for name in sys.argv[1:] or [*STREAMING, "blood-async", "rattle-async"]:
+        cases = own_cases(name)
+        found = failures(commands[name], cases)
         failed |= bool(found)
-        print(name, *found, sep="\n  ") if found else print(name, len(CASES), "cases of one client for many hosts passed", flush=True)
+        print(name, *found, sep="\n  ") if found else print(name, len(cases), "cases of one client for many hosts passed", flush=True)
     raise SystemExit(failed)
 
 

@@ -40,20 +40,27 @@ When a connection comes back and the first in the queue wants another host, the 
 
 [client_hosts.vigil](vigil/client_hosts.vigil) states this, with seven mistakes that each break a promise. No build is judged against it. The tests are the link.
 
-## How do the three differ?
+## How do they differ?
 
-| | C# | Blood | Rattle |
+| | C# | Blood and Rattle, `ClientHosts` | Blood and Rattle, `AsyncClientHosts` |
 |---|---|---|---|
-| A waiting request holds | No thread | A runtime thread | A thread |
-| An idle connection closes | By a timer | At the next request to any host | At the next request to any host |
-| Connecting | By name. `Open` replaces it | By name. Run `ClientHosts.lookups` in tasks beside it | Your function gives a connector for each host |
-| A name whose lookup hangs | Holds up only its own requests | Holds one of those tasks, so run more than one | As your connector does |
-| Interim replies, trailers and replies that stay open | `OpenAsync` | Not yet | `open` |
+| A waiting request holds | No thread | A thread | No thread |
+| Who runs it | The .NET thread pool | The caller's thread | One loop for all hosts |
+| An idle connection closes | By a timer | At the next request to any host | By a timer |
+| Interim replies and trailers | `OpenAsync` | Rattle: `open`. Blood: not yet | Not yet |
 
-Blood and Rattle's pools [without a thread for each request](CLIENT-POOL.md#how-does-a-request-wait-without-a-thread) still have one origin. [#428](https://github.com/davidfowl/wirelab/issues/428) is about that. Our [proxies](PROXY.md) take one pool for each origin.
+`AsyncClientHosts` is the [pool without a thread for each request](CLIENT-POOL.md#how-does-a-request-wait-without-a-thread), in [Blood](../src/blood/async_pool.blood) and [Rattle](../src/rattle/src/async_pool.rs). The pool is the same loop with a single host. Streams work as they do there. **A server with many callers wants this one or C#.** Our [proxies](PROXY.md) still take one pool for each origin.
+
+### What if a lookup hangs?
+
+A lookup cannot be stopped, so it can outlive the request that wanted it. No client lets that hold up a host with an answer, as long as there is room for one more lookup.
+
+- **C#** and Blood and Rattle's `ClientHosts` leave it with the requests to that host. In Blood it also holds one of the tasks in `lookups`, so run more than one.
+- **Blood's `AsyncClientHosts`** takes such tasks too. A name that nobody waits for any more is not looked up, so names from outside cannot pile up behind one that hangs.
+- **Rattle's `AsyncClientHosts`** starts a thread for each lookup, and at most two for each connection in the total. After that a request that needs a lookup fails at once with `Unopened`, and nothing was sent.
 
 Go has [a limit for one host](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport.go#L214), off by default, and [a limit for all idle connections](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport.go#L202). It has none for all connections in use.
 
 ## How is it tested?
 
-[client_hosts.py](../tests/library/client_hosts.py) plays every host and never closes first, so it sees how many connections there are and which hosts each one serves. Fourteen cases run on all three. [Altered clients](../evidence/check-client-hosts.py), 13 or 14 for each language, must each fail a case.
+[client_hosts.py](../tests/library/client_hosts.py) plays every host and never closes first, so it sees how many connections there are and which hosts each one serves. Fourteen cases run on all five clients. Two more run on those with one loop: 200 waiting requests take no thread, and lookups that hang are limited. [Altered clients](../evidence/check-client-hosts.py), 11 to 14 for each, must each fail a case.

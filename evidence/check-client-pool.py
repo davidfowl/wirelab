@@ -37,11 +37,12 @@ CLOSING, SPARE = "a closing connection keeps its place", "a closing spare keeps 
 UNANSWERED = "an unanswered connection keeps its place while it closes"
 DROPPED, EXTRA, ENDED = "a dropped request gives its place back", "bytes after a reply", "the end of an idle connection"
 LARGE, REUSE = "large content both ways", "a connection is used again"
-HANG_UP = "    // Close first, so that the place is free only afterwards.\n    hang_up(mut engine, index)\n"
+HANG_UP = "    // Close first, so that the place is free only afterwards.\n    hang_up(core, mut engine, index)\n"
 RESEND = """    let job = std.mem.replace<AsyncJob>(mut engine.seats[index].job, AsyncJob { tag: 0, bytes: std.bytes.Bytes.new(), head_only: false, close: false, since: 0 })
     let late = error is .Some(_)
-    hang_up(mut engine, index)
-    if LATE { engine.waiting.push_front(move job); return }
+    if LATE { engine.origins[0].waiting.push_front(move job) }
+    hang_up(core, mut engine, index)
+    if LATE { return }
 """
 STREAMS, HELD, SINK = "content of every framing in a stream", "a download keeps its place to the end", "a destination that fails"
 SOURCE, UNTOUCHED = "a source that fails", "a source is read only on a good connection"
@@ -132,19 +133,19 @@ CHANGES = {
          "self.exchange(idempotent(request), |client| { let mut all = Vec::new(); let reply = client.download(request, &mut all)?; sink.write_all(&all)?; Ok(reply) })"),
     ]),
     "rust-async": ("src/rattle/src/async_pool.rs", [
-        ("open one too many", MAXIMUM, "self.open >= self.options.max_connections { return; }", "self.open > self.options.max_connections { return; }"),
-        ("wait without a limit", FULL, "due(after(job.since, self.options.max_wait), now)", "due(after(job.since, Duration::from_secs(60)), now)"),
+        ("open one too many", MAXIMUM, "Front::start(options.max_connections, options, Some(only), None)", "Front::start(options.max_connections + 1, ClientPoolOptions { max_connections: options.max_connections + 1, ..options }, Some(only), None)"),
+        ("wait without a limit", FULL, "let limit = self.options.max_wait;", "let limit = Duration::from_secs(60);"),
         ("send without waking the thread", REUSE, "if asleep { let _", "if false { let _"),
-        ("take the oldest first", NEWEST, "let reused = self.idle.pop();", "let reused = (!self.idle.is_empty()).then(|| self.idle.remove(0));"),
+        ("take the oldest first", NEWEST, "self.idle.iter().rposition(", "self.idle.iter().position("),
         ("never expire", TIMER, "is_some_and(|(_, since)| due(after(*since, self.options.idle_timeout), now))", "is_some_and(|_| false)"),
         ("keep an idle connection that ended", ENDED, "if events & (EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR) != 0\n                && !", "if false && !"),
         ("send again after a failure", ONCE, "self.answer(work.job, Err(failed(local, error)));",
          "if error.kind() == io::ErrorKind::TimedOut { self.answer(work.job, Err(failed(local, error))); } else { self.waiting.push_front(work.job); }"),
         ("send again after a timeout", MUTE, "self.answer(work.job, Err(failed(local, error)));",
          "if error.kind() != io::ErrorKind::TimedOut { self.answer(work.job, Err(failed(local, error))); } else { self.waiting.push_front(work.job); }"),
-        ("forget the waiting requests at close", CLOSE, "for job in std::mem::take(&mut self.waiting) { self.answer(job, Err(ClientPoolError::Closed)); }", ""),
-        ("serve the last waiter first", FAIR, "self.waiting.extend(jobs);", "for job in jobs { self.waiting.push_front(job); }"),
-        ("send a request that was dropped", DROPPED, "self.waiting.retain(|job| !job.ticket.gone.load(Ordering::Acquire));", ""),
+        ("forget the waiting requests at close", CLOSE, "for job in std::mem::take(&mut origin.waiting) { self.answer(job, Err(ClientPoolError::Closed)); }", ""),
+        ("serve the last waiter first", FAIR, "origin.waiting.push_back(job);", "origin.waiting.push_front(job);"),
+        ("send a request that was dropped", DROPPED, "origin.waiting.retain(|job| !left(job));", ""),
         ("keep the connection of a dropped request", DROPPED, "if lost { self.hang_up(index); }", ""),
         ("keep a connection that must close", RETIRED, "client_reuse(head.close || work.stopped,", "client_reuse(false,"),
         ("keep a connection with bytes left over", EXTRA, "work.reply.kept.len()) == 1", "0) == 1"),
@@ -161,18 +162,18 @@ CHANGES = {
         ("forget the length of an upload", STREAMS, "chunked: length.is_none(), left", "chunked: true, left"),
     ]),
     "blood-async": ("src/blood/async_pool.blood", [
-        ("open one too many", MAXIMUM, "engine.open >= pool.options.max_connections", "engine.open > pool.options.max_connections"),
-        ("wait without a limit", FULL, "if now < since + pool.options.wait_timeout_ms * 1000000 { break }", "if now < since + 60000000000 { break }"),
-        ("send without waking the loop", REUSE, "    if asleep { wake_loop(pool) }\n    taken", "    taken"),
-        ("take the oldest first", NEWEST, "engine.idle.try_pop()", "engine.idle.try_remove(0)"),
+        ("open one too many", MAXIMUM, "new_core(options, options.max_connections, move target,", "new_core({ let more = options.clone(); more.max_connections += 1; more }, options.max_connections + 1, move target,"),
+        ("wait without a limit", FULL, "{ job.since + core.options.wait_timeout_ms * 1000000 }", "{ job.since + 60000000000 }"),
+        ("send without waking the loop", REUSE, "    if asleep { wake_loop(core) }\n    taken", "    taken"),
+        ("take the oldest first", NEWEST, "let i = engine.idle.len()\n    while i > 0 {\n        i -= 1\n", "for i in 0..engine.idle.len() {\n"),
         ("never expire", TIMER, "while engine.idle.len() != 0 && now >=", "while false && now >="),
         ("keep an idle connection that ended", ENDED, "if !readable || async_quiet(engine, index) { return }", "if true || async_quiet(engine, index) { return }"),
         ("send again after a failure", ONCE, HANG_UP, RESEND.replace("LATE", "!late")),
         ("send again after a timeout", MUTE, HANG_UP, RESEND.replace("LATE", "late")),
-        ("forget the waiting requests at close", CLOSE, "        async_abandon_waiting(mut engine, std.tasks.scope_cancelled(), done)\n", ""),
-        ("serve the last waiter first", FAIR, ".Start(job) => engine.waiting.push_back(move job)", ".Start(job) => engine.waiting.push_front(move job)"),
-        ("send a request that was dropped", DROPPED, "{ found = true } else { engine.waiting.push_back(move job) }", "{ found = true }\n        engine.waiting.push_back(move job)"),
-        ("keep the connection of a dropped request", DROPPED, "        hang_up(mut engine, index)\n        done(tag, .Failed { fault: .Cancelled, error: .None })", "        done(tag, .Failed { fault: .Cancelled, error: .None })"),
+        ("forget the waiting requests at close", CLOSE, "        async_abandon_waiting(core, mut engine, std.tasks.scope_cancelled(), done)\n", ""),
+        ("serve the last waiter first", FAIR, "engine.origins[index].waiting.push_back(move job)", "engine.origins[index].waiting.push_front(move job)"),
+        ("send a request that was dropped", DROPPED, "{ found = .Some(move job) } else { jobs.push_back(move job) }", "{ found = .Some(job.clone()) }\n        jobs.push_back(move job)"),
+        ("keep the connection of a dropped request", DROPPED, "        hang_up(core, mut engine, index)\n        done(tag, .Failed { fault: .Cancelled, error: .None })", "        done(tag, .Failed { fault: .Cancelled, error: .None })"),
         ("keep a connection that must close", RETIRED, "client_reuse(stopped || reply.msg.close,", "client_reuse(false,"),
         ("keep a connection with bytes left over", EXTRA, "reply.msg.close, reply.kept.len())", "reply.msg.close, 0)"),
         ("give up on an upload that has to wait", LARGE, "                if error.kind is .WouldBlock { break }\n", ""),
@@ -180,7 +181,7 @@ CHANGES = {
         ("lose the call to resume", LATER, ".Resume(tag) => async_resume(mut engine, tag),", ".Resume(_) => {},"),
         ("read on while the caller waits", LATER, "engine.seats[index].sink_waits = flow == .Later", "engine.seats[index].sink_waits = false"),
         ("hide a failed source", SOURCE, "if flow == .Stop || n > window", "if n > window"),
-        ("hide a failed destination", SINK, "if flow == .Stop { return async_fail(mut engine, index, .Local, .None, done) }\n            engine.seats[index].sink", "engine.seats[index].sink"),
+        ("hide a failed destination", SINK, "if flow == .Stop { return async_fail(core, mut engine, index, .Local, .None, done) }\n            engine.seats[index].sink", "engine.seats[index].sink"),
         ("forget the content still to deliver", STREAMS, "!still_writing(seat) && !has_content(seat) }", "!still_writing(seat) }"),
         ("keep a whole download in memory", MEMORY, "{ seat.job.download && seat.reply.body.len() != 0 }", "{ seat.job.download && seat.reply.body.len() != 0 && (seat.reply.stage == .Done || seat.reply.stage == .Head) }"),
         ("take a source that waits for its end", LATER, "if flow == .Later { return .Later }", ""),
@@ -220,7 +221,7 @@ for library, more in {
         ("give the second try its own time", T, "limit.saturating_sub(first.elapsed())", "limit.saturating_sub(first.elapsed() / 1000)"),
     ],
     "blood-async": [
-        ("send any method again", N, 'let job = AsyncJob { tag, bytes: move bytes, head_only: req.method == "HEAD", close: req.close, since: std.sys.Clock.now(), repeat: pool.options.send_idempotent_again && idempotent(req.method) }', 'let job = AsyncJob { tag, bytes: move bytes, head_only: req.method == "HEAD", close: req.close, since: std.sys.Clock.now(), repeat: pool.options.send_idempotent_again }'),
+        ("send any method again", N, "upload is .None && idempotent(req.method)", "upload is .None"),
         ("send an upload again", N, " && upload is .None && idempotent(req.method)", " && idempotent(req.method)"),
         ("send again on a new connection", N, "seat.job.repeat && seat.served && !seat.heard", "seat.job.repeat && !seat.heard"),
         ("send again after a part of a reply", N, "seat.served && !seat.heard &&", "seat.served &&"),

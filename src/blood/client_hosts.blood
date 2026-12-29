@@ -377,10 +377,11 @@ priv fn acquire_host(gate: HostsGate, host: str) -> Result<PoolSlot, ClientPoolR
 /// names whose resolver hangs, and one more. Without any, every connection to a name
 /// ends with ETIMEDOUT.
 pub fn ClientHosts.lookups(hosts: view ClientHosts) needs { std.sys.Dns } {
-    serve_names(hosts.gate.names)
+    serve_names(hosts.gate.names, || -> () {})
 }
 
-priv fn serve_names(names: std.sync.Mutex<NameJobs>) needs { std.sys.Dns } {
+// Calls told after each answer.
+priv fn serve_names(names: std.sync.Mutex<NameJobs>, told: () -> ()) needs { std.sys.Dns } {
     while true {
         let wanted = names.with { n => n.wanted.share() }
         let job: Option<(u64, str)> = names.with { mut n =>
@@ -414,6 +415,7 @@ priv fn serve_names(names: std.sync.Mutex<NameJobs>) needs { std.sys.Dns } {
                 return
             }
         }
+        told()
     }
 }
 

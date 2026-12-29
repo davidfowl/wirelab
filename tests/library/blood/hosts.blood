@@ -9,6 +9,10 @@ priv layer HostsDns(dialed: std.sync.Shared<std.sync.Mutex<Dialed>>): std.sys.Dn
             let never = std.sync.WaitFlag.new()
             let _ = never.wait_timeout(1500000000)
         }
+        if host.starts_with("hang") {
+            let never = std.sync.WaitFlag.new()
+            let _ = never.wait_timeout(4000000000)
+        }
         std.sync.Shared.with_mutex(dialed, { mut s =>
             for it in s.hosts { if it.0 == host { return [it.1.clone()] } }
             let n = s.hosts.len() + 1
@@ -23,7 +27,10 @@ priv struct HostCommand { name: str, authority: str }
 
 priv fn hosts_send(hosts: view wire.ClientHosts, commands: std.sync.Channel<HostCommand>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let HostCommand { name, authority } = commands.recv() catch { std.sync.ChannelClosed {} => return }
-    let result = hosts.send(authority, wire.ClientRequest { method: "GET", target: "/$name" })
+    hosts_said(name, hosts.send(authority, wire.ClientRequest { method: "GET", target: "/$name" }))
+}
+
+priv fn hosts_said(name: str, move result: wire.ClientPoolResult) needs { std.sys.Stdio } {
     let sent = if result.may_have_been_sent() { " sent" } else { "" }
     let said = match move result {
         .Reply { response } => response.body.to_str() ?? "",
@@ -61,12 +68,60 @@ priv fn hosts_lines(hosts: view wire.ClientHosts) needs { std.sys.Net, std.sys.P
     }
 }
 
-priv fn hosts_probe(port: u16, options: wire.ClientHostsOptions) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+// The same without a task for each request. Its number is its tag.
+priv fn hosts_requests(hosts: view wire.AsyncClientHosts, sent: std.sync.Mutex<Vec<str>>) needs { std.sys.Clock, std.sys.Stdio } {
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    while (input.next_line() ?? .None) is .Some(line) {
+        let words: Vec<str> = []
+        for word in line.split("\t") { words.push(word.clone()) }
+        if words[0] == "send" {
+            let name = words[1].clone()
+            let tag = sent.with { mut all => all.push(name.clone()); all.len() - 1 }
+            match hosts.start(tag, words[2], wire.ClientRequest { method: "GET", target: "/$name" }) {
+                .Started => {},
+                .Closed => std.sys.Stdio.write_out("$name closed\n") ?? (),
+                .Invalid => std.sys.Stdio.write_out("$name refused\n") ?? (),
+            }
+        }
+        if words[0] == "pools" { let n = hosts.count(); std.sys.Stdio.write_out("pools $n\n") ?? () }
+        if words[0] == "close" { hosts.close() }
+    }
+    hosts.close()
+}
+
+priv fn name_of(sent: std.sync.Mutex<Vec<str>>, tag: u64) -> str { sent.with { all => all[tag].clone() } }
+
+priv fn hosts_loop(hosts: view wire.AsyncClientHosts, sent: std.sync.Mutex<Vec<str>>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    hosts.run(|tag: u64, move result: wire.ClientPoolResult| -> () {
+        hosts_said(name_of(sent, tag), move result)
+    }) catch { std.sys.IoError { .. } => return }
+    std.sys.Stdio.write_out("closed\n") ?? ()
+}
+
+priv fn hosts_probe(threadless: bool, port: u16, options: wire.ClientHostsOptions) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let dialed = std.sync.Shared.new_mutex<Dialed>(Dialed { port })
     defer { std.sync.Shared.release_mutex(move dialed) }
     let release = std.sync.Shared.new(std.sync.WaitFlag.new())
     defer { std.sync.Shared.release(move release) }
     release.with { flag => flag.notify_all() }
+    if threadless {
+        let hosts = wire.AsyncClientHosts.new(options)?
+        let sent = std.sync.Mutex.new<Vec<str>>([])
+        provide { std.sys.Dns = HostsDns(dialed), std.sys.Net = HeldNet(release, dialed) } {
+            scope {
+                let first = fork { hosts.lookups() }
+                let second = fork { hosts.lookups() }
+                let loop_task = fork { hosts_loop(hosts, sent) }
+                hosts_requests(hosts, sent)
+                std.tasks.Task.join_ok(move loop_task)
+                std.tasks.Task.join_ok(move first)
+                std.tasks.Task.join_ok(move second)
+            }
+        }
+        hosts.release()
+        let _ = std.sync.Mutex.into_inner(move sent)
+        return
+    }
     let hosts = wire.ClientHosts.new(options)?
     provide { std.sys.Dns = HostsDns(dialed), std.sys.Net = HeldNet(release, dialed) } {
         scope {

@@ -17,11 +17,13 @@ from tests.library import client_hosts
 BUILDS = importlib.import_module("evidence.check-client-pool").BUILDS
 SHARP, RATTLE, BLOOD = "src/csharp/ClientHosts.cs", "src/rattle/src/client_hosts.rs", "src/blood/client_hosts.blood"
 SHARP_POOL, RATTLE_POOL = "src/csharp/ClientPool.cs", "src/rattle/src/client_pool.rs"
+RATTLE_ASYNC, BLOOD_ASYNC = "src/rattle/src/async_pool.rs", "src/blood/async_pool.blood"
 SAME, ALIKE, BAD = "spellings of one origin", "origins that only look alike", "an authority that is not one"
 EACH, TOGETHER = "one host cannot take every place", "all hosts share one limit"
 ROOM, TURN = "an idle connection makes room, the oldest first", "another host has its turn before a busy one goes on"
 FULL, LEAVES, ABSENT = "a wait for the shared limit ends", "a host that is not used goes away", "a host without a server leaves nothing behind"
 CLOSES, SLOW, AGAIN = "closing ends the waits and the idle connections", "a host that is slow to connect", "a connection is used again for its host only"
+HANGS = "lookups that hang are limited"
 # What is broken, the case that must fail, the file, its text and the altered text.
 CHANGES = {
     "csharp": [
@@ -61,7 +63,7 @@ CHANGES = {
     ],
     "rust": [
         ("keep the case of a name", SAME, RATTLE, "authority.to_ascii_lowercase()", "authority.to_owned()"),
-        ("keep a port that says 80", ALIKE, RATTLE, "if port == 80 { host.clone() } else ", ""),
+        ("keep a port that says 80", ALIKE, RATTLE, "if port == 80 { host.to_owned() } else ", ""),
         ("forget the port", ALIKE, RATTLE, 'format!("{host}:{port}")', "host.clone()"),
         ("allow port 0", BAD, RATTLE, "if port == 0 { None } else { Some((name.to_owned(), port)) }", "Some((name.to_owned(), port))"),
         ("no limit for a host", EACH, RATTLE, "within(&name, self.options,", "within(&name, ClientPoolOptions { max_connections: 99, ..self.options },"),
@@ -74,6 +76,35 @@ CHANGES = {
         ("lose the shared place of a failed connection", ABSENT, RATTLE_POOL, "if counted && let Some((hub, _)) = &self.hub { hub.give(); }", ""),
         ("let requests wait after the close", CLOSES, RATTLE, "        for turn in &places.waiting { turn.bell.notify_all(); }\n", ""),
     ],
+    # The spelling of names is the same code as above.
+    "blood-async": [
+        ("no limit for a host", EACH, BLOOD_ASYNC, "engine.origins[index].places >= core.options.max_connections", "engine.origins[index].places >= 99"),
+        ("open one too many", TOGETHER, BLOOD_ASYNC, "engine.open >= core.most", "engine.open > core.most"),
+        ("take an idle connection of another host", AGAIN, BLOOD_ASYNC, "[engine.idle[i].0].origin == origin { return i }", "[engine.idle[i].0].open { return i }"),
+        ("never make room", ROOM, BLOOD_ASYNC, "if engine.idle.len() == 0 {\n", "if engine.idle.len() < 1000 {\n"),
+        ("make room with the newest", ROOM, BLOOD_ASYNC, "let index = engine.idle[0].0\n            let _ = engine.idle.try_remove(0)\n", "let index = engine.idle[engine.idle.len() - 1].0\n            let _ = engine.idle.try_pop()\n"),
+        ("let a busy host go on before the queue", TURN, BLOOD_ASYNC, "    async_serve_queue(core, mut engine, now, done)\n    while engine.look", "    while engine.look"),
+        ("wait without a limit", FULL, BLOOD_ASYNC, "{ job.since + core.options.wait_timeout_ms * 1000000 }", "{ job.since + 60000000000 }"),
+        ("keep every host", LEAVES, BLOOD_ASYNC, "    if engine.origins[index].places != 0 { return }\n", "    if engine.origins[index].places < 99 { return }\n"),
+        ("lose the place of a failed connection", ABSENT, BLOOD_ASYNC, "            engine.open -= 1\n            release_place(core, mut engine, origin)\n            done(", "            engine.open -= 1\n            done("),
+        ("let requests wait after the close", CLOSES, BLOOD_ASYNC, "    while engine.queue.pop_front() is .Some(job) {\n        release_place", "    while false && engine.queue.pop_front() is .Some(job) {\n        release_place"),
+        ("do not tell the loop that a lookup ended", AGAIN, BLOOD_ASYNC, "serve_names(hosts.core.names, || -> () { wake_loop(hosts.core) })", "serve_names(hosts.core.names, || -> () {})"),
+        ("look up names that nobody wants any more", HANGS, BLOOD_ASYNC, "    forget_name(core, engine, at.host)\n", ""),
+        ("one lookup at a time", SLOW, BLOOD, "if n.all.view_linear()[i].runs || n.all.view_linear()[i].over { continue }", "if n.all.view_linear()[i].runs { return .None }\n                if n.all.view_linear()[i].over { continue }"),
+    ],
+    "rust-async": [
+        ("no limit for a host", EACH, RATTLE_ASYNC, "origin.places >= self.options.max_connections", "origin.places >= 99"),
+        ("open one too many", TOGETHER, RATTLE_ASYNC, "if self.open >= self.most {", "if self.open > self.most {"),
+        ("take an idle connection of another host", AGAIN, RATTLE_ASYNC, ".is_some_and(|link| link.origin == origin)", ".is_some()"),
+        ("never make room", ROOM, RATTLE_ASYNC, "if self.idle.is_empty() {\n", "if self.idle.len() < 1000 {\n"),
+        ("make room with the newest", ROOM, RATTLE_ASYNC, "let (index, _) = self.idle.remove(0);\n                self", "let (index, _) = self.idle.remove(self.idle.len() - 1);\n                self"),
+        ("let a busy host go on before the queue", TURN, RATTLE_ASYNC, "        self.serve(now);\n        while let Some(index)", "        while let Some(index)"),
+        ("wait without a limit", FULL, RATTLE_ASYNC, "let limit = self.options.max_wait;", "let limit = Duration::from_secs(60);"),
+        ("keep every host", LEAVES, RATTLE_ASYNC, "origin.places == 0 && let Some(name)", "origin.places == 99 && let Some(name)"),
+        ("lose the place of a failed connection", ABSENT, RATTLE_ASYNC, "        self.release(job.origin);\n        self.answer(job, Err(result));", "        self.answer(job, Err(result));"),
+        ("let requests wait after the close", CLOSES, RATTLE_ASYNC, "for job in std::mem::take(&mut self.queue) {", "for job in Vec::<Job>::new() {"),
+        ("a thread for every lookup", HANGS, RATTLE_ASYNC, "self.most.saturating_mul(2)", "usize::MAX"),
+    ],
 }
 
 
@@ -81,14 +112,14 @@ def check(name):
     """The number of changes that nobody noticed."""
     missed = 0
     folders, steps, command = BUILDS[name]
-    cases = {case[0]: case for case in client_hosts.CASES}
+    cases = {case[0]: case for case in client_hosts.own_cases(name)}
     with tempfile.TemporaryDirectory(prefix="hosts.") as folder:
         copy = Path(folder)
         for part in folders:
             shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns(".blood"))
         shutil.copy(ROOT / "global.json", copy)
         (copy / "workspace.blood").write_text('Workspace { members: ["src/blood", "tests/library/blood"] }\n')
-        run = [part if part == "dotnet" else str(copy / part) for part in command]
+        run = [str(copy / part) if "/" in part else part for part in command]
 
         def build():
             for where, step in steps:
@@ -97,7 +128,7 @@ def check(name):
                     raise SystemExit(result.stdout[-3000:] + result.stderr[-3000:])
 
         build()
-        if found := client_hosts.failures(run):
+        if found := client_hosts.failures(run, list(cases.values())):
             raise SystemExit(f"{name} fails unaltered: {found}")
         print(name, "unaltered client passed", flush=True)
         for label, case, path, old, new in CHANGES[name]:
@@ -117,7 +148,7 @@ def check(name):
 def main():
     names = sys.argv[1:] or list(CHANGES)
     # Each one builds in a copy of its own.
-    with ThreadPoolExecutor(len(names)) as runs:
+    with ThreadPoolExecutor(3) as runs:
         raise SystemExit(sum(runs.map(check, names)) != 0)
 
 

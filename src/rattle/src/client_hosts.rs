@@ -214,8 +214,7 @@ impl<T: ClientTransport + 'static> ClientHosts<T> {
 
     fn visit(&self, authority: &str) -> Result<Visit<'_, T>, ClientPoolError> {
         let (host, port) = split(authority).ok_or(ClientPoolError::Refused)?;
-        // Two spellings share a pool only if they differ in case or in a port that says 80.
-        let name = if port == 80 { host.clone() } else { format!("{host}:{port}") };
+        let name = spell(&host, port);
         self.hub.sweep();
         let mut known = self.hub.known.lock().unwrap();
         if known.closed { return Err(ClientPoolError::Closed); }
@@ -237,7 +236,10 @@ impl<T: ClientTransport> Drop for ClientHosts<T> {
     fn drop(&mut self) { self.hub.close(); }
 }
 
-fn split(authority: &str) -> Option<(String, u16)> {
+// Two spellings are one host only if they differ in case or in a port that says 80.
+pub(crate) fn spell(host: &str, port: u16) -> String { if port == 80 { host.to_owned() } else { format!("{host}:{port}") } }
+
+pub(crate) fn split(authority: &str) -> Option<(String, u16)> {
     target::authority(authority, false)?;
     let host = authority.to_ascii_lowercase();
     if host.ends_with(']') { return Some((host, 80)); }

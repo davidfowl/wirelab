@@ -2,6 +2,7 @@
 //!
 //! One thread owns every socket and every deadline. A request that waits, for
 //! a connection or for its reply, is an entry in a table and holds no thread.
+//! The same thread can serve many hosts. See spec/CLIENT-HOSTS.md.
 use crate::connect::{ClientConnect, Opening};
 use crate::client_pool::{ended, failed, idempotent, ClientFault, ClientPoolError, ClientPoolOptions};
 use crate::connection::{self, ClientRequest};
@@ -10,15 +11,15 @@ use crate::message::{self, Chunks, Head};
 use crate::outbound;
 use crate::policy::Mode;
 use crate::shutdown::{os_error, unread};
-use crate::{line_table, ClientUpload, Fields};
-use std::collections::VecDeque;
+use crate::{client_hosts, line_table, ClientUpload, Fields};
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::future::Future;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
@@ -54,11 +55,24 @@ const PART: usize = 8192;
 /// Connections to one address, shared by many requests. Dropping the pool
 /// closes it. Requests that have a place still finish.
 pub struct AsyncClientPool {
-    shared: Arc<Shared>,
+    front: Front,
     authority: String,
+}
+
+/// One client for many hosts, over cleartext HTTP. Its only thread keeps the
+/// connections to all of them. A host without a connection or a request takes
+/// no memory. Dropping the client closes it, as with `AsyncClientPool`.
+pub struct AsyncClientHosts {
+    front: Front,
+}
+
+struct Front {
+    shared: Arc<Shared>,
     max_body: usize,
     again: bool,
 }
+
+type Connector = dyn Fn(&str, u16) -> io::Result<ClientConnect> + Send;
 
 /// A request on its way. It has started, whether or not anybody polls it.
 /// Dropping it early gives up its turn, or closes its connection.
@@ -112,6 +126,7 @@ struct Shared {
     inbox: Mutex<Inbox>,
     bell: File,
     ended: Condvar,
+    hosts: AtomicUsize,
 }
 
 struct Inbox {
@@ -140,6 +155,9 @@ struct Cell {
 // Dropping a job answers its caller, whatever happened to the loop.
 struct Job {
     ticket: Arc<Ticket>,
+    // Which origin it is for. Until the loop has looked, `host` says it.
+    origin: usize,
+    host: Option<(String, u16)>,
     bytes: Vec<u8>,
     head: usize,
     close: bool,
@@ -214,6 +232,10 @@ impl Streams {
 }
 
 impl Ticket {
+    fn new(result: Option<Result<ClientReply, ClientPoolError>>) -> Self {
+        Self { gone: AtomicBool::new(false), resumed: AtomicBool::new(false), cell: Mutex::new(Cell { result, waker: None }) }
+    }
+
     fn finish(&self, result: Result<ClientReply, ClientPoolError>) -> Option<Waker> {
         let mut cell = self.cell.lock().unwrap();
         cell.result = Some(result);
@@ -257,22 +279,9 @@ impl AsyncClientPool {
     /// The same for a host name, which each new connection looks up again. A
     /// lookup runs on a thread of its own, and there is never more than one.
     pub fn connecting(authority: &str, target: ClientConnect, options: ClientPoolOptions) -> io::Result<Self> {
-        if options.max_connections == 0
-            || !connection::valid(authority, &options.client) { return Err(io::ErrorKind::InvalidInput.into()); }
-        let set = own(linux::epoll_create1(CLOEXEC))?;
-        let bell = own(linux::eventfd2(0, CLOEXEC | NONBLOCK))?;
-        watch(&set, bell.as_raw_fd(), BELL, EPOLLIN | EPOLLET)?;
-        let shared = Arc::new(Shared {
-            inbox: Mutex::new(Inbox { jobs: Vec::new(), gone: false, resumed: false, closing: false, asleep: false, ended: false }),
-            bell: File::from(bell), ended: Condvar::new(),
-        });
-        let mut engine = Engine {
-            shared: shared.clone(), set, target, options, openings: Vec::new(), opened: 0,
-            seats: Vec::new(), vacant: Vec::new(), idle: Vec::new(), again: Vec::new(), go: Vec::new(), open: 0,
-            waiting: VecDeque::new(), soonest: None, closing: false, woken: Vec::new(),
-        };
-        std::thread::Builder::new().spawn(move || engine.run())?;
-        Ok(Self { shared, authority: authority.to_owned(), max_body: options.client.max_request_body_bytes, again: options.send_idempotent_again })
+        if !connection::valid(authority, &options.client) { return Err(io::ErrorKind::InvalidInput.into()); }
+        let only = Origin { name: None, target, places: 0, waiting: VecDeque::new() };
+        Ok(Self { front: Front::start(options.max_connections, options, Some(only), None)?, authority: authority.to_owned() })
     }
 
     /// Start a request and return at once. The body is copied. A request the
@@ -282,16 +291,96 @@ impl AsyncClientPool {
 
     /// The same for a request that streams its content, its reply or both.
     /// Trailers for the upload are not offered here.
-    pub fn stream(&self, request: &ClientRequest<'_>, mut streams: ClientStreams) -> ClientExchange {
-        let ticket = Arc::new(Ticket { gone: AtomicBool::new(false), resumed: AtomicBool::new(false), cell: Mutex::new(Cell { result: None, waker: None }) });
+    pub fn stream(&self, request: &ClientRequest<'_>, streams: ClientStreams) -> ClientExchange {
+        self.front.stream(&self.authority, None, request, streams)
+    }
+
+    /// Refuse new and waiting requests and close every idle connection. This
+    /// does not wait for the requests that have a place.
+    pub fn close(&self) { self.front.close(); }
+
+    /// Block until the pool is closed and no connection is left.
+    pub fn wait_closed(&self) { self.front.wait_closed(); }
+}
+
+impl Drop for AsyncClientPool {
+    fn drop(&mut self) { self.close(); }
+}
+
+impl AsyncClientHosts {
+    /// At most `most` connections to all hosts, which may not be less than what
+    /// `options` allows for one. Its wait covers both limits. `connector` gets a
+    /// host in lower case, without the brackets of an IPv6 address, and the port.
+    /// The client's only thread calls it once for each host that comes into use,
+    /// so it must not wait:
+    ///
+    /// `|host, port| ClientConnect::new(host, port, choices())`
+    ///
+    /// A server that takes host names from outside wants `public_address` in those choices.
+    ///
+    /// Each lookup has a thread. One that hangs keeps it after its requests gave
+    /// up. There are never more than two for each connection in `most`. After
+    /// that a request that needs a lookup fails with `Unopened`.
+    pub fn new(most: usize, options: ClientPoolOptions,
+               connector: impl Fn(&str, u16) -> io::Result<ClientConnect> + Send + 'static) -> io::Result<Self> {
+        if most < options.max_connections { return Err(io::ErrorKind::InvalidInput.into()); }
+        Ok(Self { front: Front::start(most, options, None, Some(Box::new(connector)))? })
+    }
+
+    /// Start a request to a host[:port] and return at once, as `AsyncClientPool::send` does.
+    pub fn send(&self, authority: &str, request: &ClientRequest<'_>) -> ClientExchange { self.stream(authority, request, ClientStreams::default()) }
+
+    /// The same for a request that streams its content, its reply or both.
+    pub fn stream(&self, authority: &str, request: &ClientRequest<'_>, streams: ClientStreams) -> ClientExchange {
+        let Some((host, port)) = client_hosts::split(authority) else { return ClientExchange::refused(); };
+        self.front.stream(&client_hosts::spell(&host, port), Some((host, port)), request, streams)
+    }
+
+    /// Hosts with a connection or a request right now.
+    pub fn count(&self) -> usize { self.front.shared.hosts.load(Ordering::Acquire) }
+
+    /// Refuse new and waiting requests and close every idle connection. This
+    /// does not wait for the requests that have a place.
+    pub fn close(&self) { self.front.close(); }
+
+    /// Block until the client is closed and no connection is left.
+    pub fn wait_closed(&self) { self.front.wait_closed(); }
+}
+
+impl Drop for AsyncClientHosts {
+    fn drop(&mut self) { self.close(); }
+}
+
+impl Front {
+    fn start(most: usize, options: ClientPoolOptions, only: Option<Origin>, connector: Option<Box<Connector>>) -> io::Result<Self> {
+        if options.max_connections == 0 { return Err(io::ErrorKind::InvalidInput.into()); }
+        let set = own(linux::epoll_create1(CLOEXEC))?;
+        let bell = own(linux::eventfd2(0, CLOEXEC | NONBLOCK))?;
+        watch(&set, bell.as_raw_fd(), BELL, EPOLLIN | EPOLLET)?;
+        let shared = Arc::new(Shared {
+            inbox: Mutex::new(Inbox { jobs: Vec::new(), gone: false, resumed: false, closing: false, asleep: false, ended: false }),
+            bell: File::from(bell), ended: Condvar::new(), hosts: AtomicUsize::new(0),
+        });
+        let mut engine = Engine {
+            shared: shared.clone(), set, options, most, connector, lookups: Arc::new(AtomicUsize::new(0)),
+            origins: only.into_iter().map(Some).collect(), unused: Vec::new(), names: HashMap::new(),
+            fresh: Vec::new(), look: VecDeque::new(), queue: VecDeque::new(), turns: None,
+            openings: Vec::new(), opened: 0, seats: Vec::new(), vacant: Vec::new(), idle: Vec::new(), again: Vec::new(), go: Vec::new(),
+            open: 0, soonest: None, closing: false, woken: Vec::new(),
+        };
+        std::thread::Builder::new().spawn(move || engine.run())?;
+        Ok(Self { shared, max_body: options.client.max_request_body_bytes, again: options.send_idempotent_again })
+    }
+
+    fn stream(&self, authority: &str, host: Option<(String, u16)>, request: &ClientRequest<'_>, mut streams: ClientStreams) -> ClientExchange {
+        let ticket = Arc::new(Ticket::new(None));
         let mut bytes = Vec::new();
         let encoded = {
             let upload = streams.source.as_mut().map(|source| ClientUpload { source: &mut **source, length: streams.length, trailers: None });
-            request.encode_into(&mut bytes, &self.authority, upload.as_ref(), self.max_body)
+            request.encode_into(&mut bytes, authority, upload.as_ref(), self.max_body)
         };
         if request.expect_continue || request.interim.is_some() || encoded.is_none() {
-            ticket.finish(Err(ClientPoolError::Refused));
-            return ClientExchange { ticket, shared: None };
+            return ClientExchange::refused();
         }
         let head = bytes.len();
         bytes.extend_from_slice(request.body);
@@ -303,29 +392,24 @@ impl AsyncClientPool {
                 overhead: message::CHUNK_OVERHEAD - b"0\r\n\r\n".len(), endless: self.max_body > message::MAX_BODY, part: Vec::new(), sent: 0,
             }))
         };
-        let job = Job { ticket: ticket.clone(), bytes, head, close: request.close, since: Instant::now(), begun: false, repeat, until: None, streams };
+        let job = Job { ticket: ticket.clone(), origin: 0, host, bytes, head, close: request.close, since: Instant::now(), begun: false, repeat, until: None, streams };
         let mut late = None;
         self.shared.tell(|inbox| if inbox.closing { late = Some(job); } else { inbox.jobs.push(job); });
         drop(late);
         ClientExchange { ticket, shared: Some(self.shared.clone()) }
     }
 
-    /// Refuse new and waiting requests and close every idle connection. This
-    /// does not wait for the requests that have a place.
-    pub fn close(&self) { self.shared.tell(|inbox| inbox.closing = true); }
+    fn close(&self) { self.shared.tell(|inbox| inbox.closing = true); }
 
-    /// Block until the pool is closed and no connection is left.
-    pub fn wait_closed(&self) {
+    fn wait_closed(&self) {
         let inbox = self.shared.inbox.lock().unwrap();
         let _inbox = self.shared.ended.wait_while(inbox, |it| !it.ended).unwrap();
     }
 }
 
-impl Drop for AsyncClientPool {
-    fn drop(&mut self) { self.close(); }
-}
-
 impl ClientExchange {
+    fn refused() -> Self { Self { ticket: Arc::new(Ticket::new(Some(Err(ClientPoolError::Refused)))), shared: None } }
+
     /// For the source and the sink of this request. Take it before you await.
     pub fn resumer(&self) -> ClientResume { ClientResume { ticket: self.ticket.clone(), shared: self.shared.clone() } }
 }
@@ -365,6 +449,7 @@ struct Seat {
 
 struct Link {
     socket: TcpStream,
+    origin: usize,
     // It answered a request before.
     served: bool,
     // None while idle.
@@ -386,11 +471,38 @@ struct Work {
 // Marks the token of an opening. A seat's index never gets this far.
 const OPENING: u64 = 1 << 31;
 
+// A host that is in use, or the only address of a pool.
+struct Origin {
+    // None for the one that stays.
+    name: Option<String>,
+    target: ClientConnect,
+    // Connections, those on their way and requests in the queue. Each request
+    // that runs or is in the queue has one of them.
+    places: usize,
+    // Requests without a place. First come, first served.
+    waiting: VecDeque<Job>,
+}
+
 struct Engine {
     shared: Arc<Shared>,
     set: OwnedFd,
-    target: ClientConnect,
+    // The limit for each host is in here.
     options: ClientPoolOptions,
+    // Connections to all hosts together.
+    most: usize,
+    connector: Option<Box<Connector>>,
+    // Threads that look a name up, for all hosts together.
+    lookups: Arc<AtomicUsize>,
+    origins: Vec<Option<Origin>>,
+    unused: Vec<usize>,
+    names: HashMap<String, usize>,
+    // Requests that nobody has looked at yet, and origins that may let one in.
+    fresh: Vec<Job>,
+    look: VecDeque<usize>,
+    // Those that have a place of their host and need a connection.
+    queue: VecDeque<Job>,
+    // No request that waits for a turn gives up before this.
+    turns: Option<Instant>,
     // Connections on their way, each with the number in its token.
     openings: Vec<(u64, Opening, Job)>,
     opened: u64,
@@ -404,8 +516,6 @@ struct Engine {
     go: Vec<u64>,
     // Counts the openings too.
     open: usize,
-    // First come, first served.
-    waiting: VecDeque<Job>,
     // No running exchange ends before this.
     soonest: Option<Instant>,
     closing: bool,
@@ -496,8 +606,10 @@ impl Engine {
             self.expire(now);
             self.dispatch(now);
             // Dispatch looked first. Only then may a wait run out.
-            while self.waiting.front().is_some_and(|job| due(after(job.since, self.options.max_wait), now)) {
-                if let Some(job) = self.waiting.pop_front() { self.answer(job, Err(ClientPoolError::Full)); }
+            while due(self.turns, now) {
+                self.give_up(now);
+                // One that gives up a place of its host lets the next one in.
+                self.dispatch(now);
             }
             for waker in self.woken.drain(..) { waker.wake(); }
             if self.closing && self.open == 0 { return; }
@@ -519,8 +631,7 @@ impl Engine {
     // Milliseconds until the next deadline, rounded up.
     fn sleep(&self, now: Instant) -> u32 {
         let idle = self.idle.first().and_then(|(_, since)| after(*since, self.options.idle_timeout));
-        let wait = self.waiting.front().and_then(|job| after(job.since, self.options.max_wait));
-        match earlier(self.soonest, earlier(idle, wait)) {
+        match earlier(self.soonest, earlier(idle, self.turns)) {
             None => u32::MAX,
             Some(time) => {
                 let nanos = time.saturating_duration_since(now).as_nanos();
@@ -541,12 +652,21 @@ impl Engine {
             if !news { return false; }
             (std::mem::take(&mut inbox.jobs), gone, resumed, inbox.closing)
         };
-        self.waiting.extend(jobs);
+        self.fresh.extend(jobs);
         if gone {
-            self.waiting.retain(|job| !job.ticket.gone.load(Ordering::Acquire));
-            let before = self.openings.len();
-            self.openings.retain(|(_, _, job)| !job.ticket.gone.load(Ordering::Acquire));
-            self.open -= before - self.openings.len();
+            let left = |job: &Job| job.ticket.gone.load(Ordering::Acquire);
+            self.fresh.retain(|job| !left(job));
+            for origin in self.origins.iter_mut().flatten() { origin.waiting.retain(|job| !left(job)); }
+            for at in (0..self.queue.len()).rev() {
+                if left(&self.queue[at]) && let Some(job) = self.queue.remove(at) { self.release(job.origin); }
+            }
+            for at in (0..self.openings.len()).rev() {
+                if left(&self.openings[at].2) {
+                    let (_, _, job) = self.openings.remove(at);
+                    self.open -= 1;
+                    self.release(job.origin);
+                }
+            }
             for index in 0..self.seats.len() {
                 let lost = self.seats[index].link.as_ref().and_then(|link| link.work.as_ref())
                     .is_some_and(|work| work.job.ticket.gone.load(Ordering::Acquire));
@@ -561,7 +681,15 @@ impl Engine {
         }
         if closing && !self.closing {
             self.closing = true;
-            for job in std::mem::take(&mut self.waiting) { self.answer(job, Err(ClientPoolError::Closed)); }
+            for job in std::mem::take(&mut self.fresh) { self.answer(job, Err(ClientPoolError::Closed)); }
+            for index in 0..self.origins.len() {
+                let Some(origin) = self.origins[index].as_mut() else { continue; };
+                for job in std::mem::take(&mut origin.waiting) { self.answer(job, Err(ClientPoolError::Closed)); }
+            }
+            for job in std::mem::take(&mut self.queue) {
+                self.release(job.origin);
+                self.answer(job, Err(ClientPoolError::Closed));
+            }
             for (index, _) in std::mem::take(&mut self.idle) { self.hang_up(index); }
         }
         true
@@ -587,31 +715,149 @@ impl Engine {
         self.soonest = soonest;
     }
 
+    // Those who waited too long. This looks at all of them, but only when the
+    // first of them may be due.
+    fn give_up(&mut self, now: Instant) {
+        let limit = self.options.max_wait;
+        let mut soonest = None;
+        for at in (0..self.queue.len()).rev() {
+            let end = after(self.queue[at].since, limit);
+            if !due(end, now) { soonest = earlier(soonest, end); continue; }
+            let Some(job) = self.queue.remove(at) else { continue; };
+            self.release(job.origin);
+            self.answer(job, Err(ClientPoolError::Full));
+        }
+        for index in 0..self.origins.len() {
+            while let Some(origin) = self.origins[index].as_mut() {
+                let Some(job) = origin.waiting.front() else { break; };
+                let end = after(job.since, limit);
+                if !due(end, now) { soonest = earlier(soonest, end); break; }
+                let Some(job) = origin.waiting.pop_front() else { break; };
+                self.answer(job, Err(ClientPoolError::Full));
+            }
+        }
+        self.turns = soonest;
+    }
+
     // Give connections to those who wait, in order.
     fn dispatch(&mut self, now: Instant) {
-        while !self.waiting.is_empty() {
-            let reused = self.idle.pop();
-            if reused.is_none() && self.open >= self.options.max_connections { return; }
-            let Some(job) = self.waiting.pop_front() else { return; };
-            if let Some((index, _)) = reused {
-                // RFC 9112 §9.2. What the peer said or did while the connection
-                // was idle belongs to no request. Nothing was sent yet, so a new
-                // connection may carry this one.
-                let quiet = self.seats[index].link.as_ref().is_some_and(|link| matches!(unread(&link.socket, 0), Ok(false)));
-                if quiet {
-                    self.begin(index, job, now);
-                    continue;
+        self.serve(now);
+        while let Some(index) = self.look.pop_front() { self.admit(index, now); }
+        for mut job in std::mem::take(&mut self.fresh) {
+            match self.find(&mut job) {
+                Ok(index) => {
+                    job.origin = index;
+                    let Some(origin) = self.origins[index].as_mut() else { continue; };
+                    origin.waiting.push_back(job);
+                    self.admit(index, now);
                 }
+                Err(error) => self.answer(job, Err(ClientPoolError::Unopened(error))),
+            }
+            while let Some(index) = self.look.pop_front() { self.admit(index, now); }
+        }
+    }
+
+    // The origin that a request names, new or not. A pool has only one.
+    fn find(&mut self, job: &mut Job) -> io::Result<usize> {
+        let (Some((host, port)), Some(connector)) = (job.host.take(), self.connector.as_ref()) else { return Ok(0); };
+        let name = client_hosts::spell(&host, port);
+        if let Some(&index) = self.names.get(&name) { return Ok(index); }
+        let mut target = connector(host.trim_start_matches('[').trim_end_matches(']'), port)?;
+        target.share_lookups(self.lookups.clone(), self.most.saturating_mul(2));
+        let origin = Some(Origin { name: Some(name.clone()), target, places: 0, waiting: VecDeque::new() });
+        let index = match self.unused.pop() {
+            Some(index) => { self.origins[index] = origin; index }
+            None => { self.origins.push(origin); self.origins.len() - 1 }
+        };
+        self.names.insert(name, index);
+        self.shared.hosts.fetch_add(1, Ordering::AcqRel);
+        Ok(index)
+    }
+
+    // One place of a host is free, after its connection has closed. A host
+    // without a place and without a request is forgotten.
+    fn release(&mut self, index: usize) {
+        let Some(origin) = self.origins[index].as_mut() else { return; };
+        origin.places -= 1;
+        if !origin.waiting.is_empty() { self.look.push_back(index); }
+        else if origin.places == 0 && let Some(name) = origin.name.take() {
+            self.names.remove(&name);
+            self.origins[index] = None;
+            self.unused.push(index);
+            self.shared.hosts.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
+    // Let requests of one host in, as far as its own limit goes. While somebody
+    // is in the queue no connection is idle, so an idle one is free to take.
+    fn admit(&mut self, index: usize, now: Instant) {
+        while let Some(origin) = self.origins[index].as_mut() {
+            if origin.waiting.is_empty() { return; }
+            let idle = self.last_idle(index);
+            let Some(origin) = self.origins[index].as_mut() else { return; };
+            if idle.is_none() && origin.places >= self.options.max_connections {
+                self.turns = earlier(self.turns, origin.waiting.front().and_then(|job| after(job.since, self.options.max_wait)));
+                return;
+            }
+            let Some(job) = origin.waiting.pop_front() else { return; };
+            match idle {
+                Some(at) => self.reuse(at, job, now),
+                None => {
+                    origin.places += 1;
+                    self.queue.push_back(job);
+                    self.serve(now);
+                }
+            }
+        }
+    }
+
+    // First come, first served, for all hosts together.
+    fn serve(&mut self, now: Instant) {
+        while let Some(first) = self.queue.front() {
+            let origin = first.origin;
+            // It has a place already, and so has the connection.
+            if let Some(at) = self.last_idle(origin) {
+                let Some(job) = self.queue.pop_front() else { return; };
+                if let Some(it) = self.origins[origin].as_mut() { it.places -= 1; }
+                self.reuse(at, job, now);
+                continue;
+            }
+            if self.open >= self.most {
+                // The one that has been idle longest makes room, whoever's it is.
+                if self.idle.is_empty() {
+                    self.turns = earlier(self.turns, after(first.since, self.options.max_wait));
+                    return;
+                }
+                let (index, _) = self.idle.remove(0);
                 self.hang_up(index);
             }
+            let Some(job) = self.queue.pop_front() else { return; };
             self.connect(job, now);
         }
     }
 
+    // The connection of an origin that was used last.
+    fn last_idle(&self, origin: usize) -> Option<usize> {
+        self.idle.iter().rposition(|(index, _)| self.seats[*index].link.as_ref().is_some_and(|link| link.origin == origin))
+    }
+
+    fn reuse(&mut self, at: usize, job: Job, now: Instant) {
+        let (index, _) = self.idle.remove(at);
+        // RFC 9112 §9.2. What the peer said or did while the connection
+        // was idle belongs to no request. Nothing was sent yet, so a new
+        // connection may carry this one. It takes over the place.
+        let quiet = self.seats[index].link.as_ref().is_some_and(|link| matches!(unread(&link.socket, 0), Ok(false)));
+        if quiet { return self.begin(index, job, now); }
+        self.vacate(index);
+        self.connect(job, now);
+    }
+
+    // The job has a place of its host.
     fn connect(&mut self, job: Job, now: Instant) {
         self.opened = (self.opened + 1) % (1 << 32);
         let id = self.opened;
-        let started = self.target.start(now).and_then(|opening| {
+        let Some(origin) = self.origins[job.origin].as_ref() else { return; };
+        let started = origin.target.start(now).and_then(|opening| {
             watch(&self.set, opening.set.as_raw_fd(), id << 32 | OPENING, EPOLLIN)?;
             Ok(opening)
         });
@@ -624,6 +870,7 @@ impl Engine {
     // The first try of a repeated request may have reached the origin.
     fn unopened(&mut self, job: Job, error: io::Error) {
         let result = if job.until.is_some() { ClientPoolError::Failed { fault: ClientFault::Ended, error } } else { ClientPoolError::Unopened(error) };
+        self.release(job.origin);
         self.answer(job, Err(result));
     }
 
@@ -632,9 +879,11 @@ impl Engine {
     fn open_on(&mut self, id: u64, mut opening: Opening, job: Job, now: Instant) {
         if due(job.until, now) {
             self.open -= 1;
+            self.release(job.origin);
             return self.answer(job, Err(failed(false, io::ErrorKind::TimedOut.into())));
         }
-        let socket = match opening.step(&self.target, now) {
+        let Some(origin) = self.origins[job.origin].as_ref() else { return; };
+        let socket = match opening.step(&origin.target, now) {
             Ok(Some(socket)) => socket,
             Ok(None) => {
                 self.soonest = earlier(self.soonest, earlier(opening.wake(), job.until));
@@ -657,7 +906,7 @@ impl Engine {
             self.open -= 1;
             return self.unopened(job, error);
         }
-        self.seats[index].link = Some(Link { socket, served: false, work: None });
+        self.seats[index].link = Some(Link { socket, origin: job.origin, served: false, work: None });
         self.begin(index, job, now);
     }
 
@@ -821,7 +1070,10 @@ impl Engine {
         // RFC 9112 §§9.2, 9.6. Read-ahead has no owner, and nothing may follow
         // a request that said close.
         let again = !work.job.close && outbound::client_reuse(head.close || work.stopped, work.reply.kept.len()) == 1;
-        if again && !self.closing { self.idle.push((index, now)); } else { self.hang_up(index); }
+        if again && !self.closing {
+            self.idle.push((index, now));
+            self.look.push_back(work.job.origin);
+        } else { self.hang_up(index); }
         self.answer(work.job, Ok(reply));
     }
 
@@ -829,7 +1081,7 @@ impl Engine {
         let served = self.seats[index].link.as_ref().is_some_and(|link| link.served);
         let work = self.seats[index].link.as_mut().and_then(|link| link.work.take());
         // Close first, so that the place is free only afterwards.
-        self.hang_up(index);
+        let origin = self.vacate(index);
         let Some(mut work) = work else { return; };
         // RFC 9112 §9.3.1 and RFC 9110 §9.2.2. The origin may close an idle connection just
         // as a request arrives. On one that never served, or after any byte, it is
@@ -839,16 +1091,24 @@ impl Engine {
             work.job.until = work.deadline;
             return self.connect(work.job, Instant::now());
         }
+        if let Some(origin) = origin { self.release(origin); }
         self.answer(work.job, Err(failed(local, error)));
     }
 
     fn hang_up(&mut self, index: usize) {
+        if let Some(origin) = self.vacate(index) { self.release(origin); }
+    }
+
+    // Close a connection. Its origin still counts the place.
+    fn vacate(&mut self, index: usize) -> Option<usize> {
         let seat = &mut self.seats[index];
-        let Some(link) = seat.link.take() else { return; };
+        let link = seat.link.take()?;
+        let origin = link.origin;
         drop(link);
         seat.turn = seat.turn.wrapping_add(1);
         self.vacant.push(index);
         self.open -= 1;
+        Some(origin)
     }
 
     fn answer(&mut self, job: Job, result: Result<ClientReply, ClientPoolError>) {

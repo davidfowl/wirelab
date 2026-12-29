@@ -75,8 +75,8 @@ CHANGES = {
     ],
     "blood-async": [
         ("accept a reply that was cut", CUT, "src/blood/async_pool.blood", "if reply.stage != .Eof { return false }", "if reply.stage == .Head { return false }"),
-        ("wait too long", LATE, "src/blood/async_pool.blood", "options.client)\n                set_deadline(mut engine, index, now + pool.options.client.exchange_timeout_ms * 1000000)",
-         "options.client)\n                set_deadline(mut engine, index, now + pool.options.client.exchange_timeout_ms * 4000000)"),
+        ("wait too long", LATE, "src/blood/async_pool.blood", "options.client)\n        set_deadline(mut engine, index, now + core.options.client.exchange_timeout_ms * 1000000)",
+         "options.client)\n        set_deadline(mut engine, index, now + core.options.client.exchange_timeout_ms * 4000000)"),
         ("lose the place of a failed connection", PLACE, "src/blood/async_pool.blood", "    engine.vacant.push(index)\n    engine.open -= 1", "    engine.vacant.push(index)"),
         known("blood-async", "keep the connection of a dropped request", OPEN),
         known("blood-async", "send again after a failure", TWICE),

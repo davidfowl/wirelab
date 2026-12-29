@@ -6,7 +6,7 @@ use endpoints::{Capture, Matched};
 pub(crate) mod connection;
 pub(crate) mod async_pool;
 pub(crate) mod connect;
-pub use async_pool::{AsyncClientPool, ClientExchange, ClientReply, ClientResume, ClientStreams};
+pub use async_pool::{AsyncClientHosts, AsyncClientPool, ClientExchange, ClientReply, ClientResume, ClientStreams};
 pub(crate) mod client_hosts;
 pub use client_hosts::{ClientHosts, Connector};
 pub(crate) mod client_pool;

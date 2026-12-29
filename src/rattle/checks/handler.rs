@@ -214,6 +214,7 @@ fn main() -> std::io::Result<()> {
         let kind = args.next();
         if kind.as_deref() == Some("--large") { return large::run(true, args.collect()); }
         if kind.as_deref() == Some("--connect") { return connect::run(true, args.collect()); }
+        if kind.as_deref() == Some("--hosts") { return hosts::run_async(args.collect()); }
         return async_pool::run(&args.next().unwrap(), args.collect());
     }
     if port == "--connect" { return connect::run(false, args.collect()); }

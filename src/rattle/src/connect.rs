@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::os::fd::{AsRawFd, OwnedFd};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -50,6 +51,8 @@ pub struct ClientConnect {
     names: Arc<Names>,
     // One address that needs no lookup and no rule.
     fixed: Option<SocketAddr>,
+    // How many lookups run for all hosts of one client, and how many may.
+    shared: Option<(Arc<AtomicUsize>, usize)>,
 }
 
 // The platform's lookup cannot be stopped, only left alone. Share one that still
@@ -74,7 +77,21 @@ struct Answer {
 }
 
 // Also ends the lookup if the caller's resolver panics.
-struct Running(Arc<Names>, Result<Vec<IpAddr>, io::ErrorKind>);
+struct Running(Arc<Names>, Result<Vec<IpAddr>, io::ErrorKind>, Option<Counted>);
+
+// One lookup among those of all hosts.
+struct Counted(Arc<AtomicUsize>);
+
+impl Counted {
+    fn new((count, most): &(Arc<AtomicUsize>, usize)) -> io::Result<Self> {
+        let one = Self(count.clone());
+        if count.fetch_add(1, Ordering::AcqRel) >= *most { Err(io::ErrorKind::ResourceBusy.into()) } else { Ok(one) }
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) { self.0.fetch_sub(1, Ordering::AcqRel); }
+}
 
 impl Drop for Running {
     fn drop(&mut self) {
@@ -100,14 +117,15 @@ impl Names {
 }
 
 // Join the lookup that runs, or start one.
-fn ask(names: &Arc<Names>) -> io::Result<Arc<Answer>> {
+fn ask(names: &Arc<Names>, shared: Option<&(Arc<AtomicUsize>, usize)>) -> io::Result<Arc<Answer>> {
     let bell = File::from(own(linux::eventfd2(0, CLOEXEC | NONBLOCK))?);
     let answer = Arc::new(Answer { bell, found: Mutex::new(None) });
     let mut state = names.state.lock().unwrap();
     if !state.running {
+        let counted = shared.map(Counted::new).transpose()?;
         let names = names.clone();
         std::thread::Builder::new().spawn(move || {
-            let mut running = Running(names.clone(), Err(io::ErrorKind::Other));
+            let mut running = Running(names.clone(), Err(io::ErrorKind::Other), counted);
             running.1 = names.resolve().map_err(|error| error.kind());
         })?;
         state.running = true;
@@ -132,8 +150,11 @@ impl ClientConnect {
     fn with(host: &str, port: u16, fixed: Option<SocketAddr>, options: ClientConnectOptions) -> Self {
         let ClientConnectOptions { limit, attempt_delay, allow, resolve } = options;
         let names = Arc::new(Names { host: host.to_owned(), resolve, state: Mutex::default() });
-        Self { port, limit, attempt_delay, allow, names, fixed }
+        Self { port, limit, attempt_delay, allow, names, fixed, shared: None }
     }
+
+    // Count the lookups together with those of other hosts.
+    pub(crate) fn share_lookups(&mut self, count: Arc<AtomicUsize>, most: usize) { self.shared = Some((count, most)); }
 
     /// Block until a connection is open. `PermissionDenied` means that no address
     /// was allowed, and `TimedOut` that the limit ran out. Nothing was sent.
@@ -161,7 +182,7 @@ impl ClientConnect {
         if let Some(address) = self.fixed { opening.addresses.push(address); }
         else if let Ok(address) = self.names.host.parse::<IpAddr>() { opening.addresses.push(SocketAddr::new(address.to_canonical(), self.port)); }
         else {
-            let answer = ask(&self.names)?;
+            let answer = ask(&self.names, self.shared.as_ref())?;
             watch(&opening.set, answer.bell.as_raw_fd(), BELL, EPOLLIN)?;
             opening.lookup = Some(answer);
         }

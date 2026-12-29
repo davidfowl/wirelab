@@ -159,6 +159,19 @@ priv fn start_opening(target: ClientConnect, now: u64, token: u64) -> Opening {
     move opening
 }
 
+// One for a host of AsyncClientHosts. Its loop gets the answer.
+priv fn named_opening(core: view AsyncCore, to: Option<HostName>, now: u64, token: u64) -> Opening {
+    let opening = Opening { deadline: now + core.connect.limit_ms * 1000000, turn: now, sockets: Vec.new_linear<OpeningSocket>(), token }
+    if to is .Some(at) {
+        if (try std.sys.IpAddr.parse(at.host)) is .Ok(address) { opening.addresses.push(at_port(plain_address(address), at.port)) }
+        else {
+            opening.round = 0
+            ask_name(core.names, at.host)
+        }
+    }
+    move opening
+}
+
 // When to go on although there is no news.
 priv fn opening_wake(opening: Opening) -> u64 {
     if opening.next < opening.addresses.len() && opening.turn < opening.deadline { opening.turn } else { opening.deadline }
@@ -177,11 +190,23 @@ priv fn step_opening(target: ClientConnect, mut opening: Opening, mut poll: std.
         let round = opening.round
         let (over, found) = target.names.with { s => if s.round == round { (false, Option<Vec<std.sys.IpAddr>>.None) } else { (true, s.found.clone()) } }
         if !over { return .Wait }
-        opening.round = NEVER
-        opening.turn = now
-        if found is .Some(all) { opening.addresses = order_addresses(all, target.port) }
-        if opening.addresses.len() == 0 { return .Failed { error: std.sys.io_of(std.os.ENOENT, "") } }
+        opening_answer(mut opening, found ?? [], target.port, now)
     }
+    step_attempts(target.options, target.fixed is .None, mut opening, mut poll, now)
+}
+
+// The lookup has ended. Without an address there is nothing to try.
+priv fn opening_answer(mut opening: Opening, found: Vec<std.sys.IpAddr>, port: u16, now: u64) {
+    opening.round = NEVER
+    opening.turn = now
+    opening.addresses = order_addresses(found, port)
+    if opening.addresses.len() == 0 { opening.error = .Some(std.sys.io_of(std.os.ENOENT, "")) }
+}
+
+// The same once the addresses are known, or while a lookup made elsewhere runs.
+priv fn step_attempts(options: ClientConnectOptions, checked: bool, mut opening: Opening, mut poll: std.sys.Poller, now: u64) -> OpeningStep needs { std.sys.Net, std.sys.Poll } {
+    if now >= opening.deadline { return .Failed { error: std.sys.io_of(std.os.ETIMEDOUT, "") } }
+    if opening.round != NEVER { return .Wait }
     while true {
         let i: u64 = 0
         while i < opening.sockets.len_linear() {
@@ -204,11 +229,11 @@ priv fn step_opening(target: ClientConnect, mut opening: Opening, mut poll: std.
             let address = opening.addresses[opening.next]
             opening.next += 1
             // The answer is for this very address, so a name cannot change under it.
-            if target.fixed is .None && !address_allowed(target.options.allow, address) { continue }
+            if checked && !address_allowed(options.allow, address) { continue }
             match move (try dial_opening(mut poll, address, opening.token + opening.next)) {
                 .Ok(peer) => {
                     opening.sockets.push_linear(OpeningSocket { number: opening.next, peer: move peer, ready: false })
-                    opening.turn = now + target.options.attempt_delay_ms * 1000000
+                    opening.turn = now + options.attempt_delay_ms * 1000000
                 },
                 .Err(error) => if opening.error is .None { opening.error = .Some(error) },
             }
