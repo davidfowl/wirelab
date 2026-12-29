@@ -12027,7 +12027,10 @@ driver nobody uses. Clang then adds the startup files of the newest GCC.
 `env.sh` now names both. C# and Rattle needed nothing: a different system gave the candidate's
 own files. The hash that counts is that of everything which writes into the program.
 
-<<<<<<< HEAD
+Two Ubuntu machines were then still one byte apart: the last digit of GCC's patch, in a
+comment. And a tree in which we had built before gave other code than a fresh one, from the
+same source. Release builds now begin with a fresh tree and drop the comment.
+
 ## 886 · Why did a check miss a server we broke on purpose?
 
 One of our broken servers [ends too many slow replies](../tests/library/slow_replies.py) when
@@ -12037,8 +12040,3 @@ came out right. The nightly run missed it once in Rattle, and here Blood got awa
 
 The test now also starts from a server that is just full, where nothing can hide a missing
 reply. It caught both broken servers in 12 of 12 runs, and no correct one failed.
-=======
-Two Ubuntu machines were then still one byte apart: the last digit of GCC's patch, in a
-comment. And a tree in which we had built before gave other code than a fresh one, from the
-same source. Release builds now begin with a fresh tree and drop the comment.
->>>>>>> origin/main
