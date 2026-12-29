@@ -31,7 +31,7 @@ foreach (string mode in new[] { "stop", "aggregate", "falseLast", "skipLast", "s
     using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
     socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
     socket.Listen(4);
-    var options = new ServerOptions { MaxConnections = n };
+    var options = new ServerOptions { MaxConnections = n, TimeProvider = new OwnClock() };
     RequestHandler handler = (_, _) => throw new InvalidOperationException("unexpected request");
     Task listener = graceful
         ? HttpServer.ListenGracefullyAsync(socket, options, handler, stop.Token)
@@ -87,3 +87,7 @@ foreach (string mode in new[] { "stop", "aggregate", "falseLast", "skipLast", "s
         throw new InvalidDataException("unexpected stop outcome");
     Console.WriteLine($"slots={n} graceful={graceful} mode={mode}");
 }
+
+// On the system clock the grace period has a thread of its own, which no
+// schedule here controls. Another clock keeps the timer.
+sealed class OwnClock : TimeProvider;
