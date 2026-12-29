@@ -1440,8 +1440,9 @@ fn compare_timeouts(guest: &Guest) {
     if guest.used == 0 || guest.upload.is_some() || !guest.kept.is_empty() { return; }
     for (believed, real) in [(guest.timers.read, guest.socket.read_timeout()), (guest.timers.write, guest.socket.write_timeout())] {
         let real = real.unwrap().map_or(0, nanos);
-        // The kernel rounds up to its own clock tick.
-        if believed != PROMPT_NANOS || !(believed..believed + 10 * MILLI).contains(&real) {
+        // The kernel rounds up to its own clock tick. A wait that ended early
+        // leaves a shorter last one, so PROMPT_NANOS is only the longest.
+        if believed == 0 || believed > PROMPT_NANOS || !(believed..believed + 10 * MILLI).contains(&real) {
             eprintln!("believed {believed}, but the timeout is {real}");
             guest.socket.shutdown(Shutdown::Both).unwrap();
         }
