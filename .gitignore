@@ -50,3 +50,4 @@ BenchmarkDotNet.Artifacts/
 /tests/framing/reuse/blood/reuse
 /tests/framing/reuse/c17/reuse
 /tests/framing/reuse/c17/libwirelab.a
+bench/soak/pools/count.so

@@ -221,8 +221,11 @@ jobs:
         env:
           HOURS: ${{ inputs.hours }}
           SERVER: ${{ matrix.server }}
+          # As we recommend for Blood (bench/soak/README.md).
+          MALLOC_ARENA_MAX: ${{ matrix.id == 'blood' && '1' || '' }}
         run: |
           source env.sh
+          [[ -n $MALLOC_ARENA_MAX ]] || unset MALLOC_ARENA_MAX
           python3 -u -m bench.soak.hour "$SERVER" "$RUNNER_TEMP/periods.csv" --periods $((HOURS * 120))
 
       - name: Keep the periods
