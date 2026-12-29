@@ -988,6 +988,8 @@ A [test](../../src/rattle/compat_tests.rs) compares the reader with the table fo
 
 The native build brings its own allocator, and small blocks cost little there. Even keeping nothing would save it only 5%. The one block saves about half of that, costs 1% with no headers, and changes a public type.
 
+**A profile of the shipped build found nothing large that is left.** With the [clock reads](../../spec/TEARDOWN.md#can-the-correct-remaining-time-give-the-wrong-answer) gone, a browser's request spends 7 to 8 µs in our own code and its runtime (the 15 of 16 machines that we read, [run 52461674851](https://github.com/davidfowl/wirelab/actions/runs/52461674851)). No function takes more than 6% of a request, and all of the header reader together takes 6% to 11%. The allocator takes 3% to 7%. rustc's build needs about as much user time on Intel and up to 23% less on AMD, again spread over many small functions. We stop here until the compiler itself changes.
+
 **Blood had the same loop, and looked each `-` of a field name up in a list of 15 characters.** Both are gone. Instructions per request with the browser's lines, counted by Callgrind, fell from 62,000 to 51,000. Same machine and method:
 
 | Request | Connections | Blood CPU µs, before → after | Replies/s | Lower CPU |
