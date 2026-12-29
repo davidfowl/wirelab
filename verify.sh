@@ -253,6 +253,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-client-pool.py
   python -u evidence/check-client-hosts.py
   python -u evidence/check-proxy-client.py
+  dotnet build comparison/proxies/csharp -c Release
   python -u evidence/check-our-proxies.py
   python -u evidence/check-client-connect.py
   python -u evidence/check-client-interrupt.py
