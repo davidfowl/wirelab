@@ -4,7 +4,9 @@ The test adapter is a server that forwards every request to one origin. This fil
 client on one side and the origin on the other. It compares whole messages, byte for byte
 where the rule is about bytes, so a field that should be gone cannot hide under another name."""
 from concurrent.futures import ThreadPoolExecutor
+import os
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -393,6 +395,7 @@ def early(p):
     origin = p.origin()
     origin.head()
     assert origin.take(10) == b"x" * 10
+    time.sleep(0.1)  # Let the proxy start to wait for the rest.
     begin = time.monotonic()
     origin.send(b"HTTP/1.1 413 Large\r\nContent-Length: 2\r\n\r\nno")
     assert status(client) == 413 and client.take(2) == b"no"
@@ -488,7 +491,7 @@ for label, reply in [
     ("a switch that nobody asked for", b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n"),
     ("a value that we cannot write", b"HTTP/1.1 200 OK\r\nX-A: caf\xe9\r\nContent-Length: 2\r\n\r\nok"),
     ("a Connection field that is no list in a reply", b"HTTP/1.1 200 OK\r\nConnection: a b\r\nContent-Length: 2\r\n\r\nok"),
-    ("too many interim replies", b"HTTP/1.1 102 Wait\r\n\r\n" * 40 + OK),
+    ("a value that we cannot write in an interim reply", b"HTTP/1.1 103 Early Hints\r\nX-A: caf\xe9\r\n\r\n" + OK),
     ("no reply at all", b""),
 ]:
     def bad(p, reply=reply):
@@ -497,6 +500,131 @@ for label, reply in [
         body = client.take(int(dict(names(client.fields)).get("content-length", 0)))
         assert b"127.0.0.1" not in body and len(body) < 40, body
     case(label)(bad)
+
+
+HINT = b"HTTP/1.1 103 Early Hints\r\nLink: </a>\r\nConnection: X-Hop\r\nX-Hop: 1\r\nDate: now\r\nLink: </b>\r\n\r\n"
+
+
+@case("an interim reply passes before the final one")
+def hint(p):
+    client, origin = replied(p, HINT)
+    first, *fields = client.head()
+    assert first == "HTTP/1.1 103 Early Hints" and names(fields) == [("link", "</a>"), ("link", "</b>")], fields
+    assert not client.ended(QUIET)
+    origin.send(b"HTTP/1.1 199 Odd\r\n\r\n")
+    code, *rest = client.head()
+    assert code.split(" ")[:2] == ["HTTP/1.1", "199"] and not rest, (code, rest)
+    origin.send(b"HTTP/1.1 200 OK\r\nX-A: 1\r\nContent-Length: 2\r\n\r\nok")
+    assert status(client, "link") == 200 and client.take(2) == b"ok"
+    client.send(get("/next"))
+    assert origin.head()[0] == "GET /next HTTP/1.1"
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("too many interim replies")
+def flood(p):
+    client, _ = replied(p, b"HTTP/1.1 102 Wait\r\n\r\n" * 40 + OK)
+    seen = 0
+    while (code := client.head()[0].split(" ")[1]) == "102":
+        seen += 1
+    assert code == "502" and seen == 16, (code, seen)
+
+
+@case("an HTTP/1.0 client gets no interim reply")
+def old_hint(p):
+    client, origin = replied(p, HINT, version="1.0")
+    assert not client.ended(QUIET)
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("an interim reply passes during the upload")
+def hint_early(p):
+    client = p.client(get("/", "Content-Length: 4", method="POST", body=b"ab"))
+    origin = p.origin()
+    origin.head()
+    assert origin.take(2) == b"ab"
+    origin.send(HINT)
+    assert client.head()[0] == "HTTP/1.1 103 Early Hints"
+    client.send(b"cd")
+    assert origin.take(2) == b"cd"
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("an interim reply passes before and after the origin allows the content")
+def hint_allowed(p):
+    client = p.client(get("/", "Content-Length: 2", "Expect: 100-continue", method="POST"))
+    origin = p.origin()
+    origin.head()
+    origin.send(HINT)
+    assert client.head()[0] == "HTTP/1.1 103 Early Hints"
+    assert not client.ended(QUIET)
+    origin.send(b"HTTP/1.1 100 Continue\r\n\r\n")
+    assert client.head() == ["HTTP/1.1 100 Continue"]
+    assert not client.ended(QUIET)
+    origin.send(HINT)
+    assert client.head()[0] == "HTTP/1.1 103 Early Hints"
+    client.send(b"ab")
+    assert origin.take(2) == b"ab"
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("nothing follows half an interim reply", exchange=2500)
+def stuck(p):
+    client = p.client()
+    client.peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 16)
+    origin, sizes = None, []
+
+    def asked(wait):
+        origin.peer.settimeout(wait)
+        try:
+            return bool(origin.head())
+        except TimeoutError:
+            return False
+        finally:
+            origin.peer.settimeout(TIMEOUT)
+
+    def reply(size):
+        origin.send(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % size + b"x" * size)
+        sizes.append(size)
+        client.send(get())
+
+    # Fill what the system holds for a client that does not read.
+    client.send(get())
+    origin = p.origin()
+    origin.head()
+    reply(200000)
+    while asked(QUIET):
+        reply(200000)
+    # The system waits for a good part to be read before it takes more. Then fill most of that.
+    while not asked(0.02):
+        goal = len(client.data) + 200000
+        while len(client.data) < goal:
+            client.more()
+    if len(client.data) > 700000:
+        reply(len(client.data) - 600000)
+        origin.head()
+    field = b"X-A: " + b"x" * 8000 + b"\r\n"
+    try:
+        for _ in range(16):
+            origin.send(b"HTTP/1.1 103 Early Hints\r\n" + field * 7 + b"\r\n")
+    except OSError:
+        pass
+    time.sleep(3)
+    try:
+        while True:
+            client.more()
+    except (AssertionError, ConnectionResetError):  # A close, or one that also drops what we did not read.
+        pass
+    for size in sizes:
+        if len(client.data) < size + 200:
+            return
+        assert status(client) == 200 and client.take(size) == b"x" * size
+    heads = client.data.split(b"HTTP/1.1 ")[1:]
+    assert all(head.endswith(b"\r\n\r\n") for head in heads[:-1]), [head[:60] for head in heads]
 
 
 @case("a reply cut short never looks whole")
@@ -520,6 +648,95 @@ def works(p):
     assert origin.head()[0] == "GET /after HTTP/1.1"
     origin.send(OK)
     assert status(client) == 200 and client.take(2) == b"ok"
+
+
+# The requests of comparison/proxies/run.py turned into replies. Each holds a second
+# reply where a reader with another view of the framing would find one. The rules
+# are RFC 9112 §2.2, §5.1, §5.2, §6.1, §6.3 and §7.1.
+EVIL = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nevil"
+# Less than a pool keeps an idle connection, so only the rule can end it.
+AT_ONCE = 1.5
+SIZE, CODED = b"Content-Length: %d\r\n", b"Transfer-Encoding: chunked\r\n"
+CUT = SIZE % (5 + len(EVIL)) + b"\r\n0\r\n\r\n" + EVIL
+HEAD = {
+    "a length with a sign": b"Content-Length: +%d\r\n\r\n" % len(EVIL) + EVIL,
+    "a list of two lengths": b"Content-Length: 0, %d\r\n\r\n" % len(EVIL) + EVIL,
+    "a length with a space inside": b"Content-Length: 0 %d\r\n\r\n" % len(EVIL) + EVIL,
+    "a length too large to count": b"Content-Length: 99999999999999999999999\r\n\r\n" + EVIL,
+    "chunked spelled xchunked": b"Transfer-Encoding: xchunked\r\n" + CUT,
+    "chunked and then identity": b"Transfer-Encoding: chunked, identity\r\n" + CUT,
+    "chunked twice": CODED + CODED + b"\r\n0\r\n\r\n" + EVIL,
+    "a vertical tab before chunked": b"Transfer-Encoding: \x0bchunked\r\n" + CUT,
+    "a NUL after chunked": b"Transfer-Encoding: chunked\x00\r\n" + CUT,
+    "a space before the colon of chunked": b"Transfer-Encoding : chunked\r\n" + CUT,
+    "chunked on a folded line": b"Transfer-Encoding:\r\n chunked\r\n" + CUT,
+    "a bare LF that hides chunked": b"X: y\nTransfer-Encoding: chunked\r\n" + CUT,
+    "a bare CR that hides chunked": b"X: y\rTransfer-Encoding: chunked\r\n" + CUT,
+}
+CHUNKED = {
+    "a chunk size of 65 bits": b"10000000000000000\r\n" + EVIL + b"\r\n0\r\n\r\n",
+    "a chunk size with 0x": b"0x%x\r\n%s\r\n0\r\n\r\n" % (len(EVIL), EVIL),
+    "a chunk size with a sign": b"-%x\r\n%s\r\n0\r\n\r\n" % (len(EVIL), EVIL),
+    "a chunk size that ends in a bare LF": b"%x\n%s\r\n0\r\n\r\n" % (len(EVIL), EVIL),
+    "a bare LF inside a chunk extension": b"2;\nxx\r\n%x\r\n0\r\n\r\n%s\r\n0\r\n\r\n" % (len(EVIL) + 5, EVIL),
+    "a chunk without its CRLF": b"1\r\nx0\r\n\r\n" + EVIL,
+    "more data than the chunk says": b"1\r\nxyz\r\n0\r\n\r\n" + EVIL,
+}
+
+
+def rest(client):
+    """All that comes until the proxy closes."""
+    try:
+        while part := client.peer.recv(1 << 16):
+            client.data += part
+    except ConnectionResetError:
+        pass
+    return client.data
+
+
+for label, bytes_ in [*HEAD.items(), *((name, CODED + b"\r\n" + data) for name, data in CHUNKED.items())]:
+    def hidden(p, reply=b"HTTP/1.1 200 OK\r\n" + bytes_, chunked=label in CHUNKED):
+        client, origin = replied(p, reply)
+        code = status(client)
+        if code == 502:
+            assert b"evil" not in client.take(int(dict(names(client.fields)).get("content-length", 0)))
+        else:
+            # The head was good and went out. The end of the reply must not.
+            assert chunked and code == 200, code
+            data = rest(client)
+            assert b"evil" not in data and not data.endswith(b"0\r\n\r\n"), data
+        assert origin.ended(AT_ONCE)
+        works(p)
+    case(f"{label} in a reply")(hidden)
+
+
+for label, method, first in [("a reply to HEAD", "HEAD", SIZE % 2), ("a reply 204", "GET", b""), ("a reply 304", "GET", b"ETag: \"a\"\r\n")]:
+    def bare(p, method=method, code=int(label[8:]) if label[8:].isdigit() else 200, first=first):
+        client, origin = replied(p, b"HTTP/1.1 %d X\r\n%s\r\n" % (code, first) + EVIL, method=method)
+        assert status(client) == code
+        assert origin.ended(AT_ONCE)
+        works(p)
+        assert not client.ended(QUIET)
+    case(f"another reply right after {label}")(bare)
+
+
+@case("trailers of a reply reach nobody")
+def trailer(p):
+    client, origin = replied(p, b"HTTP/1.1 200 OK\r\n" + CODED + b"\r\n2\r\nok\r\n0\r\nX-User: eve\r\n\r\n")
+    assert status(client) == 200 and client.chunks() == b"ok" and not client.ended(QUIET)
+    p.client(get("/after"))
+    assert origin.head()[0] == "GET /after HTTP/1.1"
+
+
+@case("a reply whose trailer has a length never looks whole")
+def framing_trailer(p):
+    """RFC 9110 §6.5.1 forbids it. Our clients refuse the reply."""
+    client, origin = replied(p, b"HTTP/1.1 200 OK\r\n" + CODED + b"\r\n2\r\nok\r\n0\r\nContent-Length: %d\r\n\r\n" % len(EVIL) + EVIL)
+    assert status(client) == 200
+    data = rest(client)
+    assert b"evil" not in data and not data.endswith(b"0\r\n\r\n"), data
+    assert origin.ended(AT_ONCE)
+    works(p)
 
 
 @case("two clients share one connection")
@@ -553,6 +770,172 @@ def gone(p):
     except (BrokenPipeError, ConnectionResetError):
         pass
     works(p)
+
+
+def go(client, how):
+    if how == "stops sending":
+        return client.peer.shutdown(socket.SHUT_WR)
+    if how == "resets":
+        client.peer.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    client.peer.close()
+
+
+# The proxies look once a second. The limit for the exchange is ten.
+SOON = 3
+for how in ("closes", "resets", "stops sending"):
+    @case(f"a client that {how} while the origin is silent", most=1, exchange=10000)
+    def left(p, how=how):
+        client = p.client(get())
+        origin = p.origin()
+        origin.head()
+        go(client, how)
+        assert origin.ended(SOON), "still waiting for the origin"
+        if how == "stops sending":
+            assert client.ended(SOON), "still open"
+        works(p)
+
+    @case(f"a client that {how} during a quiet reply", most=1, exchange=10000)
+    def left_quiet(p, how=how):
+        client, origin = replied(p, b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\none\r\n")
+        assert status(client) == 200 and client.take(8) == b"3\r\none\r\n"
+        go(client, how)
+        assert origin.ended(SOON), "still waiting for the origin"
+        if how == "stops sending":
+            assert client.ended(SOON), "still open"
+        works(p)
+
+    @case(f"a client that {how} after its upload", most=1, exchange=10000)
+    def left_upload(p, how=how):
+        client = p.client(get("/", "Content-Length: 5", method="POST", body=b"hello"))
+        origin = p.origin()
+        origin.head()
+        assert origin.take(5) == b"hello"
+        go(client, how)
+        assert origin.ended(SOON), "still waiting for the origin"
+        works(p)
+
+
+@case("a client that leaves while it waits for a place", most=1, exchange=10000, wait=10000)
+def left_waiting(p):
+    held = p.client(get("/held"))
+    origin = p.origin()
+    origin.head()
+    gone = p.client(get("/gone"))
+    time.sleep(QUIET)
+    gone.peer.close()
+    time.sleep(1.5)
+    origin.send(OK)
+    assert status(held) == 200 and held.take(2) == b"ok"
+    # The next request that reaches the origin, on either connection, is not the one of the client that left.
+    client = p.client(get("/after"))
+    try:
+        first = origin.head()[0]
+    except (AssertionError, ConnectionResetError):
+        origin = p.origin()
+        first = origin.head()[0]
+    assert first == "GET /after HTTP/1.1", first
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("a client that stays may wait", exchange=10000)
+def patient(p):
+    client = p.client(get())
+    origin = p.origin()
+    origin.head()
+    assert not origin.ended(2.5)
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("a client that aborts its upload as the reply begins")
+def aborted(p):
+    """CVE-2021-36221. The proxy goes on."""
+    for _ in range(20):
+        client = p.client(get("/", "Transfer-Encoding: chunked", method="POST", body=b"5\r\nhello\r\n"))
+        origin = p.origin()
+        origin.head()
+        origin.send(b"HTTP/1.1 403 No\r\nContent-Length: 100000\r\n\r\n" + b"x" * 50000)
+        go(client, "resets")
+        origin.peer.close()
+    works(p)
+
+
+@case("a proxy that forwards to itself stops")
+def itself(p):
+    client = p.client(get())
+    origin = p.origin()
+    head = origin.head()
+    again = p.client("\r\n".join(head).encode("latin-1") + b"\r\n\r\n")
+    assert status(again) == 508
+    origin.send(b"HTTP/1.1 508 Loop Detected\r\nContent-Length: 0\r\n\r\n")
+    assert status(client) == 508
+
+
+MANY, PIECE, EACH = 4, 65536, 12 << 20  # Under the 16 MiB that a client accepts.
+
+
+def own_memory(process):
+    """What the process holds itself. The kernel's socket buffers are not in it."""
+    with open(f"/proc/{process.pid}/status") as lines:
+        return sum(int(line.split()[1]) * 1024 for line in lines if line.startswith("RssAnon"))
+
+
+def pump(end, data):
+    """Offer data to a proxy whose other side has stopped. Return when nothing moves."""
+    end.peer.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+    end.peer.settimeout(QUIET)
+    sent = 0
+    try:
+        while sent < len(data):
+            sent += end.peer.send(data[sent:sent + PIECE])
+    except TimeoutError:
+        pass
+    end.peer.settimeout(TIMEOUT)
+    return sent
+
+
+def held_per_exchange(p, upload):
+    """Bytes that the process holds for each exchange whose receiver does not read."""
+    def exchange():
+        content = b"x" * EACH
+        if upload:
+            client = p.client(get("/", f"Content-Length: {EACH}", method="POST"))
+            origin = p.origin()
+            origin.head()
+            return lambda: pump(client, content), lambda: origin.take(EACH) == content
+        client = p.client(get())
+        origin = p.origin()
+        origin.head()
+        origin.send(f"HTTP/1.1 200 OK\r\nContent-Length: {EACH}\r\n\r\n".encode())
+        return lambda: pump(origin, content), lambda: status(client) == 200
+    exchange()  # The first one pays for what every later one uses.
+    ready = [exchange() for _ in range(MANY)]
+    before = own_memory(p.process)
+    with ThreadPoolExecutor(MANY) as pool:
+        moved = list(pool.map(lambda pair: pair[0](), ready))
+    assert all(0 < sent for sent in moved), moved
+    return (own_memory(p.process) - before) / MANY
+
+
+for upload in (False, True):
+    @case(f"a slow {'origin' if upload else 'client'} holds back the other side", most=8, exchange=20000)
+    def bounded_memory(p, upload=upload):
+        held = held_per_exchange(p, upload)
+        assert held < 1 << 20, f"{held / 1024:.0f} KiB for each exchange"
+
+
+@case("a full pool keeps one place and answers the rest at once", most=1, wait=0)
+def bounded(p):
+    held = p.client(get("/slow"))
+    origin = p.origin()
+    origin.head()
+    begin = time.monotonic()
+    for _ in range(20):
+        assert status(p.client(get("/more"))) == 503
+    assert time.monotonic() - begin < 2
+    origin.send(OK)
+    assert status(held) == 200 and held.take(2) == b"ok"
 
 
 @case("an origin that never answers", exchange=500)
@@ -611,8 +994,10 @@ def main():
     if not __debug__:
         raise SystemExit("Run without -O")
     failed = False
-    for name in sys.argv[1:] or ["csharp"]:
-        found = failures(STREAMING[name])
+    # "rust" is a rustc build of the Rattle checks. It carries no native verdict.
+    commands = dict(STREAMING, rust=[os.environ.get("RUST_CHECKS", "")])
+    for name in sys.argv[1:] or ["csharp", "blood", "rattle"]:
+        found = failures(commands[name])
         failed |= bool(found)
         print(name, *found, sep="\n  ") if found else print(name, len(CASES), "proxy cases passed", flush=True)
     raise SystemExit(failed)

@@ -1,6 +1,6 @@
 # What may a proxy pass on?
 
-A server can use our client to forward a request to another server. Its users do not trust each other, and they share its connections. These are the rules for that code. **C# has a first version.** Blood and Rattle [come next](https://github.com/davidfowl/wirelab/issues/414). [The epic](https://github.com/davidfowl/wirelab/issues/412) has the order of work.
+A server can use our client to forward a request to another server. Its users do not trust each other, and they share its connections. These are the rules for that code. **C#, Blood and Rattle have a first version.** [The epic](https://github.com/davidfowl/wirelab/issues/412) has the order of work.
 
 ```csharp
 await using var pool = new ClientPool("app.internal:8080", ClientConnect.To("app.internal", 8080));
@@ -9,7 +9,37 @@ await HttpServer.ListenAsync(new() { ContinueOnRead = true }, (request, body, st
     proxy.ForwardAsync(request, body, [new("X-User", Verify(request))], stop), stopping);
 ```
 
-`Own` names the fields that only this proxy may write. They are removed from every request, also when the caller adds none, so a client cannot send `X-User` when nobody is signed in. The caller knows no client address yet, because the server does not give it to a handler. See [what is missing](#what-does-the-c-version-not-do).
+```rust
+let pool = Arc::new(ClientPool::new("app.internal:8080", ClientPoolOptions::default(), || TcpStream::connect("app.internal:8080"))?);
+let mut options = ProxyOptions::new("edge-7");
+options.own = vec!["X-User".to_owned()];
+let proxy = Proxy::new(pool, options)?;
+let server = Server::bind("127.0.0.1:8080", ServerOptions { continue_on_read: true, ..ServerOptions::default() })?;
+server.serve_streaming(|request, body| proxy.forward(&request, body, vec![("X-User".to_owned(), verify(&request))]))
+```
+
+```blood
+struct Edge {}
+
+impl wire.Handler for Edge {
+    fn handle(_app: Edge, _req: wire.Request, mut _res: wire.Response) {}
+    fn forward(_app: Edge, req: wire.Request, mut fields: Vec<wire.Field>) -> bool {
+        let user = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+        user.name.push_str("X-User")
+        user.value.push_bytes(verify(req))
+        fields.push(move user)
+        true
+    }
+}
+
+let origin = wire.ClientConnect.new("app.internal", 8080, wire.ClientConnectOptions {})?
+let pool = std.sync.Shared.new(wire.ClientPool.connecting(move origin, "app.internal:8080", wire.ClientPoolOptions {})?)
+wire.listen_forwarding(pool, wire.ProxyOptions { name: "edge-7", own: ["X-User"] }, options, Edge {}, control, grace_ms)?
+```
+
+In Blood a handler only decides, because it has no access to the network. The listener does the work and never holds a body in memory as a whole. A pool that connects by name also needs a task that runs `ClientPool.lookups`.
+
+`Own` (`own` in Blood and Rattle) names the fields that only this proxy may write. They are removed from every request, also when the caller adds none, so a client cannot send `X-User` when nobody is signed in. The caller knows no client address yet, because the server does not give it to a handler. See [what is missing](#what-do-our-versions-not-do).
 
 ## The six rules
 
@@ -43,7 +73,7 @@ The proxy is a gateway, also called a reverse proxy: to its clients it is the se
 | `Max-Forwards` on OPTIONS | 0: we answer. Otherwise one less, and never above the caller's limit. On other methods it is passed on. |
 | Any other field | Passed on with its value, repeats and order. |
 | Trailers | Kept apart from the head and never merged into it. The same fields are removed. Also those that frame, route or authenticate. |
-| `Expect: 100-continue` | Passed on. In C# the server needs `ContinueOnRead`, or it grants the body before the handler runs. We ask the client for its body when the origin sends 100, or when our wait for it ends. If a final reply comes first, we pass it on and never read the body. |
+| `Expect: 100-continue` | Passed on. In C# and Rattle the server needs `ContinueOnRead`, or it grants the body before the handler runs. Blood asks the handler first. We ask the client for its body when the origin sends 100, or when our wait for it ends. If a final reply comes first, we pass it on and never read the body. |
 
 ## What happens to a reply?
 
@@ -54,8 +84,8 @@ The proxy is a gateway, also called a reverse proxy: to its clients it is the se
 | `Via` | Not added. A gateway may leave it out, and it tells a client how we are built. |
 | Body | Never changed. Framed again as for a request. An HTTP/1.0 client gets no chunks: without a length, the end of the connection is the end of the body, and it is always closed after. |
 | Reply to HEAD, and 304 | Its `Content-Length` is passed on as a statement about the content. No body follows. |
-| Trailers | Passed on if the client said `TE: trailers`. Then we say it to the origin as well. Otherwise dropped. C# always drops them for now. |
-| 103 and other interim replies | To be passed on to an HTTP/1.1 client, up to a limit. A 100 is passed on by asking for the body. |
+| Trailers | Passed on if the client said `TE: trailers`. Then we say it to the origin as well. Otherwise dropped. All three always drop them for now. |
+| 103 and other interim replies | Passed on to an HTTP/1.1 client with the same fields removed, up to the limit of the client part, 16 by default. An HTTP/1.0 client gets none. If we asked for a 100, it is passed on by asking for the body. |
 | 101 | 502. We never ask for another protocol. [Upgrade](UPGRADE-RELAY.md) comes later and only when the caller turns it on. |
 | Bytes after the reply | Never passed on. The connection is closed. |
 
@@ -69,6 +99,32 @@ The proxy is a gateway, also called a reverse proxy: to its clients it is the se
 | After the first byte of the reply went out | The connection is broken, so that a short reply cannot look whole. |
 
 The answer has no detail. The reason goes to the caller, who can log it.
+
+## What if one side leaves or is slow?
+
+**The client leaves.** While a proxy waits for the origin it looks for its client once a second. If the client is gone, the exchange ends: the origin's connection closes, its place comes back and nobody is told, because the origin did nothing wrong. A request that waited a second or more for its place is not sent if its client has left. A quick exchange pays nothing for this.
+
+A client that only stops sending counts as gone. HTTP allows it to wait for the reply, but [nginx](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_upstream.c#L1372) and [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L875) decide the same, because a client that has closed looks no different. In C# on a system other than Linux, bytes that the client sent after its request can hide that it left. Then the time limits apply.
+
+**The origin fails or is late.** See [the table above](#what-does-a-client-see-when-it-fails). The request is not sent again, so the client decides whether to repeat it. A caller who knows the origin can [allow a second try](CLIENT-POOL.md#can-the-pool-send-it-again) in the pool's options, for requests without content that may be done twice.
+
+**One side is slow.** Then the other waits, and no more is read than fits the buffers. With 12 MiB offered and nobody reading, the process held at most this much more for each of four exchanges, in three runs. Socket buffers in the kernel come on top.
+
+| | Reply | Upload |
+|---|---|---|
+| C# | 98 KiB | 104 KiB |
+| Blood | 13 KiB | 56 KiB |
+| Rattle | 2 KiB | 8 KiB |
+
+**One origin is slow for everybody.** Give each origin a pool of its own. Its `MaxConnections` is all that this origin can take from the server. With a wait of zero a full pool answers 503 at once, so requests for other origins go on. In Blood and Rattle, have more workers than all pools have places.
+
+**The proxy reaches itself.** Its own name in `Via` gets 508. A loop costs one extra request.
+
+[proxy_leaves.vigil](vigil/proxy_leaves.vigil) says who holds the place and when it comes back.
+
+## What if both sides write at once?
+
+The upload may send a 100 while the reply brings a 103. Each message goes out whole before the next begins, and no 100 follows the final head. An interim reply that could not be written in time may have been cut short, so the connection ends there, without a status. [proxy_writes.vigil](vigil/proxy_writes.vigil) states this and what goes wrong without it.
 
 ## When may a connection serve someone else?
 
@@ -95,7 +151,7 @@ Each text is from the official record. The entries are about other products. Non
 | [CVE-2008-2364](https://www.cve.org/CVERecord?id=CVE-2008-2364) Apache | Endless interim replies filled memory. | Rule 6 |
 | [CVE-2009-1890](https://www.cve.org/CVERecord?id=CVE-2009-1890) Apache | A body longer than its length kept the proxy busy. | Rule 1. Our server reads exactly the length. |
 | [CVE-2019-10092](https://www.cve.org/CVERecord?id=CVE-2019-10092) Apache | An error page repeated part of the request. | Our errors have no detail. |
-| [CVE-2021-36221](https://www.cve.org/CVERecord?id=CVE-2021-36221) Go | An aborted request could crash the process. | Nothing here yet. The tests of [failures](https://github.com/davidfowl/wirelab/issues/416) have to cover it. |
+| [CVE-2021-36221](https://www.cve.org/CVERecord?id=CVE-2021-36221) Go | An aborted request could crash the process. | A test aborts 20 uploads while the reply arrives, and the proxy goes on. |
 
 Those about HTTP/2, TLS, caches and redirects are left out. We have none of these.
 
@@ -125,22 +181,25 @@ From their source at our [pinned revisions](../comparison/README.md#production-s
 - An HTTP/1.0 client gets no chunks, and no request ends by closing.
 - A connection is shared only when both messages ended and nothing followed.
 
-`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [proxy.py](../tests/library/proxy.py) sends 70 cases through a build, and [30 altered proxies](../evidence/check-proxy-client.py) each fail one of them. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
+`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [proxy.py](../tests/library/proxy.py) sends 117 cases through a build. [38 altered proxies in C#, 36 in Blood and 36 in Rattle](../evidence/check-proxy-client.py) each fail one of them. The same proxies also passed [the recorded hidden requests](../comparison/proxies/README.md#and-our-own-proxies) in front of six kinds of server. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
 
-## What does the C# version not do?
+## What do our versions not do?
+
+All three lack the same things, except where a language is named.
 
 - **No trailers.** Our server has to know their names before the body, so both kinds are dropped. RFC 9110 §6.5.1 allows that.
-- **No 103.** It is dropped, which breaks a MUST of RFC 9110 §15.2. It has to come before the proxy is called complete.
 - **Its own `Date`.** The server writes one and refuses another. nginx does the same by default.
 - **No bytes above ASCII in a field that we write.** Such a request gets 400 and such a reply 502. The servers above pass them on.
 - **No content with GET, HEAD, DELETE or OPTIONS.** Our client refuses it, so the request gets 400.
-- **An early success waits.** If the origin answers below 400 before it has the whole request, the client sees the answer when the request ends. An error is passed on at once.
+- **An early success waits in C# and Rattle.** If the origin answers below 400 before it has the whole request, the client sees the answer when the request ends. An error is passed on at once. Blood passes both on at once.
 - **At most 16 MiB** in each direction, [like our clients](https://github.com/davidfowl/wirelab/issues/411).
 - **No `Content-Length` on a 304.**
+- **Blood and Rattle hold a thread for each request** until the reply is written, and Blood a second one while it uploads. C# holds none that only waits. Give the listener as many workers as requests that may wait for the origin at once.
+- **Blood limits a whole exchange.** The `exchange_timeout_ms` of its client, 30 seconds unless you change it, covers the upload, the wait and the download together. In the others each read and write has its own limit.
 
 ## Every RFC rule for a proxy
 
-The 43 rows of [the RFC matrix](../evidence/RFC9112.md) that bind a proxy or tunnel, in its order. "Planned" means decided here. [The C# version](#what-does-the-c-version-not-do) does all of them but one: it drops a 103.
+The 43 rows of [the RFC matrix](../evidence/RFC9112.md) that bind a proxy or tunnel, in its order. "Planned" means decided here. [All three versions](#what-do-our-versions-not-do) do all of them.
 
 | Rule | Decision |
 |---|---|
@@ -186,4 +245,4 @@ The 43 rows of [the RFC matrix](../evidence/RFC9112.md) that bind a proxy or tun
 | 9110 §9.3.6 SHOULD restrict CONNECT | None is accepted. |
 | 9110 §10.1.1 MUST answer an expectation or forward it | Planned. Forwarded. |
 | 9110 §10.1.1 MAY send 100 itself for an HTTP/1.0 origin | Only when our wait for the origin ends. |
-| 9110 §15.2 MUST forward interim replies | Planned. Past the limit the reply is refused. An HTTP/1.0 client gets none, as the RFC requires. |
+| 9110 §15.2 MUST forward interim replies | Planned, but not the reason phrase of a status other than 103. Past the limit the reply is refused. An HTTP/1.0 client gets none, as the RFC requires. |

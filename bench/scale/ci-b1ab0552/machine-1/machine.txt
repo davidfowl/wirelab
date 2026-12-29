@@ -1,0 +1,9 @@
+Model name:                              AMD EPYC 7763 64-Core Processor
+4
+MemTotal:       16367496 kB
+Linux 7.0.0-1020-azure
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+rustc 1.100.1 (20ddd0171 2026-11-25)
+b1ab05523ccd57dc088f907ed661a9cd1a8dc4a5
+steal, total ticks before: 0 47434
+steal, total ticks after: 0 1794759

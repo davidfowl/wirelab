@@ -41,6 +41,15 @@ fetch 7f775b54bbec487efaf0f49ccda1d2ed02cd34f582edfdd6aeeec76e39ef585c \
   https://github.com/bazelbuild/bazel/releases/download/9.3.1/bazel-9.3.1-linux-x86_64 bazel-9.3.1
 install -m 755 "$downloads/bazel-9.3.1" "$tools/bin/bazel"
 
+# The --replay checks in tla/ run an origin written for Node.
+fetch dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937 \
+  https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz node-v24.24.0.tar.gz
+if [[ ! -x $tools/node/bin/node ]]; then
+  mkdir -p "$tools/node"
+  tar -xf "$downloads/node-v24.24.0.tar.gz" -C "$tools/node" --strip-components=1
+fi
+ln -sfn "$tools/node/bin/node" "$tools/bin/node"
+
 # Take a fixed release. The 1.8.0 download is replaced in place.
 fetch 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88 \
   https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar tla2tools-1.7.4.jar

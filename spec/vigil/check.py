@@ -680,9 +680,23 @@ def pacing():
     assert not ok and "violates fixed\n" in text
 
 
+def client_again():
+    """Five client pools send a request again only when the model allows it."""
+    trace = HERE / "traces/client_again.trace"
+    ok, text = judge(HERE / "client_again.vigil", trace, "ms")
+    assert ok and count(text, "every property holds") == 40, text
+    recorded = trace.read_text()
+    # A second send of a request with an effect, and an answer that hides the first.
+    for old, new, rule in ((r"(from scenario 3 seed 0(?:\n.*){3}\n)", r"\1  sent(2) 5\n", "violates permitted"),
+                           (r"(from scenario 7 seed 0(?:\n.*){3}\n  told)\(1\)", r"\1(0)", "violates honest")):
+        altered, times = re.subn(old, new, recorded, count=1)
+        ok, text = judge_text(HERE / "client_again.vigil", altered, "ms")
+        assert times == 1 and not ok and rule in text, text
+
+
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
                   native_listeners, generation_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, writer_reuse, occupancy_memory, pacing]:
+                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, writer_reuse, occupancy_memory, pacing, client_again]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

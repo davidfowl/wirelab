@@ -78,7 +78,7 @@ CHANGES = {
         ("look up in the loop", BESIDE, RS, "        std::thread::Builder::new().spawn(move || {\n            let mut running = Running(names.clone(), Err(io::ErrorKind::Other));\n            running.1 = names.resolve().map_err(|error| error.kind());\n        })?;",
          "        let found = names.resolve().map_err(|error| error.kind());\n        *answer.found.lock().unwrap() = Some(found);\n        let _ = (&answer.bell).write(&1u64.to_le_bytes());\n        return Ok(answer);"),
         ("give a failed opening's place away", PLACES, RA, "            Err(error) => {\n                self.open -= 1;\n", "            Err(error) => {\n"),
-        ("lose the time of an opening", LIMIT, RA, "                self.soonest = earlier(self.soonest, opening.wake());\n", ""),
+        ("lose the time of an opening", LIMIT, RA, "                self.soonest = earlier(self.soonest, earlier(opening.wake(), job.until));\n", ""),
     ],
     "blood": [
         ("give no head start", SILENT, BL, "(opening.sockets.len_linear() == 0 || now >= opening.turn)", "true"),
@@ -101,7 +101,7 @@ CHANGES = {
     "blood-async": [
         ("miss the end of a lookup", SPARE, BA, "serve_lookups(pool.target, || -> () { wake_loop(pool) })", "serve_lookups(pool.target, || -> () {})"),
         ("lose the time of an opening", LIMIT, BA, "            if until < engine.soonest { engine.soonest = until }\n            engine.openings", "            let _ = until\n            engine.openings"),
-        ("give a failed opening's place away", PLACES, BA, "            engine.open -= 1\n            done(tag, .Unopened { error })\n        },\n        .Open", "            done(tag, .Unopened { error })\n        },\n        .Open"),
+        ("give a failed opening's place away", PLACES, BA, "            engine.open -= 1\n            done(tag, unopened(until, .Ended, .Some(error)))\n", "            done(tag, unopened(until, .Ended, .Some(error)))\n"),
     ],
 }
 

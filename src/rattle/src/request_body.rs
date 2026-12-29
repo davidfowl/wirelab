@@ -1,7 +1,9 @@
 //! The application may stop at a prefix. Only the parser can certify the end.
-use crate::{message, phase::{Phase, BODY_RATE_BYTES}, policy::Mode, room::Intake, Fields, TimedRead};
+use crate::{message, phase::{Budget, Phase, BODY_RATE_BYTES}, policy::Mode, room::Intake, shutdown, Fields, Output, ServerTransport, TimedRead};
 use std::net::TcpStream;
-use std::io::{self, BufRead, Read};
+use std::os::fd::AsRawFd;
+use std::io::{self, BufRead, Read, Write};
+use std::time::Duration;
 
 // The capacity of the reader's buffer. A read this large goes past it.
 const DIRECT_BYTES: usize = 8192;
@@ -62,6 +64,10 @@ pub(super) struct Paused {
 pub struct RequestBody<'a, T = TcpStream> {
     source: Phase<'a, T>,
     cursor: Cursor,
+    // The client waits for 100 Continue. The time to write it, and then for the body.
+    grant: Option<(Duration, Duration)>,
+    // The time to write an interim reply, or None for a client that takes none.
+    interim: Option<Duration>,
 }
 
 impl Cursor {
@@ -193,12 +199,11 @@ impl Cursor {
 }
 
 impl<'a, T: TimedRead> RequestBody<'a, T> {
-    pub(super) fn new(source: Phase<'a, T>, cursor: Cursor) -> Self { Self { source, cursor } }
+    pub(super) fn new(source: Phase<'a, T>, cursor: Cursor) -> Self { Self { source, cursor, grant: None, interim: None } }
+    /// Leave 100 Continue to the first read.
+    pub(super) fn waiting(mut self, write: Duration, body: Duration) -> Self { self.grant = Some((write, body)); self }
+    pub(super) fn informed(mut self, write: Duration) -> Self { self.interim = Some(write); self }
     pub(super) fn parts(self) -> (Phase<'a, T>, Cursor) { (self.source, self.cursor) }
-
-    fn step(&mut self, limit: usize, accept: impl FnOnce(&[u8])) -> io::Result<usize> {
-        self.cursor.step(&mut self.source, limit, accept)
-    }
 
     pub(super) fn failure(&self) -> Option<&'static str> { self.cursor.failure() }
 
@@ -209,12 +214,69 @@ impl<'a, T: TimedRead> RequestBody<'a, T> {
     pub(super) fn read_failure(&self) -> Option<crate::ExchangeOutcome> {
         self.source.read_failure(crate::ExchangeOutcome::BodyTimeout)
     }
+}
+
+impl<T: ServerTransport> RequestBody<'_, T> {
+    /// Tell a client that waits to send its body. The body's time starts here.
+    pub(super) fn granted(&mut self) -> io::Result<()> {
+        let Some((write, body)) = self.grant.take() else { return Ok(()); };
+        let mut output = Output::new(self.source.socket(), write);
+        let result = output.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").and_then(|_| output.flush());
+        self.source.budget = Budget::start(body);
+        if let Err(error) = &result {
+            self.cursor.failed = true;
+            self.source.read_error = Some(error.kind());
+        }
+        result
+    }
+
+    /// For Proxy. Something else may have been cut short on this connection, so the
+    /// server sends nothing more.
+    pub(crate) fn cut(&mut self) {
+        self.cursor.failed = true;
+        self.source.read_error = Some(io::ErrorKind::BrokenPipe);
+    }
+
+    fn step(&mut self, limit: usize, accept: impl FnOnce(&[u8])) -> io::Result<usize> {
+        if !self.is_complete() { self.granted()?; }
+        self.cursor.step(&mut self.source, limit, accept)
+    }
 
     /// Validate and discard unread bytes under the body deadline. Drained
     /// bytes earn time like any others.
     pub fn drain(&mut self) -> io::Result<()> {
         while !self.is_complete() { self.step(usize::MAX, |_| {})?; }
         Ok(())
+    }
+}
+
+impl RequestBody<'_, TcpStream> {
+    /// A second handle on the client's connection and the time to write to it. None for
+    /// a client that takes no interim reply.
+    pub(crate) fn informs(&self) -> io::Result<Option<(TcpStream, Duration)>> {
+        match self.interim {
+            Some(write) => Ok(Some((self.source.transport().try_clone()?, write))),
+            None => Ok(None),
+        }
+    }
+
+    /// The client's socket. It stays open for as long as the reply is written.
+    pub(crate) fn descriptor(&self) -> i32 { self.source.transport().as_raw_fd() }
+
+    /// Wait until a read has something to work with, or until `bell` rings. It takes
+    /// nothing, so a caller that gives up can still answer the client. Returns false for the bell.
+    pub(crate) fn ready(&mut self, bell: i32) -> io::Result<bool> {
+        if self.is_complete() { return Ok(true); }
+        self.granted()?;
+        loop {
+            // Out of time, the read finds that out as well and reports it.
+            let left = self.source.budget.remaining();
+            if self.source.holds() || left == 0 { return Ok(true); }
+            let millis = u32::try_from(left.div_ceil(1_000_000)).unwrap_or(u32::MAX).min(i32::MAX as u32);
+            shutdown::poll_either(self.source.transport().as_raw_fd(), bell, millis);
+            if shutdown::poll_read(bell, 0) > 0 { return Ok(false); }
+            if shutdown::poll_read(self.source.transport().as_raw_fd(), 0) != 0 { return Ok(true); }
+        }
     }
 }
 
@@ -256,7 +318,7 @@ impl<T: crate::ServerTransport> Upload for RequestBody<'_, T> {
     }
 }
 
-impl<T: TimedRead> Read for RequestBody<'_, T> {
+impl<T: ServerTransport> Read for RequestBody<'_, T> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
         self.step(dst.len(), |part| dst[..part.len()].copy_from_slice(part))
     }

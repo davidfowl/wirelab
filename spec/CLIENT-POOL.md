@@ -10,18 +10,33 @@ The pools are [ClientPool.cs](../src/csharp/ClientPool.cs) in C# and two each in
 2. **A maximum.** It counts connections that are opening, in use, idle or closing. A place is free only after its connection has closed, in all three. The [test](../tests/library/client_pool.py) holds a close open at the maximum and sees that nothing opens until it ends. At the maximum a request waits its turn, for a bounded time. If none comes free, it fails and nothing was sent.
 3. **Reuse only by permission.** A connection goes back only if its client may send again ([the rule](CLIENT-EOF.md)). A stale one is replaced by a new one, never by another idle one, so a request tries two at most. The one used last is taken first, so that spare ones age and go.
 4. **No stale connection.** One idle for longer than the limit is closed instead of used. One that the peer closed, or wrote to, while it was idle is closed too, and the request goes out on another.
-5. **At most one send.** After the first byte of a request is offered to a transport, the pool never sends it again. The caller gets the error, which says [whether it may have been sent](#is-it-safe-to-send-again), and decides.
+5. **At most one send.** After the first byte of a request is offered to a transport, the pool does not send it again, unless [you allow it](#can-the-pool-send-it-again) for requests that may be done twice. The caller gets the error, which says [whether it may have been sent](#is-it-safe-to-send-again), and decides.
 6. **An end.** Closing the pool closes idle connections and refuses new and waiting requests. Running ones finish. After that no connection is left.
 
-## Why not send it again?
+## Can the pool send it again?
 
-A reused connection can fail in two ways that look alike to a caller. The peer may have closed it while it was idle, or it may have died with our request on it. In the first case the origin saw nothing. In the second it may have acted on the request.
+Yes, once, if you ask for it: `SendIdempotentAgain` in C#, `send_idempotent_again` in Blood and Rattle. It is off by default.
 
-The pool moves a request only in the first case, and only when the client itself refused the connection before it offered a byte. It never decides from the kind of an I/O error, because a later failure can have the same kind.
+A reused connection can fail in two ways that look alike. The peer may have closed it while it was idle, just as our request left, or it may have died with our request on it. In the first case the origin saw nothing. In the second it may have acted on the request. [RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2) lets a client repeat an idempotent request by itself, because twice has the effect of once. The pool does so only if all of this holds:
 
-A gap remains. The peer can close just after the client looked and before the request arrives. The caller then gets an error for a request that the origin never read. [RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2) lets a client repeat an idempotent request by itself. We leave it to the caller, who knows whether it is safe. Choose an idle limit shorter than the origin's and it seldom happens.
+| Condition | Why |
+|---|---|
+| The method is GET, HEAD, OPTIONS, TRACE, PUT or DELETE | The others may do something twice. An origin that gives a GET an effect breaks the RFC, and only you know whether yours does. |
+| The connection had answered before | Otherwise it was not idle, and the origin has another reason to end it. |
+| The peer ended it, and not one byte came back | After a byte, even of a 1xx reply, the origin has read the request. |
+| There is no stream to upload | It was read already. Content in memory can go again. |
+| It is the first failure | A second one goes to the caller. |
+| Time is left | Both tries share one exchange timeout. Rattle's two limits, for writing and reading, both run from the first try. |
 
-In the same gap the peer can write instead of closing, for example a 408. The client then takes those bytes as the reply. [It cannot tell them apart](CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for).
+The second try uses a new connection and keeps the place of the first, so the maximum holds. If no connection opens, the answer is still that the request may have been sent.
+
+Go does this [without being asked](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/transport.go#L827), for the first four methods and [for any request with an `Idempotency-Key`](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/request.go#L1820-L1834). We leave it off, because the pool also serves [a proxy](PROXY.md), where the request is somebody else's.
+
+Without the option the caller decides. Choose an idle limit shorter than the origin's and the race seldom happens. In the same gap the peer can write instead of closing, for example a 408. The client then takes those bytes as the reply. [It cannot tell them apart](CONNECTIONS.md#what-if-the-peer-sends-a-reply-nobody-asked-for).
+
+Apart from this option, the pool moves a request to another connection only when the client itself refused the first before it offered a byte.
+
+[client_again.vigil](vigil/client_again.vigil) states the rule and six ways to get it wrong. [client_again.py](../tests/library/client_again.py) records eight exchanges of each of the five pools, and the model judges [the marks](vigil/traces/client_again.trace). Each pool also fails [a test](../evidence/check-client-pool.py) with any of seven mistakes in it.
 
 ## Is it safe to send again?
 
@@ -55,7 +70,7 @@ catch (Exception error) when (error is IClientFailure { MayHaveBeenSent: false, 
 
 The tests compare the answer with what the peer received. In [every interruption](#what-if-a-request-is-interrupted) the peer has the request, and no pool may say that nothing was sent. [client_pool.py](../tests/library/client_pool.py) covers each reason. [Altered clients](../evidence/check-client-interrupt.py) that notice too late that they sent something, or blame the wrong side, fail. [client_failure.vigil](vigil/client_failure.vigil) shows why the first offered byte decides: a client that waits for the last one, or that reads it from the kind of error, does the work twice.
 
-[retry.vigil](../vigil/models/retry.vigil) states when a client may send again. No build is judged against it, because our pools never send again. The test above checks the one fact that its caller needs from us.
+[retry.vigil](../vigil/models/retry.vigil) states when a client may send again. No build is judged against it. [What our pools do](#can-the-pool-send-it-again) has a model of its own.
 
 ## What if a request is interrupted?
 
@@ -87,7 +102,7 @@ All five pools can read an upload from a source and write a reply to a destinati
 - **A slow caller holds up nobody else.** In the async pools of Blood and Rattle one loop calls every source and destination, so they must not block. One that has to wait says so and resumes later. Until then the client reads no more from that connection, so the peer has to wait as well. [client_resume.vigil](vigil/client_resume.vigil) shows that a resume at the same moment is not lost.
 - **Memory stays small.** In our runs a 16 MiB stream raised it by at most 0.7 MiB in C# and 0.2 MiB in Blood and Rattle. The test allows 4 MiB. 16 MiB is also the largest content our clients take.
 
-**In C# a caller can also take the head first.** `OpenAsync(request)` returns when the head of the reply is here. Then the caller copies the content once, or disposes the reply to give it up. [The proxy](PROXY.md) needs this, since it cannot answer before it knows the status. A caller that does neither still loses the connection at the exchange deadline, so a forgotten reply cannot keep a place. Blood and Rattle do not have this call yet.
+**In C# and Rattle a caller can also take the head first.** `OpenAsync(request)`, or `open(&request, upload)`, returns when the head of the reply is here. Then the caller copies the content once, or gives it up by disposing or dropping the reply. [The proxy](PROXY.md) needs this, since it cannot answer before it knows the status. In C# a caller that does neither still loses the connection at the exchange deadline, so a forgotten reply cannot keep a place. In Rattle a reply that nobody reads keeps its place until it is dropped. Blood has no such call. Its [proxy](PROXY.md) gets the head before the content from inside the client. Rattle's async pool does not have it yet.
 
 [client_streams.vigil](vigil/client_streams.vigil) states who holds the place. [Altered pools](../evidence/check-client-pool.py) free it early, hold a whole reply in memory, hide a failed source or destination, read the source too soon, or lose a resume, and the test fails each.
 

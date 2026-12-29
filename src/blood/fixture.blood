@@ -193,7 +193,7 @@ priv fn session(peer: std.os.Fd, options: ServerOptions, budget: std.sync.Semaph
         if move file is .Some(fd) { std.sys.Net.close(move fd) ?? () }
     }
     let exchange = Exchange {}
-    provide { FixtureHead } {
+    provide { FixtureHead, NoRelay } {
         serve_exchanges(peer, options, FixtureApp {}, budget, .None, .None, 0, mut visit,
             { _rx, _cursor, _data, _action, _outgoing, _output, _commit => .Ok(.Failed) },
             { => true }, mut exchange)?

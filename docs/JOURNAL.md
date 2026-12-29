@@ -11742,7 +11742,67 @@ it saves 3% to 4% of CPU, and CI now runs that case for every server.
 The first trial of it also misled us. It gave C# 44 µs per request
 because .NET was still compiling. Warmed up it takes about 15.
 
-## 863 · What if the network layer lacks the call we want?
+## 863 · Who goes first in a proxy?
+
+C# and Rattle can hold a connection and hand the head of a reply to the caller.
+Blood's handlers have no access to the network, so there the
+[proxy](../spec/PROXY.md) works the other way round: the handler says yes, and
+the listener does the work. The client calls back with the head before it
+delivers content. All three pass the same 70 cases, and a test notices each of
+the 88 altered versions.
+
+Two of our own mistakes came out. An altered Rattle proxy passed once, because
+the origin refused before the upload had begun to wait. The test now waits for
+that. And a change of ours to the kind of an error had broken the native handoff
+test. No check on GitHub runs the native build, so only a later local run showed
+it.
+
+## 864 · What if the client stops in the middle of a hint?
+
+The [proxy](../spec/PROXY.md) now passes on a 103. That gives it two writers to
+one client: the upload sends 100 Continue, the reply sends the hints. They take
+turns, which was easy. The hard part was a client that stops reading. A write
+that runs out of time may have sent half a message, and our next status would
+have become part of it. Now the connection ends there.
+
+To test that, the buffers between the two have to be full before the hint
+comes. Linux takes no new bytes until about a third of a full buffer is read, so
+the test fills it, reads until it moves again and fills most of the gap.
+
+## 865 · Did the timer do the work of the rule?
+
+Our proxies now face [the hidden requests](../comparison/proxies/README.md#and-our-own-proxies)
+that other proxies faced before them, and 24 bad replies with a second reply
+inside. No user got somebody else's reply. But a new test missed a client that
+keeps a connection with bytes left on it. It waited up to ten seconds for the
+connection to close, and the pool closes an idle one after five. The timer did
+what the rule should have done. The test now waits a second and a half.
+
+## 866 · Who tells the proxy that nobody is waiting?
+
+Our proxies kept waiting for a silent origin after their client had gone. Now
+they [look once a second](../spec/PROXY.md#what-if-one-side-leaves-or-is-slow).
+Writing that rule as a scenario showed a second case that no test had: a client
+that gave up in the queue. Its request still went to the origin once a place was
+free. Blood and Rattle now look before they send it.
+
+A test that aborts 20 uploads found the third. When an upload failed, the C#
+server dropped the reply, and the exchange behind it lived on until its time
+limit. A failed connection now cancels the token that its handler was given.
+
+## 867 · What does a second try owe the first?
+
+A caller can now let a client pool [send a request again](../spec/CLIENT-POOL.md#can-the-pool-send-it-again)
+when a used connection ends without a word. When to do it took a table of six
+conditions. What the second try may do took more thought. It shares the time of
+the first and keeps its place in the pool. And if no new connection opens, the
+answer is still that the request may have been sent, although the last thing
+that happened sent nothing.
+
+A test marks what the peer receives, and the model judges those marks for all
+five pools.
+
+## 868 · What if the network layer lacks the call we want?
 
 Blood has no `MSG_MORE`, so the head of a file reply always left alone.
 For small files a copy does the same job: up to 8 KiB now goes out in

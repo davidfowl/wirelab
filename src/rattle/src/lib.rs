@@ -9,7 +9,9 @@ pub(crate) mod connect;
 pub use async_pool::{AsyncClientPool, ClientExchange, ClientReply, ClientResume, ClientStreams};
 pub(crate) mod client_pool;
 pub use connect::{public_address, ClientConnect, ClientConnectOptions};
-pub use client_pool::{ClientFault, ClientPool, ClientPoolError, ClientPoolOptions};
+pub use client_pool::{ClientFault, ClientPool, ClientPoolError, ClientPoolOptions, PendingReply};
+pub(crate) mod proxy;
+pub use proxy::{Proxy, ProxyOptions};
 pub(crate) mod duplex;
 pub(crate) mod request_body;
 pub use request_body::RequestBody;
@@ -1007,6 +1009,9 @@ pub struct ServerOptions {
     /// counts as one, and so does a hint dropped for HTTP/1.0. A handler
     /// that asks for more gets a closing 500.
     pub max_interim: usize,
+    /// Send 100 Continue when a streaming handler first reads the body, and not
+    /// before it runs. A handler that answers without a read leaves it unsent.
+    pub continue_on_read: bool,
     /// Exact CONNECT authority with port. None disables tunneling.
     pub tunnel_authority: Option<String>,
     /// One supported protocol name and optional version.
@@ -1038,6 +1043,7 @@ impl Default for ServerOptions {
             body_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(30),
             max_interim: MAX_INTERIM,
+            continue_on_read: false,
             tunnel_authority: None,
             upgrade_protocol: None,
             upgrade_methods: vec!["GET".to_owned()],
@@ -1505,7 +1511,9 @@ impl ServerProtocol {
                 exchange.outcome = ExchangeOutcome::Overloaded;
                 return self.reject(reader.get_mut(), "503 Service Unavailable");
             };
-            if upload.is_none() && h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
+            let expects = upload.is_none() && h.expect && (h.mode == policy::Mode::Chunks || h.size > 0);
+            let later = expects && !buffer && self.options.continue_on_read;
+            if expects && !later {
                 // RFC 9110 §10.1.1. The peer may be waiting for the grant
                 // before sending a body. See spec/HANDOFF.md and #66.
                 let mut grant = Output::new(reader.get_mut(), self.options.write_timeout);
@@ -1546,6 +1554,8 @@ impl ServerProtocol {
             let payload = Phase::new(reader, self.options.body_timeout);
             let mut trailers = Vec::new();
             let mut input = RequestBody::new(payload, cursor);
+            if !buffer && !h.legacy { input = input.informed(self.options.write_timeout); }
+            if later { input = input.waiting(self.options.write_timeout, self.options.body_timeout); }
             let mut partial = partial;
             if buffer && !input.is_complete() {
                 let (payload, mut cursor) = input.parts();
@@ -1585,6 +1595,8 @@ impl ServerProtocol {
                 }, &mut input, matched, &field)?,
             };
             drop(field);
+            // These take the rest of the body, so a client that waits must send it.
+            if later && response.needs_upload() { let _ = input.granted(); }
             // RFC 9112 §9.3, CVE-2022-22720. A failed drain overrides a
             // handler response. Normal early return must announce closure.
             if let Some(status) = input.failure() {

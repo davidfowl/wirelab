@@ -509,6 +509,19 @@ pub trait Handler {
     fn handle_stream(_app: Self, _req: Request, mut res: Response, _length: Option<u64>,
         _read: (mut std.bytes.Bytes, BodyRead) -> BodyStep) { res.status = 500 }
 
+    /// Send this request to the origin of the pool that the listener was given,
+    /// see listen_forwarding, and its reply to the client. Both bodies are
+    /// streamed. The server asks before it reserves a body, sends 100 Continue
+    /// or calls another callback. A client that waits for 100 Continue gets it
+    /// when the origin allows the content. Add fields such as X-Forwarded-For
+    /// or one of ProxyOptions.own. You vouch for them. Any other field gives a
+    /// 500, because a client could send it.
+    fn forward(_app: Self, _req: Request, mut _fields: Vec<Field>) -> bool { false }
+
+    /// Why a forwarded request got no reply from the origin. The client only
+    /// learns a status. Called on the worker that served it. Return promptly.
+    fn forward_failed(_app: Self, _req: Request, _result: view ClientPoolResult) {}
+
     /// Take the next piece of an upload after handle_stream has set
     /// res.receive. The server calls this with what has arrived, about 64 KiB
     /// at most. Return false to go on, or set res and return true to reply.
@@ -602,7 +615,7 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
     index: u64, mut visit: Visit,
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
-    flush: () -> bool) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    flush: () -> bool) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, Relay } fails { std.sys.IoError } {
     let exchange = Exchange {}
     let result = provide { ApplicationHead } {
         try serve_exchanges(peer, options, app, budget, control, listener, index, mut visit, pair, flush, mut exchange)
@@ -628,7 +641,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool, mut exchange: Exchange)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, SessionHead } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, SessionHead, Relay } fails { std.sys.IoError } {
     // The start of a head that came earlier, if any.
     let rx = std.mem.replace<std.bytes.Bytes>(mut visit.head, std.bytes.Bytes.new())
     let tx = std.bytes.Bytes.new()
@@ -730,7 +743,9 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         if status == 0 { status = admit_endpoint(chosen, mut req, again) }
         let admitted = status == 0
         defer { if admitted && !parted { release_endpoint(chosen) } }
-        let pull = if chosen is .Some(key) && key.matched is .Some(plan) {
+        let added: Vec<Field> = []
+        let forwarding = status == 0 && !again && !req.connect && Handler.forward(app, req.request, mut added)
+        let pull = if forwarding { true } else if chosen is .Some(key) && key.matched is .Some(plan) {
             plan.streaming
         } else { status == 0 && Handler.stream_request(app, req.request) }
         let charge = if pull { 0 } else if req.chunked { req.max_body } else { req.length }
@@ -807,7 +822,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             continue
         }
         if status == 0 {
-            if continued && !again {
+            if continued && !again && !forwarding {
                 begin_phase(mut exchange, .ResponseTimeout, fixed ?? deadline(options.write_timeout_ms))
                 send_continue(peer, mut tx, exchange.until)?
                 finish_write(exchange.until, flush)?
@@ -862,7 +877,26 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             // RFC 9112 §9.3.2. Complete application effects before the next
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
             let prepared = prepared_reply(chosen)
-            let shared: Option<std.sync.Shared<std.bytes.Bytes>> = if pull {
+            let shared: Option<std.sync.Shared<std.bytes.Bytes>> = if forwarding {
+                let turn = RelayTurn { options, control, listener, index, began, served: i + 1 >= FAIR_REQUESTS, waits: continued }
+                match move Relay.relay(peer, mut rx, req, added, mut cursor, mut tx, mut exchange, turn) {
+                    .Sent(close) => {
+                        finish_write(exchange.until, flush)?
+                        settle(app, mut exchange, .Completed)
+                        if close { return }
+                        continue
+                    },
+                    .Broken => { settle(app, mut exchange, failure(exchange)); return },
+                    .Refused(code) => { status = code },
+                    .Answer(reply) => { res = move reply },
+                    .Failed { status: code, result } => {
+                        Handler.forward_failed(app, req.request, result)
+                        res.status = code
+                    },
+                }
+                req.close = request_close(req.close, cursor.complete)
+                .None
+            } else if pull {
                 if receiving is .None {
                     status = handle_input(peer, mut rx, mut req, app, chosen, mut res, mut cursor, mut exchange)?
                     if status == 0 { receiving = begin_receive(mut res, mut cursor, exchange.until) }

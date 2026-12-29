@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -67,13 +69,22 @@ public sealed class Proxy
         ArgumentNullException.ThrowIfNull(body);
         if (Prepare(request, body, fields ?? [], out var outgoing, out var source) is { } refusal) return refusal;
         ClientReply reply;
+        var asker = new Asker(body.Peer, source, cancellationToken);
         try
         {
-            reply = await pool.OpenAsync(outgoing!, cancellationToken);
+            reply = await pool.OpenAsync(outgoing!, asker.Token);
         }
-        catch (ClientCanceledException) { throw; }
+        catch (ClientCanceledException) when (asker.Left && !cancellationToken.IsCancellationRequested)
+        {
+            // Nobody is left to tell, and the origin did nothing wrong.
+            asker.Dispose();
+            body.Cut();
+            return new(502);
+        }
+        catch (ClientCanceledException) { asker.Dispose(); throw; }
         catch (Exception error) when (error is IClientFailure)
         {
+            asker.Dispose();
             options.Failed?.Invoke(error);
             return new(((IClientFailure)error).Reason switch
             {
@@ -83,6 +94,8 @@ public sealed class Proxy
                 _ => 502
             });
         }
+        catch (Exception) { asker.Dispose(); throw; }
+        _ = reply.Completion.ContinueWith(static (_, state) => ((Asker)state!).Dispose(), asker, TaskScheduler.Default);
         // The server takes the request body back when the handler returns. A refusal stops
         // the upload, so only its last read is left. Otherwise wait for the whole body.
         if (source != null && reply.StatusCode >= 400) await source.StoppedAsync();
@@ -148,18 +161,34 @@ public sealed class Proxy
 
         // Framing comes from the body that the server reads, never from a field.
         if (body.ContentLength != 0) source = new(body);
+        bool asked = expect && source != null;
+        var writing = new SemaphoreSlim(1); // For a 100 and an interim reply at the same time.
+        if (source != null) source.Writing = writing;
         outgoing = new(request.Method, target)
         {
             Upload = source == null ? null : new(source, body.ContentLength),
-            ExpectContinue = expect && source != null
+            ExpectContinue = asked,
+            // RFC 9110 §15.2. If we asked for a 100, the upload passes it on.
+            OnInterim = (interim, stop) => asked && interim.StatusCode == 100 ? default : PassAsync(interim, body, writing, stop)
         };
         outgoing.Headers.AddRange(kept);
         return null;
     }
 
+    static async ValueTask PassAsync(ClientInterim interim, HttpRequestBody body, SemaphoreSlim writing, CancellationToken cancellation)
+    {
+        if (Passed(interim.Headers) is not { } fields) throw new InvalidDataException("The interim reply cannot be passed on");
+        var head = new StringBuilder("HTTP/1.1 ").Append(interim.StatusCode).Append(interim.StatusCode == 103 ? " Early Hints\r\n" : " \r\n");
+        foreach (var (name, value) in fields) head.Append(name).Append(": ").Append(value).Append("\r\n");
+        var bytes = Encoding.ASCII.GetBytes(head.Append("\r\n").ToString());
+        await writing.WaitAsync(cancellation);
+        try { await body.InterimAsync(bytes, cancellation); }
+        finally { writing.Release(); }
+    }
+
     HttpResponse? Answer(ClientReply reply, bool head)
     {
-        if (Named(reply.Headers) is not { } named || reply.StatusCode == 426) return null;
+        if (reply.StatusCode == 426 || Passed(reply.Headers) is not { } fields) return null;
         // A reply to HEAD has no content but may state how long it would be.
         int? length = head ? Stated(reply.Headers) : reply.ContentLength;
         var response = reply.HasContent || head && reply.StatusCode is not (204 or 205 or 304)
@@ -168,18 +197,27 @@ public sealed class Proxy
                 await using (reply) await reply.CopyToAsync(new Sink(body));
             }, length, reply.StatusCode)
             : new(reply.StatusCode);
+        foreach (var field in fields) response.Headers.Add(field);
+        return response;
+    }
+
+    // What of a reply goes to the client, or null if it cannot be written.
+    static List<HttpField>? Passed(IReadOnlyList<HttpField> fields)
+    {
+        if (Named(fields) is not { } named) return null;
+        var kept = new List<HttpField>();
         int size = 0;
-        foreach (var field in reply.Headers)
+        foreach (var field in fields)
         {
             var name = Fold(field.Name);
             if (Hop.Contains(name) || name is "content-length" or "date" || named.Contains(name)) continue;
             // The server refuses these after we have returned. Refuse them here, as a bad reply.
             if (!IsToken(field.Name) || field.Value.Any(static c => c is not ('\t' or (>= ' ' and <= '~')))) return null;
             size += field.Name.Length + field.Value.Length + 4;
-            response.Headers.Add(field);
+            kept.Add(field);
         }
         // Room for the fields that the server adds: Date, Connection and the framing.
-        return response.Headers.Count > Limits.Fields - 4 || size > Limits.SectionBytes - 1024 ? null : response;
+        return kept.Count > Limits.Fields - 4 || size > Limits.SectionBytes - 1024 ? null : kept;
     }
 
     // Some applications read X_Real_IP and X-Real-IP as one name.
@@ -253,6 +291,10 @@ public sealed class Proxy
         int? left = body.ContentLength;
         volatile Task<int>? last;
         volatile bool stopped;
+        internal SemaphoreSlim Writing = null!;
+        // Nothing reads the request any more.
+        internal bool Quiet => quiet || ended.Task.IsCompleted;
+        volatile bool quiet;
 
         public override async ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken cancellation = default)
         {
@@ -267,6 +309,12 @@ public sealed class Proxy
 
         async ValueTask<int> FillAsync(int size, CancellationToken cancellation)
         {
+            if (body.Grant)
+            {
+                await Writing.WaitAsync(cancellation);
+                try { await body.GrantAsync(); }
+                finally { Writing.Release(); }
+            }
             await body.WaitAsync(cancellation);
             return await body.ReadAsync(buffer.AsMemory(0, size));
         }
@@ -283,9 +331,12 @@ public sealed class Proxy
         internal async ValueTask StoppedAsync()
         {
             stopped = true;
-            if (last is not { } read) return;
-            try { await read; }
-            catch (Exception) { }
+            if (last is { } read)
+            {
+                try { await read; }
+                catch (Exception) { }
+            }
+            quiet = true;
         }
 
         // False if the exchange failed first, so the end will never come.
@@ -293,6 +344,62 @@ public sealed class Proxy
         {
             await Task.WhenAny(ended.Task, reply.Completion);
             return ended.Task.IsCompleted;
+        }
+    }
+
+    // Ends the exchange with the origin when the client has given up. It counts as gone
+    // if it closed, reset or only stopped sending, as for nginx and Go. A request that it
+    // sent before that can hide it, and then the time limits apply.
+    sealed class Asker : IDisposable
+    {
+        static readonly TimeSpan Look = TimeSpan.FromSeconds(1);
+        readonly CancellationTokenSource stop;
+        readonly Timer? timer;
+        readonly Socket? socket;
+        readonly WatchedStream? watched;
+        readonly Source? source;
+        volatile bool left;
+
+        internal Asker(Stream? peer, Source? source, CancellationToken cancellation)
+        {
+            stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            Token = stop.Token;
+            watched = peer as WatchedStream;
+            socket = watched?.Socket ?? (peer as NetworkStream)?.Socket;
+            this.source = source;
+            if (socket != null) timer = new(static state => ((Asker)state!).Check(), this, Look, Look);
+        }
+
+        internal CancellationToken Token { get; }
+        internal bool Left => left;
+
+        void Check()
+        {
+            // While the upload reads the same socket it finds the end by itself. Afterwards the
+            // server may drop a reply because the upload was bad, and nobody else would tell us.
+            if (source is { Quiet: false }) return;
+            try
+            {
+                bool gone = watched is { PeerEnded: true } || socket!.Poll(0, SelectMode.SelectError)
+                    || socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0;
+                if (!gone) return;
+                left = true;
+                Give();
+            }
+            catch (ObjectDisposedException) { Give(); }
+            catch (SocketException) { }
+        }
+
+        void Give()
+        {
+            try { stop.Cancel(); }
+            catch (ObjectDisposedException) { } // The exchange has just ended.
+        }
+
+        public void Dispose()
+        {
+            timer?.Dispose();
+            stop.Dispose();
         }
     }
 

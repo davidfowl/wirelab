@@ -96,18 +96,19 @@ def caught(rows, name, result, case):
     print(f"caught: {name}, {case}, behind {', '.join(proxies)}: {where[0]['detail']}", flush=True)
 
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--nginx", default=shutil.which("nginx"))
-args = parser.parse_args()
-with tempfile.TemporaryDirectory() as tmp:
-    tools = run.prepare(args.nginx, Path(tmp))
-    with ThreadPoolExecutor(2) as pool:
-        length, endings = pool.map(altered, (Path(tmp) / "length", Path(tmp) / "endings"), (LENGTH, ENDINGS))
-    rows = run.run_all(length, tools)
-    for name in length:
-        caught(rows, name, "SMUGGLED", "GET with a length")
-    rows = interrupt.run_all(endings, tools, together=8, only_endings=True)
-    for name in length:
-        caught(rows, name, "BROKEN", "client leaves an upload")
-        caught(rows, name, "BROKEN", "handler fails, chunked")
-sys.exit("\n".join(missed) or 0)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--nginx", default=shutil.which("nginx"))
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        tools = run.prepare(args.nginx, Path(tmp))
+        with ThreadPoolExecutor(2) as pool:
+            length, endings = pool.map(altered, (Path(tmp) / "length", Path(tmp) / "endings"), (LENGTH, ENDINGS))
+        rows = run.run_all(length, tools)
+        for name in length:
+            caught(rows, name, "SMUGGLED", "GET with a length")
+        rows = interrupt.run_all(endings, tools, together=8, only_endings=True)
+        for name in length:
+            caught(rows, name, "BROKEN", "client leaves an upload")
+            caught(rows, name, "BROKEN", "handler fails, chunked")
+    sys.exit("\n".join(missed) or 0)

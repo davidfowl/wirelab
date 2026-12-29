@@ -254,7 +254,7 @@ fn patience(moved: u64, now: u64) -> u64 {
 
 fn nanos(time: Duration) -> u64 { u64::try_from(time.as_nanos()).unwrap_or(NEVER) }
 
-fn own(fd: isize) -> io::Result<OwnedFd> {
+pub(super) fn own(fd: isize) -> io::Result<OwnedFd> {
     let Ok(fd) = i32::try_from(fd) else { return Err(io::ErrorKind::Other.into()); };
     if fd < 0 { return Err(io::ErrorKind::Other.into()); }
     // SAFETY: the kernel has just returned this descriptor and nobody else

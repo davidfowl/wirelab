@@ -1,6 +1,7 @@
-using System.Net.Sockets;
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Http11;
@@ -122,6 +123,17 @@ sealed partial class Wire
         await transport.FlushAsync(token);
         token.ThrowIfCancellationRequested();
     }
+
+    // For Proxy. RFC 9110 §15.2 gives an HTTP/1.0 client none.
+    internal async ValueTask InterimAsync(ReadOnlyMemory<byte> head, CancellationToken cancellation)
+    {
+        if (legacyPeer) return;
+        await transport.WriteAsync(head, cancellation);
+        await transport.FlushAsync(cancellation);
+    }
+
+    // For Proxy, which looks at the socket while the origin is slow.
+    internal Stream Peer => transport;
 
     // Wait for bytes and take none, so that giving up leaves nothing behind.
     // Another kind of stream has no such wait, and its next read is not cancelable.

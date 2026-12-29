@@ -24,6 +24,7 @@ static class PoolProbe
             MaxConnections = max,
             IdleTimeout = TimeSpan.FromMilliseconds(idleMs),
             WaitTimeout = TimeSpan.FromMilliseconds(waitMs),
+            SendIdempotentAgain = stream is ["again"],
             Connection = new() { ExchangeTimeout = TimeSpan.FromSeconds(2) }
         });
         using var input = new StreamReader(Console.OpenStandardInput());
@@ -34,7 +35,7 @@ static class PoolProbe
             running.Add(line.Split(' ') switch
             {
                 ["send", var path] => Send(pool, Request(path)),
-                ["post", var path] => Send(pool, new("POST", path, "ok"u8.ToArray())),
+                ["post", var path] => Send(pool, new(path.StartsWith("/put") ? "PUT" : "POST", path, "ok"u8.ToArray())),
                 ["cancel", var path] => Cancel(pool, Request(path)),
                 ["open", var path] => Forget(pool, Request(path)),
                 ["close"] => Close(pool),
@@ -47,7 +48,7 @@ static class PoolProbe
     // The path names the request, for tests/library/client_interrupt.py.
     static ClientRequest Request(string path) =>
         path.StartsWith("/big") ? new("POST", path, new byte[4 << 20]) :
-        path.StartsWith("/up") || path.StartsWith("/badsource") ? new("POST", path) { Upload = Source(path) } :
+        path.StartsWith("/up") || path.StartsWith("/badsource") ? new(path.StartsWith("/upput") ? "PUT" : "POST", path) { Upload = Source(path) } :
         path.StartsWith("/expect") ? new("POST", path, "ok"u8.ToArray()) { ExpectContinue = true } :
         new("GET", path);
 

@@ -44,6 +44,10 @@ priv struct AsyncJob {
     head_only: bool,
     close: bool,
     since: u64,
+    // It may be sent a second time.
+    repeat: bool = false,
+    // The end of the first try's time, if this is the second.
+    until: u64 = NEVER,
 }
 
 // What is left of a streamed upload.
@@ -112,7 +116,7 @@ pub fn AsyncClientPool.start(pool: view AsyncClientPool, tag: u64, req: ClientRe
     let bytes = std.bytes.Bytes.new()
     if req.expect_continue || !client_head(mut bytes, pool.authority.view_of(), req, .None, [], pool.options.client.max_request_body_bytes) { return .Invalid }
     bytes.push_bytes(req.body.view_of())
-    let job = AsyncJob { tag, bytes: move bytes, head_only: req.method == "HEAD", close: req.close, since: std.sys.Clock.now() }
+    let job = AsyncJob { tag, bytes: move bytes, head_only: req.method == "HEAD", close: req.close, since: std.sys.Clock.now(), repeat: pool.options.send_idempotent_again && idempotent(req.method) }
     if tell(pool, .Start(move job)) { .Started } else { .Closed }
 }
 
@@ -129,7 +133,7 @@ pub fn AsyncClientPool.start_streaming(pool: view AsyncClientPool, tag: u64, req
         .Some(body) => AsyncSource { ended: body.length == .Some(0), chunked: body.length is .None, left: body.length ?? limit },
         .None => AsyncSource {},
     }
-    let job = AsyncJob { tag, bytes: move bytes, source: move source, download, head_only: req.method == "HEAD", close: req.close, since: std.sys.Clock.now() }
+    let job = AsyncJob { tag, bytes: move bytes, source: move source, download, head_only: req.method == "HEAD", close: req.close, since: std.sys.Clock.now(), repeat: pool.options.send_idempotent_again && upload is .None && idempotent(req.method) }
     if tell(pool, .Start(move job)) { .Started } else { .Closed }
 }
 
@@ -204,13 +208,19 @@ priv struct AsyncSeat {
     // The caller answered .Later.
     source_waits: bool = false,
     sink_waits: bool = false,
+    // The peer answered with some byte.
+    heard: bool = false,
+    // It answered a request before this one.
+    served: bool = false,
     // Already in the list of those to serve.
     listed: bool = false,
     reply: AsyncReply,
 }
 
+priv fn new_job() -> AsyncJob { AsyncJob { tag: 0, bytes: std.bytes.Bytes.new(), head_only: false, close: false, since: 0 } }
+
 priv fn new_seat() -> AsyncSeat {
-    AsyncSeat { peer: std.os.from_raw(-1), job: AsyncJob { tag: 0, bytes: std.bytes.Bytes.new(), head_only: false, close: false, since: 0 }, reply: new_reply(0) }
+    AsyncSeat { peer: std.os.from_raw(-1), job: new_job(), reply: new_reply(0) }
 }
 
 priv fn drop_seat(move seat: AsyncSeat) needs { std.sys.Net } {
@@ -234,6 +244,8 @@ priv struct AsyncEngine {
     idle: Vec<(u64, u64)> = [],
     // Connections that had more to read when their turn ended.
     again: Vec<u64> = [],
+    // Requests to send again. Each keeps its place, and this is empty between rounds.
+    repeats: Vec<AsyncJob> = [],
     // Connections whose caller has something to give or to take.
     serve: Vec<u64> = [],
     // Counts the openings too.
@@ -292,6 +304,7 @@ priv fn async_loop(pool: view AsyncClientPool, mut engine: AsyncEngine, read: |u
         let now = std.sys.Clock.now()
         async_expire(mut engine, pool.options, now, done)
         async_dispatch(pool, mut engine, now, done)
+        async_repeat(pool, mut engine, now, done)
         // Dispatch looked first. Only then may a wait run out.
         while next_since(engine) is .Some(since) {
             if now < since + pool.options.wait_timeout_ms * 1000000 { break }
@@ -313,7 +326,25 @@ priv fn async_loop(pool: view AsyncClientPool, mut engine: AsyncEngine, read: |u
         }
         let serve = std.mem.replace<Vec<u64>>(mut engine.serve, [])
         for token in serve { async_serve(mut engine, token, read, write, done) }
+        async_repeat(pool, mut engine, later, done)
     }
+}
+
+// Open a new connection for each request that lost its old one.
+priv fn async_repeat(pool: view AsyncClientPool, mut engine: AsyncEngine, now: u64, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll } {
+    while engine.repeats.len() != 0 {
+        let .Some(job) = engine.repeats.try_remove(0) else { return }
+        engine.open -= 1
+        async_connect(pool, mut engine, move job, now, done)
+    }
+}
+
+// What a request gets if its connection never opened. The first try of a repeated
+// one may have reached the origin.
+priv fn unopened(until: u64, fault: ClientFault, move error: Option<std.sys.IoError>) -> ClientPoolResult {
+    if until != NEVER { return .Failed { fault, error: move error } }
+    if move error is .Some(it) { return .Unopened { error: it } }
+    if fault == .Cancelled { .Cancelled } else { .Closed }
 }
 
 priv fn next_since(engine: AsyncEngine) -> Option<u64> {
@@ -365,8 +396,9 @@ priv fn async_abandon_waiting(mut engine: AsyncEngine, stop: bool, done: |u64, m
 priv fn async_abandon(mut engine: AsyncEngine, stop: bool, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll } {
     async_abandon_waiting(mut engine, stop, done)
     while engine.openings.try_remove(0) is .Some(it) {
+        let until = it.job.until
         let tag = drop_async_opening(move it, mut engine.poll)
-        done(tag, if stop { .Cancelled } else { .Closed })
+        done(tag, unopened(until, if stop { .Cancelled } else { .Local }, .None))
     }
     for index in 0..engine.seats.len_linear() {
         let tag = async_tag(engine, index)
@@ -390,9 +422,10 @@ priv fn async_cancel(mut engine: AsyncEngine, tag: u64, done: |u64, move ClientP
     for i in 0..engine.openings.len_linear() {
         if engine.openings.view_linear()[i].job.tag != tag { continue }
         let .Some(it) = engine.openings.try_remove(i) else { break }
+        let until = it.job.until
         let _ = drop_async_opening(move it, mut engine.poll)
         engine.open -= 1
-        return done(tag, .Cancelled)
+        return done(tag, unopened(until, .Cancelled, .None))
     }
     for index in 0..engine.seats.len_linear() {
         if !(async_tag(engine, index) == Option<u64>.Some(tag)) { continue }
@@ -412,7 +445,7 @@ priv fn async_expire(mut engine: AsyncEngine, options: ClientPoolOptions, now: u
     let soonest = NEVER
     for i in 0..engine.openings.len_linear() {
         // async_open follows and looks at the time itself.
-        let until = opening_wake(engine.openings.view_linear()[i].opening)
+        let until = async_wake(engine.openings.view_linear()[i])
         if until < soonest { soonest = until }
     }
     for index in 0..engine.seats.len_linear() {
@@ -423,7 +456,14 @@ priv fn async_expire(mut engine: AsyncEngine, options: ClientPoolOptions, now: u
     engine.soonest = soonest
 }
 
-priv fn set_deadline(mut engine: AsyncEngine, index: u64, until: u64) {
+priv fn async_wake(it: AsyncOpening) -> u64 {
+    let until = opening_wake(it.opening)
+    if until < it.job.until { until } else { it.job.until }
+}
+
+priv fn set_deadline(mut engine: AsyncEngine, index: u64, limit: u64) {
+    let first = engine.seats.view_linear()[index].job.until
+    let until = if limit < first { limit } else { first }
     engine.seats[index].deadline = until
     if until < engine.soonest { engine.soonest = until }
 }
@@ -465,6 +505,7 @@ priv fn async_assign(mut seat: AsyncSeat, move job: AsyncJob, options: ClientOpt
     seat.sent = 0
     seat.broken = .None
     seat.stopped = false
+    seat.heard = false
     seat.source_waits = false
     seat.sink_waits = false
     seat.reply = new_reply(options.max_interim)
@@ -498,16 +539,22 @@ priv fn async_open(pool: view AsyncClientPool, mut engine: AsyncEngine, events: 
 }
 
 priv fn async_step(pool: view AsyncClientPool, mut engine: AsyncEngine, move it: AsyncOpening, now: u64, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll } {
+    if now >= it.job.until {
+        let tag = drop_async_opening(move it, mut engine.poll)
+        engine.open -= 1
+        return done(tag, .Failed { fault: .TimedOut, error: .Some(std.sys.io_of(std.os.ETIMEDOUT, "")) })
+    }
     match move step_opening(pool.target, mut it.opening, mut engine.poll, now) {
         .Wait => {
-            let until = opening_wake(it.opening)
+            let until = async_wake(it)
             if until < engine.soonest { engine.soonest = until }
             engine.openings.push_linear(move it)
         },
         .Failed { error } => {
+            let until = it.job.until
             let tag = drop_async_opening(move it, mut engine.poll)
             engine.open -= 1
-            done(tag, .Unopened { error })
+            done(tag, unopened(until, .Ended, .Some(error)))
         },
         .Open { peer } => {
             let AsyncOpening { opening, job } = move it
@@ -531,7 +578,7 @@ priv fn async_seat(pool: view AsyncClientPool, mut engine: AsyncEngine, move pee
         std.sys.Net.close(move peer) ?? ()
         engine.vacant.push(index)
         engine.open -= 1
-        return done(job.tag, .Unopened { error })
+        return done(job.tag, unopened(job.until, .Ended, .Some(error)))
     }
     let _ = std.os.into_raw(std.mem.replace<std.os.Fd>(mut engine.seats[index].peer, move peer))
     engine.seats[index].open = true
@@ -698,6 +745,7 @@ priv fn async_read(mut seat: AsyncSeat, ended: bool) -> AsyncStep needs { std.sy
             .Ok(count) => { n = count },
             .Err(error) => return if error.kind is .WouldBlock { .Wait } else { .Failed { fault: .Ended, error: .Some(error) } },
         }
+        if n != 0 { seat.heard = true }
         let writing = still_writing(seat)
         let good = if n == 0 { reply_ended(mut seat.reply) } else { reply_feed(mut seat.reply, seat.peer, seat.job.head_only, writing) }
         if !good { return .Failed { fault: if n == 0 { .Ended } else { .BadReply }, error: .None } }
@@ -739,6 +787,7 @@ priv fn async_settle(mut engine: AsyncEngine, index: u64, move step: AsyncStep, 
     // RFC 9112 §§9.2, 9.6. Read-ahead has no owner, and nothing may follow a
     // request that said close.
     let again = !close && broken is .None && client_reuse(stopped || reply.msg.close, reply.kept.len())
+    engine.seats[index].served = true
     if again && !engine.closing { engine.idle.push((index, now)) } else { hang_up(mut engine, index) }
     if !stopped && broken is .Some(_) { return done(tag, .Failed { fault: .Ended, error: move broken }) }
     let headers = std.mem.replace<Vec<Field>>(mut reply.msg.request.headers, [])
@@ -749,6 +798,21 @@ priv fn async_settle(mut engine: AsyncEngine, index: u64, move step: AsyncStep, 
 
 priv fn async_fail(mut engine: AsyncEngine, index: u64, fault: ClientFault, move error: Option<std.sys.IoError>, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net } {
     let tag = async_tag(engine, index)
+    // RFC 9112 §9.3.1 and RFC 9110 §9.2.2. The origin may close an idle connection just
+    // as a request arrives. On one that never served, or after any byte, it is
+    // something else.
+    let seat = engine.seats.view_linear()[index]
+    let repeat = seat.job.repeat && seat.served && !seat.heard && fault == .Ended && !engine.closing
+    if tag is .Some(_) && repeat {
+        let until = engine.seats.view_linear()[index].deadline
+        let job = std.mem.replace<AsyncJob>(mut engine.seats[index].job, new_job())
+        job.repeat = false
+        job.until = until
+        hang_up(mut engine, index)
+        engine.open += 1
+        engine.repeats.push(move job)
+        return
+    }
     // Close first, so that the place is free only afterwards.
     hang_up(mut engine, index)
     let .Some(it) = tag else { return }

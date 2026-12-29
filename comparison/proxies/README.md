@@ -66,6 +66,22 @@ The altered Rattle servers are built with rustc and carry no native verdict. The
 
 We changed one limit after the first run. It said that no hidden request may run. It now says that no request may run unless the proxy sent it, because Go splits some of them as described above.
 
+## And our own proxies?
+
+The C#, Blood and Rattle libraries can [forward requests](../../spec/PROXY.md) too. We sent the same requests through each of them, in front of our three servers, of Go and Kestrel, and of nginx, HAProxy and Apache with our C# server behind. That makes 24 pairs. [All rows](ours.csv).
+
+| | Every pair |
+| --- | ---: |
+| Refused or not forwarded | 32 of 37 |
+| Forwarded as one request | 5 of 37 |
+| Split into two requests, unseen by the proxy, or a wrong reply for another client | 0 |
+
+They refuse more than the four above. Two ordinary requests also differ: a chunk extension gets 400, and a trailer is dropped. Shared connections were used again in every pair.
+
+The interruptions above held in all nine pairs with our own servers. [All rows](ours-interrupted.csv). Bad replies are in [proxy.py](../../tests/library/proxy.py), where the origin sends them byte for byte.
+
+**Could it fail?** We made each proxy ignore the length of a GET, and end a cut reply as if it were whole. [Both were noticed](../../evidence/check-our-proxies.py) in all three.
+
 **What this does not show.** Each proxy ran with one configuration, over loopback. HTTP/2, TLS, caching, Upgrade and CONNECT were not used.
 
 ```sh
@@ -77,5 +93,13 @@ dotnet build comparison/proxies/csharp -c Release
 cmp src/rattle/bazel-bin/proxied.verdict src/rattle/bazel-bin/proxied
 python -m comparison.proxies.run --nginx /path/to/nginx
 python -m comparison.proxies.interrupt --nginx /path/to/nginx
+# Our own proxies
+dotnet build comparison/proxies/kestrel -c Release
+dotnet build tests/library/csharp -c Release
+(cd tests/library/blood && blood build -o checks)
+(cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
+python -m comparison.proxies.run --ours --csv ours.csv --nginx /path/to/nginx
+python -m comparison.proxies.interrupt --ours --csv ours-interrupted.csv
+python evidence/check-our-proxies.py
 python evidence/check-proxies.py --nginx /path/to/nginx
 ```

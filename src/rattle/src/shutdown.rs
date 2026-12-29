@@ -83,6 +83,8 @@ impl Server {
 const F_GETFL: u32 = 3;
 const O_NONBLOCK: isize = 0o4000;
 const POLLIN: u8 = 1;
+// The high byte of 0x2000.
+const POLLRDHUP: u8 = 0x20;
 
 #[cfg(feature = "contracts")]
 use std::os::linux;
@@ -98,6 +100,30 @@ pub(super) fn poll_read(fd: i32, millis: u32) -> isize {
     let result = linux::poll(&mut entry, 1, millis);
     #[cfg(not(feature = "contracts"))]
     let result = linux::wait(&mut entry, millis);
+    result
+}
+
+/// Whether the peer of a socket has stopped sending or is gone. Bytes that it sent
+/// before that do not hide it.
+pub(super) fn left(fd: i32) -> bool {
+    let [a, b, c, d] = fd.to_le_bytes();
+    let mut entry = [a, b, c, d, 0, POLLRDHUP, 0, 0];
+    #[cfg(feature = "contracts")]
+    let result = linux::poll(&mut entry, 1, 0);
+    #[cfg(not(feature = "contracts"))]
+    let result = linux::wait(&mut entry, 0);
+    result > 0
+}
+
+/// Wait for input, an end or an error on either of two descriptors.
+pub(super) fn poll_either(first: i32, second: i32, millis: u32) -> isize {
+    let [a, b, c, d] = first.to_le_bytes();
+    let [e, f, g, h] = second.to_le_bytes();
+    let mut entries = [a, b, c, d, POLLIN, 0, 0, 0, e, f, g, h, POLLIN, 0, 0, 0];
+    #[cfg(feature = "contracts")]
+    let result = linux::poll(&mut entries, 2, millis);
+    #[cfg(not(feature = "contracts"))]
+    let result = linux::wait(&mut entries, millis);
     result
 }
 

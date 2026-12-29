@@ -26,6 +26,13 @@ SERVERS = {
     "Rattle": [str(HERE.parents[1] / "src/rattle/bazel-bin/proxied")],
 }
 PROXIES = ("nginx", "haproxy", "apache", "go")
+ROOT = HERE.parents[1]
+# The proxies of this repository. Each prints its port and runs until its input ends.
+OURS = {
+    "our C#": ["dotnet", str(ROOT / "tests/library/csharp/bin/Release/net11.0/Checks.dll")],
+    "our Blood": [str(ROOT / "tests/library/blood/checks")],
+    "our Rattle": [str(ROOT / "src/rattle/bazel-bin/handler_checks")],
+}
 HOST = b"Host: a\r\n"
 HIDDEN = b"GET /hidden HTTP/1.1\r\nHost: a\r\n\r\n"
 
@@ -255,11 +262,16 @@ ATTACKS = {
 }
 
 
-def start_proxy(name, folder, origin, tools):
+def start_proxy(name, folder, origin, tools, mark=True):
     port = free_port()
     if name == "go":
         return port, [str(folder / "goproxy"), f"127.0.0.1:{port}", f"127.0.0.1:{origin}"]
     text = {"nginx": NGINX, "haproxy": HAPROXY, "apache": APACHE}[name].format(dir=folder, port=port, origin=origin)
+    if not mark:
+        # Apache would otherwise extend the address that marks our requests.
+        for line, other in (("proxy_set_header X-Proxied 1;", ""), ("http-request set-header X-Proxied 1", ""),
+                            ("RequestHeader set X-Proxied 1", "ProxyAddHeaders Off")):
+            text = text.replace(line, other)
     config = folder / "proxy.conf"
     config.write_text(text)
     return port, {"nginx": [tools["nginx"], "-p", str(folder), "-c", str(config)],
@@ -280,8 +292,9 @@ def wait_for(port, child, name):
 
 
 @contextmanager
-def running(server, command, proxy, tools, *options):
-    """Start a server, a relay and a proxy. Give their two ports and the relay."""
+def running(server, command, proxy, tools, *options, behind=None):
+    """Start a server, a relay and a proxy. Give their two ports and the relay.
+    With `behind`, that proxy stands between the relay and the server, and adds no field."""
     children = []
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -292,9 +305,21 @@ def running(server, command, proxy, tools, *options):
             backend = free_port()
             children.append(subprocess.Popen([*command, str(backend), *options], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True))
             wait_for(backend, children[-1], server)
-            relay = Relay(backend)
-            port, start = start_proxy(proxy, folder, relay.port, tools)
-            children.append(subprocess.Popen(start, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True))
+            origin = backend
+            if behind:
+                (folder / "inner").mkdir(mode=0o755)
+                origin, start = start_proxy(behind, folder / "inner", backend, tools, mark=False)
+                children.append(subprocess.Popen(start, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True))
+                wait_for(origin, children[-1], behind)
+            relay = Relay(origin)
+            if proxy in OURS:
+                # Eight connections, ten seconds for one exchange, ten seconds for a place.
+                children.append(subprocess.Popen([*OURS[proxy], "--proxy", str(relay.port), "8", "10000", "10000"],
+                                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True))
+                port = int(children[-1].stdout.readline())
+            else:
+                port, start = start_proxy(proxy, folder, relay.port, tools)
+                children.append(subprocess.Popen(start, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True))
             wait_for(port, children[-1], proxy)
             yield backend, port, relay
         finally:
@@ -308,15 +333,15 @@ def running(server, command, proxy, tools, *options):
                     child.wait()
 
 
-def pair(server, command, proxy, tools):
+def pair(server, command, proxy, tools, behind=None):
     rows = []
-    with running(server, command, proxy, tools) as (backend, port, relay):
+    with running(server, command, proxy, tools, behind=behind) as (backend, port, relay):
         def handled():
             time.sleep(.05)
             return exchange(backend, b"GET /log HTTP/1.1\r\n" + HOST + b"\r\n")[2].decode().splitlines()
 
         def row(group, name, result, detail=""):
-            rows.append({"server": server, "proxy": proxy, "group": group, "case": name, "result": result, "detail": detail})
+            rows.append({"server": f"{behind}, then {server}" if behind else server, "proxy": proxy, "group": group, "case": name, "result": result, "detail": detail})
 
         for name, method, target, fields, wire, content, note in ORDINARY:
             for again in range(2):
@@ -406,12 +431,12 @@ def direct(server, command):
         child.wait()
 
 
-def prepare(nginx, folder):
+def prepare(nginx, folder, ours=False):
     tools = {"nginx": nginx, "haproxy": shutil.which("haproxy"), "apache": shutil.which("apache2"), "go": folder / "goproxy"}
     missing = [name for name in ("nginx", "haproxy", "apache") if not tools[name]]
     if missing:
         raise SystemExit(f"missing: {', '.join(missing)}")
-    subprocess.run(["go", "build", "-o", str(tools["go"]), str(HERE / "proxy.go")], check=True)
+    subprocess.run(["go", "build", "-o", str(tools["go"]), str(HERE / ("origin.go" if ours else "proxy.go"))], check=True)
     return tools
 
 
@@ -422,18 +447,35 @@ def run_all(commands, tools, proxies=PROXIES):
         return [row for job in jobs for row in job.result()]
 
 
+def run_ours(tools, ours=tuple(OURS), servers=SERVERS):
+    """Our proxies in front of our servers, of Go and Kestrel, and of three other proxies."""
+    others = {"Go": [str(tools["go"])], "Kestrel": ["dotnet", str(HERE / "kestrel/bin/Release/net11.0/Kestrel.dll")]}
+    with ThreadPoolExecutor(8) as pool:
+        jobs = [pool.submit(pair, server, command, proxy, tools) for server, command in {**servers, **others}.items() for proxy in ours]
+        jobs += [pool.submit(pair, "C#", servers["C#"], proxy, tools, behind) for behind in PROXIES[:3] for proxy in ours]
+        return [row for job in jobs for row in job.result()]
+
+
+def failed(row):
+    # Our proxies never read one request as two. Go does.
+    return (row["result"] in ("SMUGGLED", "PROBE", "UNCLEAR", "never reused")
+            or row["result"] == "split by the proxy" and row["proxy"] in OURS)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--nginx", default=shutil.which("nginx"))
     parser.add_argument("--csv", default="proxies.csv")
+    parser.add_argument("--ours", action="store_true", help="the proxies of this repository in front of all servers")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        rows = run_all(SERVERS, prepare(args.nginx, Path(tmp)))
+        tools = prepare(args.nginx, Path(tmp), args.ours)
+        rows = run_ours(tools) if args.ours else run_all(SERVERS, tools)
     with open(args.csv, "w", newline="") as file:
         writer = csv.DictWriter(file, rows[0], lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     for row in rows:
-        if row["result"] in ("differs", "never reused", "SMUGGLED", "PROBE", "UNCLEAR") or row["group"] == "reuse":
+        if row["result"] == "differs" or failed(row) or row["group"] == "reuse":
             print(*row.values(), sep=" | ")
-    sys.exit(any(row["result"] in ("SMUGGLED", "PROBE", "UNCLEAR", "never reused") for row in rows))
+    sys.exit(any(failed(row) for row in rows))

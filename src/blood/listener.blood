@@ -171,7 +171,7 @@ pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(se
         let Visit { file, .. } = move visit
         if move file is .Some(fd) { std.sys.Net.close(move fd) ?? () }
     }
-    serve_application(peer, server.options, app, budget.free, .None, .None, 0, mut visit,
+    provide { NoRelay } { serve_application(peer, server.options, app, budget.free, .None, .None, 0, mut visit,
         { rx, cursor, data, action, outgoing, output, commit =>
             // Hosted transports need no task service. Preserve their flush
             // callback and complete the write before waiting for input.
@@ -182,5 +182,5 @@ pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(se
                 .Ok(true) => {},
             }
             try read_part(peer, mut rx, mut cursor, mut data, action, output.until)
-        }, flush)?
+        }, flush)? }
 }

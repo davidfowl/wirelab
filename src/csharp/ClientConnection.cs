@@ -126,7 +126,7 @@ public sealed partial class ClientConnection : IAsyncDisposable
         {
             timeout = Interlocked.Exchange(ref clock, null) ?? new();
             using var caller = cancellationToken.UnsafeRegister(static source => ((CancellationTokenSource)source!).Cancel(), timeout);
-            timeout.CancelAfter(options.ExchangeTimeout);
+            timeout.CancelAfter(Limit ?? options.ExchangeTimeout);
             using var wire = new Wire(transport, timeout.Token, late) { DownloadDestination = destination };
             wire.PrepareRequest(authority, request, options.MaxRequestBodyBytes);
             timeout.Token.ThrowIfCancellationRequested();
@@ -144,6 +144,7 @@ public sealed partial class ClientConnection : IAsyncDisposable
             }
             catch (Exception error)
             {
+                Heard = wire.Heard;
                 Failure = Blame(error, wire.CallerFailed, timeout.IsCancellationRequested, cancellationToken.IsCancellationRequested);
                 throw;
             }
@@ -182,6 +183,9 @@ public sealed partial class ClientConnection : IAsyncDisposable
     // For ClientPool. Whether the last request may have been sent, and what ended it.
     internal bool Offered { get; private set; }
     internal ClientFailureReason? Failure { get; private set; }
+    internal bool Heard { get; private set; }
+    // What is left of the time for a request that is sent again.
+    internal TimeSpan? Limit { get; set; }
 
     static ClientFailureReason Blame(Exception error, bool caller, bool expired, bool canceled) => error switch
     {
