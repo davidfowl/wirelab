@@ -58,7 +58,7 @@ BLOOD_CHANGES = [
     ("end without a close message", client_tls.says_goodbye, BLOOD, "    let _ = Library.close(place.all[at].tls)\n", ""),
     ("look only for content on an idle connection", client_tls.idle_bytes, CLIENT, " && !half_record(client.options, client.peer)", ""),
     ("stop looking after a ticket", of_pool(client_pool.refused), BLOOD, "if n == MORE && got != 0 && empty && place.all[at].kept.len() == 0 { return .Some(got) }", "if n == MORE && empty && place.all[at].kept.len() == 0 { if got != 0 { return .Some(got) } else { fail std.sys.io_of(std.os.EAGAIN, \"\") } }"),
-    ("take a ticket for an answer to Expect", client_tls.silence, CLIENT, "!receive_or_silence(peer, mut state.rx, state.wait_until)?", "!poll_before(peer, false, state.wait_until)?"),
+    ("take a ticket for an answer to Expect", client_tls.silence, CLIENT, "!receive_or_silence(peer, mut state.rx, state.wait_until)?", "!(poll_before(peer, false, state.wait_until)?)"),
     ("send without a layer", client_tls.bare, CLIENT, "!options.secure || ", "true || "),
     ("let a handshake wait without end", "silence", BLOOD, "if now >= until || std.tasks", "if std.tasks"),
     ("do not say why it refuses", client_tls.refusal, BLOOD, "    flush_some(mut place, at, fd)\n    if n < 0", "    if n < 0"),
