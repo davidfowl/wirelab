@@ -37,7 +37,7 @@ CHANGES = {
                 if (pool.Oldest is { } since && since < least)""", """long least = long.MinValue;
             foreach (var pool in entries.Keys)
                 if (pool.Oldest is { } since && since > least)"""),
-        ("do not look if another host waits", TURN, SHARP, "return waiters.Count != 0;", "return false;"),
+        ("do not look if another host waits", TURN, SHARP, "return waiters.Count != 0;", "return taken < 0;"),
         ("wait without a limit", FULL, SHARP_POOL, "TimeSpan.FromMilliseconds(Math.Max(0, left))", "Timeout.InfiniteTimeSpan"),
         ("keep every host", LEAVES, SHARP, "            hosts.Remove(entry.Authority);\n", ""),
         ("lose the shared place of a failed connection", ABSENT, SHARP_POOL, "if (counted) shared?.Give();", "if (counted && !Empty && places > 1) shared?.Give();"),
