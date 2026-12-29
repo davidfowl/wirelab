@@ -934,6 +934,24 @@ Both figures were better in every round. With no limit on the copy, 12 KiB gaine
 - **Against memory:** a file still costs C# up to twice as much on the EPYC 7763. On an Intel Xeon 6975P-C both servers were 1% to 4% cheaper from a file.
 - **At 1 MiB** the medians of C# and Rattle moved by less than nginx's own on the 7763 and 9V45, so there is no gain to claim.
 
+#### Files on Intel and on AMD
+
+**On Intel a file closes nginx's lead at 1 MiB, and at 64 KiB it costs C# and Rattle about what memory does.** Six more hosted machines ran at 7baaac8d ([trials](sendfile-7baaac8d/)), three of them with Intel processors. Five rounds each, medians, CPU µs per reply, file / memory:
+
+| | 64 KiB: nginx | Blood | Rattle | C# | 1 MiB: nginx | Blood | Rattle | C# |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Intel Xeon 6975P-C | 14.1 | 18.8 / 16.4 | 15.1 / 15.0 | 13.6 / 14.3 | 105 | 104 / 175 | 111 / 171 | 120 / 194 |
+| Intel Xeon 6975P-C | 14.0 | 18.6 / 16.3 | 15.0 / 15.5 | 13.6 / 14.4 | 105 | 104 / 165 | 107 / 168 | 115 / 190 |
+| Intel Xeon 8573C | 17.5 | 22.7 / 19.1 | 18.5 / 17.8 | 17.1 / 18.6 | 141 | 130 / 184 | 135 / 183 | 150 / 213 |
+| AMD EPYC 9V74 | 24.8 | 40.4 / 30.3 | 34.2 / 28.0 | 28.1 / 24.9 | 188 | 176 / 204 | 190 / 211 | 197 / 225 |
+| AMD EPYC 9V45 | 23.2 | 31.1 / 21.9 | 26.6 / 20.2 | 24.0 / 17.1 | 207 | 168 / 161 | 177 / 165 | 184 / 181 |
+| AMD EPYC 9V45 | 21.9 | 28.6 / 20.4 | 24.5 / 19.0 | 22.2 / 16.1 | 178 | 159 / 145 | 161 / 149 | 178 / 174 |
+
+- **1 MiB:** all three served more from a file than nginx in every round on every machine, 1.08 to 2.40 times as much. Against memory, by round, a file takes 24% to 45% off the CPU on Intel and 8% to 15% on the EPYC 9V74. On the 9V45 memory is as good or better.
+- **64 KiB on Intel:** C# used no more CPU than nginx in any round, and less than from memory. Rattle used 1.04 to 1.08 times nginx's CPU and served 1.47 to 1.63 times as much.
+- **64 KiB on AMD:** memory is cheaper for all three, in every round. Blood is behind nginx on CPU at 64 KiB on every machine, by 26% to 72%, because its head still goes out alone.
+- **So:** send files of 1 MiB with the file reply. For 64 KiB it depends on the processor, and memory is the safer choice.
+
 ### Why does native Rattle need more CPU on AMD?
 
 **Many small calls, not one slow place.** A profile on 16 hosted machines put native Rattle's own code at 8.1 to 8.7 µs per 3-byte reply on an EPYC 9V74, where the same source built with rustc took 6.2 to 6.7. On Intel the two were closer. The native compiler leaves small functions as separate calls that rustc builds into their callers. Several ran for every byte of a field name or value.
