@@ -12005,3 +12005,13 @@ first. The owner has not decided.
 
 Blood's own TLS was the surprise. It is written in Blood alone and is as fast as rustls at a
 handshake. It is also unaudited, and says so.
+
+## 884 · What if a request arrives as the server is told to stop?
+
+Every shutdown test of ours kept the requests well away from the stop. Now [sixty clients ask
+within a few milliseconds of it](../tests/server/shutdown/vigil/#what-if-a-request-and-the-stop-collide).
+A request either starts and is answered, or its client is told to go elsewhere. That held in
+forty stops of each server, and copies we broke on purpose were caught.
+
+The first Blood run passed too, and meant nothing: the host had answered 404 to nearly
+everyone. A race that one side always wins is not a race, so the driver now refuses one.

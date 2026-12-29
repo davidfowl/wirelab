@@ -1,0 +1,124 @@
+-- #10. A request arrives at the very moment a server is told to stop. Who wins
+-- may differ from run to run. What the client is owed may not: a request
+-- whose handler started gets its reply, and every other client is told.
+--
+-- shutdown.vigil has one stop and three requests far apart. Here they collide.
+tick 1ms
+
+policy grace = 6ms        -- longer than any work here, so nothing may be cut
+policy late = 1ms         -- from the order to stop until every connection knows it
+
+mutant drop      "a stop closes a connection whose handler has started"
+mutant silent    "a request that loses the race is dropped without a word"
+mutant unchecked "the gate is not asked again after the head has arrived"
+
+chan up[]
+chan down[]
+var stopping = false
+map in_hand
+
+proc Conn(id) daemon
+  wait request
+    owner listener
+    holds nothing
+    on recv up[id] as request
+    on when stopping
+      send down[id] <- "closed"
+      done
+    forever "a connection may be quiet"
+  -- The head is read. The stop may come between this and the gate.
+  yield
+  if stopping and not broken unchecked
+    if not broken silent
+      send down[id] <- "closed"
+    done
+  in_hand[id] = now
+  mark started(id)
+  choose work in {0ms, 2ms}
+  sleep work
+  if broken drop and stopping
+    send down[id] <- "closed"
+  else
+    send down[id] <- "200"
+  del in_hand[id]
+
+proc Stop()
+  sleep 3ms
+  mark stop_began
+  choose slow in {0ms, late}
+  sleep slow
+  stopping = true
+  wait drain
+    owner listener
+    holds nothing
+    on when size(in_hand) == 0
+    within grace
+  mark stopped
+
+proc Client(id)
+  choose at in {1ms, 2ms, 3ms, 4ms, 5ms}
+  spawn Conn(id)
+  sleep at
+  mark asked(id)
+  send up[id] <- 0
+  wait reply
+    owner client
+    holds nothing
+    on recv down[id] as status
+      if status == "200"
+        mark answered(id)
+      else
+        mark told(id)
+    within 20ms
+      mark left_in_the_dark(id)
+
+-- One request, one outcome, and the right one.
+monitor fair_race(id)
+  state idle
+    on asked(id) -> asking
+  state asking hot
+    on started(id) -> in_hand
+    on told(id) -> settled
+  state in_hand hot
+    on answered(id) -> settled
+    on told(id) -> fail "its handler had started and it still got no reply"
+  state settled
+    on started(id) -> fail "a handler started for a client that was told to go elsewhere"
+    on answered(id) -> fail "a second outcome"
+
+never  late_start: started after stopped
+finally all_heard: count(left_in_the_dark) == 0
+finally every_start_is_answered: count(started) == count(answered)
+-- Work here is short, so a listener that uses up its grace waited for nothing.
+finally  it_returns: count(stopped) == 1
+deadline at_once: from stop_began to stopped within grace
+
+sometimes a_request_wins: count(answered) > 0 and count(stop_began) == 1
+sometimes a_request_loses: count(told) > 0
+
+scenario "two requests around one stop"
+  spawn Client(1)
+  spawn Client(2)
+  spawn Stop()
+
+scenario "a started request loses its connection" with drop
+  spawn Client(1)
+  spawn Stop()
+  expect violates fair_race, every_start_is_answered
+
+scenario "the loser hears nothing" with silent
+  spawn Client(1)
+  spawn Stop()
+  expect violates fair_race, all_heard
+
+scenario "the gate is not asked again" with unchecked
+  spawn Client(1)
+  spawn Stop()
+  expect violates late_start
+
+-- tests/server/shutdown/vigil/race.py, whose hosts have a grace of 1,000 ms.
+scenario "the recorded runs: sixty clients around each stop"
+  let grace = 900ms
+  spawn Client(1)
+  spawn Client(2)
+  spawn Stop()

@@ -11,17 +11,22 @@ namespace vigilstop
 // It cannot timestamp when the handler resumes. Check that separately
 // on listener return, without making the handler wait for the watcher.
 
-priv fn four() -> [std.sync.Atomic<i64>; 4] {
-    [std.sync.Atomic.new<i64>(0), std.sync.Atomic.new<i64>(0), std.sync.Atomic.new<i64>(0), std.sync.Atomic.new<i64>(0)]
+// Ids are 1 to 3 in the scenario of run.py and 1 to 60 in a race.
+const IDS: u64 = 64
+
+priv struct Call {
+    wanted: std.sync.Atomic<i64> = std.sync.Atomic.new<i64>(0),     // milliseconds asked for, plus one
+    was_cut: std.sync.Atomic<i64> = std.sync.Atomic.new<i64>(0),
+    done: std.sync.Atomic<i64> = std.sync.Atomic.new<i64>(0),
+    release: std.sync.WaitFlag = std.sync.WaitFlag.new(),
 }
+
+priv fn eight() -> [Call; 8] { [Call {}, Call {}, Call {}, Call {}, Call {}, Call {}, Call {}, Call {}] }
 
 priv struct App {
     control: wire.Shutdown = wire.Shutdown.new(),
     ignore_cancel: bool,
-    wanted: [std.sync.Atomic<i64>; 4] = four(),     // milliseconds asked for, plus one; ids are 1 to 3
-    was_cut: [std.sync.Atomic<i64>; 4] = four(),
-    done: [std.sync.Atomic<i64>; 4] = four(),
-    release: [std.sync.WaitFlag; 4] = [std.sync.WaitFlag.new(), std.sync.WaitFlag.new(), std.sync.WaitFlag.new(), std.sync.WaitFlag.new()],
+    calls: [[Call; 8]; 8] = [eight(), eight(), eight(), eight(), eight(), eight(), eight(), eight()],
     noticed: std.sync.WaitFlag = std.sync.WaitFlag.new(),
     finished: std.sync.Atomic<i64> = std.sync.Atomic.new<i64>(0),
 }
@@ -31,17 +36,17 @@ impl wire.Handler for App {
         let parts = (req.path.view_of().to_str_ascii() ?? "").split("/")
         let id = if parts.len() == 4 { std.num.parse_i64(parts[2]) ?? -1 } else { -1 }
         let ms = if parts.len() == 4 { std.num.parse_i64(parts[3]) ?? -1 } else { -1 }
-        if id < 1 || id > 3 || ms < 0 || parts[1] != "work" { res.status = 404; return }
-        app.wanted[id.to_u64()].store(ms + 1, std.sync.Ordering.Release)
+        if id < 1 || id >= IDS.to_i64() || ms < 0 || parts[1] != "work" { res.status = 404; return }
+        app.calls[id.to_u64() / 8][id.to_u64() % 8].wanted.store(ms + 1, std.sync.Ordering.Release)
         if app.ignore_cancel {
             // The control spins. A wait on the flag would be ended for it when grace expires.
-            while app.done[id.to_u64()].load(std.sync.Ordering.Acquire) == 0 {}
+            while app.calls[id.to_u64() / 8][id.to_u64() % 8].done.load(std.sync.Ordering.Acquire) == 0 {}
         } else {
-            let _ = app.release[id.to_u64()].wait_cancel(.None)
+            let _ = app.calls[id.to_u64() / 8][id.to_u64() % 8].release.wait_cancel(.None)
             // Scope cancellation can wake this wait before the watcher polls.
             if id == 2 && app.control.is_cancelled() { app.noticed.notify_all() }
         }
-        if app.was_cut[id.to_u64()].load(std.sync.Ordering.Acquire) != 0 { res.status = 503; return }
+        if app.calls[id.to_u64() / 8][id.to_u64() % 8].was_cut.load(std.sync.Ordering.Acquire) != 0 { res.status = 503; return }
         res.text = "done"
     }
 }
@@ -52,29 +57,31 @@ priv fn mark(name: str, id: i64, at: i64) needs { std.sys.Stdio } {
 }
 
 priv fn watch(app: App) needs { std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
-    let due: [i64; 4] = [0, 0, 0, 0]
-    let open: [bool; 4] = [false, false, false, false]
+    let due: [i64; 64] = [0; 64]
+    let open: [bool; 64] = [false; 64]
     loop {
         // Take one last sample even when serving finished between polls.
         let last = app.finished.load(std.sync.Ordering.Acquire) != 0
         let now = std.sys.Clock.now().to_i64()
-        for id in 1..4 {
-            let want = app.wanted[id].load(std.sync.Ordering.Acquire)
+        for id in 1..IDS {
+            let want = app.calls[id / 8][id % 8].wanted.load(std.sync.Ordering.Acquire)
             if want != 0 && due[id] == 0 {
-                due[id] = now + (want - 1) * 1000000
+                // Not the time this round began: the request may be younger.
+                let seen = std.sys.Clock.now().to_i64()
+                due[id] = seen + (want - 1) * 1000000
                 open[id] = true
-                mark("started", id.to_i64(), now)
+                mark("started", id.to_i64(), seen)
             }
             if !open[id] { continue }
             if now >= due[id] {
                 open[id] = false
-                app.done[id].store(1, std.sync.Ordering.Release)
-                app.release[id].notify_all()
+                app.calls[id / 8][id % 8].done.store(1, std.sync.Ordering.Release)
+                app.calls[id / 8][id % 8].release.notify_all()
             } else if !app.ignore_cancel && app.control.is_cancelled() {
                 open[id] = false
-                app.was_cut[id].store(1, std.sync.Ordering.Release)
+                app.calls[id / 8][id % 8].was_cut.store(1, std.sync.Ordering.Release)
                 mark("watch_cut", id.to_i64(), std.sys.Clock.now().to_i64())
-                app.release[id].notify_all()
+                app.calls[id / 8][id % 8].release.notify_all()
             }
         }
         if last { break }
@@ -84,14 +91,16 @@ priv fn watch(app: App) needs { std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } 
 
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        // GRACE_MS PORT [ignore-cancel]. The driver chooses a free port: this
+        // GRACE_MS PORT [ignore-cancel|race]. In a race all work is short, so
+        // nobody may be cancelled. The driver chooses a free port: this
         // Blood cannot hand a descriptor it opened to the task that serves it.
         let args = std.os.args()
         if args.len() < 2 { return 2 }
         let grace = std.num.parse_u64(args[0]) ?? 0
         let port = std.num.parse_u16(args[1]) ?? 0
         let app = App { ignore_cancel: args.len() > 2 && args[2] == "ignore-cancel" }
-        let options = wire.ServerOptions { port, workers: 2 }
+        let race = args.len() > 2 && args[2] == "race"
+        let options = wire.ServerOptions { port, workers: if race { 64 } else { 2 } }
         let word = "Failed"
         let noticed = false
         scope {
@@ -112,7 +121,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             app.finished.store(1, std.sync.Ordering.Release)
             let _ = std.tasks.Task.join_ok(move watcher)
         }
-        if noticed == app.ignore_cancel { return 1 }
+        if noticed == (app.ignore_cancel || race) { return 1 }
         std.sys.Stdio.write_out("result $word\n")?
         0
     }
