@@ -11,9 +11,9 @@ fetch() {
 
 case "$1" in
   blood)
-    if ! type -P clang-19 clang++-19 ld.lld-19 lld-19 >/dev/null; then
+    if ! type -P clang-19 clang++-19 ld.lld-19 lld-19 llvm-objcopy-19 >/dev/null; then
       sudo apt-get update -qq
-      sudo apt-get install -y --no-install-recommends clang-19 lld-19
+      sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19
     fi
     for name in clang clang++ ld.lld lld; do
       path=$(command -v "$name-19")

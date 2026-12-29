@@ -116,6 +116,13 @@ python3 -B -m scripts.ci.controls --build --part 1/4
 python3 -B -m scripts.ci.controls --build --rest --part 1/2
 ```
 
+## A release candidate in CI
+
+[Build a release candidate](https://github.com/davidfowl/wirelab/actions/workflows/release-build.yml)
+is started by hand on `main` with a full commit ID. For each language it
+[builds two fresh trees](../evidence/server_build/), compares them, runs the server suite on both
+and keeps the files for 30 days. Where the commit has a record, a difference from it fails the job.
+
 ## Benchmarks in CI
 
 [Benchmark](https://github.com/davidfowl/wirelab/actions/workflows/benchmark.yml)

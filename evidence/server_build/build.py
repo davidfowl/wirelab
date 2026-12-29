@@ -28,6 +28,8 @@ def build(language, revision, work, feed):
                 exe = root / name
                 for args in (["check"], ["lint"], ["build", "-o", exe.name]):
                     subprocess.run(["blood", *args], cwd=exe.parent, check=True, stdout=sys.stderr)
+                # It names the GCC package down to the patch, which two machines need not share.
+                subprocess.run(["llvm-objcopy-19", "--remove-section=.comment", exe], check=True)
         else:
             subprocess.run(["bazel", "--output_user_root=" + str(work / "bazel"), "--batch", "build",
                             "--lockfile_mode=error", "--remote_download_outputs=all",
