@@ -5,7 +5,8 @@
 -- The control's handler ignores cancellation for 3,000 ms.
 
 trace "stop 1, the listener returned TimedOut"
-  from scenario 2 seed 0
+  from scenario 4 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 323417965786
   started(1) 323453170422
   asked(2) 323517986303
@@ -19,8 +20,9 @@ trace "stop 1, the listener returned TimedOut"
   cut(2) 324623548364
 
 trace "control, handler ignores cancellation 1, the listener returned TimedOut"
-  from scenario 2 seed 0
-  expect violates gone_in_time
+  from scenario 4 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
+  expect violates gone_in_time, conformance
   asked(1) 324775403224
   started(1) 324806348025
   asked(2) 324875413651
@@ -33,7 +35,8 @@ trace "control, handler ignores cancellation 1, the listener returned TimedOut"
   stopped 327879545715
 
 trace "stop 2, the listener returned TimedOut"
-  from scenario 2 seed 0
+  from scenario 4 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 328026447258
   started(1) 328058236250
   asked(2) 328126479035
@@ -47,8 +50,9 @@ trace "stop 2, the listener returned TimedOut"
   cut(2) 329234312676
 
 trace "control, handler ignores cancellation 2, the listener returned TimedOut"
-  from scenario 2 seed 0
-  expect violates gone_in_time
+  from scenario 4 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
+  expect violates gone_in_time, conformance
   asked(1) 329376039483
   started(1) 329404489185
   asked(2) 329476064575
@@ -61,7 +65,8 @@ trace "control, handler ignores cancellation 2, the listener returned TimedOut"
   stopped 332480651807
 
 trace "stop 3, the listener returned TimedOut"
-  from scenario 2 seed 0
+  from scenario 4 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 332626472832
   started(1) 332661829075
   asked(2) 332726449690
@@ -75,8 +80,9 @@ trace "stop 3, the listener returned TimedOut"
   cut(2) 333834589679
 
 trace "control, handler ignores cancellation 3, the listener returned TimedOut"
-  from scenario 2 seed 0
-  expect violates gone_in_time
+  from scenario 4 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
+  expect violates gone_in_time, conformance
   asked(1) 333978148460
   started(1) 334011784720
   asked(2) 334078248478
@@ -89,7 +95,8 @@ trace "control, handler ignores cancellation 3, the listener returned TimedOut"
   stopped 337082566843
 
 trace "stop 4, the listener returned TimedOut"
-  from scenario 2 seed 0
+  from scenario 4 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 337231310593
   started(1) 337265622154
   asked(2) 337331296795
@@ -103,8 +110,9 @@ trace "stop 4, the listener returned TimedOut"
   cut(2) 338442698575
 
 trace "control, handler ignores cancellation 4, the listener returned TimedOut"
-  from scenario 2 seed 0
-  expect violates gone_in_time
+  from scenario 4 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
+  expect violates gone_in_time, conformance
   asked(1) 338585616687
   started(1) 338620476144
   asked(2) 338685628364
@@ -117,7 +125,8 @@ trace "control, handler ignores cancellation 4, the listener returned TimedOut"
   stopped 341691541531
 
 trace "stop 5, the listener returned TimedOut"
-  from scenario 2 seed 0
+  from scenario 4 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 341834179961
   started(1) 341867107441
   asked(2) 341934233518
@@ -131,8 +140,9 @@ trace "stop 5, the listener returned TimedOut"
   cut(2) 343042011099
 
 trace "control, handler ignores cancellation 5, the listener returned TimedOut"
-  from scenario 2 seed 0
-  expect violates gone_in_time
+  from scenario 4 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
+  expect violates gone_in_time, conformance
   asked(1) 343187378556
   started(1) 343219844323
   asked(2) 343287382708

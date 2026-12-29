@@ -21,7 +21,7 @@ These four say what must be true, not how fast. Two are not about HTTP.
 
 | Spec | The promise | What breaks it |
 | --- | --- | --- |
-| [shutdown.vigil](../models/shutdown.vigil) | When a server is told to stop, work in hand finishes if it can within the grace period, every other client is told, nothing new starts, and the server is gone on time | Ending work at once; starting a request that arrived after stop; ending work at the deadline without telling its client. Each breaks a different promise. |
+| [shutdown.vigil](../models/shutdown.vigil) | When a server is told to stop, work in hand finishes if it can within the grace period, every other client is told, nothing new starts, and the listener returns within budget after any required joins | Cutting work short, starting late work, closing silently or skipping a required join. |
 | [retry.vigil](../models/retry.vigil) | A request that changes something is done at most once, though its server may die at any moment | A client that hears nothing and sends it again. The shortest way: the work, the death, the timeout, the work again. It is safe once the server remembers what it has done. |
 | [lease.vigil](../models/lease.vigil) | Only the holder of a lease writes | A 40 ms pause between checking the lease and writing, on a 20 ms lease. A store that checks a growing token refuses the late write. |
 | [jobs.vigil](../models/jobs.vigil) | A job's effect is applied once | A worker slower than the visibility timeout: the queue hands its job to another worker and both finish it. A sink that remembers job ids applies it once. |

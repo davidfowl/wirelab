@@ -47,7 +47,7 @@ The tool searches the runs of that scenario for those whose observed marks are e
 
 ```
 $ bin/vigil judge models/shutdown.vigil late.trace --unit ms
-FAIL late answer: violates conformance (4 of 5 properties judged)
+FAIL late answer: violates conformance (4 of 6 properties judged)
    ✗ conformance: 1 times; first: After 6 of 11 marks the recording has answered(3). The model can only give told(3)
 ```
 
@@ -60,7 +60,7 @@ When runs do match, each property the marks could not answer is asked of every o
 ```
 ok   stop 1: every property holds
      a run of the scenario: 1 of its runs gives exactly these 11 marks
-       holds on it: workers_return
+       holds on it: workers_return, joined
 ```
 
 | The replay says | It means |
@@ -76,7 +76,7 @@ Two more lines sharpen a replay.
 
 ```
 trace "stop 3"
-  from scenario 2 seed 0
+  from scenario 3 seed 0
   observes asked, started, answered, told, cut, stop_began, stopped
   stamped within 1ms
   ...
