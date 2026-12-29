@@ -11901,7 +11901,17 @@ With the 8 workers that we ship, [the same traffic](../bench/soak/README.md#does
 gave as many replies and left 7 MiB. Blood answered 1.7 times as many for less
 than half the CPU. The test had been measuring a server that nobody should run.
 
-## 876 · When is a limit too small for what it guards?
+## 876 · Which compiler did we measure?
+
+The wrong one. Our profiler cannot run native Rattle, so it counted the build that
+rustc makes, and blamed 39% of a browser's request on storing its header lines.
+We wrote a compact store and that build got 16% cheaper. The build we ship
+[got 2.5% cheaper](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd), because its own allocator hardly minds small blocks.
+
+We did not keep the change. Ten minutes with a server that stores nothing, built by the
+right compiler, would have told us that before we touched thirty files.
+
+## 877 · When is a limit too small for what it guards?
 
 Our clients gave the framing of all chunks 1 MiB together, so that a peer can't send
 us a gigabyte of framing around nothing. That was plenty while content ended at 16 MiB.
@@ -11915,7 +11925,7 @@ because the compiled method no longer had the shape it expected. An altered clie
 that kept only the low 32 bits of a length answered `200` with five bytes, where
 4 GiB and five were promised.
 
-## 877 · What did widening the clients leave behind?
+## 878 · What did widening the clients leave behind?
 
 Once the clients could read more than 2 GiB, the C# server could not say how long
 such a reply is. Its proxy hid that by sending chunks. [A file or a stream can now
@@ -11928,7 +11938,7 @@ A size line for a chunk had doubled from 16 bytes to 32 as well. The method that
 writes numbers now makes room for 64 bits, and a chunk of the C# server borrowed it.
 The test that found this is from the change that made the line small in the first place.
 
-## 878 · Can one loop serve every host?
+## 879 · Can one loop serve every host?
 
 A request that waited for one of many hosts held a thread in Blood and Rattle, because
 [the client for many hosts](../spec/CLIENT-HOSTS.md) was built on the pools that block.
