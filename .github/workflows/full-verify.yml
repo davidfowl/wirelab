@@ -36,13 +36,9 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /opt/hostedtoolcache/CodeQL
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends cbmc frama-c-base strace
-          mkdir -p ../.tools
-          ln -s "${RUSTUP_HOME:-$HOME/.rustup}" ../.tools/rustup
-          ln -s "${CARGO_HOME:-$HOME/.cargo}" ../.tools/cargo
-          scripts/setup-dotnet.sh
-          for tool in blood tlc dafny rattle; do scripts/ci/tools.sh "$tool"; done
-          scripts/ci/tools.sh lean whole
+          sudo apt-get install -y --no-install-recommends cbmc frama-c-base strace clang-19 lld-19 llvm-19
+          scripts/setup-toolchains.sh --rattle
+          (source env.sh; cd comparison/blood-http && blood pkg fetch)
           sudo git config --system --add safe.directory '*'
           source env.sh
           mkdir "$RUNNER_TEMP/verify"
@@ -54,9 +50,11 @@ jobs:
         run: |
           source env.sh
           # As root, for strace, a private loopback and thread limits, like controls.yml.
-          # The trace gives each command its time, so a failure names its line.
-          sudo -E env -u XDG_RUNTIME_DIR "PATH=$PATH" "HOME=$HOME" PS4='+ $(date -u +%T) ' \
-            bash -x ./verify.sh native > "$RUNNER_TEMP/verify/verify.log" 2>&1 || {
+          # Bash as root ignores PS4 from outside, so set it here. The trace gives each
+          # command its time, and a failure its line.
+          sudo -E env -u XDG_RUNTIME_DIR "PATH=$PATH" "HOME=$HOME" \
+            bash -c 'PS4="+ \$(date -u +%T) "; set -x; source ./verify.sh' ./verify.sh native \
+            > "$RUNNER_TEMP/verify/verify.log" 2>&1 || {
               code=$?
               tail -80 "$RUNNER_TEMP/verify/verify.log"
               exit "$code"

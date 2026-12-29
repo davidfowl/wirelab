@@ -119,7 +119,8 @@ python3 -B -m scripts.ci.controls --build --rest --part 1/2
 ## The whole verification in CI
 
 [The whole verification](https://github.com/davidfowl/wirelab/actions/workflows/full-verify.yml)
-is started by hand on `main` with a full commit ID. It installs the pinned tools on an empty machine and
+is started by hand on `main` with a full commit ID. It runs
+[the setup script](#toolchains) on an empty machine and then
 runs `./verify.sh native` in one piece, with the native Rattle compiler and the C proofs. It stops at the
 first failure, as the script does. The log has a time for each command and is kept for 90 days. GitHub ends
 a job after six hours.
