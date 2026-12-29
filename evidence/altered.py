@@ -393,8 +393,8 @@ EDITS = {
                   "    if i == 0 || i == d.len || d[i] != 58 { return 400 }\n",
                   "    if i < 2 || i == d.len || d[i] != 58 { return 400 }\n"),
         "rattle": (RATTLE + "message.rs",
-                   "        if colon == 0 || ",
-                   "        if colon < 2 || "),
+                   "        if colon == 0 { return None; }",
+                   "        if colon < 2 { return None; }"),
     },
     "put a body in an error reply": {
         "csharp": (CS + "ResponseBuffer.cs", 'output.Append("Content-Length: 0\\r\\n\\r\\n"u8);', 'output.Append("Content-Length: 3\\r\\n\\r\\nbad"u8);'),
