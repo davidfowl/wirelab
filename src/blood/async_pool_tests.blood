@@ -24,7 +24,7 @@ priv fn blocking(bytes: [u8]) -> Option<str> needs { std.sys.Net, std.sys.Poll, 
 priv fn pieces(bytes: [u8], step: u64, ends: bool) -> Option<str> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let peer: std.os.Fd = std.os.from_raw(-1)
     defer { let _ = std.os.into_raw(move peer) }
-    let reply = new_reply(16)
+    let reply = new_reply(16, MAX_BODY_BYTES)
     let at: u64 = 0
     while reply.stage != .Done && at < bytes.len {
         let next = if at + step < bytes.len { at + step } else { bytes.len }

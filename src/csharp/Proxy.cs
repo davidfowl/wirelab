@@ -197,7 +197,8 @@ public sealed class Proxy
     {
         if (reply.StatusCode == 426 || Passed(reply.Headers) is not { } fields) return null;
         // A reply to HEAD has no content but may state how long it would be.
-        int? length = head ? Stated(reply.Headers) : reply.ContentLength;
+        // Our server states at most 2 GiB. It sends more in chunks.
+        int? length = head ? Stated(reply.Headers) : reply.ContentLength is <= int.MaxValue and var known ? (int)known : null;
         var response = upload != null
             ? HttpResponse.Duplex(async (input, body, _) =>
             {

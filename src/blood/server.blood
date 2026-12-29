@@ -308,6 +308,7 @@ priv fn read_body(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incoming,
             // spec/TRAILERS.md. A trailer error ends this exchange.
             if n == 0 { return fields(Buffered { protocol: "" }, peer, mut rx, mut req, true, until, .None)? }
             left = n
+            if req.max_body > MAX_BODY_BYTES && n <= remaining { overhead = earn_overhead(overhead, n) }
         }
         if left > remaining { return 413 }
         remaining -= left

@@ -372,10 +372,10 @@ if (reading) {
 } else if (chunk) {
     method = wire.GetMethod("Chunk", BindingFlags.NonPublic | BindingFlags.Static)!;
     var reader = method.GetMethodBody()!;
-    if (method.IsGenericMethod || method.ReturnType != typeof(int) || !BitConverter.IsLittleEndian ||
+    if (method.IsGenericMethod || method.ReturnType != typeof(long) || !BitConverter.IsLittleEndian ||
         !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(ReadOnlySpan<byte>) }) ||
         reader.ExceptionHandlingClauses.Count != 0 || reader.LocalVariables.Any(v => v.IsPinned) ||
-        !reader.LocalVariables.Select(v => v.LocalType).SequenceEqual(new[] { typeof(uint), typeof(int), typeof(int) }))
+        !reader.LocalVariables.Select(v => v.LocalType).SequenceEqual(new[] { typeof(ulong), typeof(int), typeof(int) }))
         throw new InvalidDataException("Unexpected chunk parser metadata");
     // Resolve the actual members, including the unsigned parser overload.
     // A matching method name in a different assembly is insufficient.
@@ -387,7 +387,7 @@ if (reading) {
         [typeof(char).GetMethod("IsAsciiHexDigit", [typeof(char)])!] = "hexDigit",
         [typeof(InvalidDataException).GetConstructor(Type.EmptyTypes)!] = "invalid",
         [typeof(System.Buffers.Text.Utf8Parser).GetMethod("TryParse",
-            [span, typeof(uint).MakeByRefType(), typeof(int).MakeByRefType(), typeof(char)])!] = "tryParse",
+            [span, typeof(ulong).MakeByRefType(), typeof(int).MakeByRefType(), typeof(char)])!] = "tryParse",
         [asm.GetType("Wire+Rejection", true)!.GetConstructor([typeof(int)])!] = "rejection",
         [asm.GetType("ExtClassTable", true)!.GetMethod("Step")!] = "classifyByte",
         [asm.GetType("ExtensionTable", true)!.GetMethod("Step")!] = "advance",

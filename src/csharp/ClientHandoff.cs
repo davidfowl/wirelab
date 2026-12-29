@@ -97,7 +97,7 @@ public sealed partial class ClientConnection
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             timeout.CancelAfter(options.ExchangeTimeout);
-            using var wire = new Wire(transport, timeout.Token) { RefusalLimit = custom == null ? null : options.MaxResponseBodyBytes };
+            using var wire = new Wire(transport, timeout.Token) { RefusalLimit = custom == null ? null : Math.Min(options.MaxResponseBodyBytes, Limits.BodyBytes) };
             wire.PrepareSwitch(authority, target, protocol);
             wire.FinishSwitch(protocol, custom?.Headers ?? []);
             timeout.Token.ThrowIfCancellationRequested();

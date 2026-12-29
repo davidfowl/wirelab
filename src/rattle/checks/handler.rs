@@ -4,6 +4,7 @@ mod request_body;
 mod async_pool;
 mod client_pool;
 mod hosts;
+mod large;
 mod connect;
 mod tasks;
 mod body_budget;
@@ -208,8 +209,11 @@ fn main() -> std::io::Result<()> {
     if port == "--pipeline-pressure" { return pipeline::pressure(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--reuse" { return pipeline::reuse(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--hold" { return pipeline::hold(&args.next().unwrap(), &args.next().unwrap(), &args.next().unwrap()); }
+    if port == "--large" { return large::run(false, args.collect()); }
     if port == "--async" {
-        if args.next().as_deref() == Some("--connect") { return connect::run(true, args.collect()); }
+        let kind = args.next();
+        if kind.as_deref() == Some("--large") { return large::run(true, args.collect()); }
+        if kind.as_deref() == Some("--connect") { return connect::run(true, args.collect()); }
         return async_pool::run(&args.next().unwrap(), args.collect());
     }
     if port == "--connect" { return connect::run(false, args.collect()); }

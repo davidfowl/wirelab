@@ -39,6 +39,7 @@ CHANGES = {
         ("keep what a reply's Connection names", "fields of a reply", PROXY, 'or "date" || named.Contains(name)) continue;', 'or "date") continue;'),
         ("call a value we cannot write a success", "a value that we cannot write", PROXY, "|| field.Value.Any(static c => c is not ('\\t' or (>= ' ' and <= '~')))) return null;", ") return null;"),
         ("forget the length of a reply to HEAD", "a reply to HEAD", PROXY, "head ? Stated(reply.Headers) : reply.ContentLength", "reply.ContentLength"),
+        ("keep 32 bits of a length", "a reply of more than 2 GiB", PROXY, "reply.ContentLength is <= int.MaxValue and var known", "reply.ContentLength is { } known"),
         ("do not say that content is expected", "the origin allows the content", PROXY, "ExpectContinue = asked,", "ExpectContinue = asked && source == null,"),
         ("grant the content at once", "the origin allows the content", "src/csharp/ServerApplication.cs", "head.Continue && !late", "head.Continue && (late || !late)"),
         ("never grant the content", "the origin allows the content", "src/csharp/HttpRequestBody.cs", "if (!Grant) return default;", "if (Grant || !Grant) return default;"),

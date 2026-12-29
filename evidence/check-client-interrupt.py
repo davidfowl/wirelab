@@ -30,8 +30,8 @@ def known(library, what, sign):
 # What is broken, what the test must say, the file, its text and the altered text.
 CHANGES = {
     "csharp": [
-        ("accept a body that was cut", CUT, "src/csharp/Server.cs", "        if (pos == end) await Fill();\n        return Math.Min(payloadLeft, end - pos);",
-         "        if (pos == end)\n        {\n            try { await Fill(); }\n            catch (EndOfStreamException) { payloadEnd = []; return 0; }\n        }\n        return Math.Min(payloadLeft, end - pos);"),
+        ("accept a body that was cut", CUT, "src/csharp/Server.cs", "        if (pos == end) await Fill();\n        return (int)Math.Min(payloadLeft, end - pos);",
+         "        if (pos == end)\n        {\n            try { await Fill(); }\n            catch (EndOfStreamException) { payloadEnd = []; return 0; }\n        }\n        return (int)Math.Min(payloadLeft, end - pos);"),
         ("accept trailers that were cut", CUT, "src/csharp/Server.cs", "                payloadEnd = await ReadTrailers();",
          "                try { payloadEnd = await ReadTrailers(); }\n                catch (EndOfStreamException) { payloadEnd = []; }"),
         ("wait too long", LATE, "src/csharp/ClientConnection.cs", "timeout.CancelAfter(Limit ?? options.ExchangeTimeout);", "timeout.CancelAfter(options.ExchangeTimeout * 4);"),

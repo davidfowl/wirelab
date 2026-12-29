@@ -384,7 +384,7 @@ priv fn passed_on(status: u16, fields: Vec<Field>, head: bool) -> Option<Respons
     let .Some(kept) = passed_fields(fields) else { return .None }
     let length: Option<u64> = .None
     for i in 0..fields.len() {
-        if same(fields[i].name.view_of(), "content-length") { length = number(fields[i].value.view_of()) }
+        if same(fields[i].name.view_of(), "content-length") { length = number_to(fields[i].value.view_of(), MAX_STREAM_BYTES) }
     }
     let res = Response { status, headers: move kept }
     let empty = if length is .Some(n) { n == 0 && !head } else { false }

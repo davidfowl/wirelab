@@ -5,13 +5,16 @@ priv fn token(b: u8) -> bool {
         || std.bytes.find_byte_opt(b"!#$%&'*+-.^_`|~", b) is .Some(_)
 }
 
-priv fn number(d: [u8]) -> Option<u64> {
+priv fn number(d: [u8]) -> Option<u64> { number_to(d, MAX_BODY_BYTES) }
+
+// The largest value has to be far enough below 2^64 for one more digit.
+priv fn number_to(d: [u8], most: u64) -> Option<u64> {
     if d.len == 0 { return .None }
     let n: u64 = 0
     for b in d {
         if b < 48 || b > 57 { return .None }
         n = n * 10 + b.to_u64() - 48
-        if n > MAX_BODY_BYTES { return .None }
+        if n > most { return .None }
     }
     .Some(n)
 }
@@ -156,7 +159,7 @@ priv fn response_fields(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut msg: Incom
     let mode = select(if empty { 2 } else { 1 }, coding, if msg.sized { 1 } else { 0 })
     if mode == .Reject || mode == .Switch || (!empty && msg.unsupported) { return 0 }
     if mode == .Fixed {
-        let .Some(n) = number(digits.view_of()) else { return 0 }
+        let .Some(n) = number_to(digits.view_of(), MAX_STREAM_BYTES) else { return 0 }
         msg.length = n
     }
     msg.chunked = mode == .Chunks

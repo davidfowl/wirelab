@@ -30,7 +30,8 @@ priv fn proxy_probe(origin: u16, maximum: u64, limit: u64, wait: u64) needs { st
     let connect = wire.ClientConnect.new("127.0.0.1", origin, wire.ClientConnectOptions {})?
     let pool = std.sync.Shared.new(wire.ClientPool.connecting(move connect, "127.0.0.1:$origin", wire.ClientPoolOptions {
         max_connections: maximum, wait_timeout_ms: wait,
-        client: wire.ClientOptions { exchange_timeout_ms: limit },
+        // tests/library/proxy.py sends a reply of more than 2 GiB.
+        client: wire.ClientOptions { exchange_timeout_ms: limit, max_response_body_bytes: 3221225472 },
     })?)
     defer { std.sync.Shared.release_with(move pool, |move it| { it.release() }) }
     // The library takes a port, so ask the system for one that is free.

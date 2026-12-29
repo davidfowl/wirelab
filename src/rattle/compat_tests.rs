@@ -118,8 +118,11 @@ fn errors() {
         assert_eq!(extensions::size(raw.as_bytes()), None);
     }
     // A size too large to count is still a size. The reader answers 413.
-    for raw in ["1000001", "FFFFFFFFFFFFFFFFF", "1000001;x=1"] {
+    for raw in ["4000000000001", "FFFFFFFFFFFFFFFFF", "4000000000001;x=1"] {
         assert_eq!(extensions::size(raw.as_bytes()), Some(usize::MAX));
+    }
+    for (raw, size) in [("1000001", (16 << 20) + 1), ("100000000;x=1", 1 << 32), ("4000000000000", 1 << 50)] {
+        assert_eq!(extensions::size(raw.as_bytes()), Some(size));
     }
 }
 

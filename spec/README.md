@@ -149,6 +149,7 @@ If the check still passes, we ask which observation is missing. In the echo exam
 | Why did reading one more byte fail? | [Closing after the first chunk](PRODUCER-CLOSE.md) |
 | Did a queued handler run after shutdown? | [A clean EOF can hide a second dispatch](SHUTDOWN.md) |
 | Can the origin tell if a proxy repaired an incorrect Host? | [Absolute-form, OPTIONS and the proxy boundary](TARGETS.md#why-does-a-trailing-slash-matter) |
+| How large may streamed content be? | [Limits and small chunks](CLIENT-POOL.md#how-large-may-it-be) · `Chunk` in [C#](../src/csharp/Server.cs), `earn_overhead` in [Blood](../src/blood/request_body.blood) and `earn` in [Rattle](../src/rattle/src/message.rs). |
 | How does one client serve many hosts? | [Two limits, and who goes first](CLIENT-HOSTS.md) · `ClientHosts` in [C#](../src/csharp/ClientHosts.cs), [Blood](../src/blood/client_hosts.blood) and [Rattle](../src/rattle/src/client_hosts.rs). |
 | What may a proxy pass on? | [Proxy rules and limits](PROXY.md) · [C# `Proxy.ForwardAsync`](../src/csharp/Proxy.cs), [Blood](../src/blood/proxy.blood) and [Rattle](../src/rattle/src/proxy.rs). |
 | How should clients and servers do TLS? | [A proposal](TLS.md), with [what each library costs](../bench/tls) |

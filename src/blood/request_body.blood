@@ -53,6 +53,14 @@ priv fn charge_chunk(scratch: std.bytes.Bytes, mut overhead: u64) -> Option<u64>
     chunk_size(scratch.view_of())
 }
 
+// A client that asked for more than 16 MiB may see any number of chunks. Like
+// Go, let each pay for its own framing: 16 bytes and twice its content. What is
+// left over is never more than 1 MiB.
+priv fn earn_overhead(overhead: u64, count: u64) -> u64 {
+    let sum = overhead + 16 + 2 * count
+    if sum < MAX_CHUNK_OVERHEAD { sum } else { MAX_CHUNK_OVERHEAD }
+}
+
 // Whether a chunk size line is hex digits and nothing else.
 // A server refuses every chunk extension. RFC 9112 §7.1.1 says to
 // ignore those it does not know, and no client we know sends one.

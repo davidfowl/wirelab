@@ -31,8 +31,8 @@ LENGTH = {
                 "        size: if first == \"GET\" { 0 } else { size.unwrap_or(0) },\n")],
 }
 ENDINGS = {
-    "C#": [("Server.cs", "        if (pos == end) await Fill();\n        return Math.Min(payloadLeft",
-            "        if (pos == end) try { await Fill(); } catch (EndOfStreamException) { payloadEnd = []; return 0; }\n        return Math.Min(payloadLeft"),
+    "C#": [("Server.cs", "        if (pos == end) await Fill();\n        return (int)Math.Min(payloadLeft",
+            "        if (pos == end) try { await Fill(); } catch (EndOfStreamException) { payloadEnd = []; return 0; }\n        return (int)Math.Min(payloadLeft"),
            ("HttpResponseBody.cs", "            // The head has already reached the transport. Never write a new status.\n",
             "            return;\n#pragma warning disable CS0162\n")],
     "Blood": [("idle.blood", ".Some(.End) => return .Some(400)", ".Some(.End) => return .Some(0)"),

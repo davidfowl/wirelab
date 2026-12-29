@@ -56,6 +56,8 @@ priv struct AsyncSource {
     chunked: bool = false,
     left: u64 = 0,
     overhead: u64 = MAX_CHUNK_OVERHEAD,
+    // The limit is above 16 MiB, so there may be any number of chunks.
+    endless: bool = false,
 }
 
 priv enum AsyncOrder { Start(AsyncJob), Cancel(u64), Resume(u64) }
@@ -95,7 +97,7 @@ pub fn AsyncClientPool.lookups(pool: view AsyncClientPool) needs { std.sys.Dns }
 priv fn check_async_pool(authority: str, options: ClientPoolOptions) fails { std.sys.IoError } {
     let host = std.bytes.Bytes.new()
     host.push_str(authority)
-    if options.max_connections == 0 || !valid_host(host.view_of(), false) || options.wait_timeout_ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
+    if options.max_connections == 0 || !valid_host(host.view_of(), false) || options.wait_timeout_ms > MAX_TIMEOUT_MS || options.client.max_response_body_bytes > MAX_STREAM_BYTES { fail std.sys.io_of(std.os.EINVAL, "") }
     for ms in [options.idle_timeout_ms, options.client.exchange_timeout_ms] {
         if ms == 0 || ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
     }
@@ -130,7 +132,7 @@ pub fn AsyncClientPool.start_streaming(pool: view AsyncClientPool, tag: u64, req
     if req.expect_continue || !client_head(mut bytes, pool.authority.view_of(), req, upload, [], limit) { return .Invalid }
     bytes.push_bytes(req.body.view_of())
     let source = match upload {
-        .Some(body) => AsyncSource { ended: body.length == .Some(0), chunked: body.length is .None, left: body.length ?? limit },
+        .Some(body) => AsyncSource { ended: body.length == .Some(0), chunked: body.length is .None, left: body.length ?? limit, endless: limit > MAX_BODY_BYTES },
         .None => AsyncSource {},
     }
     let job = AsyncJob { tag, bytes: move bytes, source: move source, download, head_only: req.method == "HEAD", close: req.close, since: std.sys.Clock.now(), repeat: pool.options.send_idempotent_again && upload is .None && idempotent(req.method) }
@@ -220,7 +222,7 @@ priv struct AsyncSeat {
 priv fn new_job() -> AsyncJob { AsyncJob { tag: 0, bytes: std.bytes.Bytes.new(), head_only: false, close: false, since: 0 } }
 
 priv fn new_seat() -> AsyncSeat {
-    AsyncSeat { peer: std.os.from_raw(-1), job: new_job(), reply: new_reply(0) }
+    AsyncSeat { peer: std.os.from_raw(-1), job: new_job(), reply: new_reply(0, 0) }
 }
 
 priv fn drop_seat(move seat: AsyncSeat) needs { std.sys.Net } {
@@ -508,7 +510,7 @@ priv fn async_assign(mut seat: AsyncSeat, move job: AsyncJob, options: ClientOpt
     seat.heard = false
     seat.source_waits = false
     seat.sink_waits = false
-    seat.reply = new_reply(options.max_interim)
+    seat.reply = new_reply(options.max_interim, reply_limit(options, seat.job.download))
 }
 
 priv fn async_connect(pool: view AsyncClientPool, mut engine: AsyncEngine, move job: AsyncJob, now: u64, done: |u64, move ClientPoolResult| -> ()) needs { std.sys.Net, std.sys.Poll } {
@@ -659,6 +661,7 @@ priv fn next_upload(mut job: AsyncJob, read: |u64, mut std.bytes.Bytes, u64| -> 
         let cost = size.len() + 4
         if cost + 5 > job.source.overhead { return .Stop }
         job.source.overhead -= cost
+        if job.source.endless { job.source.overhead = earn_overhead(job.source.overhead, n) }
         job.bytes.push_bytes(size.view_of())
         job.bytes.push_str("\r\n")
         job.bytes.push_bytes(data.view_of())
@@ -781,7 +784,7 @@ priv fn async_settle(mut engine: AsyncEngine, index: u64, move step: AsyncStep, 
     let close = engine.seats[index].job.close
     let stopped = engine.seats[index].stopped
     let broken = std.mem.replace<Option<std.sys.IoError>>(mut engine.seats[index].broken, .None)
-    let reply = std.mem.replace<AsyncReply>(mut engine.seats[index].reply, new_reply(0))
+    let reply = std.mem.replace<AsyncReply>(mut engine.seats[index].reply, new_reply(0, 0))
     engine.seats[index].busy = false
     engine.seats[index].deadline = NEVER
     // RFC 9112 §§9.2, 9.6. Read-ahead has no owner, and nothing may follow a
@@ -859,13 +862,14 @@ priv struct AsyncReply {
     // All content so far, including what the caller already took.
     size: u64 = 0,
     overhead: u64 = MAX_CHUNK_OVERHEAD,
+    limit: u64,
     body: std.bytes.Bytes,
 }
 
 priv fn new_message() -> Incoming { Incoming { capture: .Message, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() } }
 
-priv fn new_reply(interim: u64) -> AsyncReply {
-    AsyncReply { kept: std.bytes.Bytes.new(), interim, msg: new_message(), body: std.bytes.Bytes.new() }
+priv fn new_reply(interim: u64, limit: u64) -> AsyncReply {
+    AsyncReply { kept: std.bytes.Bytes.new(), interim, limit, msg: new_message(), body: std.bytes.Bytes.new() }
 }
 
 @derive(Copy, Eq)
@@ -955,6 +959,7 @@ priv fn use_section(mut reply: AsyncReply, peer: std.os.Fd, head_only: bool, wri
         let .Some(n) = next_chunk(peer, mut reply.kept, mut scratch, mut reply.overhead, NEVER)? else { return false }
         if n > reply.remaining { return false }
         reply.remaining -= n
+        if reply.limit > MAX_BODY_BYTES { reply.overhead = earn_overhead(reply.overhead, n) }
         reply.left = n
         reply.stage = if n == 0 { .Trailers } else { .Data }
         return true
@@ -971,7 +976,7 @@ priv fn use_section(mut reply: AsyncReply, peer: std.os.Fd, head_only: bool, wri
     // RFC 9112 §9.5. A 413 may withhold content until our FIN.
     reply.refused = stop_upload(status, writing)
     reply.status = status
-    reply.remaining = msg.max_body
+    reply.remaining = reply.limit
     reply.left = msg.length
     if !msg.chunked && !msg.until_close {
         if msg.length > reply.remaining { return false }

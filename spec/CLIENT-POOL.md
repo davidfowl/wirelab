@@ -100,7 +100,17 @@ All five pools can read an upload from a source and write a reply to a destinati
 - **The source is read once**, and only after a connection accepted the request. So a stale connection costs none of it.
 - **A failed download can leave a prefix.** Publish the destination only after the call succeeds.
 - **A slow caller holds up nobody else.** In the async pools of Blood and Rattle one loop calls every source and destination, so they must not block. One that has to wait says so and resumes later. Until then the client reads no more from that connection, so the peer has to wait as well. [client_resume.vigil](vigil/client_resume.vigil) shows that a resume at the same moment is not lost.
-- **Memory stays small.** In our runs a 16 MiB stream raised it by at most 0.7 MiB in C# and 0.2 MiB in Blood and Rattle. The test allows 4 MiB. 16 MiB is also the largest content our clients take.
+- **Memory stays small.** In our runs a 16 MiB stream raised it by at most 0.7 MiB in C# and 0.2 MiB in Blood and Rattle. The test allows 4 MiB.
+
+### How large may it be?
+
+A client takes at most 16 MiB in each direction unless its caller says otherwise. `MaxRequestBodyBytes` and `MaxResponseBodyBytes`, or `max_request_body_bytes` and `max_response_body_bytes`, set another limit, up to 1 PiB. A proxy that serves strangers should keep one it can afford.
+
+- **Content in memory stays at 16 MiB**, whatever the limit. A larger one is for a source or a destination.
+- **The time limits do not grow with it.** Raise them too for a long transfer.
+- **Too many small chunks end the exchange.** The framing of all chunks may take 1 MiB. That is enough for 16 MiB of content, but not for any amount of it. So with a larger limit each chunk earns back 16 bytes and twice its content, up to the same 1 MiB. One-byte chunks then never run out, and 100 bytes of extension on each still do. [Go counts in the same way](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/internal/chunked.go#L43-L83) and allows 16 KiB. The [servers](FRAMING.md) keep a fixed 1 MiB, since they take 16 MiB at most.
+
+[client_large.py](../tests/library/client_large.py) sends and receives more than 4 GiB through every client. The client's peak memory may grow by 16 MiB over a small exchange. [Altered clients](../evidence/check-client-large.py) keep 32 bits of a size, forget a limit, or earn too much or nothing for a chunk, and the test fails each.
 
 **In C# and Rattle a caller can also take the head first.** `OpenAsync(request)`, or `open(&request, upload)`, returns when the head of the reply is here. Then the caller copies the content once, or gives it up by disposing or dropping the reply. [The proxy](PROXY.md) needs this, since it cannot answer before it knows the status. In C# a caller that does neither still loses the connection at the exchange deadline, so a forgotten reply cannot keep a place. In Rattle a reply that nobody reads keeps its place until it is dropped. Blood has no such call. Its [proxy](PROXY.md) gets the head before the content from inside the client. Rattle's async pool does not have it yet.
 

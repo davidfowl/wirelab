@@ -12,7 +12,8 @@ static class ProxyProbe
         {
             MaxConnections = max,
             WaitTimeout = TimeSpan.FromMilliseconds(waitMs),
-            Connection = new() { ExchangeTimeout = TimeSpan.FromMilliseconds(exchangeMs) }
+            // tests/library/proxy.py sends a reply of more than 2 GiB.
+            Connection = new() { ExchangeTimeout = TimeSpan.FromMilliseconds(exchangeMs), MaxResponseBodyBytes = 3L << 30 }
         });
         var proxy = new Proxy(pool, new() { Name = "wirelab-test", Own = ["X-User"] });
         using var stop = new CancellationTokenSource();

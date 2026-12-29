@@ -267,6 +267,15 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             connect_probe(is_async, rest)?
             return 0
         }
+        // [--async] --large PORT ORDER SIZE REQUEST_LIMIT RESPONSE_LIMIT
+        if args.len() == at + 6 && args[at] == "--large" {
+            let .Some(port) = wire.port_number(args[at + 1]) else { return 2 }
+            large_probe(is_async, port, args[at + 2], std.num.parse_u64(args[at + 3]) ?? 0, wire.ClientOptions {
+                exchange_timeout_ms: 100000,
+                max_request_body_bytes: std.num.parse_u64(args[at + 4]) ?? 0, max_response_body_bytes: std.num.parse_u64(args[at + 5]) ?? 0,
+            })?
+            return 0
+        }
         // --hosts PORT MOST EACH WAIT_MS IDLE_MS
         if args.len() == 6 && args[0] == "--hosts" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }

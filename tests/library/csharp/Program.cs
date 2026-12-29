@@ -55,6 +55,12 @@ if (args is ["--proxy", var originPort, var proxyMax, var proxyExchange, var pro
     return;
 }
 
+if (args is ["--large", _, _, _, _, _])
+{
+    await LargeProbe.Run(int.Parse(args[1]), args[2], long.Parse(args[3]), long.Parse(args[4]), long.Parse(args[5]));
+    return;
+}
+
 if (args is ["--hosts", var hostsPort, var hostsMost, var hostsEach, var hostsWait, var hostsIdle])
 {
     await HostsProbe.Run(int.Parse(hostsPort), int.Parse(hostsMost), int.Parse(hostsEach), int.Parse(hostsWait), int.Parse(hostsIdle));

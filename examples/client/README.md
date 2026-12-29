@@ -163,7 +163,7 @@ Use these calls in place of the buffered send in each example. Provide a writabl
 | Blood | `wire.ClientConnection.download(mut client, req, write)?` | `.Some(ClientDownload)` with `bytes_written` |
 | Native Rattle | `client.download(&ClientRequest::new("GET", "/"), &mut destination)?` | `ClientDownload` with `bytes_written` |
 
-In C#, the destination is a `Stream`. The client awaits each write and leaves flushing and disposal to you. Blood calls a [function accepting a borrowed slice](../../tests/library/blood/window.blood) of type `[u8] -> bool`. Return true only after accepting the slice. Rattle takes a `Write` implementation and handles short writes. Both synchronous destinations must bound their own waits. The 16 MiB decoded body ceiling applies to downloads too.
+In C#, the destination is a `Stream`. The client awaits each write and leaves flushing and disposal to you. Blood calls a [function accepting a borrowed slice](../../tests/library/blood/window.blood) of type `[u8] -> bool`. Return true only after accepting the slice. Rattle takes a `Write` implementation and handles short writes. Both synchronous destinations must bound their own waits. The [limit of 16 MiB](../../spec/CLIENT-POOL.md#how-large-may-it-be) applies to downloads too, until you raise it.
 
 ## C# on .NET 11
 
@@ -213,7 +213,7 @@ post = post with
 
 **An unknown length means chunks, so use it only with a server that you know handles HTTP/1.1.** The client does not check. This holds for all three libraries. See [who knows](../../spec/UPLOAD-SOURCE.md#who-knows-that-the-server-speaks-http11).
 
-Set `ClientOptions.MaxRequestBodyBytes` to lower the 16 MiB limit. At that limit an unknown-length upload [reads one extra byte](../../spec/UPLOAD-SOURCE.md) to distinguish EOF from overflow. Wait for the call to complete before using the source again. Cancellation relies on cooperation from the source, destination and transport. An error can leave the source ahead of the bytes actually sent.
+Set `ClientOptions.MaxRequestBodyBytes` to [change the 16 MiB limit](../../spec/CLIENT-POOL.md#how-large-may-it-be). At that limit an unknown-length upload [reads one extra byte](../../spec/UPLOAD-SOURCE.md) to distinguish EOF from overflow. Wait for the call to complete before using the source again. Cancellation relies on cooperation from the source, destination and transport. An error can leave the source ahead of the bytes actually sent.
 
 ### Taking ownership of a stream
 
@@ -342,7 +342,7 @@ let trailers = http11::ClientTrailers { names: &["X-Checksum"], read: &mut read 
 let body = http11::ClientUpload { source: &mut input, length: None, trailers: Some(trailers) };
 ```
 
-Both Blood and Rattle expose `ClientOptions.max_request_body_bytes` to lower the 16 MiB limit. An unknown length allows [one extra read of one byte](../../spec/UPLOAD-SOURCE.md) at the limit. Bound the wait inside both callbacks. A transport deadline cannot interrupt application code.
+Both Blood and Rattle expose `ClientOptions.max_request_body_bytes` to [change the 16 MiB limit](../../spec/CLIENT-POOL.md#how-large-may-it-be). An unknown length allows [one extra read of one byte](../../spec/UPLOAD-SOURCE.md) at the limit. Bound the wait inside both callbacks. A transport deadline cannot interrupt application code.
 
 ### Taking ownership in Rattle
 
@@ -380,7 +380,7 @@ Use `CanSend` in C# and `can_send` in Blood and Rattle. The result describes loc
 | Choice | Current public profile |
 | --- | --- |
 | Requests | Origin-form targets and OPTIONS *. The library generates Host and chooses Content-Length or chunked framing when needed. It reserves framing and connection fields, so a request cannot say `Connection: close` ([#226](https://github.com/davidfowl/wirelab/issues/226)). GET, HEAD, TRACE, DELETE and OPTIONS require an empty body here. |
-| Bounds | 16 MiB decoded body, 100 fields per head, 64 KiB head, 8192 bytes per line before CRLF. ClientOptions permits 16 interim responses by default. |
+| Bounds | 16 MiB decoded body unless [raised for a stream](../../spec/CLIENT-POOL.md#how-large-may-it-be), 100 fields per head, 64 KiB head, 8192 bytes per line before CRLF. ClientOptions permits 16 interim responses by default. |
 | Timing | C# and Blood default to 30 seconds per exchange with cooperative enforcement. Rattle defaults to a 30-second read phase and a 30-second socket write timeout per operation. Connection establishment belongs to the caller. |
 | Completion | A folded field line fails the exchange ([why](../../spec/NOT-SUPPORTED.md#refused-in-a-reply)). A 103 preserves the method. A 205 must finish framing and decode to zero bytes. A close-delimited reply ends at orderly EOF. A reported read error leaves it incomplete. A buffered suffix without an outstanding request prevents reuse. The reader cannot account for unseen bytes still in the kernel. |
 

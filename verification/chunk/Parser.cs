@@ -19,18 +19,18 @@ void Check(int length)
 {
     ReadOnlySpan<byte> input = line.AsSpan(0, length);
     int end = 0;
-    ulong exact = 0;
+    UInt128 exact = 0;
     foreach (byte b in input)
     {
         int digit = Digit(b);
         if (digit < 0) break;
         // Once too big, appending a digit can never make the value fit.
         // Continue scanning to locate the entire prefix without wrapping.
-        if (exact <= uint.MaxValue) exact = exact * 16 + (uint)digit;
+        if (exact <= ulong.MaxValue) exact = exact * 16 + (UInt128)digit;
         end++;
     }
-    bool expected = end > 0 && exact <= uint.MaxValue;
-    bool parsed = Utf8Parser.TryParse(input, out uint value, out int used, 'X');
+    bool expected = end > 0 && exact <= ulong.MaxValue;
+    bool parsed = Utf8Parser.TryParse(input, out ulong value, out int used, 'X');
     if (parsed != expected || (parsed && (value != exact || used != end)))
         throw new Exception($"bytes={Convert.ToHexString(input)} prefix={end} fits={expected} " +
                             $"expected={exact} parsed={parsed} value={value} consumed={used}");
@@ -62,8 +62,8 @@ for (int b = 0; b < 256; b++)
         throw new Exception($"IsAsciiHexDigit disagrees at {b:X2}");
 Sweep(0);
 
-// Vary each nibble in both cases through the ninth (overflow) position.
-for (int width = 1; width <= 9; width++)
+// Vary each nibble in both cases through the seventeenth (overflow) position.
+for (int width = 1; width <= 17; width++)
 {
     line.AsSpan(0, width).Fill((byte)'0');
     for (int i = 0; i < width; i++)
@@ -77,12 +77,14 @@ for (int width = 1; width <= 9; width++)
     }
 }
 
-// Check every all-zero length, then the body and UInt32 boundaries with
+// Check every all-zero length, then the content, UInt32 and UInt64 boundaries with
 // and without leading zero padding up to the exact line budget.
 line.AsSpan().Fill((byte)'0');
 for (int length = 1; length <= LineBytes; length++) Check(length);
 foreach (string digits in new[] { "0", "1", "fFfFfF", "1000000", "1000001", "0fffffff",
-                                "10000000", "FfFfFfFe", "ffffffff", "100000000", "FFFFFFFFF" })
+                                "10000000", "FfFfFfFe", "ffffffff", "100000000", "FFFFFFFFF",
+                                "4000000000000", "4000000000001", "FfFfFfFfFfFfFfFe", "ffffffffffffffff",
+                                "10000000000000000", "FFFFFFFFFFFFFFFFF" })
 {
     foreach (int width in new[] { digits.Length, LineBytes - 3, LineBytes - 1, LineBytes })
     {

@@ -19,7 +19,7 @@ sealed partial class Wire
     // follows the call to Head by its signature.
     string? firstLine;
 
-    async Task<(int status, Mode mode, int size, bool close)> Head(bool headOnly)
+    async Task<(int status, Mode mode, long size, bool close)> Head(bool headOnly)
     {
         responseFields?.Clear();
         string start = firstLine ?? await Line();
@@ -76,9 +76,18 @@ sealed partial class Wire
             throw new InvalidDataException("Invalid response framing fields");
         Mode mode = Policy.Select(empty ? Role.NoBody : Role.Response, coding, length == null ? Length.Absent : Length.Valid);
         if (mode == Mode.Reject || (!empty && chain.Unsupported)) throw new InvalidDataException();
-        int n = mode == Mode.Fixed && length!.Length > 0 ? Count(length) : 0;
+        long n = mode == Mode.Fixed ? ReplyLength(length!) : 0;
         // RFC 9112 §9.3. We do not offer HTTP/1.0 keep-alive.
         return (status, mode, n, negotiation.Closing || mode == Mode.Eof || LegacyReply(start));
+    }
+
+    // Digits only, without leading zeros. Seventeen of them are more than StreamBytes.
+    static long ReplyLength(string digits)
+    {
+        long n = 0;
+        if (digits.Length <= 16) foreach (char c in digits) n = n * 10 + (c - '0');
+        if (digits.Length > 16 || n > Limits.StreamBytes) throw new Rejection(413);
+        return n;
     }
 
     // RFC 9110 §15.3.6 concerns decoded content, after RFC 9112 framing.

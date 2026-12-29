@@ -20,7 +20,13 @@ pub struct ClientOptions {
     /// The original HTTP connection is still consumed.
     pub allow_connect_close: bool,
     pub max_pipeline_requests: usize,
+    /// The most content to send in one request. The default is 16 MiB. Raise it, to
+    /// at most 1 PiB, for an upload. A body in memory stays at 16 MiB or less.
     pub max_request_body_bytes: usize,
+    /// The most decoded content to take in one reply. The default is 16 MiB. Raise it,
+    /// to at most 1 PiB, for a reply that goes to a sink. A reply in memory stays at
+    /// 16 MiB or less. `read_timeout` covers the whole reply, so a long one needs more.
+    pub max_response_body_bytes: usize,
 }
 
 impl Default for ClientOptions {
@@ -33,6 +39,7 @@ impl Default for ClientOptions {
             allow_connect_close: false,
             max_pipeline_requests: 16,
             max_request_body_bytes: message::MAX_BODY,
+            max_response_body_bytes: message::MAX_BODY,
         }
     }
 }
@@ -57,6 +64,7 @@ impl Sink<'_> {
 struct Delivery<'a> {
     stopped: &'a AtomicBool,
     sink: Sink<'a>,
+    limit: usize,
     count: usize,
     error: Option<io::Error>,
     interim: Option<Interim<'a>>,
@@ -70,8 +78,10 @@ struct Delivery<'a> {
 }
 
 impl<'a> Delivery<'a> {
-    fn new(stopped: &'a AtomicBool, sink: Sink<'a>, interim: Option<Interim<'a>>) -> Self {
-        Self { stopped, sink, count: 0, error: None, interim, defer: false, held: None, wake: None, paused: None }
+    fn new(stopped: &'a AtomicBool, sink: Sink<'a>, limit: usize, interim: Option<Interim<'a>>) -> Self {
+        // A reply kept in memory never gets the larger limit of a stream.
+        let limit = if matches!(sink, Sink::Memory(_)) { limit.min(message::MAX_BODY) } else { limit };
+        Self { stopped, sink, limit, count: 0, error: None, interim, defer: false, held: None, wake: None, paused: None }
     }
 }
 
@@ -168,7 +178,7 @@ impl<'a> ClientRequest<'a> {
         let path = self.target;
         if method.is_empty() || !method.bytes().all(message::token) || method == "CONNECT"
             || method.len() > message::LINE_WIRE || path.len() > message::LINE_WIRE
-            || length.unwrap_or(0) > limit
+            || length.unwrap_or(0) > limit || self.body.len() > message::MAX_BODY
             || (content && matches!(method, "HEAD" | "GET" | "TRACE" | "DELETE" | "OPTIONS"))
         { return None; }
         if path != "*" && !target::origin(path) { return None; }
@@ -323,7 +333,8 @@ fn write_joined<T: ClientTransport>(socket: &mut T, head: &mut Vec<u8>, body: &[
 pub(super) fn valid(authority: &str, options: &ClientOptions) -> bool {
     !(authority.len() > message::LINE_WIRE - 8 || target::authority(authority, false).is_none()
         || options.read_timeout.is_zero() || options.read_timeout.as_nanos() > u64::MAX as u128
-        || options.max_request_body_bytes > message::MAX_BODY
+        || options.max_request_body_bytes > message::MAX_STREAM
+        || options.max_response_body_bytes > message::MAX_STREAM
         || options.write_timeout.is_zero() || options.write_timeout.as_nanos() > u64::MAX as u128
         || options.continue_timeout.is_zero())
 }
@@ -452,7 +463,7 @@ impl<T: ClientTransport> ClientConnection<T> {
             if options.read_timeout.is_zero() { return Err(io::ErrorKind::TimedOut.into()); }
             let mut body = Vec::new();
             let stop = AtomicBool::new(false);
-            let mut out = Delivery::new(&stop, Sink::Memory(&mut body), request.interim);
+            let mut out = Delivery::new(&stop, Sink::Memory(&mut body), options.max_response_body_bytes, request.interim);
             // RFC 9112 §9.2. The oldest method owns all interim heads
             // and its entire final, including the trailer terminator.
             let read = read_response(&mut reader, request.method, &options, false, &mut out);
@@ -491,7 +502,7 @@ impl<T: ClientTransport> ClientConnection<T> {
     fn transfer(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>,
                 mut sink: Sink<'_>) -> io::Result<ClientDownload> {
         let stop = AtomicBool::new(false);
-        let delivery = Delivery::new(&stop, sink.borrow(), request.interim);
+        let delivery = Delivery::new(&stop, sink.borrow(), self.options.max_response_body_bytes, request.interim);
         self.settle(request, upload, delivery, &mut None)
     }
 
@@ -506,7 +517,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         let stop = AtomicBool::new(false);
         let pause = AtomicBool::new(false);
         let mut nowhere = io::sink();
-        let mut delivery = Delivery::new(&stop, Sink::Stream(&mut nowhere), request.interim);
+        let mut delivery = Delivery::new(&stop, Sink::Stream(&mut nowhere), self.options.max_response_body_bytes, request.interim);
         delivery.defer = true;
         delivery.wake = Some(wake);
         if partial { delivery.paused = Some(&pause); }
@@ -524,7 +535,7 @@ impl<T: ClientTransport> ClientConnection<T> {
     pub(crate) fn finish(&mut self, sink: &mut dyn Write) -> io::Result<usize> {
         let mut rest = self.rest.take().ok_or(io::ErrorKind::NotConnected)?;
         let stop = AtomicBool::new(false);
-        let mut out = Delivery::new(&stop, Sink::Stream(sink), None);
+        let mut out = Delivery::new(&stop, Sink::Stream(sink), self.options.max_response_body_bytes, None);
         let mut phase = phase::Phase::new(&mut rest.reader, Duration::ZERO);
         phase.budget = rest.budget;
         let done = finish(&mut phase, rest.head, &mut out).ok_or_else(|| read_failure(&phase));
@@ -749,8 +760,8 @@ fn read_long<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, size: usize, 
 fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, mut h: message::Head,
                               out: &mut Delivery<'_>) -> Option<ClientDownload> {
     // A reply that cannot be read to its end fails here, before anyone has its head.
-    if out.defer && !(h.mode == Mode::Empty || h.mode == Mode::Fixed && (h.size == 0 || h.size > message::response_limit(h.status)))
-        && !h.unsupported && !h.too_large && message::response_limit(h.status) != 0 {
+    if out.defer && !(h.mode == Mode::Empty || h.mode == Mode::Fixed && (h.size == 0 || h.size > message::response_limit(h.status, out.limit)))
+        && !h.unsupported && !h.too_large && message::response_limit(h.status, out.limit) != 0 {
         let headers = std::mem::take(&mut h.fields);
         let status = h.status;
         out.held = Some((h, reader.budget.clone()));
@@ -758,12 +769,13 @@ fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, mut h: message::
         return Some(ClientDownload { status, headers, bytes_written: 0, trailers: Vec::new() });
     }
     if let Sink::Memory(body) = &mut out.sink
-        && h.mode == Mode::Fixed && h.size > 2 * LAST && h.size <= message::response_limit(h.status) {
+        && h.mode == Mode::Fixed && h.size > 2 * LAST && h.size <= message::response_limit(h.status, out.limit) {
         let left = read_long(reader, h.size, body)?;
         out.count = h.size - left;
         h.size = left;
     }
-    let trailers = message::download(reader, &h, out)?;
+    let limit = out.limit;
+    let trailers = message::download(reader, &h, out, limit)?;
     Some(ClientDownload { status: h.status, headers: h.fields, bytes_written: out.count, trailers })
 }
 
@@ -771,7 +783,7 @@ fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, mut h: message::
 pub(super) fn keep_reply<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, h: message::Head) -> Option<Response> {
     let mut body = Vec::new();
     let stop = AtomicBool::new(false);
-    let mut out = Delivery::new(&stop, Sink::Memory(&mut body), None);
+    let mut out = Delivery::new(&stop, Sink::Memory(&mut body), message::MAX_BODY, None);
     let reply = finish(reader, h, &mut out)?;
     Some(Response { status: reply.status, headers: reply.headers, body, trailers: reply.trailers,
                     stream: None, switch: None, hints: None })

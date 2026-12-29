@@ -33,7 +33,7 @@ A buffered API could hide those five bytes by discarding a private buffer. A str
 
 * For a file, write to a temporary location. Check completion and application status, finish and close the file, then publish it. Discard the temporary file on failure. The library leaves flushing and closing to the caller.
 * A destination error or framing failure during the exchange retires the connection. An earlier prefix can remain. With close-delimited data, even orderly EOF cannot distinguish an intentionally short representation from every network interruption.
-* The clients still cap decoded replies at 16 MiB. C# can lower the cap. The C# client awaits each write before reusing the input buffer. A destination ignoring cancellation can hold it indefinitely. Blood callbacks and native Rattle writers are synchronous. Bound their waits in the application.
+* The clients cap decoded replies at 16 MiB. [A caller can set another limit](CLIENT-POOL.md#how-large-may-it-be). The C# client awaits each write before reusing the input buffer. A destination ignoring cancellation can hold it indefinitely. Blood callbacks and native Rattle writers are synchronous. Bound their waits in the application.
 
 ## What did we establish?
 

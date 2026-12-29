@@ -91,10 +91,10 @@ sealed partial class Wire
             Append("\r\n"u8);
         }
 
-        public void Number(int value, char format = 'D')
+        public void Number(long value, char format = 'D')
         {
-            // Nonnegative Int32 needs at most ten decimal or eight hex digits.
-            if (!Utf8Formatter.TryFormat(value, Reserve(10), out int written, format))
+            // A length up to Limits.StreamBytes has at most sixteen decimal digits.
+            if (!Utf8Formatter.TryFormat(value, Reserve(16), out int written, format))
                 throw new InvalidDataException();
             Count += written;
         }

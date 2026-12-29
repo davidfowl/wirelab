@@ -46,7 +46,7 @@ priv fn pipeline_run(mut client: ClientConnection, requests: Vec<ClientRequest>,
     let until = deadline(ms)
     std.sys.Net.set_nonblocking(client.peer, true)?
     transmit(client.peer, batch, until)?
-    let state = ClientRead { remaining: client.options.max_interim, observe }
+    let state = ClientRead { remaining: client.options.max_interim, observe, limit: reply_limit(client.options, false) }
     for i in 0..requests.len() {
         // Reset the hint allowance for each method, preserving the receive buffer.
         state.remaining = client.options.max_interim

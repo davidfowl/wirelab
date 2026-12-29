@@ -6,7 +6,14 @@ pub struct ClientOptions {
     pub continue_timeout_ms: u64 = 1000,
     pub max_interim: u64 = 16,
     pub max_pipeline_requests: u64 = 16,
+    // The most content to send in one request. The default is 16 MiB. Raise it, to
+    // at most 1 PiB, for an upload. A body in memory stays at 16 MiB or less.
     pub max_request_body_bytes: u64 = MAX_BODY_BYTES,
+    // The most decoded content to take in one reply. The default is 16 MiB. Raise
+    // it, to at most 1 PiB, for a reply that is streamed. A reply in memory stays at
+    // 16 MiB or less. exchange_timeout_ms covers the whole exchange, so a long
+    // transfer needs more of it too.
+    pub max_response_body_bytes: u64 = MAX_BODY_BYTES,
     // Only for a successful CONNECT through a known proxy (spec/CONNECT.md).
     pub allow_connect_close: bool = false,
 }
@@ -114,7 +121,7 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
         size = body.length ?? 0
         chunked = body.length is .None
     }
-    if limit > MAX_BODY_BYTES || size > limit || method == "CONNECT" { return false }
+    if limit > MAX_STREAM_BYTES || size > limit || req.body.len() > MAX_BODY_BYTES || method == "CONNECT" { return false }
     if (chunked || size != 0) && (method == "GET" || method == "HEAD" || method == "TRACE" || method == "DELETE" || method == "OPTIONS") { return false }
     if req.expect_continue && !chunked && size == 0 { return false }
     let sized = source is .Some(_) || size > 0 || method == "POST" || method == "PUT" || method == "PATCH"
@@ -173,6 +180,14 @@ priv struct ClientRead {
     // It also wants the head of the final reply, before its content.
     heads: bool = false,
     fault: Option<ClientFault> = .None,
+    // The most content of the reply.
+    limit: u64 = MAX_BODY_BYTES,
+}
+
+// A reply kept in memory never gets the larger limit of a stream.
+priv fn reply_limit(options: ClientOptions, streaming: bool) -> u64 {
+    let most = options.max_response_body_bytes
+    if streaming || most < MAX_BODY_BYTES { most } else { MAX_BODY_BYTES }
 }
 
 /// Send a request and see each interim reply, such as 103 Early Hints, as it
@@ -243,13 +258,13 @@ priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Op
     let pause = client.options.continue_timeout_ms
     if pause == 0 || pause > MAX_TIMEOUT_MS { return .None }
     let tx = std.bytes.Bytes.new()
-    if !client_open(mut client) || ms == 0 || ms > MAX_TIMEOUT_MS || !client_head(mut tx, client.authority.view_of(), req, source, names, client.options.max_request_body_bytes) { return .None }
+    if !client_open(mut client) || ms == 0 || ms > MAX_TIMEOUT_MS || client.options.max_response_body_bytes > MAX_STREAM_BYTES || !client_head(mut tx, client.authority.view_of(), req, source, names, client.options.max_request_body_bytes) { return .None }
     client.ready = false
     client.used = true
     let limit = deadline(ms)
     let until = if limit < client.until { limit } else { client.until }
     std.sys.Net.set_nonblocking(client.peer, true)?
-    let state = ClientRead { remaining: client.options.max_interim, observe, heads: client.heads }
+    let state = ClientRead { remaining: client.options.max_interim, observe, heads: client.heads, limit: reply_limit(client.options, streaming) }
     defer { client.fault = state.fault; client.heard = state.heard }
     let sent: u64 = 0
     if req.expect_continue {
@@ -412,14 +427,16 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         let refused = stop_upload(status, writing)
         if refused && stop is .Some(flag) { flag.notify_all() }
         if waiting || refused { std.sys.Net.shutdown_write(peer) ?? () }
+        // RFC 9110 §15.3.6. Apply the content prohibition before
+        // delivery while retaining the normal 205 framing and trailers.
+        msg.max_body = if streaming && !may_publish(status, 1) { 0 } else { state.limit }
+        // Refuse a length that is too large before anyone has the head.
+        if msg.length > msg.max_body { return .None }
         if state.heads && !interim(status.to_u16(), msg.request.headers) {
             state.fault = .Some(.Local)
             return .None
         }
         let body = std.bytes.Bytes.new()
-        // RFC 9110 §15.3.6. Apply the content prohibition before
-        // delivery while retaining the normal 205 framing and trailers.
-        if streaming && !may_publish(status, 1) { msg.max_body = 0 }
         if !streaming && !msg.chunked && !msg.until_close && msg.length > 2 * LAST_READ_BYTES && msg.length <= msg.max_body {
             let .Some(left) = read_long(peer, mut state.rx, msg.length, mut body, until)? else { state.fault = .Some(.Ended); return .None }
             msg.length = left

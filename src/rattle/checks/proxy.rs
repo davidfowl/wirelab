@@ -13,7 +13,8 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
     let pool = Arc::new(ClientPool::new(&origin, ClientPoolOptions {
         max_connections: number(1) as usize,
         max_wait: Duration::from_millis(number(3)),
-        client: ClientOptions { read_timeout: limit, write_timeout: limit, ..ClientOptions::default() },
+        // tests/library/proxy.py sends a reply of more than 2 GiB.
+        client: ClientOptions { read_timeout: limit, write_timeout: limit, max_response_body_bytes: 3 << 30, ..ClientOptions::default() },
         ..ClientPoolOptions::default()
     }, move || TcpStream::connect(&peer))?);
     let mut options = ProxyOptions::new("wirelab-test");

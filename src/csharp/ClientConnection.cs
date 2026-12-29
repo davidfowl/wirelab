@@ -15,13 +15,18 @@ public sealed record ClientOptions
     public int MaxInterim { get; init; } = 16;
     /// <summary>Accept a closing 2xx CONNECT from a known proxy. HTTP reuse stays forbidden.</summary>
     public bool AllowConnectClose { get; init; }
-    public int MaxRequestBodyBytes { get; init; } = Limits.BodyBytes;
-    public int MaxResponseBodyBytes { get; init; } = Limits.BodyBytes;
+    /// <summary>The most content to send in one request. The default is 16 MiB. Raise it, to
+    /// at most 1 PiB, for an Upload. A Body in memory stays at 16 MiB or less.</summary>
+    public long MaxRequestBodyBytes { get; init; } = Limits.BodyBytes;
+    /// <summary>The most decoded content to take in one reply. The default is 16 MiB. Raise it, to
+    /// at most 1 PiB, for a reply that goes to a stream. A reply in memory stays at 16 MiB or
+    /// less. ExchangeTimeout covers the whole exchange, so a long transfer needs more of it too.</summary>
+    public long MaxResponseBodyBytes { get; init; } = Limits.BodyBytes;
 }
 
 /// <summary>Borrow a readable stream for one exchange. With a length, send that
 /// exact prefix. Without a length, send chunks through EOF. The caller owns Source.</summary>
-public sealed record ClientUpload(Stream Source, int? Length = null)
+public sealed record ClientUpload(Stream Source, long? Length = null)
 {
     /// <summary>Send trailer fields after a chunked upload. Not allowed with a Length.</summary>
     public ClientTrailers? Trailers { get; init; }
@@ -62,7 +67,7 @@ public sealed record ClientResponse(int StatusCode, IReadOnlyList<HttpField> Hea
     ReadOnlyMemory<byte> Body, IReadOnlyList<HttpField> Trailers)
 {
     /// <summary>Null for buffered sends. For downloads Body is empty and this counts decoded bytes.</summary>
-    public int? StreamedBytes { get; internal init; }
+    public long? StreamedBytes { get; internal init; }
 }
 
 /// <summary>Owns an already connected duplex stream. Send one request or bounded pipeline at a time.
@@ -87,8 +92,8 @@ public sealed partial class ClientConnection : IAsyncDisposable
         if (this.options.ExchangeTimeout.TotalMilliseconds is < 1 or > int.MaxValue ||
             this.options.ContinueTimeout.TotalMilliseconds is < 1 or > int.MaxValue || this.options.MaxInterim < 0 ||
             this.options.MaxPipelineRequests < 0 ||
-            this.options.MaxRequestBodyBytes is < 0 or > Limits.BodyBytes ||
-            this.options.MaxResponseBodyBytes is < 0 or > Limits.BodyBytes)
+            this.options.MaxRequestBodyBytes is < 0 or > Limits.StreamBytes ||
+            this.options.MaxResponseBodyBytes is < 0 or > Limits.StreamBytes)
             throw new ArgumentOutOfRangeException(nameof(options));
         this.transport = transport;
         this.authority = authority;

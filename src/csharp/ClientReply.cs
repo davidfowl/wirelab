@@ -26,7 +26,7 @@ public sealed class ClientReply : IAsyncDisposable
     public int StatusCode { get; }
     public IReadOnlyList<HttpField> Headers { get; }
     /// <summary>The length that frames the content, zero without content, or null if only its end will tell.</summary>
-    public int? ContentLength { get; }
+    public long? ContentLength { get; }
     /// <summary>False for a reply that cannot have content, and for one of length zero.</summary>
     public bool HasContent { get; }
 
@@ -116,4 +116,4 @@ public sealed class ClientReply : IAsyncDisposable
     }
 }
 
-internal readonly record struct ClientHead(int StatusCode, IReadOnlyList<HttpField> Headers, int? Length, bool HasContent, bool Uploading);
+internal readonly record struct ClientHead(int StatusCode, IReadOnlyList<HttpField> Headers, long? Length, bool HasContent, bool Uploading);

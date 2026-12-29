@@ -11,7 +11,7 @@ sealed partial class Wire
     internal Stream? DownloadDestination { get; init; }
     // The caller's source, destination or callback failed, and not because time ran out.
     internal bool CallerFailed { get; private set; }
-    int? clientBodyLimit;
+    long? clientBodyLimit;
 
     // Always false, so the exception goes on as it was.
     bool NoteCaller()
@@ -41,14 +41,14 @@ sealed partial class Wire
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    int downloaded;
+    long downloaded;
     Action<ClientHead>? headObserver;
     bool uploading;
 
     internal static bool ClientAuthority(string authority) =>
         authority.Length <= Limits.LineBytes - "Host: ".Length && Host(authority);
 
-    internal void PrepareRequest(string authority, ClientRequest request, int requestLimit)
+    internal void PrepareRequest(string authority, ClientRequest request, long requestLimit)
     {
         var method = request.Method;
         var path = request.Target;
@@ -71,8 +71,8 @@ sealed partial class Wire
              ReferenceEquals(upload.Source, transport) || ReferenceEquals(upload.Source, DownloadDestination)))
             throw new ArgumentException("Expected a separate readable upload source and an empty Body", nameof(request));
         bool chunked = request.Upload is { Length: null };
-        int length = request.Upload?.Length ?? request.Body.Length;
-        if (length < 0 || length > requestLimit ||
+        long length = request.Upload?.Length ?? request.Body.Length;
+        if (length < 0 || length > requestLimit || request.Body.Length > Limits.BodyBytes ||
             (chunked || length > 0) && method is "GET" or "HEAD" or "TRACE" or "DELETE" or "OPTIONS")
             throw new InvalidDataException("Unsupported request body");
         if (request.ExpectContinue && !chunked && length == 0)
@@ -174,7 +174,9 @@ sealed partial class Wire
         ClientRequest request, ClientOptions options, CancellationTokenSource exchange)
     {
         int remaining = options.MaxInterim;
-        clientBodyLimit = options.MaxResponseBodyBytes;
+        // A reply kept in memory never gets the larger limit of a stream.
+        clientBodyLimit = DownloadDestination == null
+            ? Math.Min(options.MaxResponseBodyBytes, Limits.BodyBytes) : options.MaxResponseBodyBytes;
         // A short body leaves with its head in one write. It then runs beside
         // the reader like any other body, so an early refusal is still seen.
         bool joined = request.Upload == null && !request.ExpectContinue &&
@@ -293,7 +295,7 @@ sealed partial class Wire
         token.ThrowIfCancellationRequested();
     }
 
-    async ValueTask<(int status, Mode mode, int size, bool close)> ReadFinalHeadAsync(string method, int remaining)
+    async ValueTask<(int status, Mode mode, long size, bool close)> ReadFinalHeadAsync(string method, int remaining)
     {
         while (true)
         {
@@ -339,7 +341,7 @@ sealed partial class Wire
             if (pos == end)
             {
                 var room = stage.Window(size);
-                int window = DirectWindow(payloadLeft, room.Length);
+                int window = DirectWindow((int)payloadLeft, room.Length);
                 if (window != 0)
                 {
                     token.ThrowIfCancellationRequested();
@@ -358,16 +360,18 @@ sealed partial class Wire
         return payloadEnd;
     }
 
-    async Task<ClientResponse> CompleteClientReplyAsync(int status, Mode mode, int size)
+    async Task<ClientResponse> CompleteClientReplyAsync(int status, Mode mode, long size)
     {
         // RFC 9110 §15.3.6. A streaming 205 cannot retract content after
         // the first write. Still parse the last chunk and trailers (§6.5).
         if (DownloadDestination != null && !MayPublish(status, 1)) clientBodyLimit = 0;
+        // Refuse a length that is too large before anyone has the head.
+        if (mode == Mode.Fixed && size > clientBodyLimit) throw new Rejection(413);
         headObserver?.Invoke(new(status, responseFields!, mode is Mode.Fixed or Mode.Empty ? size : null,
             mode != Mode.Empty && !(mode == Mode.Fixed && size == 0), uploading));
         using var stage = DownloadDestination == null ? new BodyBuffer() : null;
-        var trailers = stage != null && mode == Mode.Fixed && size > Limits.ReadBufferBytes
-            ? await PumpFixedAsync(size, stage) : await Pump(mode, size, stage,
+        var trailers = stage != null && mode == Mode.Fixed && size is > Limits.ReadBufferBytes and <= Limits.BodyBytes
+            ? await PumpFixedAsync((int)size, stage) : await Pump(mode, size, stage,
                 DownloadDestination == null ? null : new Destination(DownloadDestination, this));
         token.ThrowIfCancellationRequested();
         if (!MayPublish(status, stage?.Length ?? downloaded)) throw new InvalidDataException("Content on 205");

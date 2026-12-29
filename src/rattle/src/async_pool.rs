@@ -159,6 +159,8 @@ struct Streams {
     chunked: bool,
     left: usize,
     overhead: usize,
+    // The limit is above 16 MiB, so there may be any number of chunks.
+    endless: bool,
     // What was read last, framed, and how much of it is out.
     part: Vec<u8>,
     sent: usize,
@@ -199,6 +201,7 @@ impl Streams {
                 size /= 16;
             }
             self.overhead = self.overhead.checked_sub(PREFIX - start + 2).ok_or(io::ErrorKind::InvalidData)?;
+            if self.endless { self.overhead = message::earn(self.overhead, n); }
             bytes[PREFIX - 2..PREFIX].copy_from_slice(b"\r\n");
             bytes[end..end + 2].copy_from_slice(b"\r\n");
             end += 2;
@@ -297,7 +300,7 @@ impl AsyncClientPool {
         let streams = if source.is_none() && sink.is_none() { None } else {
             Some(Box::new(Streams {
                 source: source.filter(|_| length != Some(0)), sink, chunked: length.is_none(), left: length.unwrap_or(self.max_body),
-                overhead: message::CHUNK_OVERHEAD - b"0\r\n\r\n".len(), part: Vec::new(), sent: 0,
+                overhead: message::CHUNK_OVERHEAD - b"0\r\n\r\n".len(), endless: self.max_body > message::MAX_BODY, part: Vec::new(), sent: 0,
             }))
         };
         let job = Job { ticket: ticket.clone(), bytes, head, close: request.close, since: Instant::now(), begun: false, repeat, until: None, streams };
@@ -664,7 +667,10 @@ impl Engine {
         job.begun = true;
         let deadline = earlier(after(now, self.options.client.write_timeout), job.until);
         self.soonest = earlier(self.soonest, deadline);
-        let reply = Reply::new(self.options.client.max_interim);
+        let limit = self.options.client.max_response_body_bytes;
+        // A reply kept in memory never gets the larger limit of a stream.
+        let limit = if job.streams.as_ref().is_some_and(|it| it.sink.is_some()) { limit } else { limit.min(message::MAX_BODY) };
+        let reply = Reply::new(self.options.client.max_interim, limit);
         let Some(link) = self.seats[index].link.as_mut() else { return; };
         link.work = Some(Work { job, sent: 0, write_error: None, stopped: false, deadline, heard: false, reply });
         self.write(index, now);
@@ -964,8 +970,8 @@ impl Scan {
 }
 
 impl Reply {
-    fn new(interim: usize) -> Self {
-        Self { kept: Vec::new(), stage: Stage::Head(Scan::new(Ends::Blank)), interim, limit: message::MAX_BODY,
+    fn new(interim: usize, limit: usize) -> Self {
+        Self { kept: Vec::new(), stage: Stage::Head(Scan::new(Ends::Blank)), interim, limit,
                refused: false, head: None, body: Vec::new(), given: 0, taken: 0, trailers: Vec::new() }
     }
 
@@ -1058,7 +1064,7 @@ impl Reply {
             return Some(Stage::Head(Scan::new(Ends::Blank)));
         }
         self.refused = outbound::stop_upload(head.status, writing) == 1;
-        self.limit = message::response_limit(head.status);
+        self.limit = message::response_limit(head.status, self.limit);
         if head.unsupported || head.too_large { return None; }
         let stage = match head.mode {
             Mode::Empty | Mode::Switch => Stage::Done,
@@ -1124,13 +1130,13 @@ mod tests {
             if head.status == 101 { return None; }
             if head.status < 200 { continue; }
             let mut body = Vec::new();
-            let trailers = message::download(&mut input, &head, &mut body)?;
+            let trailers = message::download(&mut input, &head, &mut body, message::MAX_BODY)?;
             return Some((head.status, head.close, body, trailers.len(), input.len()));
         }
     }
 
     fn pieces(bytes: &[u8], step: usize) -> Outcome {
-        let mut reply = Reply::new(16);
+        let mut reply = Reply::new(16, message::MAX_BODY);
         let mut parts = bytes.chunks(step);
         while !reply.complete() {
             match parts.next() {

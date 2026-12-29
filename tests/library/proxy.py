@@ -1037,6 +1037,49 @@ def itself(p):
     assert status(client) == 508
 
 
+@case("a reply of more than 2 GiB", exchange=60000)
+def more_than_an_int(p):
+    size, block = (2 << 30) + 5, b"x" * (1 << 20)
+    client = p.client(get())
+    origin = p.origin()
+    origin.head()
+
+    def answer():
+        origin.send(f"HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\r\n".encode())
+        for _ in range(size >> 20):
+            origin.send(block)
+        origin.send(block[:size & 0xfffff])
+
+    with ThreadPoolExecutor(1) as pool:
+        sending = pool.submit(answer)
+        fields = dict(names(client.head()[1:]))
+        # Our C# server states no length above 2 GiB. It sends chunks.
+        chunked = "transfer-encoding" in fields
+        assert chunked or fields["content-length"] == str(size), fields
+        got, tail, buffer = client.data.count(b"x"), client.data[-8:], bytearray(1 << 20)
+        while got < size or chunked and not tail.endswith(b"0\r\n\r\n"):
+            count = client.peer.recv_into(buffer)
+            assert count, f"closed after {got} bytes"
+            got += buffer.count(b"x", 0, count)
+            tail = (tail + bytes(buffer[max(0, count - 8):count]))[-8:]
+        client.data = b""
+        sending.result()
+    assert got == size, got
+    again = p.client(get("/after"))
+    assert origin.head()[0] == "GET /after HTTP/1.1"  # The same connection.
+    origin.send(OK)
+    assert status(again) == 200 and again.take(2) == b"ok"
+
+
+@case("a reply over the client's limit")
+def over_the_limit(p):
+    client = p.client(get())
+    origin = p.origin()
+    origin.head()
+    origin.send(f"HTTP/1.1 200 OK\r\nContent-Length: {(3 << 30) + 1}\r\n\r\n".encode())
+    assert status(client) == 502
+
+
 MANY, PIECE, EACH = 4, 65536, 12 << 20  # Under the 16 MiB that a client accepts.
 
 

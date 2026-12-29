@@ -327,10 +327,10 @@ EDITS = {
                    "                if canonical.is_some() || value.is_empty()"),
     },
     "let a chunk size wrap at 32 bits": {
-        "csharp": (CS_SERVER, "if (!Utf8Parser.TryParse(s, out uint n, out int i, 'X') || n > Limit) throw new Rejection(413);",
-                   "uint n; if (!Utf8Parser.TryParse(s, out ulong wide, out int i, 'X') || (n = (uint)wide) > Limit) throw new Rejection(413);"),
+        "csharp": (CS_SERVER, "if (!Utf8Parser.TryParse(s, out ulong n, out int i, 'X') || n > Limits.StreamBytes) throw new Rejection(413);",
+                   "if (!Utf8Parser.TryParse(s, out ulong n, out int i, 'X') || (n = (uint)n) > Limits.StreamBytes) throw new Rejection(413);"),
         "blood": (BLOOD + "request.blood",
-                  "        if n <= MAX_BODY_BYTES { n = 16*n + digit.to_u64() }\n",
+                  "        if n <= MAX_STREAM_BYTES { n = 16*n + digit.to_u64() }\n",
                   "        n = (16*n + digit.to_u64()) % 4294967296\n"),
         "rattle": (RATTLE + "extensions.rs",
                    "    let Some(n) = number(&s[..i], 16) else { return Some(usize::MAX); };\n",

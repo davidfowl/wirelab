@@ -123,7 +123,10 @@ internal static class Limits
     internal const int ReadBufferBytes = 8 * 1024;
     internal const int LineBytes = 8 * 1024;
     internal const int ChunkOverhead = 1024 * 1024;
+    // Content in memory, and the content of any request to a server.
     internal const int BodyBytes = 16 * 1024 * 1024;
+    // The largest length the parsers read, 1 PiB. Only streams of a client go past BodyBytes (#411).
+    internal const long StreamBytes = 1L << 50;
     // Content bytes that earn a request body one more second (#101).
     internal const int BodyRateBytes = 64 * 1024;
 }

@@ -197,7 +197,7 @@ From their source at our [pinned revisions](../comparison/README.md#production-s
 - An HTTP/1.0 client gets no chunks, and no request ends by closing.
 - A connection is shared only when both messages ended and nothing followed.
 
-`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [proxy.py](../tests/library/proxy.py) sends 117 cases through a build. [38 altered proxies in C#, 36 in Blood and 36 in Rattle](../evidence/check-proxy-client.py) each fail one of them. The same proxies also passed [the recorded hidden requests](../comparison/proxies/README.md#and-our-own-proxies) in front of six kinds of server. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
+`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [proxy.py](../tests/library/proxy.py) sends 130 cases through a build. [43 altered proxies in C#, 37 in Blood and 43 in Rattle](../evidence/check-proxy-client.py) each fail one of them. The same proxies also passed [the recorded hidden requests](../comparison/proxies/README.md#and-our-own-proxies) in front of six kinds of server. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
 
 ## What do our versions not do?
 
@@ -207,7 +207,7 @@ All three lack the same things, except where a language is named.
 - **Its own `Date`.** The server writes one and refuses another. nginx does the same by default.
 - **No bytes above ASCII in a field that we write.** Such a request gets 400 and such a reply 502. The servers above pass them on.
 - **No content with GET, HEAD, DELETE or OPTIONS.** Our client refuses it, so the request gets 400.
-- **At most 16 MiB** in each direction, [like our clients](https://github.com/davidfowl/wirelab/issues/411).
+- **At most 16 MiB** in each direction. The client's options can [raise it for replies](CLIENT-POOL.md#how-large-may-it-be). Requests stay at what our servers take. The C# proxy sends a reply above 2 GiB in chunks, since its server cannot state such a length.
 - **No `Content-Length` on a 304.**
 - **Blood and Rattle hold a thread for each request** until the reply is written, and Blood a second one while it uploads. C# holds none that only waits. Give the listener as many workers as requests that may wait for the origin at once.
 - **Blood limits a whole exchange.** The `exchange_timeout_ms` of its client, 30 seconds unless you change it, covers the upload, the wait and the download together. In the others each read and write has its own limit.

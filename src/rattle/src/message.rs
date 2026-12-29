@@ -9,7 +9,10 @@ mod reset_content {
 use crate::policy::{self, Length, Mode, Role};
 use std::io::BufRead;
 
+/// Content in memory, and the content of any request to a server.
 pub const MAX_BODY: usize = 16 * 1024 * 1024;
+/// The largest length the parsers read, 1 PiB. Only streams of a client go past MAX_BODY (#411).
+pub const MAX_STREAM: usize = 1 << 50;
 pub const MAX_FIELDS: usize = 100;
 pub(super) const CHUNK_OVERHEAD: usize = 1024 * 1024;
 
@@ -188,7 +191,7 @@ pub fn number(s: &[u8], base: usize) -> Option<usize> {
     for &c in s {
         let d = (c as char).to_digit(base as u32)? as usize;
         n = n * base + d;
-        if n > MAX_BODY {
+        if n > MAX_STREAM {
             return None;
         }
     }
@@ -550,7 +553,7 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
                     digits = &digits[1..];
                 }
                 // No body this long can be served, whatever follows.
-                if response_to.is_none() && number(digits, 10).is_none() {
+                if response_to.is_none() && number(digits, 10).is_none_or(|n| n > MAX_BODY) {
                     *refusal = "413 Content Too Large";
                     return None;
                 }
@@ -631,7 +634,7 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
     }
     // Keep arbitrarily large syntactically valid metadata distinct from
     // malformed input. Size is never used for allocation when over limit.
-    let size = canonical.map(|ds| number(&ds, 10).unwrap_or(MAX_BODY + 1));
+    let size = canonical.map(|ds| number(&ds, 10).unwrap_or(MAX_STREAM + 1));
     let length = if size.is_some() {
         Length::Valid
     } else {
@@ -675,7 +678,7 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
         legacy,
         expect: expectations.state == 1,
         refused_expectation: expectations.state == 2,
-        too_large: mode == Mode::Fixed && size.unwrap_or(0) > MAX_BODY,
+        too_large: mode == Mode::Fixed && size.unwrap_or(0) > if response_to.is_none() { MAX_BODY } else { MAX_STREAM },
         unsupported: unsupported && matches!(mode, Mode::Eof | Mode::Chunks),
         misdirected: response_to.is_none() && crate::target::misdirected(second),
         willing: preferences.willing,
@@ -717,12 +720,19 @@ pub(super) struct Chunks {
     pub(super) plain: bool,
     // The trailer section was past its size or line limit.
     pub(super) over_fields: bool,
+    endless: bool,
 }
+
+// A client that asked for more than 16 MiB may see any number of chunks. Like
+// Go, let each pay for its own framing: 16 bytes and twice its content. What is
+// left over is never more than 1 MiB.
+pub(super) fn earn(overhead: usize, count: usize) -> usize { CHUNK_OVERHEAD.min(overhead + 16 + 2 * count) }
 
 impl Chunks {
     pub(super) fn new(limit: usize) -> Self {
         Self { raw: Vec::new(), overhead: CHUNK_OVERHEAD, remaining: limit,
-               after_data: false, too_large: false, plain: false, over_fields: false }
+               after_data: false, too_large: false, plain: false, over_fields: false,
+               endless: limit > MAX_BODY }
     }
 
     pub(super) fn next<R: BufRead>(&mut self, reader: &mut R) -> Option<usize> {
@@ -740,6 +750,7 @@ impl Chunks {
             return None;
         }
         self.remaining -= count;
+        if self.endless { self.overhead = earn(self.overhead, count); }
         self.after_data = true;
         Some(count)
     }
@@ -803,12 +814,12 @@ fn pump_as<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limi
 
 // RFC 9110 §15.3.6. A 205 still needs its HTTP framing, but the
 // destination may never see even a prefix of forbidden content.
-pub(super) fn response_limit(status: usize) -> usize {
-    if reset_content::publish(status, 1) == 0 { 0 } else { MAX_BODY }
+pub(super) fn response_limit(status: usize, limit: usize) -> usize {
+    if reset_content::publish(status, 1) == 0 { 0 } else { limit }
 }
 
-pub fn download<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> Option<Trailers> {
-    pump_bounded(r, h, out, response_limit(h.status))
+pub fn download<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limit: usize) -> Option<Trailers> {
+    pump_bounded(r, h, out, response_limit(h.status, limit))
 }
 
 pub fn read_body<R: BufRead>(r: &mut R, h: &Head) -> Option<Vec<u8>> {

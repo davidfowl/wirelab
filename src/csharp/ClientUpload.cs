@@ -57,11 +57,11 @@ sealed partial class Wire
         if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException("Trailers too large");
     }
 
-    async Task WriteSourceAsync(ClientUpload upload, int limit, bool expect,
+    async Task WriteSourceAsync(ClientUpload upload, long limit, bool expect,
         CancellationTokenSource exchange, CancellationToken cancellation)
     {
         bool chunked = upload.Length == null;
-        int remaining = upload.Length ?? limit;
+        long remaining = upload.Length ?? limit;
         const int block = Limits.ReadBufferBytes;
         // Reserve room for eight hex digits and CRLF. Right-align the
         // size in the gap so the payload stays in place for a single write.
@@ -75,7 +75,7 @@ sealed partial class Wire
             while (true)
             {
                 cancellation.ThrowIfCancellationRequested();
-                int window = SourceWindow(chunked, remaining, chunked ? capacity : block);
+                int window = SourceWindow(chunked, (int)Math.Min(remaining, block), chunked ? capacity : block);
                 if (window == 0) break;
                 var data = storage.AsMemory(chunked ? prefix : 0, window);
                 int count = await upload.Source.ReadAsync(data, cancellation);
@@ -105,6 +105,8 @@ sealed partial class Wire
                     frame = FrameChunk(storage, count);
                     overhead -= frame.Length - count;
                     if (overhead < 0) throw new InvalidDataException("Chunk overhead limit exceeded");
+                    // A larger limit has room for any number of chunks, as when we read.
+                    if (limit > Limits.BodyBytes) overhead = Math.Min(Limits.ChunkOverhead, overhead + 16 + 2 * count);
                 }
                 sending = true;
                 await transport.WriteAsync(frame, cancellation);

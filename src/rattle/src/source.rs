@@ -157,6 +157,8 @@ impl Progress {
                 self.overhead = self.overhead.checked_sub(PREFIX - start + 2).ok_or(io::ErrorKind::InvalidData)?;
                 bytes[PREFIX - 2..PREFIX].copy_from_slice(b"\r\n");
                 bytes[end..end + 2].copy_from_slice(b"\r\n");
+                // A larger limit has room for any number of chunks, as when we read.
+                if self.limit > message::MAX_BODY { self.overhead = message::earn(self.overhead, n); }
                 writer.write_all(&bytes[start..end + 2])?;
             } else {
                 writer.write_all(&bytes[PREFIX..end])?;

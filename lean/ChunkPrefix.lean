@@ -2,7 +2,7 @@ import ChunkExt
 
 /-!
 RFC 9112 §§7.1–7.1.1. The input is one chunk-size line without CRLF.
-We model the C# guard, UInt32 parse and local size cap separately from
+We model the C# guard, UInt64 parse and local size cap separately from
 the extension scanner. Contract is an assumption about Utf8Parser with
 format 'X'. No theorem here verifies the BCL, the JIT or span access.
 -/
@@ -28,7 +28,7 @@ abbrev Parser := List Nat → Option (Nat × Nat)
 
 def reference (xs : List Nat) : Option (Nat × Nat) :=
   let ds := xs.takeWhile hex
-  if value ds < 2^32 then some (value ds, ds.length) else none
+  if value ds < 2^64 then some (value ds, ds.length) else none
 
 -- No promise is needed for input rejected by the leading byte guard.
 def Contract (parse : Parser) : Prop :=
@@ -48,9 +48,9 @@ def read (parse : Parser) (cap : Nat) (xs : List Nat) : Result :=
 def line (parse : Parser) (cap : Nat) (accepts : List Nat → Bool) (xs : List Nat) (n : Nat) : Prop :=
   ∃ i, read parse cap xs = .ok n i ∧ accepts (xs.drop i) = true
 
--- The cap fits UInt32. Overflow and an exact result above the cap
+-- The cap fits UInt64. Overflow and an exact result above the cap
 -- therefore lead to the same rejection before examining any extension.
-theorem decision (parse : Parser) (h : Contract parse) (cap : Nat) (fits : cap < 2^32)
+theorem decision (parse : Parser) (h : Contract parse) (cap : Nat) (fits : cap < 2^64)
     (xs : List Nat) (valid : ∀ b ∈ xs, b < 256) :
     read parse cap xs =
       if startsHex xs then
@@ -61,11 +61,11 @@ theorem decision (parse : Parser) (h : Contract parse) (cap : Nat) (fits : cap <
   · rw [read, if_pos first, h xs valid first, if_pos first]
     by_cases small : value (xs.takeWhile hex) ≤ cap
     · simp [reference, small, Nat.lt_of_le_of_lt small fits, Nat.not_lt_of_ge small]
-    · by_cases fitsUInt : value (xs.takeWhile hex) < 2^32 <;>
-        simp [reference, small, fitsUInt, Nat.lt_of_not_ge small]
+    · by_cases fitsULong : value (xs.takeWhile hex) < 2^64 <;>
+        simp [reference, small, fitsULong, Nat.lt_of_not_ge small]
   · simp [read, first]
 
-theorem parsed (parse : Parser) (h : Contract parse) (cap : Nat) (fits : cap < 2^32)
+theorem parsed (parse : Parser) (h : Contract parse) (cap : Nat) (fits : cap < 2^64)
     (xs : List Nat) (valid : ∀ b ∈ xs, b < 256) (n i : Nat) :
     read parse cap xs = .ok n i ↔
       startsHex xs = true ∧ value (xs.takeWhile hex) = n ∧ n ≤ cap ∧
@@ -92,7 +92,7 @@ theorem noHex (rest : List Nat) (ok : ChunkExt.grammar (rest.map ChunkExt.classi
     rw [List.map_cons, tag] at ok
     exact (congrFun (ChunkExt.derivative .boundary .tok) (bs.map ChunkExt.classify)).mp ok
 
-theorem exactLine (parse : Parser) (h : Contract parse) (cap : Nat) (fits : cap < 2^32)
+theorem exactLine (parse : Parser) (h : Contract parse) (cap : Nat) (fits : cap < 2^64)
     (accepts : List Nat → Bool)
     (suffix : ∀ ys : List Nat, (∀ b ∈ ys, b < 256) →
       (accepts ys = true ↔ ChunkExt.grammar (ys.map ChunkExt.classify)))
@@ -130,14 +130,14 @@ theorem exactLine (parse : Parser) (h : Contract parse) (cap : Nat) (fits : cap 
 -- Concrete cases use the reference parser, not a runtime invocation.
 private def ascii (s : String) := s.toList.map Char.toNat
 
-example (p : Parser) : read p 16777216 [] = .invalid := rfl
-example (p : Parser) : read p 16777216 (ascii ";x") = .invalid := rfl
-example : read reference 16777216 (ascii "000000000aF;x") = .ok 175 11 := by decide
-example : read reference 16777216 (ascii "1000000 ;x") = .ok 16777216 7 := by decide
-example : read reference 16777216 (ascii "1000001") = .tooLarge := by decide
-example : reference (ascii "FFFFFFFF") = some (4294967295, 8) := by decide
-example : reference (ascii "100000000") = none := by decide
-example : read reference 16777216 (ascii "100000000") = .tooLarge := by decide
+example (p : Parser) : read p 1125899906842624 [] = .invalid := rfl
+example (p : Parser) : read p 1125899906842624 (ascii ";x") = .invalid := rfl
+example : read reference 1125899906842624 (ascii "000000000aF;x") = .ok 175 11 := by decide
+example : read reference 1125899906842624 (ascii "4000000000000 ;x") = .ok 1125899906842624 13 := by decide
+example : read reference 1125899906842624 (ascii "4000000000001") = .tooLarge := by decide
+example : reference (ascii "FFFFFFFFFFFFFFFF") = some (18446744073709551615, 16) := by decide
+example : reference (ascii "10000000000000000") = none := by decide
+example : read reference 1125899906842624 (ascii "10000000000000000") = .tooLarge := by decide
 
 #print axioms decision
 #print axioms exactLine

@@ -32,7 +32,7 @@ CHANGES = {
     "a hint belongs to one request": ("hints for two requests in a pipeline",
         ("src/csharp/ClientPipeline.cs", "observer = observers[i];", "observer = observers[0];"),
         ("src/blood/pipeline.blood", "interim(i, status, fields)", "interim(0, status, fields)"),
-        (RS, "Delivery::new(&stop, Sink::Memory(&mut body), request.interim);",
+        (RS, "Delivery::new(&stop, Sink::Memory(&mut body), options.max_response_body_bytes, request.interim);",
          "Delivery::new(&stop, Sink::Memory(&mut body), requests[0].interim);")),
     "limit the replies": ("17 hints",
         (CS, "if (remaining-- == 0) throw", "if (remaining-- == -100) throw"),

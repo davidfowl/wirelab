@@ -77,11 +77,11 @@ def blood(modules):
     # A closure of client_reply has its name too, but returns a bool.
     # Pinned Blood layout. The receive buffer starts at offset 0 in ClientRead.
     # The check follows the length result into the helper and its bit into the
-    # store at offset 50. It does not derive field meanings from type metadata.
+    # store at offset 58. It does not derive field meanings from type metadata.
     call = f"call fastcc i1 @blood$wire_wire.client_reuse${symbol}("
     flow = (r"  (%r_\d+) = call fastcc i64 @blood\$std\.bytes\.Bytes\.len\$[a-f0-9]+\(ptr %arg_4\)\n"
             r"  (%r_\d+) = " + re.escape(call) + r"i1 %r_\d+, i64 \1\)\n"
-            r"  (%gep_f_\d+) = getelementptr inbounds i8, ptr %arg_4, i64 50\n"
+            r"  (%gep_f_\d+) = getelementptr inbounds i8, ptr %arg_4, i64 58\n"
             r"  (%bz8_\d+) = zext i1 \2 to i8\n"
             r"  store i8 \4, ptr \3, align 1\n")
     if not callers or any(body.count(call) != 1 or not re.search(flow, body) for body in callers):

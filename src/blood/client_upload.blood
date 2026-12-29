@@ -83,6 +83,8 @@ priv fn source_pump(peer: std.os.Fd, until: u64, limit: u64, expect: bool, lengt
             while value >= 16 { cost += 1; value /= 16 }
             if cost > overhead { return false }
             overhead -= cost
+            // A larger limit has room for any number of chunks, as when we read.
+            if limit > MAX_BODY_BYTES { overhead = earn_overhead(overhead, n) }
         }
         if !write_segment(peer, mut output, data.view_of())? { return false }
         left -= n
