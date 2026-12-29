@@ -11842,3 +11842,12 @@ a proper goodbye.
 It can still be used, because our own stream sits below it and sees whether the
 network ended first. That is a rule for the C# client, with a test before it has
 any other.
+
+## 871 · Whose fault was it, the compiler's or ours?
+
+We had blamed the native Rattle compiler for much of its CPU. A profile of
+[requests with a browser's headers](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd)
+put the same function on top under both compilers: the one that finds the end
+of a line, one byte at a time. Eight at a time saves 9% to 12% of CPU per such
+request. The proved table still decides every byte that is not plain text, and
+a test compares the two for every byte at every place.

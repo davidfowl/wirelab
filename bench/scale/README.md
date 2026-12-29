@@ -938,7 +938,18 @@ Both figures were better in every round. With no limit on the copy, 12 KiB gaine
 
 **Many small calls, not one slow place.** A profile on 16 hosted machines put native Rattle's own code at 8.1 to 8.7 µs per 3-byte reply on an EPYC 9V74, where the same source built with rustc took 6.2 to 6.7. On Intel the two were closer. The native compiler leaves small functions as separate calls that rustc builds into their callers. Several ran for every byte of a field name or value.
 
-The parser now finds the colon, checks the name and lowercases it in one loop with a table. Old and new native builds ran in turn, ten times each, on a shared Intel Xeon. With a browser's 12 extra header lines the median went from 17.9 to 17.1 µs with 4 connections and from 20.1 to 19.5 with 100, and it was lower in 8 of 10 rounds each time. With only `Host` there was no difference. A second profile on 16 hosted machines shows the same for AMD: 8.0 to 8.7 µs on the EPYC 9V74 before and after. It sent only `Host`. The profile now sends the browser's lines too, and has not run yet.
+The parser now finds the colon, checks the name and lowercases it in one loop with a table. Old and new native builds ran in turn, ten times each, on a shared Intel Xeon. With a browser's 12 extra header lines the median went from 17.9 to 17.1 µs with 4 connections and from 20.1 to 19.5 with 100, and it was lower in 8 of 10 rounds each time. With only `Host` there was no difference. A second profile on 16 hosted machines shows the same for AMD: 8.0 to 8.7 µs on the EPYC 9V74 before and after.
+
+**A third profile sent the browser's lines, and they cost 3 to 9 µs per request in our own code.** Finding the end of each line took the most, under both compilers, so this was our algorithm. The reader looked every byte up in a table. It now tests eight at a time for a control byte or DEL and asks [the table](../../lean/StrictLine.lean) only about those. A second check of each value for control bytes is gone, because the first had refused them. Old and new native builds in turn, ten rounds each, on a shared Intel Xeon:
+
+| Request | Connections | CPU µs, before → after | Replies/s | Lower CPU |
+|---|---:|---:|---:|---:|
+| With a browser's 12 lines | 4 | 17.2 → 15.7 | 68,312 → 72,414 | 10 of 10 |
+| | 100 | 16.9 → 14.9 | 57,838 → 62,292 | 10 of 10 |
+| With only `Host` | 4 | 12.8 → 12.4 | 80,291 → 83,901 | 8 of 10 |
+| | 100 | 11.4 → 11.1 | 67,050 → 68,046 | 8 of 10 |
+
+A [test](../../src/rattle/compat_tests.rs) compares the reader with the table for every byte at every place in lines of 7 to 23 bytes, also where a read or the limit cuts them. Reserving room for 16 fields at once gave nothing we could measure, so it is not in.
 
 ### Why is native Rattle slow on one processor?
 
