@@ -35,6 +35,13 @@ finally  closed_once_idle:  count(closed) == 1
 always   nobody_unanswered: count(unanswered) == 0
 ```
 
+Add what must happen at least once, or the properties above could hold because the budget never ran out.
+
+```
+sometimes the_budget_runs_out:       count(closed) > 0
+sometimes a_request_finds_it_closed: count(unanswered) > 0
+```
+
 **4. Write a scenario that states its outcome**, and one for the edge. A client that thinks for 30 ms is inside the budget. One that thinks for 60 ms finds the connection gone, and the scenario says so.
 
 ```

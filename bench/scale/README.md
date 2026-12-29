@@ -865,6 +865,61 @@ One local round had pointed the other way, with nginx cheaper without `sendfile`
 
 **Native Rattle is slow on one processor** at 1 MiB, and [where the content lies in memory](#why-is-native-rattle-slow-on-one-processor) is why.
 
+### What does replying with a file save in all three?
+
+**At 1 MiB it takes up to 34% off the CPU of Blood and 28% off that of Rattle on Intel, and it avoids Rattle's slow copy on the EPYC 7763. At 64 KiB it costs those two 12% to 54% more than memory.** Blood and native Rattle at 7aa91aeb replied from a file and from memory in the same five rounds, with C# (Native AOT) and nginx, on six hosted machines ([trials](sendfile-7aa91aeb/)). Here the head still went out alone. Medians, CPU µs per reply, file / memory:
+
+| 1 MiB | nginx | Blood | Rattle | C# |
+|---|---:|---:|---:|---:|
+| Intel Xeon 8573C | 158 | 150 / 218 | 156 / 213 | 172 / 245 |
+| AMD EPYC 9V74 | 188 | 179 / 205 | 197 / 212 | 204 / 226 |
+| AMD EPYC 9V74 | 188 | 174 / 204 | 194 / 210 | 207 / 225 |
+| AMD EPYC 9V45 | 176 | 161 / 155 | 169 / 158 | 196 / 182 |
+| AMD EPYC 7763 | 309 | 253 / 274 | 282 / 723 | 294 / 295 |
+| AMD EPYC 7763 | 296 | 255 / 274 | 286 / 723 | 294 / 297 |
+
+| 64 KiB | nginx | Blood | Rattle | C# |
+|---|---:|---:|---:|---:|
+| Intel Xeon 8573C | 20.1 | 26.3 / 22.7 | 25.4 / 21.6 | 22.1 / 20.5 |
+| AMD EPYC 9V74 | 25.6 | 40.4 / 30.8 | 39.4 / 27.9 | 30.7 / 25.5 |
+| AMD EPYC 9V74 | 25.9 | 40.4 / 30.7 | 39.5 / 28.0 | 35.7 / 24.9 |
+| AMD EPYC 9V45 | 21.7 | 29.2 / 20.6 | 28.9 / 19.3 | 27.2 / 16.2 |
+| AMD EPYC 7763 | 48.8 | 61.9 / 44.4 | 61.2 / 41.0 | 83.8 / 33.4 |
+| AMD EPYC 7763 | 48.9 | 61.8 / 44.1 | 61.3 / 41.0 | 85.2 / 33.2 |
+
+- **1 MiB against nginx:** all three served more from a file in every round on every machine: Blood 1.40 to 2.22 times nginx, Rattle 1.42 to 2.19, C# 1.15 to 1.70. Blood also used less CPU in 29 of 30 rounds, at 0.79 to 1.01 times nginx. Rattle used 0.87 to 1.09 times and C# 0.92 to 1.15.
+- **1 MiB against memory:** on the EPYC 9V45 a file costs Blood up to 5% and Rattle 6% to 15% more CPU, so memory is better there.
+- **64 KiB:** memory won every round for Blood and Rattle, on throughput and on CPU. Both still served more files than nginx in every round, for 1.19 to 1.71 times its CPU. Keep small content in memory.
+
+### What does one packet for head and file save?
+
+**7% to 20% less server CPU for files up to 64 KiB.** `sendfile` cannot send the head, so it went out alone and the client woke up for it before the content came. C# and Rattle now send it with `MSG_MORE`, which tells the kernel that more follows. The builds before and after ran in turn, six times each, with four connections on a shared 4-core Intel Xeon at 2.1 GHz. Rattle was built with rustc. Medians:
+
+| File | C# CPU µs, before → after | C# replies/s | Rattle CPU µs | Rattle replies/s |
+|---|---:|---:|---:|---:|
+| 1 KiB | 19.3 → 16.3 | 50,319 → 56,868 | 20.1 → 16.9 | 64,459 → 69,738 |
+| 16 KiB | 16.6 → 15.4 | 55,198 → 57,973 | 19.0 → 17.3 | 66,091 → 66,947 |
+| 64 KiB | 18.4 → 16.6 | 42,033 → 40,743 | 19.7 → 15.9 | 64,396 → 75,545 |
+| 1 MiB | 318 → 324 | 4,468 → 4,466 | 293 → 304 | 5,725 → 5,719 |
+
+CPU was lower in 35 of the 36 pairs up to 64 KiB, and in 3 of 6 at 1 MiB for each server. C# replies per second at 64 KiB fell by 3%, which we cannot explain. The table above is from before this change.
+
+**On hosted machines it narrows the gap at 64 KiB and does not close it.** The run above was repeated at 5666acc6 ([trials](sendfile-5666acc6/)). GitHub picks the machines, so only three models came up in both runs. nginx and Blood did not change and serve as the control. Medians at 64 KiB, CPU µs per reply from a file, one figure per machine:
+
+| 64 KiB from a file | | nginx | Blood | Rattle | C# |
+|---|---|---:|---:|---:|---:|
+| AMD EPYC 7763 | before | 48.8, 48.9 | 61.9, 61.8 | 61.2, 61.3 | 83.8, 85.2 |
+| | after | 48.5 | 60.4 | 50.7 | 64.9 |
+| AMD EPYC 9V74 | before | 25.6, 25.9 | 40.4, 40.4 | 39.4, 39.5 | 30.7, 35.7 |
+| | after | 25.3, 24.7, 26.9 | 39.6, 40.1, 40.7 | 33.9, 34.2, 34.1 | 30.4, 30.7, 28.7 |
+| AMD EPYC 9V45 | before | 21.7 | 29.2 | 28.9 | 27.2 |
+| | after | 23.7 | 31.0 | 26.7 | 23.6 |
+
+- **Rattle** takes 13% to 17% less CPU on the EPYC 7763 and 9V74, and **C#** 23% less on the EPYC 7763. C# on the 9V74 varied too much before to give a figure. On the 9V45 both fell although the control rose, with one machine per run.
+- **Against nginx after the change**, on all six machines: Rattle used 1.04 to 1.43 times its CPU and C# 0.97 to 1.43. C# on the EPYC 7763 now serves more than nginx in every round, 1.10 to 1.15 times.
+- **Against memory:** a file still costs C# up to twice as much on the EPYC 7763. On an Intel Xeon 6975P-C both servers were 1% to 4% cheaper from a file.
+- **At 1 MiB** the medians of C# and Rattle moved by less than nginx's own on the 7763 and 9V45, so there is no gain to claim.
+
 ### Why is native Rattle slow on one processor?
 
 On an AMD EPYC 7763 native Rattle needs about 620 µs of system time for a 1 MiB reply, and the same source built with rustc about 230. Two builds differ in many ways, so we took the rustc build and changed one thing at a time, on 16 hosted machines and in two rounds each ([trials](page_offset/trials.csv)). A small [preloaded library](page_offset/shim.c) placed the content at a chosen offset in its page, or sent with `sendmsg` instead of `writev`.

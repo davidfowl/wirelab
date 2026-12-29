@@ -36,9 +36,9 @@ proc Conn(id) daemon
     holds nothing
     on take worker
     forever "the worker pool has no deadline of its own"
+  mark started(id)
   assert not stopping "nothing new starts after stop"
   in_hand[id] = now
-  mark started(id)
   sleep work "was handling a request"
   del in_hand[id]
   send down[id] <- "200"
@@ -90,6 +90,9 @@ finally nobody_left_in_the_dark: count(left_in_the_dark) == 0
 finally work_in_hand_finishes:   seen(answered, 1)
 deadline gone_in_time:           from stop_began to stopped within grace + allowance
 finally workers_return:          free(worker) == cap(worker)
+-- Said over marks, so a recorded run can be asked. The assertion in Conn says
+-- the same of the model, and no recording can see it.
+never   nothing_starts_after_stop: started after stop_began
 
 -- Stop comes at 10 ms. Client 1 is 5 ms into a 20 ms request. Client 2 is
 -- 2 ms into one that needs 100 ms. Client 3 asks 5 ms after stop.

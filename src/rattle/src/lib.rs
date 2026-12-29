@@ -393,6 +393,8 @@ impl Output<'_> {
                 let mut pending = &mut parts[..];
                 IoSlice::advance_slices(&mut pending, reply.sent);
                 match pending {
+                    // The other two parts are empty until the file is gone.
+                    [head, ..] if reply.file_waits() => file::send_head(self.socket, head),
                     [one] => self.socket.write(one),
                     more => self.socket.write_vectored(more),
                 }
@@ -645,8 +647,10 @@ impl Response {
             output = writer.output;
         } else {
             loop {
-                output.write_parts(&envelope.head, self.payload(), &envelope.end).map_err(|_| output.failure())?;
-                if let Some(Content::File(part)) = &mut self.stream { output.send_file(part)?; }
+                match &mut self.stream {
+                    Some(Content::File(part)) if part.left > 0 => output.send_file(&envelope.head, part)?,
+                    _ => output.write_parts(&envelope.head, self.payload(), &envelope.end).map_err(|_| output.failure())?,
+                }
                 if !self.turn(&mut envelope).map_err(|_| ExchangeOutcome::ApplicationFailed)? { break; }
             }
         }

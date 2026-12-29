@@ -65,6 +65,18 @@ The first hour, at ef9522b3 on 28 December 2026 ([periods](hours/)). Every reply
 
 **If you build the Rattle server with rustc on glibc, set `MALLOC_ARENA_MAX=1`.** Later runs in CI use the native build.
 
+**Four hours, at b58b7f21 on the same day** ([periods](hours/)). Again every reply was right. The three servers ran on different machines, so do not compare their counts.
+
+| | Checked replies | Quiet memory, mean of each hour, MiB | Highest, MiB | Peak, MiB | Planned | Limits missed |
+| --- | ---: | --- | ---: | ---: | ---: | --- |
+| C# | 192.7 million | 73.6, 75.5, 77.1, 78.1 | 87.6 | 146 | 176 | none |
+| Blood | 82.2 million | 30.5, 32.3, 34.2, 35.7 | 36.7 | 65 | 74 | none |
+| Rattle, built with rustc, one glibc pool | 142.9 million | 27.5, 27.6, 27.8, 27.2 | 40.6 | 68.3 | 66.9 | peak, by 2% |
+
+- **Rattle levels off** at once with a single pool, but went over its planned peak in the last hour. The native build has not run for hours yet.
+- **Blood still grows**, by 1.9, 1.8 and 1.5 MiB an hour. It stays inside its limits, but four hours do not show an end. We treat this as an open finding under [#4](https://github.com/davidfowl/wirelab/issues/4).
+- **C# grows by 1.9, 1.6 and 1.1 MiB an hour.** That slows down, and each hour is smaller than the one before.
+
 ## What does a cold C# process do?
 
 It can keep one request waiting while it serves thousands of others. We ran this workload for six seconds on a fresh process, 15 times each, with server and clients on the same two CPUs of a shared machine.

@@ -45,6 +45,11 @@ deadline answered_promptly: from asked to answered within 5ms
 finally  closed_once_idle:  count(closed) == 1
 always   nobody_unanswered: count(unanswered) == 0
 
+-- A property about the budget running out says nothing if it never does.
+-- These fail unless some run of some scenario below gets there.
+sometimes the_budget_runs_out:       count(closed) > 0
+sometimes a_request_finds_it_closed: count(unanswered) > 0
+
 scenario "three requests 30 ms apart: each is inside the budget"
   spawn Connection(1)
   spawn Client(1, 30ms)

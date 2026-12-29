@@ -8,8 +8,10 @@ authority its handler saw. Reply n is the answer to request n only if it
 repeats both exactly: then the mark is `reply`, otherwise `mismatched`, and
 `unanswered` if no whole reply came. The three controls are a small server
 with each of the scenario's mistakes."""
+import json
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import time
 
@@ -22,14 +24,24 @@ SERVERS = {
     "c17": [str(HERE / "c17/reuse")],
 }
 MISTAKES = ["stale_target", "stale_host", "drop_readahead"]
-# The scenarios of the model, in its order: three (target, host), and whether
-# the first two requests go in one write.
-SCHEDULES = [
-    ("three identical GETs", [(b"/a", b"x"), (b"/a", b"x"), (b"/a", b"x")], False),
-    ("change the target: /a /b /a", [(b"/a", b"x"), (b"/b", b"x"), (b"/a", b"x")], False),
-    ("change Host: x y x", [(b"/a", b"x"), (b"/a", b"y"), (b"/a", b"x")], False),
-    ("two requests in one write", [(b"/a", b"x"), (b"/a", b"x"), (b"/a", b"x")], True),
-]
+ROOT = HERE.parents[2]
+MODEL = ROOT / "vigil/models/reuse.vigil"
+
+
+def schedules():
+    """The scenarios of the model, as `vigil scenarios` writes them out: a title,
+    three (target, host), and whether the first two requests go in one write.
+    Nothing is retyped here, so this driver cannot drift from the model."""
+    out = subprocess.run([ROOT / "vigil/bin/vigil", "scenarios", MODEL], capture_output=True, text=True, check=True).stdout
+    found = []
+    for line in out.splitlines():
+        scenario = json.loads(line)
+        client, = [spawn["args"] for spawn in scenario["spawns"] if spawn["proc"] == "Client"]
+        _, t1, h1, t2, h2, t3, h3, together = client
+        found.append((scenario["name"], [(t.encode(), h.encode()) for t, h in ((t1, h1), (t2, h2), (t3, h3))], together))
+    return found
+
+
 # What `judge` must say of each control on each schedule. A mismatched or
 # missing reply also leaves fewer than three replies, and is not a run of the
 # scenario.
@@ -89,17 +101,18 @@ def trial(port, sent, together):
 
 
 def record(name, command, expect=lambda index: "holds"):
+    plan = schedules()
     child, port = serve(name, command)
     text = []
     try:
-        trial(port, SCHEDULES[0][1], False)  # The first request also pays for startup.
-        for index, (title, sent, together) in enumerate(SCHEDULES):
+        trial(port, plan[0][1], False)  # The first request also pays for startup.
+        for index, (title, sent, together) in enumerate(plan):
             text += ["", f'trace "{name}, {title}"', f"  from scenario {index + 1} seed 0", OBSERVES, f"  expect {expect(index)}"]
             text += [f"  {mark}(1, {number}) {at}" for mark, number, at in trial(port, sent, together)]
     finally:
         child.kill()
         child.wait()
-    print(f"{name}: {len(SCHEDULES)} schedules", flush=True)
+    print(f"{name}: {len(plan)} schedules", flush=True)
     return text
 
 

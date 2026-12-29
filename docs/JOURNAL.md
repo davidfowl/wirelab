@@ -11650,7 +11650,91 @@ insides, and time is not compared. Four of five deliberate breaks of
 the search failed a test. The fifth, letting the explorer skip orders,
 changed nothing a test sees. #418.
 
-## 857 · Who goes first in a proxy?
+## 857 · Can a scenario pass because nothing happened?
+
+Yes. If no run reaches a wait's deadline, every property about that
+deadline holds. Vigil had no way to say that something must happen.
+[`sometimes`](../vigil/docs/language.md#what-can-a-property-say) fails
+unless some state of some run, in some scenario of the file, makes it
+true. A scenario run with a mutant is no witness. The idea is
+[Antithesis's](https://antithesis.com/docs/best_practices/sometimes_assertions/).
+
+It came from [comparing Vigil with its neighbours](../vigil/docs/comparisons.md#what-have-other-tools-taught-it),
+which also showed four rows of our own comparison table to be out of
+date. Four deliberate breaks of the search for a witness each failed a
+test. The other four lessons are open as #421 to #424. #420.
+
+## 858 · Where does a rule apply?
+
+"After stop, no handler starts" could not be said over marks. The
+shutdown scenario kept it as an assertion inside the model, which no
+recording can be asked, and entry 856 built a replay partly to reach
+it. A property now takes a scope:
+[`never started after stop_began`](../vigil/docs/language.md#what-can-a-property-say).
+The three scopes, after, before and between, are those of the
+specification patterns. A scope mark covers the marks whose arguments
+begin with its own.
+
+The shutdown scenario states its rule this way. `judge` refuses a
+recording that breaks it without a replay, and the mutant is caught by
+the property as well as the assertion. All forty recorded runs of the
+four servers meet it. Three deliberate breaks each failed a test.
+Monitors, of which these forms would be instances, are still open in
+#421.
+
+## 859 · Why did a small file cost more than sending it from memory?
+
+`sendfile` cannot send the head, so our servers sent it first and alone. The
+client woke up, found no content and slept again. Linux has a flag that says
+more follows, and with it both share a packet. [Files up to 64 KiB now cost 7%
+to 20% less CPU](../bench/scale/README.md#what-does-one-packet-for-head-and-file-save)
+in C# and Rattle. A preloaded library that adds the flag showed that in a few
+minutes, before we touched a server.
+
+The new test read the system calls and found the first Rattle version still
+sending the head the old way. Every byte had been right, so nothing else could
+have told us.
+
+## 860 · Which of two stamps came first?
+
+The replay of entry 856 took a recording as one order. Two Rattle stops
+were refused over marks 196 and 653 µs apart that two processes had
+stamped. A trace can now say
+[`stamped within 1ms`](../vigil/docs/builds.md#is-a-recording-a-run-of-the-model-at-all):
+a stamp is written up to that long after what it records, so entries
+nearer than that are tried in either order. With it all five Rattle
+stops are runs of the shutdown scenario. C# stays at none, since 3.7 ms
+is an order under any such figure. The 1 ms is round, not measured, and
+the pinned counts are the strict ones.
+
+A trace can also carry what its recorder saw of the state, as
+`saw free(worker) == 2`. The model's state must agree there. That rules
+runs in or out, so it settles a property the marks left open without a
+new mark. No host records such a line yet. Four deliberate breaks each
+failed a test. #422.
+
+## 861 · What is the short version of a failing seed?
+
+A sampled scenario that fails gave a seed and a timeline of hundreds
+of events. [`run --shrink`](../vigil/docs/observing.md#a-failing-seed-is-a-long-story-is-there-a-short-one)
+looks for a simpler run that breaks the same property. It leaves out
+processes the scenario starts, by halves and then singly, and then
+takes the first alternative wherever the run still fails and gets
+shorter. A worker that is never given back, first seen among 200
+clients after 323 events, is shown by one client in 38, in 36 runs. It
+is a search with a budget, and the smaller scenario can fail for
+another reason, so the run it prints has to be read.
+
+The first printed replay line did not replay. A seeded generator
+recorded its warm-up draw as a choice, and every choice after it was
+one place out. A test of replay found it before it was pushed.
+
+The reuse driver had the model's four schedules typed out again.
+`vigil scenarios` writes what each scenario is made of, and
+[the driver](../tests/framing/reuse/README.md) reads that. Runs
+generated for a driver to follow step by step are still open in #423.
+
+## 862 · Who goes first in a proxy?
 
 C# and Rattle can hold a connection and hand the head of a reply to the caller.
 Blood's handlers have no access to the network, so there the
@@ -11665,7 +11749,7 @@ that. And a change of ours to the kind of an error had broken the native handoff
 test. No check on GitHub runs the native build, so only a later local run showed
 it.
 
-## 858 · What if the client stops in the middle of a hint?
+## 863 · What if the client stops in the middle of a hint?
 
 The [proxy](../spec/PROXY.md) now passes on a 103. That gives it two writers to
 one client: the upload sends 100 Continue, the reply sends the hints. They take
@@ -11677,7 +11761,7 @@ To test that, the buffers between the two have to be full before the hint
 comes. Linux takes no new bytes until about a third of a full buffer is read, so
 the test fills it, reads until it moves again and fills most of the gap.
 
-## 859 · Did the timer do the work of the rule?
+## 864 · Did the timer do the work of the rule?
 
 Our proxies now face [the hidden requests](../comparison/proxies/README.md#and-our-own-proxies)
 that other proxies faced before them, and 24 bad replies with a second reply
@@ -11686,7 +11770,7 @@ keeps a connection with bytes left on it. It waited up to ten seconds for the
 connection to close, and the pool closes an idle one after five. The timer did
 what the rule should have done. The test now waits a second and a half.
 
-## 860 · Who tells the proxy that nobody is waiting?
+## 865 · Who tells the proxy that nobody is waiting?
 
 Our proxies kept waiting for a silent origin after their client had gone. Now
 they [look once a second](../spec/PROXY.md#what-if-one-side-leaves-or-is-slow).
