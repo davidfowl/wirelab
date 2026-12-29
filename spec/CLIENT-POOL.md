@@ -150,6 +150,6 @@ No test holds a close open here, as the tests do for the others. The loop closes
 
 ## What does it leave out?
 
-More than one origin, redirects, retries, TLS and pipelines. Use a connection of your own for a pipeline. The async pools of Blood and Rattle also have no `Expect`, no interim replies and no upload trailers.
+More than one origin, for which there is [another client](CLIENT-HOSTS.md), redirects, retries, TLS and pipelines. Use a connection of your own for a pipeline. The async pools of Blood and Rattle also have no `Expect`, no interim replies and no upload trailers.
 
 The number of waiting requests has no limit of its own. Each waits for at most the wait limit, and the caller bounds how many it starts. A waiting request costs least in the pools that hold no thread for it. The number matters most in the blocking Blood pool, where waiting requests hold runtime threads and a large body needs one more. With 300 callers and two connections, some 4 MB uploads ran into their exchange timeout. With 240 all succeeded.
