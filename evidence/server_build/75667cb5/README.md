@@ -27,7 +27,15 @@ or with other origins.
 ## Is the C# shutdown miss gone?
 
 **We cannot tell.** RC1 passes the same 15 of 15 runs under the same busy loops. This load does not bring the
-miss out, so passing it says nothing about the cause. Since RC1 the end of the grace period has
+miss out, so passing it says nothing about the cause.
+
+RC1 missed `shutdown.read.expire` while compilers ran. So we ran that one case with three compile jobs in a
+loop, RC1 and RC2 in turn, 200 times each. Neither missed the limit of 1,350 ms. The slowest took 1,212 ms on
+RC1 and 1,142 ms on RC2, against medians of 1,028 and 1,031. We stop here. More runs of this kind cannot tell
+the two apart. If it happens again, [the kit's report](../../../conformance/shutdown.py) holds the
+observer's times.
+
+Since RC1 the end of the grace period has
 [a thread of its own](../../../spec/SHUTDOWN.md), which removes one way to be late. RC1's report does not show
 that this was the way.
 
