@@ -80,7 +80,7 @@ CHANGES = {
         ("lose the place of a failed connection", PLACE, "src/blood/async_pool.blood", "    engine.vacant.push(index)\n    engine.open -= 1", "    engine.vacant.push(index)"),
         known("blood-async", "keep the connection of a dropped request", OPEN),
         known("blood-async", "send again after a failure", TWICE),
-        ("say that a dropped request was not sent", SAID, "src/blood/async_pool.blood", "done(tag, .Failed { fault: .Cancelled, error: .None })", "done(tag, .Cancelled)"),
+        ("say that a dropped request was not sent", SAID, "src/blood/async_pool.blood", "done(tag, .Failed { fault: .Cancelled, error: .None })", "done(tag, ClientPoolResult.Cancelled)"),
         ("call an end a bad reply", SAID, "src/blood/async_pool.blood", "if n == 0 { .Ended } else", "if n == 0 { .BadReply } else"),
     ],
 }

@@ -600,6 +600,11 @@ def dropped(command):
         assert only.request() == "/1"
         bench.tell("drop /2", "now")
         bench.says("/2 cancelled")
+        # The pool has seen this one before it is dropped.
+        bench.tell("drop /5")
+        time.sleep(0.05)
+        bench.tell("now")
+        bench.says("/5 cancelled")
         only.answer()
         bench.says("/1 200")
         only.silent()

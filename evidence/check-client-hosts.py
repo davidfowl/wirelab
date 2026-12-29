@@ -64,7 +64,7 @@ CHANGES = {
     "rust": [
         ("keep the case of a name", SAME, RATTLE, "authority.to_ascii_lowercase()", "authority.to_owned()"),
         ("keep a port that says 80", ALIKE, RATTLE, "if port == 80 { host.to_owned() } else ", ""),
-        ("forget the port", ALIKE, RATTLE, 'format!("{host}:{port}")', "host.to_owned()"),
+        ("forget the port", ALIKE, RATTLE, 'format!("{host}:{port}")', "String::from(host)"),
         ("allow port 0", BAD, RATTLE, "if port == 0 { None } else { Some((name.to_owned(), port)) }", "Some((name.to_owned(), port))"),
         ("no limit for a host", EACH, RATTLE, "within(&name, self.options,", "within(&name, ClientPoolOptions { max_connections: 99, ..self.options },"),
         ("open one too many", TOGETHER, RATTLE, "if places.taken < self.most", "if places.taken <= self.most"),
@@ -86,7 +86,7 @@ CHANGES = {
         ("let a busy host go on before the queue", TURN, BLOOD_ASYNC, "    async_serve_queue(core, mut engine, now, done)\n    while engine.look", "    while engine.look"),
         ("wait without a limit", FULL, BLOOD_ASYNC, "{ job.since + core.options.wait_timeout_ms * 1000000 }", "{ job.since + 60000000000 }"),
         ("keep every host", LEAVES, BLOOD_ASYNC, "    if engine.origins[index].places != 0 { return }\n", "    if engine.origins[index].places < 99 { return }\n"),
-        ("lose the place of a failed connection", ABSENT, BLOOD_ASYNC, "            engine.open -= 1\n            release_place(core, mut engine, origin)\n            done(", "            engine.open -= 1\n            done("),
+        ("lose the place of a failed connection", ABSENT, BLOOD_ASYNC, "            engine.open -= 1\n            release_place(core, mut engine, origin)\n            done(", "            engine.open -= 1\n            let _ = origin\n            done("),
         ("let requests wait after the close", CLOSES, BLOOD_ASYNC, "    while engine.queue.pop_front() is .Some(job) {\n        release_place", "    while false && engine.queue.pop_front() is .Some(job) {\n        release_place"),
         ("do not tell the loop that a lookup ended", AGAIN, BLOOD_ASYNC, "serve_names(hosts.core.names, || -> () { wake_loop(hosts.core) })", "serve_names(hosts.core.names, || -> () {})"),
         ("look up names that nobody wants any more", HANGS, BLOOD_ASYNC, "    forget_name(core, engine, at.host)\n", ""),
