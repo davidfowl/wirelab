@@ -132,7 +132,7 @@ impl wire.Handler for Page {
 }
 ```
 
-Handlers are pure, so the server opens the path. That is why listening needs `std.sys.Fs`. Add `offset` and `length` to send a part. A missing file gives a 404. On Linux the kernel sends the file without a copy, and a slow client holds no worker. Never use a path from the request without checking that it stays in your folder. See [the rules](../../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file).
+Handlers are pure, so the server opens the path. That is why listening needs `std.sys.Fs`. Add `offset` and `length` to send a part. A missing file gives a 404. On Linux the kernel sends the file without a copy, except that up to 8 KiB goes out in one write with the head. A slow client holds no worker. Never use a path from the request without checking that it stays in your folder. See [the rules](../../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file).
 
 ## Making a reply in pieces
 
