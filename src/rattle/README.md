@@ -574,14 +574,13 @@ vigil/bin/vigil judge vigil/models/reuse.vigil ../scratch/reuse_rattle.trace --u
 ```
 
 All 12 replies in the [recorded run](../../spec/vigil/traces/reuse_rattle.trace)
-matched in order. The run used 262a04a8 on Linux 6.18.64 x86-64. We ran
-the native actions from the Bazel 9.3.1 graph with a freshly built
-`http11` library, cached compiler, standard library and unchanged components.
+matched in order. The run used 707e3206 on Linux 6.18.44 x86-64, built here with
+the native Bazel graph and its local cache.
 The verdict and executable both had SHA-256
-`3cd48a69e3f79cbf66fdce63a03d4b0a20f07a97e3610f28184251d732272bb7`.
+`acb29e9ba4f3c3b5516bd65c0eab39eedd19201b07ab13d04965416d9f0af24e`.
 
 This connects [reuse.vigil](../../vigil/models/reuse.vigil) to one run
-of each schedule. The driver observes replies, so it cannot tell whether
+of each schedule. The driver records its writes and the replies, so it cannot tell whether
 two GETs sent together arrived in one read. The verdict gives no proof
 of socket behavior across arbitrary schedules.
 
