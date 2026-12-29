@@ -12256,3 +12256,9 @@ One case in [the duplex test](../tests/library/duplex.py) failed about once in 1
 So we measured it on purpose. All three servers closed at their 0.6 s limit, and after 150 s the kernel still held 36 to 212 KB for a client that would never take it. Our tests had always sent more than the server read, and unread input makes the kernel reset by itself. The good result had come from the test's own traffic.
 
 A server that gives up now resets the connection. [The rule](../spec/TEARDOWN.md#what-if-we-give-up-on-a-reply) keeps the ordinary close for a reply that was handed over in full. Blood still has the gap, because a Blood library cannot ask the kernel for a reset ([#436](https://github.com/davidfowl/wirelab/issues/436)).
+
+## 902 · Does a second candidate clear the first one's misses?
+
+**One of two.** [RC2](../evidence/server_build/75667cb5/) passes every check for a full Blood server, where RC1 failed seven of 15.
+
+C# passed its shutdown schedules 15 times with every CPU busy. That looked like an answer until we gave RC1 the same load. RC1 passed 15 times as well. A test that the faulty build passes cannot clear the fixed one, so the miss stays open.

@@ -1,0 +1,54 @@
+# Server RC2
+
+**Hold for release.** [75667cb5](https://github.com/davidfowl/wirelab/tree/75667cb571a8f8fa99d47833510e2714583e484d)
+passed everything we ran on it. [RC1](../819e2e5d/) missed a C# time limit once at shutdown, and we still
+cannot say why. An independent review and the full `verify.sh` in one piece on a clean machine are open too
+([#11](https://github.com/davidfowl/wirelab/issues/11)).
+
+RC2 has every fix made since RC1. It covers the C#, Blood and native Rattle server libraries on Linux x86-64.
+It does not cover Native AOT, the C17 server, HTTPS or any deployment.
+
+## What did we run?
+
+| Check | Result |
+|---|---|
+| [Two builds of each server on GitHub](https://github.com/davidfowl/wirelab/actions/runs/52603273178), in fresh trees on Ubuntu 24.04 | Identical files in each pair: [C#](dotnet.json), [Blood](blood.json), [Rattle](rattle.json) |
+| Rattle on a third machine | The same three programs, byte for byte |
+| [The server suite](../README.md#what-runs-in-each-build) on all six trees | 3,908 of 3,908 schedules on each |
+| [Every profile of the kit](project.json), clients included | 59613 schedules, none failed |
+| Our three clients against our three servers | All nine pairs, with trailers, CONNECT and upgrades |
+| [Blood when full](../../../tests/server/admission/handover/window#test-a-new-blood-build) | 14 of 14 checks, three times. RC1 passed 8 of 15 |
+| C# shutdown, 24 schedules a run | 5 of 5 runs on idle CPUs and 15 of 15 with four busy loops on four CPUs |
+
+The last five rows ran in a cloud container on the files that GitHub built, with their digests checked before
+and after. The clients were built there from the same commit. We did not repeat RC1's runs behind nginx and Go
+or with other origins.
+
+## Is the C# shutdown miss gone?
+
+**We cannot tell.** RC1 passes the same 15 of 15 runs under the same busy loops. This load does not bring the
+miss out, so passing it says nothing about the cause. Since RC1 the end of the grace period has
+[a thread of its own](../../../spec/SHUTDOWN.md), which removes one way to be late. RC1's report does not show
+that this was the way.
+
+## Can a new client wait more than a second for Blood?
+
+Yes, in one case. When eight unfinished requests hold all eight places, a new client's reply took up to
+1,009 ms from its first attempt. Nobody can be let in before a place is free, and from there it took under
+2 ms. [The rule](../../../spec/CONNECTIONS.md#what-waits-when-the-listener-is-full) counts from the free place.
+
+## How to repeat
+
+Start [the release build](../../../docs/guide.md#a-release-candidate-in-ci) with the full commit. It compares
+its digests with the records here. For the other rows put its files into a checkout of the commit, build the
+clients there, and run these inside `python3 tools/netns.py`.
+
+```sh
+python3 -Bu -m tests.server.admission.handover.window.qualify examples/blood/hello
+python3 -B conformance/run.py shutdown -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --shutdown
+python3 -Bu -m tests.library.clients
+python3 -Bu -m tests.library.upload_trailers
+python3 -Bu -m tests.library.handoff
+python3 -B conformance/suite.py conformance/project.json --require-all-for ".NET 11" \
+    --require-all-for Blood --require-all-for "Native Rattle"
+```
