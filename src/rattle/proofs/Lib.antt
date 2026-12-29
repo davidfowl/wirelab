@@ -12,6 +12,12 @@ shutdown-poll_read-poll-result-requires-clause-buffer_1_form _ =
     next_entry no_entries
 
 -- The same for the two entries of a wait that a bell can end.
+pub shutdown-left-poll-result-requires-clause-buffer_1_form :
+    needs.shutdown-left-poll-result-requires-clause-buffer_1_form-goal
+shutdown-left-poll-result-requires-clause-buffer_1_form _ =
+    next_entry no_entries
+
+-- The same for the two entries of a wait that a bell can end.
 pub shutdown-poll_either-poll-result-requires-clause-buffer_1_form :
     needs.shutdown-poll_either-poll-result-requires-clause-buffer_1_form-goal
 shutdown-poll_either-poll-result-requires-clause-buffer_1_form _ =
