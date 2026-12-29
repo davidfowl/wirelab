@@ -303,8 +303,9 @@ def again(command):
     for tell, path in (("send /1", "/1"), ("post /put", "/put")):
         with Bench(command, **allowed) as bench:
             old = bench.one("/0")
-            bench.tell(tell, "send /next")  # The place stays taken in between.
+            bench.tell(tell)
             assert old.request() == path
+            bench.tell("send /next")  # The place stays taken in between.
             old.peer.close()
             new = bench.accept()
             new.expect(path)
