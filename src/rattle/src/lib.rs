@@ -65,6 +65,7 @@ pub(crate) use lines as line_table;
 #[cfg(not(feature = "contracts"))]
 pub(crate) mod line_table;
 
+use std::cell::Cell;
 use std::fs::File;
 use std::io::{self, BufReader, IoSlice, Write};
 use std::net::{TcpListener, TcpStream};
@@ -1369,9 +1370,21 @@ impl ServerProtocol {
     // Only a host that owns the connection may finish an exchange itself.
     fn session_with<T: ServerTransport, P>(&self, reader: &mut BufReader<T>, buffer: bool,
                capture: Capture<'_>,
-               mut prepare: impl FnMut(&mut BufReader<T>, &message::Head, bool) -> Option<Dispatch<P>>,
+               prepare: impl FnMut(&mut BufReader<T>, &message::Head, bool) -> Option<Dispatch<P>>,
                handler: &mut impl FnMut(P, Request, &mut RequestBody<'_, T>, Matched<'_>, &message::Slot) -> Option<Response>,
                worker: Option<&shutdown::Worker<'_>>, idle: Option<room::Idle<'_, T>>) -> Option<()> {
+        let cut = Cell::new(false);
+        let result = self.exchanges(reader, buffer, capture, prepare, handler, worker, idle, &cut);
+        if cut.get() { reader.get_mut().abandon(); }
+        result
+    }
+
+    fn exchanges<T: ServerTransport, P>(&self, reader: &mut BufReader<T>, buffer: bool,
+               capture: Capture<'_>,
+               mut prepare: impl FnMut(&mut BufReader<T>, &message::Head, bool) -> Option<Dispatch<P>>,
+               handler: &mut impl FnMut(P, Request, &mut RequestBody<'_, T>, Matched<'_>, &message::Slot) -> Option<Response>,
+               worker: Option<&shutdown::Worker<'_>>, idle: Option<room::Idle<'_, T>>,
+               cut: &Cell<bool>) -> Option<()> {
         let supported = self.options.upgrade_protocol.as_deref().and_then(|s| message::protocol(s.as_bytes()));
         let mut line = Vec::new();
         let served = idle.map_or(0, |(slot, _)| slot.used());
@@ -1414,6 +1427,8 @@ impl ServerProtocol {
                 observer: if head.phase.saw_byte { self.options.observer.as_deref() } else { None },
                 worker,
                 outcome: ExchangeOutcome::Rejected,
+                replying: false,
+                cut,
             };
             if first.is_none() {
                 if worker.is_some_and(|slot| slot.stopping()) {
@@ -1534,6 +1549,7 @@ impl ServerProtocol {
                 Some(room::Stage::Pieces(take, state)) => (Vec::new(), state.cursor, Some(state.partial), Some(take)),
                 Some(room::Stage::Reply(mut reply)) => {
                     let Some((slot, _)) = idle else { return None; };
+                    exchange.replying = true;
                     let mut output = Output::new(reader.get_mut(), self.options.write_timeout);
                     slot.resume(&mut output.budget);
                     match output.deliver(&mut reply, slot, true, &mut 0) {
@@ -1544,6 +1560,8 @@ impl ServerProtocol {
                             return None;
                         }
                         Err(_) => {
+                            // Its memory was needed, or its time was up.
+                            if slot.over { cut.set(true); }
                             exchange.outcome = if reply.failed { ExchangeOutcome::ApplicationFailed } else { output.failure() };
                             return None;
                         }
@@ -1653,6 +1671,7 @@ impl ServerProtocol {
                         return self.reject(reader.get_mut(), "500 Internal Server Error");
                     };
                     let Some(Content::Duplex(produce)) = response.stream else { return None; };
+                    exchange.replying = !worker.is_some_and(|slot| slot.cancelled());
                     if let Err(failure) = self.duplex(&mut input, produce, &envelope, !h.legacy, worker) {
                         exchange.outcome = failure;
                         return None;
@@ -1744,6 +1763,7 @@ impl ServerProtocol {
             let Some(envelope) = envelope else {
                 return self.output(reader.get_mut(), hinted).refuse("500 Internal Server Error");
             };
+            exchange.replying = !worker.is_some_and(|slot| slot.cancelled());
             // Reading content, a 100 and a 103 all set timeouts of their own.
             if hinted.is_some() || h.mode == policy::Mode::Chunks || h.size > 0 { armed = Timers::default(); }
             let mut output = self.output(reader.get_mut(), hinted);

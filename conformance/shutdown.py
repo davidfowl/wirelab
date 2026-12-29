@@ -35,8 +35,17 @@ class ShortWrite(ValueError):
 
 def body_prefix(reader, expire, fill=b"w"):
     count = 0
+    # On a buffered reader read1 hands over what came before a reset. read would lose it.
+    read = getattr(reader, "read1", reader.read)
     while True:
-        data = reader.read(65536)
+        try:
+            data = read(65536)
+        except ConnectionResetError:
+            # A server that gives up on a reply may tell the client so (#436).
+            # After a whole one it may not, and a short one is reported below.
+            if count == LENGTH:
+                raise
+            break
         if not data:
             break
         count += len(data)
@@ -251,6 +260,13 @@ def finish(sock, reader, phase, expire):
                 sock.sendall(b"done" + NEXT)
             reply(reader, {"status": 200, "length": 4, "data": "done",
                            "fields": {"connection": "close"}})
+    if expire and phase == "stream":
+        # The reply was begun and is cut off, so a reset is as good (#436).
+        try:
+            equal(reader.read(1), b"", "stream response EOF")
+        except ConnectionResetError:
+            pass
+        return
     expect_eof(reader, f"{phase} response EOF")
 
 

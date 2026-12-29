@@ -53,6 +53,21 @@ The [wire test](../tests/library/teardown.py) sends 1 MiB late and requires
 the reply and a clean EOF. It then sends without stopping and requires the
 connection to end. In Rattle we ran only this test, not the proxy.
 
+## What if we give up on a reply?
+
+**We reset the connection. C# and Rattle do. Blood cannot yet.**
+
+An ordinary close asks the kernel to deliver what we have already handed over. If the client has stopped reading, the kernel keeps those bytes and tries for minutes, and the client never hears that the rest will not come. We measured this on all three servers ([#436](https://github.com/davidfowl/wirelab/issues/436)): each closed on time, and 36 to 212 KB was still in the kernel 150 s later. No limit of ours counted that memory.
+
+- **We gave up** when a reply had begun and its write or body deadline passed, the grace period of a stop ended, or, in Rattle, the memory limit dropped it. A reset frees the bytes at once, and the client's next read fails.
+- **An HTTP/1.0 client gains most.** A reply of unknown length ends with the close there, so an ordinary close makes half a reply look whole.
+- **A reply handed over in full** keeps the ordinary close, however slowly the client reads.
+- **A refusal, a request that timed out and a producer that failed** keep the ordinary close too. There the client is still reading.
+- **C#** closes with no time to linger. **Rattle** has no stable call for that in its standard library, so it connects the socket to no address family, which on Linux ends the connection the same way.
+- **Blood's standard library offers neither**, and a library may not call C by itself. Every program that uses our server would have to allow foreign code and hand it in. We would rather wait for a call in Blood.
+
+[The test](../tests/library/cut_replies.py) fills a client that has stopped reading, then looks in the kernel's table for the server's end. The builds before this change fail it. [reply_cut.vigil](vigil/reply_cut.vigil) states the rule. nginx has the same reset as an option, [`reset_timedout_connection`](https://nginx.org/en/docs/http/ngx_http_core_module.html#reset_timedout_connection), off by default.
+
 ## When is a bad request refused?
 
 When the line that shows the fault has arrived. The server does not wait for the rest of the head. A client learns of its mistake at once, and the request stops holding a slot.

@@ -44,6 +44,8 @@ sealed partial class Wire
         {
             var outcome = connection.StoppedOutcome(ex, cancellation.IsCancellationRequested);
             connection.Settle(outcome);
+            if (connection.replying && outcome is ExchangeOutcome.ResponseTimeout or ExchangeOutcome.BodyTimeout
+                or ExchangeOutcome.HandlerTimeout or ExchangeOutcome.Cancelled) slot?.Abandon();
             // A reply that will not be sent may still have work behind it, such as an exchange
             // of Proxy with the origin. The token is all that can end it.
             try { lifetime.Cancel(); }
@@ -141,6 +143,7 @@ sealed partial class Wire
                     bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, head.Te, head.Willing, response.TrailerCount != 0);
                     headStart = SerializeEnvelope(response, close, BodyPlan.Content, chunked: !legacyPeer, offered);
                     allowErrorResponse = false;
+                    replying = !token.IsCancellationRequested;
                     await DuplexAsync(response, body, headStart, lifetime);
                     return !close;
                 }
@@ -268,6 +271,9 @@ sealed partial class Wire
         }
 
         phase = ExchangeOutcome.ResponseTimeout;
+        // A reply that is stopped before its first byte was never begun.
+        token.ThrowIfCancellationRequested();
+        replying = true;
         if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);
         if (placement == BodyWrite.Separate && transport is WatchedStream both)
         {
@@ -287,9 +293,13 @@ sealed partial class Wire
         if (placement == BodyWrite.Separate) await deadline.WriteAsync(transport, data);
         if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);
         output.Reset();
+        replying = false;
         Settle(ExchangeOutcome.Completed);
         return !close;
     }
+
+    // Set before the first byte of a final reply, until it is complete.
+    bool replying;
 
     // The response of the current exchange. Session closes its file afterwards.
     HttpResponse? kept;
@@ -382,6 +392,7 @@ sealed partial class Wire
             throw;
         }
         output.Reset();
+        replying = false;
         Settle(ExchangeOutcome.Completed);
     }
 

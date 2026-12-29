@@ -31,6 +31,8 @@ class Progress:
             self.events["eof"] = now
         return data
 
+    read1 = read
+
 
 LATE = "readable peers did not finish during grace"
 

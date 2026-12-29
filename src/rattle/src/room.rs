@@ -233,6 +233,8 @@ pub struct Slot<'a> {
     pub(super) timers: Cell<Timers>,
     leaving: Cell<bool>,
     large: Cell<bool>,
+    // The listener ended it while no worker had it.
+    pub(super) over: bool,
 }
 
 impl Drop for Slot<'_> {
@@ -609,7 +611,7 @@ impl Room {
         self.free.store(free, ORDER);
         Slot { room: self, index: 0, queue, began: self.now(), since: Cell::new(1), used: Cell::new(0),
                budget: Cell::new(budget), kept: Cell::new(Vec::new()), upload: Cell::new(None),
-               timers: Cell::default(), late: false, leaving: Cell::new(false), large: Cell::new(false) }
+               timers: Cell::default(), late: false, leaving: Cell::new(false), large: Cell::new(false), over: false }
     }
 }
 
@@ -634,7 +636,7 @@ impl Guest {
             room, index, queue, began: self.began, since: Cell::new(self.since),
             used: Cell::new(self.used), budget: Cell::new(budget),
             kept: Cell::new(std::mem::take(&mut self.kept)), upload: Cell::new(self.upload.take()),
-            timers: Cell::new(std::mem::take(&mut self.timers)), late, leaving: Cell::new(false), large: Cell::new(false),
+            timers: Cell::new(std::mem::take(&mut self.timers)), late, leaving: Cell::new(false), large: Cell::new(false), over: self.over,
         }
     }
 }

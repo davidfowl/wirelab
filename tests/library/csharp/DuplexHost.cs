@@ -16,6 +16,8 @@ static class DuplexHost
             ExchangeOutcome.TransportFailed, ExchangeOutcome.BodyTimeout, ExchangeOutcome.ResponseTimeout }
         .Select(outcome => Metrics[outcome]))));
 
+    static readonly CancellationTokenSource Stop = new();
+
     public static async Task Listen(int port, string mode)
     {
         var limit = TimeSpan.FromMilliseconds(600);
@@ -31,6 +33,14 @@ static class DuplexHost
             await HttpServer.ListenAsync(listener.Server, options, (request, _) => ValueTask.FromResult(
                 request.Path == "/outcomes" ? Outcomes()
                 : HttpResponse.Duplex(async (_, output, _) => await output.WriteAsync("never"u8.ToArray()))));
+            return;
+        }
+        if (mode == "expire")
+        {
+            // GET /stop starts a stop whose grace period is short. Then the host exits.
+            var ended = await HttpServer.ListenGracefullyAsync(listener.Server, options with { ShutdownTimeout = limit }, Handle, Stop.Token);
+            if (ended != ShutdownResult.TimedOut || Metrics[ExchangeOutcome.Cancelled] != 1)
+                throw new InvalidOperationException($"{ended} with {Metrics[ExchangeOutcome.Cancelled]} cut off");
             return;
         }
         await HttpServer.ListenAsync(listener.Server, options, Handle);
@@ -70,6 +80,7 @@ static class DuplexHost
         string path = request.Path;
         if (path == "/next") return new HttpResponse(204);
         if (path == "/outcomes") return Outcomes();
+        if (path == "/stop") Stop.Cancel();
         byte[] first = [];
         if (path == "/first")
         {

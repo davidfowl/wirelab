@@ -214,6 +214,8 @@ Start with an empty listener. Once the adapter can stop and restart it, exercise
 | `shutdown.writers.expire` | Same three pending writes. | Read nothing until all three writes have been interrupted and the host has stopped. |
 | `shutdown.mixed.expire` | Same three pending writes. | Read 2 then 3. Both must finish before expiry while 1 stays blocked. Only 1 is interrupted. |
 
+An interrupted write or stream may end with an ordinary close or with a reset. [Our C# and Rattle reset](https://github.com/davidfowl/wirelab/blob/main/spec/TEARDOWN.md#what-if-we-give-up-on-a-reply). A finished one must end with an ordinary close.
+
 #### When a waiting connection hides the active reply
 
 The strict schedule waits for orderly EOF on both waiting connections before releasing the active handler. If that check fails, the [comparison runner](https://github.com/davidfowl/wirelab/tree/main/comparison/kit#why-a-reset-can-hide-a-result) keeps the failure and starts a new process. It sends the same requests and releases the handler or signals `wait` as soon as the host reports `draining` and the observer checks the listener. This second run uses the same grace and body budgets. It cannot change the strict verdict or tell us what the first handler would have done.

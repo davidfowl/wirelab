@@ -27,6 +27,10 @@ pub trait ServerTransport: TimedRead + Write {
         self.write_timeout(timeout)?;
         self.flush()
     }
+
+    /// The server gave up on a reply that it had begun. Forget what the client
+    /// has not taken and end the connection at once, if the transport can.
+    fn abandon(&mut self) {}
 }
 
 impl ServerTransport for TcpStream {
@@ -43,6 +47,8 @@ impl ServerTransport for TcpStream {
         // so reprogramming SO_SNDTIMEO here would add a syscall per response.
         self.flush()
     }
+
+    fn abandon(&mut self) { super::shutdown::reset(self); }
 }
 
 /// Opaque bytes after the HTTP boundary. The borrow ends with the callback.

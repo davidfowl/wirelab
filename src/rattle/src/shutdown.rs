@@ -92,6 +92,14 @@ use std::os::linux;
 #[cfg(not(feature = "contracts"))]
 pub(super) mod linux;
 
+// spec/TEARDOWN.md, "What if we give up on a reply?" (#436). An ordinary close
+// leaves unsent bytes in the kernel for minutes, and the client hears nothing.
+// On Linux a connect to no family ends the connection with a reset and frees
+// them. The standard library has no stable way to ask for that.
+pub(super) fn reset(socket: &TcpStream) {
+    let _ = linux::connect(socket.as_raw_fd() as u32, Some(&[0u8; 16]), 16);
+}
+
 /// Wait for input, an end or an error on one descriptor.
 pub(super) fn poll_read(fd: i32, millis: u32) -> isize {
     let [a, b, c, d] = fd.to_le_bytes();

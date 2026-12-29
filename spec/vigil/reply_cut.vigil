@@ -1,0 +1,103 @@
+-- #436. A client stops taking its reply. Who holds the rest, and for how long?
+--
+-- The server gives up at the write deadline. What it had handed over by then is
+-- the kernel's. An ordinary close asks the kernel to deliver that first, and it
+-- keeps trying for minutes. A reset forgets it, and is the only way the client
+-- hears that no more will come. A reply that was handed over in full is
+-- different: the server is done with it, and the client may take its time.
+
+tick 100ms
+
+policy write    = 1s      -- 30 s by default (WriteTimeout)
+policy patience = 7s      -- how long the kernel tries. Minutes on Linux.
+policy pieces   = 3       -- the reply. The kernel has room for two.
+
+mutant closes "give up with an ordinary close"
+mutant resets "reset the connection after every last reply"
+
+chan wire
+var held = 0              -- pieces the kernel keeps for the client
+
+proc Reset()
+  held = 0
+  mark freed
+  send wire <- "reset"
+
+-- The socket after an ordinary close.
+proc Closed()
+  wait taken
+    owner peer
+    holds nothing
+    on when held == 0
+      send wire <- "end"
+    within patience
+      spawn Reset()
+
+proc Server()
+  left = pieces
+  ends = now + write
+  slow = false
+  while left > 0 and not slow
+    wait room
+      owner peer
+      holds nothing
+      on when held < 2
+        held = held + 1
+        left = left - 1
+      within max(0ms, ends - now)
+        slow = true
+  if slow
+    mark gave_up
+    if broken closes
+      spawn Closed()
+    else
+      spawn Reset()
+  else
+    mark handed_over
+    if broken resets
+      spawn Reset()
+    else
+      spawn Closed()
+
+-- It takes `takes` pieces, with a pause before each, and then no more.
+proc Client(takes, pause)
+  left = takes
+  while left > 0
+    sleep pause "while it does something else"
+    if held > 0
+      held = held - 1
+    left = left - 1
+  wait last
+    owner client
+    holds nothing
+    on recv wire as how
+      if how == "reset"
+        mark told
+      else
+        mark whole
+    within 5s
+      mark in_the_dark
+
+deadline soon_freed: from gave_up to freed within 0ms
+finally  all_told:   count(in_the_dark) == 0
+finally  kept_whole: count(handed_over) == 0 or count(told) == 0
+
+scenario "a client that takes nothing"
+  spawn Server()
+  spawn Client(0, 0ms)
+  expect holds
+
+scenario "a slow client, whose reply was handed over in full"
+  spawn Server()
+  spawn Client(3, 900ms)
+  expect holds
+
+scenario "an ordinary close for a reply that will not finish" with closes
+  spawn Server()
+  spawn Client(0, 0ms)
+  expect violates soon_freed, all_told
+
+scenario "a reset for a reply that was handed over" with resets
+  spawn Server()
+  spawn Client(3, 900ms)
+  expect violates kept_whole

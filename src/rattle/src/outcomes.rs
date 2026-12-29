@@ -1,6 +1,7 @@
 //! One terminal report per exchange, beginning with the first request byte.
 //! Waiting on an idle connection never starts an exchange.
 
+use std::cell::Cell;
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -107,18 +108,24 @@ pub(super) struct Exchange<'a> {
     pub observer: Option<&'a dyn ExchangeObserver>,
     pub worker: Option<&'a crate::shutdown::Worker<'a>>,
     pub outcome: ExchangeOutcome,
+    // Set before the first byte of the final reply, unless a stop came first.
+    pub replying: bool,
+    pub cut: &'a Cell<bool>,
 }
 
 impl Drop for Exchange<'_> {
     fn drop(&mut self) {
-        if let Some(observer) = self.observer {
-            // A forced shutdown interrupts blocked reads and writes. During
-            // ordinary grace a completed handler can still finish normally.
-            let outcome = if self.worker.is_some_and(|slot| slot.cancelled()) {
-                ExchangeOutcome::Cancelled
-            } else { self.outcome };
-            observer.ended(outcome);
+        // A forced shutdown interrupts blocked reads and writes. During
+        // ordinary grace a completed handler can still finish normally.
+        let outcome = if self.worker.is_some_and(|slot| slot.cancelled()) {
+            ExchangeOutcome::Cancelled
+        } else { self.outcome };
+        // #436. We gave up on a reply. A producer that failed is another matter.
+        if self.replying && self.outcome != ExchangeOutcome::Completed
+            && matches!(outcome, ExchangeOutcome::Cancelled | ExchangeOutcome::BodyTimeout | ExchangeOutcome::ResponseTimeout) {
+            self.cut.set(true);
         }
+        if let Some(observer) = self.observer { observer.ended(outcome); }
     }
 }
 

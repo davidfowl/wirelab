@@ -369,6 +369,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.early_hints blood rattle
   python -u evidence/check-rattle-hints.py
   python -u -m tests.library.duplex
+  python -u -m tests.library.cut_replies
   python -u evidence/check-rattle-duplex.py
   python -u evidence/check-rattle-duplex-rule.py
   dotnet run --project tests/server/duplex -c Release

@@ -663,6 +663,23 @@ class ObserverTests(unittest.TestCase):
                                  (b"wwwww", False), (b"wx", True)):
                 with self.subTest(data=data, expire=expire), self.assertRaises(ValueError):
                     shutdown.body_prefix(io.BytesIO(data), expire)
+            # A server may end a reply that it gives up on with a reset. What came before counts.
+            class Cut:
+                def __init__(self, data):
+                    self.parts = [data, None]
+
+                def read(self, size):
+                    if (part := self.parts.pop(0)) is None:
+                        raise ConnectionResetError
+                    return part
+
+                read1 = read
+            self.assertEqual(shutdown.body_prefix(Cut(b"ww"), True), 2)
+            with self.assertRaises(shutdown.ShortWrite):
+                shutdown.body_prefix(Cut(b"ww"), False)
+            for expire in (False, True):
+                with self.assertRaises(ConnectionResetError):
+                    shutdown.body_prefix(Cut(b"wwww"), expire)
 
     def test_framing_order_and_diagnostics(self):
         inputs = framing.INPUTS

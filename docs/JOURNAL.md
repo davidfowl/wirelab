@@ -12230,3 +12230,13 @@ Now the batch is queued first, and a late head gets only the time that it can ha
 The test for the batch found a third bug, in Rattle. It stops the server for a moment, so that
 several requests are there when it goes on. Linux ends a waiting read when that happens. Rattle
 took this for a client that had left and dropped the upload. Now it reads again.
+
+## 901 · Where does a reply go when we give up on it?
+
+**Into the kernel, for minutes. C# and Rattle now take it back.**
+
+One case in [the duplex test](../tests/library/duplex.py) failed about once in 10,000 runs of Rattle, with a client that waited 8 s for an end that never came. We expected a lost wake-up in the server. A snapshot of a stuck connection showed no server thread waiting at all. The server had closed on time, and the kernel was still trying to deliver what it had been given.
+
+So we measured it on purpose. All three servers closed at their 0.6 s limit, and after 150 s the kernel still held 36 to 212 KB for a client that would never take it. Our tests had always sent more than the server read, and unread input makes the kernel reset by itself. The good result had come from the test's own traffic.
+
+A server that gives up now resets the connection. [The rule](../spec/TEARDOWN.md#what-if-we-give-up-on-a-reply) keeps the ordinary close for a reply that was handed over in full. Blood still has the gap, because a Blood library cannot ask the kernel for a reset ([#436](https://github.com/davidfowl/wirelab/issues/436)).

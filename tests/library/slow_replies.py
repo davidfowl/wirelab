@@ -130,8 +130,10 @@ def leave(port):
     return "none left a mark"
 
 
-def crowd(port):
-    """Past the memory limit the oldest replies make room, and no more of them than needed (#396)."""
+def crowd(port, resets=False):
+    """Past the memory limit the oldest replies make room, and no more of them than needed (#396).
+
+    A server that `resets` tells their clients so (#436)."""
     # A burst can fill the room that ending too many made in the one before. So the first starts
     # with the memory just full, where every reply too many stays missing.
     notes = []
@@ -148,8 +150,9 @@ def crowd(port):
             try:
                 finish([peer])
                 whole += 1
-            except (AssertionError, OSError):
+            except (AssertionError, OSError) as error:
                 peer.close()
+                assert not resets or isinstance(error, ConnectionResetError), f"an ordinary end: {error}"
         assert FIT <= whole < len(peers), f"{whole} of {len(peers)} replies, {FIT} fit"
         notes.append(f"{whole} of {len(peers)}")
     return f"{' and '.join(notes)} replies of {len(LARGE) >> 20} MiB"
@@ -176,7 +179,8 @@ def check(name, only=None):
                 exchange(peer, b"PUT", b"/large", LARGE, 201, b"")
                 exchange(peer, b"PUT", b"/small", SMALL, 201, b"")
             for one in tests:
-                print(f"{name} {one.__name__}: {one(port)}", flush=True)
+                more = {"resets": True} if one is crowd and name == "rattle" else {}
+                print(f"{name} {one.__name__}: {one(port, **more)}", flush=True)
 
 
 if __name__ == "__main__":

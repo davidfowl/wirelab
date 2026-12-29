@@ -113,6 +113,15 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
             return true;
         }
 
+        // #436. We gave up on a reply. An ordinary close would leave what the
+        // client has not taken in the kernel for minutes, and not tell it.
+        // With no time to linger the close is a reset and frees that at once.
+        internal void Abandon()
+        {
+            try { if (Peer is { } peer) peer.LingerState = new LingerOption(true, 0); }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { }
+        }
+
         // Only the worker that observed a cancelled read may end input.
         // Otherwise a split request could lose its suffix and get a 400.
         internal void EndIdleRead()
