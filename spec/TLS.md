@@ -1,6 +1,6 @@
 # How should the clients and servers do TLS?
 
-**This is a proposal.** Nothing is built yet. [#408](https://github.com/davidfowl/wirelab/issues/408) asks the owner to agree with it first. Until then the clients speak cleartext and a proxy in front of a server ends TLS.
+**The owner agreed to this on 29 December 2026.** Nothing is built yet. [The shared test data](https://github.com/davidfowl/wirelab/issues/409) comes first, then [the clients](https://github.com/davidfowl/wirelab/issues/404) and [the servers](https://github.com/davidfowl/wirelab/issues/410). Until then the clients speak cleartext and a proxy in front of a server ends TLS.
 
 We do not write TLS or cryptography ourselves.
 

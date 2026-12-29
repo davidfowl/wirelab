@@ -152,7 +152,7 @@ If the check still passes, we ask which observation is missing. In the echo exam
 | How large may streamed content be? | [Limits and small chunks](CLIENT-POOL.md#how-large-may-it-be) · `Chunk` in [C#](../src/csharp/Server.cs), `earn_overhead` in [Blood](../src/blood/request_body.blood) and `earn` in [Rattle](../src/rattle/src/message.rs). |
 | How does one client serve many hosts? | [Two limits, and who goes first](CLIENT-HOSTS.md) · `ClientHosts` in [C#](../src/csharp/ClientHosts.cs), [Blood](../src/blood/client_hosts.blood) and [Rattle](../src/rattle/src/client_hosts.rs). [`AsyncClientHosts`](CLIENT-HOSTS.md#how-do-they-differ) in Blood and Rattle holds no thread for a request. |
 | What may a proxy pass on? | [Proxy rules and limits](PROXY.md) · [C# `Proxy.ForwardAsync`](../src/csharp/Proxy.cs), [Blood](../src/blood/proxy.blood) and [Rattle](../src/rattle/src/proxy.rs). |
-| How should clients and servers do TLS? | [A proposal](TLS.md), with [what each library costs](../bench/tls) |
+| How should clients and servers do TLS? | [Our choice](TLS.md), with [what each library costs](../bench/tls) |
 | Does a proxy keep the return path open after FIN? | [Two bytes through nginx and Go](UPGRADE-RELAY.md) |
 | Did the peer refuse the switch or did the read fail? | [A reset after four bytes, a failed close and a deadline](SWITCH-FAILURE.md) |
 | Can a cancelled CONNECT still return a tunnel? | [The ownership race and what the caller sees](RETIREMENT.md) |

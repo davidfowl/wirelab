@@ -2,7 +2,7 @@
 
 # What does TLS cost with each library?
 
-These programs gave the numbers in [our proposal](../../spec/TLS.md#what-does-it-cost). They are not part of any server or client.
+These programs gave the numbers in [our choice](../../spec/TLS.md#what-does-it-cost). They are not part of any server or client.
 
 ```
 python3 bench/tls/run.py --rounds 5
