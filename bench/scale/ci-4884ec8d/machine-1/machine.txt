@@ -1,0 +1,9 @@
+Model name:                              Intel(R) Xeon(R) 6973P-C
+4
+MemTotal:       16366488 kB
+Linux 7.0.0-1020-azure
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+rustc 1.100.1 (20ddd0171 2026-11-25)
+4884ec8d7ea6aa1abee43e13a3ea419abcecc18f
+steal, total ticks before: 0 71856
+steal, total ticks after: 0 1083792

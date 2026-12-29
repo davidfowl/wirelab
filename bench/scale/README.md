@@ -1738,6 +1738,70 @@ taskset -c 1-3 python tools/netns.py python -m bench.scale.c17_trial \
     --run "$job/before" "$job/after" "$WIRELAB_NGINX" > "$job/run.csv"
 ```
 
+### All servers at 4884ec8d, after the fixes from the four-hour soak
+
+A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 29 December 2026 ([trials](ci-4884ec8d/)), on an Intel Xeon 6973P-C, an AMD EPYC 9V45 and an AMD EPYC 7763 with four CPUs each. Since [the last one](#all-servers-at-c82c42b1-on-three-other-processors) Rattle waits again after a read that ends early ([#434](https://github.com/davidfowl/wirelab/issues/434)), Blood hands on the rest of a batch ([#433](https://github.com/davidfowl/wirelab/issues/433)) and C# ends its grace period on a thread of its own.
+
+- **The fixes cost at most 4% on the EPYC 9V45,** where nginx, which did not change, moved as much. The run at 6cfa5836 had two of these processors. CPU per request, medians of five rounds, on those two and now:
+
+| EPYC 9V45, µs | nginx | Rattle | Blood | C# | C17 |
+|---|---:|---:|---:|---:|---:|
+| 3 B | 17.0, 16.8, 17.4 | 11.4, 11.5, 11.7 | 9.7, 9.7, 9.9 | 8.8, 8.9, 9.1 | 17.6, 17.9, 18.2 |
+| Browser | 18.4, 18.7, 18.8 | 13.4, 13.5, 13.8 | 11.2, 11.6, 11.7 | 9.2, 9.5, 9.2 | 20.1, 20.8, 21.2 |
+| 1,000 open | 17.6, 16.5, 17.5 | 10.1, 9.8, 9.6 | 10.1, 9.6, 9.9 | 9.8, 8.7, 9.2 | 18.6, 17.5, 18.1 |
+| 64 KiB | 22.7, 22.6, 23.2 | 19.5, 20.1, 20.0 | 21.5, 21.7, 21.8 | 16.8, 17.5, 16.6 | 25.3, 26.2, 26.8 |
+
+- **On both EPYCs** every server of ours beats one nginx process on throughput in every round of every case. Rattle, Blood and C# also need less CPU in every round for everything up to 64 KiB.
+- **On the Xeon 6973P-C leads are smaller, and some rounds are lost.** Rattle needed more CPU than nginx in two of five rounds with 3 bytes, by up to 7%, and in two with a browser's headers, by up to 6%. Its medians are below nginx's. Blood was level in one round with a browser's headers. C# served 1% and 3% less than nginx in one round each with 100 and 1,000 open, and C17 5% less in one with 100.
+- **Large replies from memory:** on that Xeon ours need 1.3 to 2.2 times nginx's CPU at 1 MiB. On the EPYC 7763 Rattle needs 2.2 to 2.5 times as much, [as before](#why-is-native-rattle-slow-on-one-processor), and the others are level or below.
+- **Over all eight runs** on 24 machines all of ours served more 3-byte replies than one nginx process in all 120 rounds.
+
+For the figures just after launch, run `python3 -B -m bench.scale.summary bench/scale/ci-4884ec8d/machine-*`.
+
+#### Warmed up: Requests per second, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 128,361 | 101,553 | 108,474 | 110,104 | 93,163 | 57,332 | 71,273 | 73,281 | 60,213 | 68,036 | 65,731 |
+| 64 KiB | 79,744 | 76,853 | 58,721 | 58,957 | 61,936 | 43,071 | 54,544 | 30,482 | 46,330 | 23,221 | 22,884 |
+| 1 MiB | 9,380 | 9,128 | 7,356 | 7,393 | 8,726 | 5,402 | 9,575 | 6,027 | 6,483 | 2,657 | 2,600 |
+| 100 open | 99,997 | 95,709 | 107,264 | 108,995 | 93,992 | 57,439 | 64,534 | 69,373 | 56,846 | 62,568 | 59,676 |
+| 1000 open | 105,496 | 101,991 | 107,973 | 107,896 | 97,895 | 57,117 | 64,355 | 66,815 | 52,023 | 54,333 | 55,186 |
+| browser | 109,276 | 85,028 | 109,124 | 97,177 | 85,167 | 53,216 | 70,490 | 64,107 | 48,017 | 64,293 | 61,467 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 1.23 to 2.31, ahead | 1.11 to 1.79, ahead | 1.11 to 2.30, ahead | 1.45 to 2.48, ahead | 1.01 to 1.94, ahead |
+| 64 KiB | 1.27 to 1.95, ahead | 1.25 to 1.85, ahead | 0.84 to 1.50, 10 of 15 | 0.92 to 1.49, 10 of 15 | 0.91 to 1.61, 13 of 15 |
+| 1 MiB | 1.00 to 2.43, 14 of 15 | 0.94 to 2.45, 14 of 15 | 0.78 to 1.92, 10 of 15 | 0.79 to 1.92, 10 of 15 | 0.92 to 2.43, 14 of 15 |
+| 100 open | 1.03 to 1.85, ahead | 1.17 to 1.90, ahead | 0.99 to 2.40, 14 of 15 | 1.09 to 2.40, ahead | 0.95 to 2.04, 14 of 15 |
+| 1000 open | 1.10 to 2.03, ahead | 1.16 to 1.93, ahead | 0.97 to 2.13, 14 of 15 | 1.10 to 2.04, ahead | 1.09 to 1.95, ahead |
+| browser | 1.24 to 2.28, ahead | 0.99 to 1.68, 14 of 15 | 1.36 to 2.52, ahead | 1.31 to 1.86, ahead | 1.08 to 1.93, ahead |
+
+#### Warmed up: CPU µs per request, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 11.7 | 9.9 | 9.1 | 9.1 | 18.2 | 17.4 | 20.7 | 23.4 | 16.6 | 29.5 | 31.1 |
+| 64 KiB | 20.0 | 21.8 | 17.1 | 16.8 | 26.8 | 23.2 | 28.5 | 64.6 | 21.6 | 102.2 | 104.4 |
+| 1 MiB | 159.8 | 169.3 | 211.3 | 199.1 | 167.7 | 185.1 | 167.9 | 351.4 | 154.5 | 1,085.9 | 1,103.6 |
+| 100 open | 10.8 | 10.4 | 9.2 | 9.1 | 18.7 | 17.4 | 22.3 | 25.4 | 17.6 | 31.0 | 33.4 |
+| 1000 open | 9.6 | 9.9 | 9.2 | 9.2 | 18.1 | 17.5 | 22.2 | 26.4 | 19.3 | 35.5 | 36.6 |
+| browser | 13.8 | 11.8 | 9.2 | 10.4 | 21.2 | 18.8 | 22.4 | 29.2 | 20.8 | 32.0 | 32.4 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 0.66 to 1.07, 13 of 15 | 0.56 to 0.87, ahead | 0.42 to 0.83, ahead | 0.41 to 0.67, ahead | 0.88 to 1.58, 5 of 15 |
+| 64 KiB | 0.84 to 1.15, 13 of 15 | 0.91 to 1.19, 10 of 15 | 0.68 to 1.18, 10 of 15 | 0.69 to 1.07, 10 of 15 | 1.01 to 1.53, behind |
+| 1 MiB | 0.77 to 2.50, 5 of 15 | 0.76 to 1.75, 10 of 15 | 0.89 to 2.15, 4 of 15 | 0.87 to 2.01, 6 of 15 | 0.73 to 1.70, 10 of 15 |
+| 100 open | 0.58 to 0.97, ahead | 0.53 to 0.83, ahead | 0.41 to 0.93, ahead | 0.42 to 0.84, ahead | 0.83 to 1.74, 5 of 15 |
+| 1000 open | 0.51 to 0.91, ahead | 0.53 to 0.82, ahead | 0.47 to 0.99, ahead | 0.49 to 0.84, ahead | 0.89 to 1.53, 5 of 15 |
+| browser | 0.69 to 1.06, 13 of 15 | 0.60 to 1.02, 14 of 15 | 0.40 to 0.73, ahead | 0.55 to 0.77, ahead | 0.91 to 1.59, 1 of 15 |
+
 ### All servers at c82c42b1, on three other processors
 
 A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 29 December 2026 ([trials](ci-c82c42b1/)), on an Intel Xeon Platinum 8370C, an AMD EPYC 9V74 and an Intel Xeon Platinum 8573C with four CPUs each. Since [the last one](#all-servers-at-6cfa5836-with-fewer-clock-reads-in-rattle) C# checks how many files it may open, Blood fills freed places in a new way and C17 counts its grace period to the end.
