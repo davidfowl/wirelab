@@ -12079,3 +12079,12 @@ A process may open only so many files, and every connection is one. In C# the la
 fatal: .NET could not start a thread, threw where nobody can catch it, and ended the process.
 The server now [counts before it listens](../spec/CONNECTIONS.md#what-if-the-process-may-not-open-enough-files)
 and says which limit to raise. Blood and Rattle stayed up in the same test.
+
+## 890 · Which certificates should a client turn away?
+
+The owner chose rustls for TLS. Before we write a client we wrote down [43 servers](../conformance/tls)
+that one may meet: expired, misnamed, silent halfway, or cut off where the end should be. A
+client must get the whole reply, refuse, or say that it was cut.
+
+rustls got all of them right once we gave it a deadline. OpenSSL, .NET and Go each needed more
+from us, for instance to tell a cut from an end. Nine careless clients show that the cases work.

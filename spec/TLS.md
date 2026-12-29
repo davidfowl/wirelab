@@ -46,7 +46,7 @@ One policy for every language and both roles. It starts from [RFC 9325](https://
 | Suites for 1.2 | ECDHE with AES-GCM or ChaCha20 only ([§4.2](https://www.rfc-editor.org/rfc/rfc9325#section-4.2)) | The system's | The same |
 | Key exchange | X25519MLKEM768 first where the library has it, then X25519 and P-256 | The system's. OpenSSL has the first from 3.5 | The same with aws-lc |
 | Certificate | Chain and name are checked. Turning this off is not an option of ours. Tests bring their own root | Checked | Checked |
-| Name | Subject alternative names only ([RFC 9110 §4.3.4](https://www.rfc-editor.org/rfc/rfc9110#section-4.3.4)) | To be tested in [#409](https://github.com/davidfowl/wirelab/issues/409) | The same |
+| Name | Subject alternative names only ([RFC 9110 §4.3.4](https://www.rfc-editor.org/rfc/rfc9110#section-4.3.4)) | [Takes the subject](https://docs.openssl.org/3.0/man3/X509_check_host/) if there is no other name | The same |
 | Roots | The system's store, so that its updates count | The same | The caller chooses. We take the system's |
 | Revocation | Not checked unless the caller asks, and then a failure to find out is a failure | Not checked | Not checked |
 | ALPN | `http/1.1` only. A server refuses a client that offers only other protocols | None | None |
@@ -156,4 +156,4 @@ More advisories in 2026 than before is true of every library here, since many pe
 - Rattle's build can link [C and Rust libraries](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#L280). We read how and have not linked rustls yet. **If that fails, Rattle keeps the proxy.**
 - C# called rustls through [a small C file](../bench/tls/csharp/rustls.c) on Linux x64. It is a program for measuring, not a library: other platforms, a wrong certificate and Native AOT are not tried with it.
 - `SslStream` with Native AOT, client certificates and OpenSSL 3.5 below .NET are not tried.
-- Vectors, bad certificates and slow handshakes come with [#409](https://github.com/davidfowl/wirelab/issues/409).
+- [43 cases for a client](../conformance/tls) try bad certificates, old versions, slow handshakes and cut connections. Small clients on rustls, OpenSSL, `SslStream` and Go pass them. The cases for a server are still to come ([#409](https://github.com/davidfowl/wirelab/issues/409)).

@@ -455,6 +455,9 @@ if [[ ${1:-native} == native ]]; then
   dotnet build bench/csharp -c Release
   python -m bench.upload_storage bench/csharp/bin/Release/net11.0/AllocationProbe.dll --aborts
   python conformance/test_runner.py
+  python -m conformance.tls.check
+  dotnet build conformance/tls/csharp -c Release
+  python -m conformance.tls.run -- dotnet conformance/tls/csharp/bin/Release/net11.0/TlsClient.dll
   python conformance/pipeline_pressure.py --cancel -- dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll --pipeline-pressure
   python conformance/framing.py ../scratch/{direct,blood,rattle}-modes
   python conformance/check.py --lean --tlc "${TLC_JAR:-../scratch/tla2tools.jar}"

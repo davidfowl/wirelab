@@ -32,6 +32,10 @@ Keep a separate load test. In [our trial with two new servers](https://github.co
 both passed `server` and `storage` on their first try. Their own load tests found the
 mistakes that were left.
 
+## Does your client speak TLS?
+
+[The TLS kit](tls) has 43 servers for it: bad certificates, old versions, slow handshakes and cut connections.
+
 ## 1. Choose a profile
 
 From the root of the repository or extracted kit, replace the executable after `--` with your own program and any fixed arguments. Run the observer controls first.
