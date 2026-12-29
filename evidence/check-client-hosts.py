@@ -63,7 +63,7 @@ CHANGES = {
     ],
     "rust": [
         ("keep the case of a name", SAME, RATTLE, "authority.to_ascii_lowercase()", "authority.to_owned()"),
-        ("keep a port that says 80", ALIKE, RATTLE, "if port == 80 { host.to_owned() } else ", ""),
+        ("keep a port that says 80", ALIKE, RATTLE, "if port == usual { host.to_owned() } else ", ""),
         ("forget the port", ALIKE, RATTLE, 'format!("{host}:{port}")', "String::from(host)"),
         ("allow port 0", BAD, RATTLE, "if port == 0 { None } else { Some((name.to_owned(), port)) }", "Some((name.to_owned(), port))"),
         ("no limit for a host", EACH, RATTLE, "within(&name, self.options,", "within(&name, ClientPoolOptions { max_connections: 99, ..self.options },"),
