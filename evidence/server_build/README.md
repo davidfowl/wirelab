@@ -1,5 +1,9 @@
 # Which server passed the suite?
 
+[**Server RC1 at 819e2e5d**](819e2e5d/) passed 3,908 schedules on
+each of six builds and all nine client/server pairings. Release is on
+hold. The record includes .NET shutdown and Blood admission misses.
+
 [**f6bc52f2**](f6bc52f2/) passed the same 3,908 schedules on two builds
 of each server after the queue, handoff and C# writer changes. The records
 below describe the previous revision.

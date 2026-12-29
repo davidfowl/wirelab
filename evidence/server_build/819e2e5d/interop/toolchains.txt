@@ -1,0 +1,11 @@
+Python 3.12.14
+openjdk 21.0.13 2026-10-20
+Lean (version 4.19.0, x86_64-unknown-linux-gnu, commit 6caaee842e94, Release)
+11.0.101
+Microsoft.AspNetCore.App 11.0.1
+Microsoft.NETCore.App 11.0.1
+go version go1.27.5 linux/amd64
+v24.22.3
+nginx version: nginx/1.31.12
+blood 0.0.19 (#5e13f0cd, store vintage #c0ae8ad1)
+936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar

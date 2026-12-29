@@ -1,0 +1,3 @@
+Go after FIN b'OK'
+nginx origin after EOF [Errno 107] Transport endpoint is not connected
+nginx after FIN b''
