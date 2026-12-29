@@ -86,7 +86,7 @@ struct Watched<T> {
 
 const NOBODY: i32 = -1;
 // How often a proxy that waits for the origin looks whether its client is still there.
-const LOOK: Duration = Duration::from_secs(1);
+fn look() -> Duration { Duration::from_secs(1) }
 
 impl<T: TimedRead> Read for Watched<T> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
@@ -99,7 +99,7 @@ impl<T: TimedRead> Read for Watched<T> {
             let left = self.limit.get().saturating_sub(start.elapsed());
             if !quiet || left.is_zero() { return result; }
             if shutdown::left(asker) { return Err(io::ErrorKind::Other.into()); }
-            self.inner.read_timeout(left.min(LOOK))?;
+            self.inner.read_timeout(left.min(look()))?;
         }
     }
 }
@@ -107,7 +107,7 @@ impl<T: TimedRead> Read for Watched<T> {
 impl<T: TimedRead> TimedRead for Watched<T> {
     fn read_timeout(&self, timeout: Duration) -> io::Result<()> {
         self.limit.set(timeout);
-        self.inner.read_timeout(if self.asker.load(Ordering::Acquire) == NOBODY { timeout } else { timeout.min(LOOK) })
+        self.inner.read_timeout(if self.asker.load(Ordering::Acquire) == NOBODY { timeout } else { timeout.min(look()) })
     }
 }
 
@@ -304,7 +304,7 @@ impl<T: ClientTransport> ClientPool<T> {
         let held = pool.pool().admit()?;
         let mut lease = Lease { pool, held };
         // The client may have given up while its request waited for the place.
-        if asker != NOBODY && start.elapsed() >= LOOK && shutdown::left(asker) {
+        if asker != NOBODY && start.elapsed() >= look() && shutdown::left(asker) {
             return Err(failed(true, io::ErrorKind::Other.into()));
         }
         loop {
