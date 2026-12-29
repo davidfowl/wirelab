@@ -11802,7 +11802,17 @@ that happened sent nothing.
 A test marks what the peer receives, and the model judges those marks for all
 five pools.
 
-## 868 · Can the reply overtake the request?
+## 868 · What if the network layer lacks the call we want?
+
+Blood has no `MSG_MORE`, so the head of a file reply always left alone.
+For small files a copy does the same job: up to 8 KiB now goes out in
+one write with the head, for [13% to 20% less CPU](../bench/scale/README.md#what-does-one-packet-for-head-and-file-save).
+Two deliberate breaks of that write passed at first, because no test
+filled the socket with small replies. A new one does. It also led us to
+an older flaw: a test sometimes counted 41 open files instead of 40,
+because a client can finish reading just before the server closes the file.
+
+## 869 · Can the reply overtake the request?
 
 An origin may answer while its client is still sending. Blood's proxy passed the
 answer on at once, and the C# and Rattle proxies [held a success back](../spec/PROXY.md#what-if-the-origin-answers-before-the-request-has-ended)
@@ -11820,7 +11830,7 @@ have lent that connection to the next request, into the middle of the first one.
 It now stays out of the pool until both directions have ended, and a test asks
 for it in between.
 
-## 869 · Who can tell a cut connection from a finished one?
+## 870 · Who can tell a cut connection from a finished one?
 
 Before anyone writes TLS code we compared the libraries, and [a proposal](../spec/TLS.md)
 says which one each language should use. One question decided more than speed did.
