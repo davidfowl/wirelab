@@ -109,6 +109,17 @@ def receipt_budget(trace):
                 stamp_to_verified=(after, after + width)), samples
 
 
+def final_reply(owner):
+    # Older captures have only the end of the iteration. That upper bound
+    # can leave the order inconclusive when a replacement connects quickly.
+    if "verified" not in owner:
+        return owner["replies"][-1]
+    require(len(owner["verified"]) == len(owner["sends"]) - 1, "missing verified reply")
+    stamp = owner["verified"][-1]
+    ordered([owner["sends"][-1], stamp, owner["replies"][-1]])
+    return stamp
+
+
 def split(row, accepted):
     trace = row["trace"]
     require(trace["split"], "missing split")
@@ -137,7 +148,7 @@ def split(row, accepted):
         require(clients <= measured <= clients | extras, "unknown or missing socket")
         require(len(accepted[port]) == 4, "missing waiter visit")
         place, took, _, _ = accepted[port]
-        require(all(accepted[new][2] >= owner["replies"][-1]
+        require(all(accepted[new][2] >= final_reply(owner)
                     for owner in owners for _, new in owner.get("reconnected", []) if new in accepted),
                 "replacement before final reply")
         if row["slots"] == SLOTS:

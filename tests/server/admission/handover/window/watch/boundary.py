@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-from .build import ROOT, policy, probe
+from .build import ROOT, probe
 
 LIB = ROOT / "src/blood"
 MS = 1_000_000
@@ -13,6 +13,7 @@ MS = 1_000_000
 def samples():
     yield 0, 0, 0
     since = 5000 * MS
+    yield since, since + 10 * MS, 0  # The early-retirement control, independent of scheduling.
     for age in (100, 600, 1000):
         for delta in (-1, 0, 1):
             now = since + age * MS + delta
@@ -26,18 +27,22 @@ def function(source, name):
     return source[start:source.index("\n}", start) + 2]
 
 
-def fixture(rows, mutate):
+def fixture(rows, mutate, early=False):
     idle = (LIB / "idle.blood").read_text()
+    if early:
+        idle = probe.change(idle, "CROWD_INTERVAL_NS: u64 = 100000000", "CROWD_INTERVAL_NS: u64 = 10000000")
     room = (LIB / "room.blood").read_text()
     constants = [line for line in idle.splitlines() if line.startswith("priv const ")]
     code = ["namespace wire", *constants, function(idle, "patience")]
     # Isolate the ordinary time comparison from the table traversal.
-    [line] = [line for line in function(room, "longest").splitlines() if "now >=" in line]
+    [line] = [line for line in function(room, "eligible_idle").splitlines() if "now >=" in line]
     gate = line.split(" && ")[-1].removesuffix(" {").replace("guest.since", "since")
     for name in ("bounded", "long"):
-        extra = function(policy(room, name), "protected_wait")
+        extra = function(room, "protected_wait")
+        if name == "long":
+            extra = probe.change(extra, "since < RETURN_WINDOW_NS", "since < QUIET_NS")
         if mutate and name == "bounded":
-            extra = probe.change(extra, "since < 600000000", "since <= 600000000")
+            extra = probe.change(extra, "since < RETURN_WINDOW_NS", "since <= RETURN_WINDOW_NS")
         code.append(probe.change(extra, "protected_wait", f"protected_{name}"))
     code.append(f"""
 priv fn check(since: u64, now: u64, moved: u64, expected: u64, current: bool, bounded: bool, extended: bool) {{
@@ -62,9 +67,9 @@ def thresholds(rows):
     return subprocess.check_output([*command, *args], text=True).splitlines()
 
 
-def compare(mutate):
+def compare(mutate, early=False):
     rows = list(dict.fromkeys(samples()))
-    source = fixture(rows, mutate)
+    source = fixture(rows, mutate, early)
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         (folder / "package.blood").write_bytes((LIB / "package.blood").read_bytes())
@@ -76,5 +81,8 @@ def compare(mutate):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mutate", action="store_true", help="make equality wait one tick too long")
-    raise SystemExit(compare(parser.parse_args().mutate))
+    control = parser.add_mutually_exclusive_group()
+    control.add_argument("--mutate", action="store_true", help="make equality wait one tick too long")
+    control.add_argument("--early", action="store_true", help="shorten the ordinary idle interval to 10 ms")
+    args = parser.parse_args()
+    raise SystemExit(compare(args.mutate, args.early))

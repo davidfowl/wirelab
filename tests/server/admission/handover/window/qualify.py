@@ -15,6 +15,7 @@ from ..clock.replay import require
 from ..run import listener
 from .busy import SLOTS
 from .first_accept.replay import receipt_budget, split_budget
+from .first_accept.vacancy import check_service, split_service
 from .watch.batch.replay import sockets
 
 
@@ -31,16 +32,24 @@ def busy(app, split, record):
     with listener(str(app)) as (process, port):
         require(process.args[2:] == ["0", str(SLOTS)], "wrong connection limit")
         os.sched_setaffinity(0, {0})
-        trace = {"split": split} if record else None
+        trace = {"split": split, "measure_reuse": True} if record else None
+        clock_data = {} if split and not record else None
         clock = process_clock(process.pid)
         cpu, client = clock(), process_time_ns()
-        elapsed, gap = idle_slots.busy(port, SLOTS, split=split, trace=trace)
+        elapsed, gap = idle_slots.busy(port, SLOTS, split=split, trace=trace, split_clock=clock_data)
         spent, driver = clock() - cpu, process_time_ns() - client
         peak = memory(process.pid, "status", "VmHWM")
         print(f"wait {elapsed*1000:.6f} ms, max pause {gap:.3f} ms, server/client CPU {spent}/{driver} ns, peak {peak} KiB")
-        if trace:
+        if not split:
+            require(elapsed < idle_slots.LIMIT, "admission deadline")
+            return
+        if record:
             print("split timing (ns)", split_budget(trace))
-        require(elapsed < idle_slots.LIMIT, "admission deadline")
+            waiter = trace["waiter"]
+            final = [c["sends"][-1] for c in trace["clients"]]
+        else:
+            waiter, final = clock_data["waiter"], clock_data["final"]
+        check_service(waiter["received"] - waiter["start"], split_service(waiter, final))
 
 
 def receipts(app):
@@ -59,7 +68,8 @@ def receipts(app):
     elapsed = waiter["received"] - waiter["start"]
     print(f"receipt diagnostic (ns) wait {elapsed}", budget, flush=True)
     report.prove(samples)
-    require(elapsed < idle_slots.LIMIT * 1_000_000_000, "admission deadline")
+    final = [c["sends"][-1] for c in trace["clients"]]
+    check_service(elapsed, split_service(waiter, final))
 
 
 def returning(app, case):

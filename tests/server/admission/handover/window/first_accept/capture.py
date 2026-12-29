@@ -32,6 +32,9 @@ def split(port):
     original = idle_slots.busy
 
     def save(port, slots, **kwargs):
+        # A closing last response can cause the client to connect again
+        # before recording its loop time. Capture verification before that.
+        kwargs["trace"]["measure_reuse"] = True
         row["trace"] = kwargs["trace"]
         return original(port, slots, **kwargs)
 

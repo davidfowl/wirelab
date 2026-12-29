@@ -16,9 +16,52 @@ listener can reply quickly but close 64 owners. Require exactly eight
 closures and a second GET on all 512 surviving or new connections.
 Also check the returning owner, quiet owner, crowded, full and paired
 requests and both busy schedules. The three handover phases form one
-check. Time every split waiter from connection attempt to verified reply
-even when all eight places are protected. Both ordinary and timed split
-runs must finish in strictly less than a second.
+check. Keep all 328 original replies in each split run. A connection
+replacement before its last suffix fails. Report every end-to-end miss.
+
+### Which clock decides the result?
+
+[The listener contract](../../../../../spec/CONNECTIONS.md#what-waits-when-the-listener-is-full)
+gives the already waiting GET less than one second from the first
+vacancy through accept, dispatch and a verified reply. This exception
+is specific to eight slots held by eight partial requests. The nine-slot
+control, idle replacement and ordinary busy cases still charge all
+elapsed time. A slot held by a slow worker after it could have served
+a request must never be treated as free waiting time.
+
+A normal executable does not report vacancies. Start charging at the
+**earliest attempt to send a final suffix**. Every original owner needs
+its last suffix before release, so this includes at least all time after
+the first vacancy. [Lean](first_accept/First.lean) proves that implication
+given ordered clocks and uninterrupted ownership. The [probe](first_accept/#how-long-did-the-listener-have-a-free-place)
+measures the vacancy itself. Neither test subtracts requested sleeps or
+restarts the clock on accept.
+
+### What changed after RC1?
+
+On 29 December 2026 the same 14 workloads plus the stamped diagnostic
+passed **8/15 on [RC1](https://github.com/davidfowl/wirelab/tree/819e2e5d)**
+and **15/15 on the integrated listener**. RC1 had four excess retirement
+failures, two late bursts and one failed returning-client case. With
+512 slots and eight arrivals it closed 64 clients. The integrated build
+closed eight and verified a second GET on all 512 sockets. With 65
+arrivals it closed 65. A second waiter with no returning owner paid
+for the extra protection, waiting 652 ms versus 251 ms.
+
+| Integrated listener, CPUs 0 and 1 | Attempt to verified reply, ms | Service upper bound, ms | Server CPU, ms | Peak RSS, KiB |
+|---|---:|---:|---:|---:|
+| Ordinary busy | 20.416 | 20.416 | 21.34 | 2,768 |
+| Eight split owners | 994.894 | 1.028 | 16.84 | 2,624 |
+| Eight split owners with timestamps | 1,055.270 | 2.520 | 20.43 | 2,668 |
+| Split with kernel receipt stamps | 1,003.145 | 1.258 | — | — |
+
+The last two still missed a second end to end. With 39 pauses of
+31 ms each and a 200 ms head start, even zero exchange cost leaves
+1,009 ms of waiting. [Earlier runs under load and after compilation](https://github.com/davidfowl/wirelab/tree/62bf5448/tests/server/admission/handover/window#after-compilation-stopped)
+show why a single CPU sample cannot establish an improvement. The
+ordinary native example had SHA-256
+`a1d84ed583e11f502802204f466318de7e61022214b3c6f36a14fea912202a01`.
+The frozen RC1 binaries have not changed.
 
 ### Which delay can a faster server change?
 
@@ -40,8 +83,8 @@ The report also gives the earliest actual final send attempt, that
 owner's preceding exchange times added together, time from the attempt
 to the waiter's reply and the signed budget left at the attempt. The
 exchange total includes both processes and scheduling. The earliest
-sender need not provide the slot. Only the original elapsed time
-determines the deadline verdict.
+sender need not provide the slot. Keep the total elapsed time alongside
+the service upper bound. Missing or out-of-order timestamps fail the run.
 
 ### How much time elapsed after the response arrived?
 

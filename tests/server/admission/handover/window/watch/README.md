@@ -2,6 +2,11 @@
 
 # Can Blood protect a returning client without delaying every new one?
 
+For these historical comparisons use [the RC1 source](https://github.com/davidfowl/wirelab/tree/819e2e5d/tests/server/admission/handover/window/watch)
+for both the listener and the patch scripts. The scripts expect the
+watcher before integration. For current builds use [qualification](../#test-a-new-blood-build)
+and the [time boundary check](boundary.py).
+
 **In this eight-connection test, yes.** After one client gave up its
 slot, the experimental watcher let every returning client finish on its
 original socket. The cost was about **404 ms** for the next client when
@@ -69,8 +74,13 @@ verified reply must total **less than 250 ms**. This assumes the other
 conditions for retirement hold and clock arithmetic fits in 64 bits.
 
 * The [native test](boundary.py) compares the extracted Blood expressions
-  to Lean at 75 timestamp triples. Changing the 600 ms comparison to
-  include equality failed at that boundary.
+  to Lean at 76 timestamp triples, including the 10 ms early-close
+  control. All 304 assertions passed. Shortening the ordinary wait
+  to 10 ms or including equality at 600 ms each failed the comparison.
+  Under load the client observed EOF at 167 ms on a listener altered to
+  allow closure at 10 ms. The live test missed that change once and
+  caught it at 66 ms on a fixed CPU pair. Scheduling can mask early
+  retirement. The native comparison uses explicit timestamps.
 * A [separate diagnostic build](observe.py) records the actual operands
   and the last guest taken from the table. [Replay](replay.py) checked
   28 [records](events.jsonl) against Lean. The two no-return schedules
@@ -120,6 +130,8 @@ python -m "$m.replay"
 python -m "$m.boundary"
 # Negative control. Expect an assertion failure at the bounded comparison.
 python -m "$m.boundary" --mutate
+# Also expect an assertion failure with the shortened ordinary wait.
+python -m "$m.boundary" --early
 ```
 
 To capture a new series, build before timing. The original client used

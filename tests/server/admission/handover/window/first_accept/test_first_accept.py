@@ -73,6 +73,42 @@ class First(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reused occupied place"):
             replay.audit(row)
 
+    def test_service_charges_first_release_opportunity(self):
+        # Time up to the first possible vacancy is already beyond the target.
+        limit = vacancy.LIMIT_NS
+        first = limit + 100
+        waiter = dict(start=1, connected=2, sent=3, received=first + limit - 1)
+        sends = [first + 30] * 7 + [first]
+        service = vacancy.split_service(waiter, sends)
+        self.assertEqual(service, limit - 1)
+        with patch("builtins.print") as log:
+            vacancy.check_service(waiter["received"] - 1, service)
+            self.assertIn("missed", log.call_args.args[0])
+            # Starting at the last owner, or resetting at accept, would pass.
+            waiter["received"] += 1
+            with self.assertRaisesRegex(ValueError, "post-capacity"):
+                vacancy.check_service(waiter["received"] - 1, vacancy.split_service(waiter, sends))
+            # A ninth slot, like an idle peer, charges the original clock.
+            with self.assertRaisesRegex(ValueError, "post-capacity"):
+                vacancy.check_service(limit, limit)
+
+    def test_service_requires_all_owners_and_queued_request(self):
+        waiter = dict(start=1, connected=2, sent=3, received=50)
+        for stamps in ([4] * 7, [4] * 7 + [None], [2] * 8, [51] * 8):
+            with self.assertRaises(ValueError):
+                vacancy.split_service(waiter, stamps)
+
+    def test_verify_before_reconnect(self):
+        # The final reply was checked before the TCP reconnect. The loop
+        # clock includes the handshake, so a new accept can precede it.
+        owner = dict(sends=[1, 2], verified=[3], replies=[2, 5])
+        self.assertEqual(replay.final_reply(owner), 3)
+        for invalid in ([], [1], [6]):
+            with self.assertRaises(ValueError):
+                replay.final_reply(dict(owner, verified=invalid))
+        del owner["verified"]
+        self.assertEqual(replay.final_reply(owner), 5)
+
     def test_vacancy_order(self):
         # Add a synthetic release to the archived trace. Its true time
         # was not recorded. Test the bounds and accounting only.

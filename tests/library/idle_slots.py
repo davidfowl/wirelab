@@ -152,12 +152,17 @@ def started(port, slots, clock_tick_ms):
     return took, elapsed_ms
 
 
-def busy(port, slots, *, trace=None, split=False, before_send=None):
+def busy(port, slots, *, trace=None, split=False, before_send=None, split_clock=None):
     """Request a 30 ms pause. A scheduled sleep does not bound the idle gap.
 
     The split control (#120) includes the next GET's G in each write except
     the last. Keep the pause, but give the server a request to wait for.
     """
+    # #303. For the ordinary split run keep just one existing send stamp
+    # per owner and the waiter clock. Never restart a protected request.
+    if split_clock is not None:
+        assert split and trace is None
+        split_clock.update(final=[None] * slots, waiter={})
     initial_get = GET + GET[:1] if split else GET
     follow_up = GET[1:] if split else GET
     with_next = follow_up + GET[:1] if split else GET
@@ -201,7 +206,7 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
                 row["prefix"].append(sent)
         try:
             fields = client.get(initial_get)
-            if trace is not None and trace.get("measure_reuse"):
+            if split_clock is not None or (trace is not None and trace.get("measure_reuse")):
                 assert fields.get("Connection", "").lower() != "close", "close before waiter"
         except (AssertionError, OSError) as error:
             if trace is not None:
@@ -235,7 +240,12 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
                         row["prefix"].append(sent)
                 try:
                     if row is None:
-                        client = announced(client, client.get(data))
+                        if split_clock is not None and number == BUSY_ROUNDS:
+                            split_clock["final"][index] = sent
+                        fields = client.get(data)
+                        if split_clock is not None and number < BUSY_ROUNDS:
+                            assert fields.get("Connection", "").lower() != "close", "early owner close"
+                        client = announced(client, fields)
                     else:
                         client.peer.sendall(data)
                         row["sent"].append(time.monotonic_ns())
@@ -272,7 +282,8 @@ def busy(port, slots, *, trace=None, split=False, before_send=None):
             client.close()
 
     def wait_for_slot():
-        timing = trace["waiter"] if trace is not None else None
+        clocks = trace if trace is not None else split_clock
+        timing = clocks["waiter"] if clocks is not None else None
         try:
             return admitted(port, trace=timing)
         except (AssertionError, OSError) as error:

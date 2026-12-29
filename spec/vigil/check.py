@@ -696,6 +696,49 @@ def occupancy_memory():
             assert not ok and "violates recovery" in text, text
 
 
+def queue_capacity():
+    """Blood split requests leave a prompt reply after the first vacancy on two builds."""
+    model = HERE / "queue_capacity.vigil"
+    records = (HERE / "traces/queue_capacity.jsonl").read_text().splitlines()
+    for revision, line in zip(("819e2e5d", "62bf5448"), records, strict=True):
+        row = json.loads(line)
+        assert row["revision"] == revision and re.fullmatch("[a-f0-9]{64}", row["probe_sha256"])
+        free = row["occupied"]
+        accepted = free + row["free_to_accept"]
+        visit = accepted + row["accept_to_worker"]
+        end = visit + row["worker_to_receipt"]
+        assert 0 < row["first_suffix"] <= free <= accepted <= visit <= end == row["total"]
+        assert end >= 1_000_000_000, "retain the original end-to-end miss"
+
+        # Anchor ticks to the vacancy. Floor elapsed ns only once, so
+        # 999,999,999 ns fits and 1,000,000,000 ns always fails.
+        def trace(accept, worker, verified):
+            def tick(ns):
+                return (ns - free) // 1_000_000 + (free + 999_999) // 1_000_000
+            return f'''trace "Blood {revision}"
+  from scenario 1 seed 0
+  observes attempt, suffix, vacancy, accepted, worker, verified
+  attempt(1) 0
+  suffix {tick(row["first_suffix"])}
+  vacancy(1) {tick(free)}
+  accepted(1) {tick(accept)}
+  worker(1) {tick(worker)}
+  verified(1) {tick(verified)}
+'''
+
+        for finish in (end, free + 999_999_999):
+            ok, text = judge_text(model, trace(accepted, visit, finish), "ms")
+            assert ok and "a run of the scenario" in text, text
+        late = 1_000_000_000
+        for altered in (trace(accepted, visit, free + late),
+                        trace(accepted + late, visit + late, end + late)):
+            ok, text = judge_text(model, altered, "ms")
+            assert not ok and "violates prompt" in text, text
+        missing = re.sub(r"(?m)^  worker.*$", "", trace(accepted, visit, end))
+        ok, text = judge_text(model, missing, "ms")
+        assert not ok and "conformance" in text, text
+
+
 def pacing():
     """A half-period target used to pass the pacing upper bound."""
     ok, text = judge_text(HERE / "pacing.vigil", 'trace "early"\n  origin(1) 0\n  previous(1) 14311293\n  target(1) 25000000\n  release(1) 30000000\n  checked(1) 66032902\n')
@@ -719,6 +762,6 @@ def client_again():
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
                   native_listeners, generation_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, writer_reuse, occupancy_memory, pacing, client_again]:
+                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))
