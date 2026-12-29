@@ -2,7 +2,7 @@
 
 # The TLS below our clients
 
-A small Rust library that puts [rustls](https://github.com/rustls/rustls) with aws-lc behind [twelve C functions](src/lib.rs). [The policy](../../spec/TLS.md#which-policy) is in it, once: versions, protocol name, roots, sessions. A language that calls it cannot turn a check off.
+A small Rust library that puts [rustls](https://github.com/rustls/rustls) with aws-lc behind [thirteen C functions](src/lib.rs). [The policy](../../spec/TLS.md#which-policy) is in it, once: versions, protocol name, roots, sessions. A language that calls it cannot turn a check off.
 
 - **It never touches a socket and never waits.** The caller brings the bytes that arrived and takes the bytes to send. So deadlines and shutdown stay with the caller.
 - **It can tell a quiet connection from one that has something for us.** `http11_tls_quiet` takes in tickets and new keys. It answers no if there is content, a close message or part of a record.

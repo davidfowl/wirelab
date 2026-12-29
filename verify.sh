@@ -255,6 +255,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.client_interrupt
   python -u -m tests.library.client_hosts
   python -u -m tests.library.client_tls
+  python -u -m tests.library.client_hosts_tls
   python -u -m tests.library.proxy
   python -u evidence/check-client-rules.py
   python -u evidence/check-client-pool.py

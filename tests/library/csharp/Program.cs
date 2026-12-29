@@ -73,9 +73,9 @@ if (args is ["--large", _, _, _, _, _])
     return;
 }
 
-if (args is ["--hosts", var hostsPort, var hostsMost, var hostsEach, var hostsWait, var hostsIdle])
+if (args is ["--hosts", var hostsPort, var hostsMost, var hostsEach, var hostsWait, var hostsIdle, .. var hostsRoots] && hostsRoots.Length < 2)
 {
-    await HostsProbe.Run(int.Parse(hostsPort), int.Parse(hostsMost), int.Parse(hostsEach), int.Parse(hostsWait), int.Parse(hostsIdle));
+    await HostsProbe.Run(int.Parse(hostsPort), int.Parse(hostsMost), int.Parse(hostsEach), int.Parse(hostsWait), int.Parse(hostsIdle), hostsRoots is [var hostsRoot] ? hostsRoot : null);
     return;
 }
 

@@ -16,12 +16,16 @@ public sealed record ClientHostsOptions
     /// <summary>How to connect. A server that takes host names from outside wants
     /// <see cref="ClientConnect.IsPublic"/> here.</summary>
     public ClientConnectOptions Connect { get; init; } = new();
-    /// <summary>Replaces the connect. It gets the host in lower case, without the brackets of an
+    /// <summary>Speak HTTPS with every host. A port that is not given is then 443. Each certificate is
+    /// checked for the host that the request names. Without this it is cleartext HTTP, and no host is
+    /// ever asked both ways by one client.</summary>
+    public ClientTlsOptions? Tls { get; init; }
+    /// <summary>Replaces the connect. With <see cref="Tls"/> the handshake follows on its stream. It gets the host in lower case, without the brackets of an
     /// IPv6 address, and the port. See <see cref="ClientPool"/> for what it must do.</summary>
     public Func<string, int, CancellationToken, ValueTask<Stream>>? Open { get; init; }
 }
 
-/// <summary>One client for many hosts, over cleartext HTTP. It keeps a <see cref="ClientPool"/> for each host
+/// <summary>One client for many hosts, over HTTPS or cleartext HTTP. It keeps a <see cref="ClientPool"/> for each host
 /// and port that is in use, and limits the connections of all of them together. See spec/CLIENT-HOSTS.md.</summary>
 public sealed class ClientHosts : IAsyncDisposable
 {
@@ -35,6 +39,8 @@ public sealed class ClientHosts : IAsyncDisposable
 
     readonly ClientHostsOptions options;
     readonly ClientPlaces places;
+    readonly ClientTls? tls;
+    readonly int usual;
     readonly Lock gate = new();
     readonly Dictionary<string, Entry> hosts = [];
     readonly Dictionary<ClientPool, Entry> entries = [];
@@ -48,6 +54,8 @@ public sealed class ClientHosts : IAsyncDisposable
         // Report other bad options here, not on every send.
         _ = new ClientPool("host", static _ => throw new InvalidOperationException(), this.options.Host);
         _ = ClientConnect.To("host", 80, this.options.Connect);
+        if (this.options.Tls is { } secure) tls = new(secure);
+        usual = tls == null ? 80 : 443;
         places = new(this, this.options.MaxConnections);
     }
 
@@ -85,11 +93,11 @@ public sealed class ClientHosts : IAsyncDisposable
     async ValueTask<T> UseAsync<T>(string authority, Func<ClientPool, ValueTask<T>> run)
     {
         ArgumentNullException.ThrowIfNull(authority);
-        if (Split(authority) is not { } origin)
+        if (Split(authority, usual) is not { } origin)
             throw new ClientException(ClientFailureReason.Refused, false, new ArgumentException("Expected host[:port]", nameof(authority)));
         var (host, port) = origin;
-        // Two spellings share a pool only if they differ in case or in a port that says 80.
-        string name = port == 80 ? host : $"{host}:{port}";
+        // Two spellings share a pool only if they differ in case or in saying the usual port.
+        string name = port == usual ? host : $"{host}:{port}";
         Entry? entry;
         lock (gate)
         {
@@ -114,14 +122,15 @@ public sealed class ClientHosts : IAsyncDisposable
     Func<CancellationToken, ValueTask<Stream>> Opener(string host, int port)
     {
         if (host[0] == '[') host = host[1..^1];
-        return options.Open is { } open ? cancellation => open(host, port, cancellation) : ClientConnect.To(host, port, options.Connect);
+        Func<CancellationToken, ValueTask<Stream>> plain = options.Open is { } open ? cancellation => open(host, port, cancellation) : ClientConnect.To(host, port, options.Connect);
+        return tls is { } secure ? async cancellation => await secure.OverAsync(await plain(cancellation), host, cancellation) : plain;
     }
 
-    internal static (string Host, int Port)? Split(string authority)
+    internal static (string Host, int Port)? Split(string authority, int usual)
     {
         if (!Wire.ClientAuthority(authority)) return null;
         int colon = authority.LastIndexOf(':');
-        if (colon < 0 || authority[^1] == ']') return (authority.ToLowerInvariant(), 80);
+        if (colon < 0 || authority[^1] == ']') return (authority.ToLowerInvariant(), usual);
         if (colon == 0 || !int.TryParse(authority.AsSpan(colon + 1), System.Globalization.NumberStyles.None, null, out int port) || port is < 1 or > 65535)
             return null;
         return (authority[..colon].ToLowerInvariant(), port);

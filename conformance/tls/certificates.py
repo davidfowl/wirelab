@@ -40,7 +40,7 @@ CERTIFICATES = {
 }
 
 
-def make(folder):
+def make(folder, certificates=CERTIFICATES):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -52,7 +52,7 @@ def make(folder):
     def at(days):
         return time.strftime("%y%m%d%H%M%SZ", time.gmtime(time.time() + days * DAY))
 
-    for name, (issuer, begins, ends, key, extensions) in CERTIFICATES.items():
+    for name, (issuer, begins, ends, key, extensions) in certificates.items():
         if key == "ec":
             run("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", f"{name}.key")
         else:

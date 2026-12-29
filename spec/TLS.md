@@ -57,7 +57,7 @@ One policy for every language and both roles. It starts from [RFC 9325](https://
 | Roots | The system's store, so that its updates count | The same | The caller chooses. We take the system's |
 | Revocation | Not checked unless the caller asks, and then a failure to find out is a failure | Not checked | Not checked |
 | ALPN | `http/1.1` only. A server refuses a client that offers only other protocols | None | None |
-| Resumption | On. A client resumes only with the same host and settings, because each `ClientTls` keeps its own sessions. Tickets live a day at most | On | On in memory |
+| Resumption | On. A client resumes only with the same host and settings, because each `ClientTls` keeps its own sessions, and [a client for many hosts](CLIENT-HOSTS.md#can-it-speak-https) keeps those of each name apart. Tickets live a day at most | On | On in memory |
 | Early data | Off. It can be [replayed](https://www.rfc-editor.org/rfc/rfc8470) | Not offered | Off |
 | Renegotiation | Off | **On for a client** | Does not exist |
 | Certificate compression | Off. It had [an advisory](https://rustsec.org/advisories/RUSTSEC-2026-0348.html) | Not offered | Off |
@@ -160,9 +160,9 @@ More advisories in 2026 than before is true of every library here, since many pe
 ## What did we try, and what not?
 
 - Rattle's build can link [C and Rust libraries](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#L280). We read how and have not linked rustls yet. **If that fails, Rattle keeps the proxy.**
-- **The C# client** passes [the 43 cases](../conformance/tls), also as a Native AOT program, and [55 more](../tests/library/client_tls.py): every case of the [pool](CLIENT-POOL.md) again over TLS, and what may arrive on an idle connection, straight and through a CONNECT tunnel, with TLS 1.2 and 1.3. [Sixteen altered builds](../evidence/check-client-tls.py) are each caught. Not tried: macOS, Windows, Arm, client certificates, and how long a ticket is kept.
+- **The C# client** passes [the 43 cases](../conformance/tls), also as a Native AOT program, and [55 more](../tests/library/client_tls.py): every case of the [pool](CLIENT-POOL.md) again over TLS, and what may arrive on an idle connection, straight and through a CONNECT tunnel, with TLS 1.2 and 1.3. [With many hosts](CLIENT-HOSTS.md#can-it-speak-https) it passes 18 more. [Twenty altered builds](../evidence/check-client-tls.py) are each caught. Not tried: macOS, Windows, Arm, client certificates, and how long a ticket is kept.
 - **The Blood client** passes the same 43 cases. Its two pools pass 52 and 47 more, and [twelve altered builds](../evidence/check-client-tls.py) are caught. TLS is [a layer below the client](../src/tls/README.md#how-does-blood-use-it). The pool that holds no thread for a request cannot go through a tunnel, with or without TLS.
-- **Neither client has TLS for many hosts at once.** [That client](CLIENT-HOSTS.md) still speaks cleartext.
+- **Blood has no TLS for many hosts at once.** [That client](CLIENT-HOSTS.md) still speaks cleartext there.
 - What TLS costs these clients is not measured. [The numbers above](#what-does-it-cost) are for the libraries alone.
 - **`SslStream` as the fallback in C# is not written.** Without our library `ClientTls` throws `DllNotFoundException`.
 - To measure, C# called rustls through [a small C file](../bench/tls/csharp/rustls.c) on Linux x64. It is not a library.

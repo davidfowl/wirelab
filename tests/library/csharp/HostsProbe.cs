@@ -4,10 +4,11 @@ using System.Net.Sockets;
 /// <summary>One client for many hosts, for tests/library/client_hosts.py. Every host is the same port here.</summary>
 static class HostsProbe
 {
-    public static async Task Run(int port, int most, int each, int waitMs, int idleMs)
+    public static async Task Run(int port, int most, int each, int waitMs, int idleMs, string? roots = null)
     {
         var hosts = new ClientHosts(new()
         {
+            Tls = roots == null ? null : new() { Roots = await File.ReadAllTextAsync(roots) },
             MaxConnections = most,
             Host = new() { MaxConnections = each, WaitTimeout = TimeSpan.FromMilliseconds(waitMs), IdleTimeout = TimeSpan.FromMilliseconds(idleMs) },
             Open = async (host, at, cancellation) =>

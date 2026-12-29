@@ -1,9 +1,9 @@
-"""Check that tests/library/client_tls.py rejects a client that breaks a rule of spec/TLS.md.
+"""Check that client_tls.py and client_hosts_tls.py in tests/library reject a client that breaks a rule of spec/TLS.md.
 
     python3 evidence/check-client-tls.py [csharp|rust|blood...]
 
 Each change is made in a copy of a client or of the Rust library below it, and must fail the
-named case. It needs cargo and takes about two minutes."""
+named case. It needs cargo and takes about three minutes."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import importlib
@@ -17,13 +17,28 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from conformance.tls.certificates import make
 from conformance.tls.run import check
-from tests.library import client_pool, client_tls
+from tests.library import client_hosts, client_hosts_tls, client_pool, client_tls
 
 FOLDERS, STEPS, COMMAND = importlib.import_module("evidence.check-client-pool").BUILDS["csharp"]
 SHARP, CONNECTION, RUST = "src/csharp/ClientTls.cs", "src/csharp/ClientConnection.cs", "src/tls/src/lib.rs"
 # What is broken, the case that must fail, the file, its text and the altered text. A case that
 # is text names cases of conformance/tls. The others are functions of client_tls.py.
+HOSTS = "src/csharp/ClientHosts.cs"
 BLOOD_FOLDERS = ("src/blood", "src/tls", "tests/library/blood", "tests/library/tls/blood")
+
+
+def of_hosts(name):
+    """One case of client_hosts_tls.py."""
+    item, = [item for item in client_hosts_tls.own_cases("") if item[0] == name]
+
+    def case(command, how):
+        if how == "tls" and (found := client_hosts.attempt(command, item, client_hosts_tls.Bench)):
+            raise AssertionError(found)
+    return case
+
+
+HOST_NAMES, HOST_CHECK, HOST_AGAIN = map(of_hosts, ("the client names the host and checks its certificate", "a certificate for other hosts only", "a connection is used again for its host only"))
+HOST_SESSIONS = [of_hosts(f"sessions belong to one host, {version.name}") for version in client_tls.VERSIONS]
 SHARP_CHANGES = [
     ("take a cut for the end", client_tls.cut_reply, SHARP, "            await FillAsync(cancellationToken);\n", "            try { await FillAsync(cancellationToken); }\n            catch (EndOfStreamException) { return 0; }\n"),
     ("the same, for the shared cases", "cut where", SHARP, "            await FillAsync(cancellationToken);\n", "            try { await FillAsync(cancellationToken); }\n            catch (EndOfStreamException) { return 0; }\n"),
@@ -34,6 +49,8 @@ SHARP_CHANGES = [
     ("let a handshake wait without end", "silence", SHARP, "await stream.ShakeAsync(cancellationToken);", "await stream.ShakeAsync(default);"),
     ("do not say why it refuses", client_tls.refusal, SHARP, "        await TryFlushAsync();\n        try { await transport", "        try { await transport"),
     ("leave a refused connection open", client_tls.refusal, SHARP, "try { await (stream ?? transport).DisposeAsync(); }", "try { await Task.Yield(); }"),
+    ("check every host for the same name", HOST_CHECK, HOSTS, "await plain(cancellation), host, cancellation)", "await plain(cancellation), \"a.test\", cancellation)"),
+    ("take 80 for the usual port", HOST_AGAIN, HOSTS, "tls == null ? 80 : 443", "80"),
 ]
 RUST_CHANGES = [
     ("only TLS 1.3", "only TLS 1.2", RUST, "&[&rustls::version::TLS13, &rustls::version::TLS12]", "&[&rustls::version::TLS13]"),
@@ -43,6 +60,8 @@ RUST_CHANGES = [
     ("ignore a record that was changed", client_tls.changed, RUST, "                return self.fail(error);\n            }\n        }\n        let taken", "                let _ = error;\n            }\n        }\n        let taken"),
     ("never resume", client_tls.tickets, RUST, "(since.elapsed() < TICKET_LIFE).then_some(value)", "(since.elapsed() > TICKET_LIFE).then_some(value)"),
     ("never resume TLS 1.2", client_tls.tickets, RUST, "since.elapsed() < TICKET_LIFE).map", "since.elapsed() > TICKET_LIFE).map"),
+    ("offer a session of another host", HOST_SESSIONS[1], RUST, "hosts.all.get_mut(&name.to_owned())?", "hosts.all.values_mut().find(|kept| !kept.tls13.is_empty())?"),
+    ("the same with TLS 1.2", HOST_SESSIONS[0], RUST, "hosts.all.get_mut(&name.to_owned())?", "hosts.all.values_mut().find(|kept| kept.tls12.is_some())?"),
     # One store for all clients is not caught, because rustls also refuses a session whose client
     # had another verifier. client_tls.apart shows that the two together hold.
 ]
@@ -138,6 +157,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(3) as pool:
         certificates = make(folder)
         client_tls.prepare(certificates)
+        client_hosts_tls.prepare(certificates / "hosts")
         half = (len(SHARP_CHANGES) + 1) // 2
         parts = {"csharp": [(SHARP_CHANGES[:half],), (SHARP_CHANGES[half:],)], "rust": [(RUST_CHANGES,)],
                  "blood": [(BLOOD_CHANGES, True), (ASYNC_CHANGES, True)]}

@@ -12132,3 +12132,16 @@ the socket's event, and a close message has none. And someone will forget the la
 The shared cases found a mistake within seconds. A read that brought a ticket and no content
 returned zero, which means the end. The first fix was wrong too: it stopped looking, and an end
 right behind the ticket went unseen.
+
+## 894 · May two hosts share their TLS sessions?
+
+A client for many hosts could make TLS settings for each host. That costs 0.4 ms and 76 KB each
+time, for reading the same roots, and the sessions would go when the last connection closes. So
+[the C# client](../spec/CLIENT-HOSTS.md#can-it-speak-https) makes them once and gives the name with
+each connection.
+
+Then the sessions of all hosts live in one place, and a mistake there offers the session of one
+host to another. The store keeps them apart by name. Two altered builds take any session they
+find, and the test sees the second host resume. We also asked for a session of port 443 not to
+serve port 8443, and dropped that: the certificate names a host and no port, so the server behind
+both has proved the same.

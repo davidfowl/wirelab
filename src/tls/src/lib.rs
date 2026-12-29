@@ -9,7 +9,7 @@
 use rustls::client::{ClientSessionStore, Tls12ClientSessionValue, Tls13ClientSessionValue};
 use rustls::pki_types::{pem::PemObject, CertificateDer, ServerName};
 use rustls::{ClientConfig, ClientConnection, NamedGroup, RootCertStore};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::{ErrorKind, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
@@ -21,10 +21,13 @@ const FAILED: isize = -1;
 const MORE: isize = -2;
 const TICKET_LIFE: Duration = Duration::from_secs(24 * 60 * 60);
 const TICKETS: usize = 8;
+/// So many hosts keep their sessions. The one that was connected to longest ago makes room.
+const HOSTS: usize = 256;
 
-/// One host with one set of roots. So a session is never resumed for another.
+/// One set of roots. A session is never resumed for another client or another name.
 pub struct Client {
-    name: ServerName<'static>,
+    // None if each connection names its own.
+    name: Option<ServerName<'static>>,
     config: Arc<ClientConfig>,
 }
 
@@ -67,58 +70,84 @@ impl Records {
     }
 }
 
-/// Sessions of one client. rustls keeps to the lifetime that the server gives, at most a week.
-/// We keep to a day.
+/// Sessions of one client, for each name apart. rustls keeps to the lifetime that the server
+/// gives, at most a week. We keep to a day.
 #[derive(Default, Debug)]
-struct Sessions(Mutex<Kept>);
+struct Sessions(Mutex<Hosts>);
+
+#[derive(Default, Debug)]
+struct Hosts {
+    all: HashMap<ServerName<'static>, Kept>,
+    turn: u64,
+}
 
 #[derive(Default, Debug)]
 struct Kept {
+    used: u64,
     group: Option<NamedGroup>,
     tls12: Option<(Instant, Tls12ClientSessionValue)>,
     tls13: VecDeque<(Instant, Tls13ClientSessionValue)>,
 }
 
 impl Sessions {
-    fn kept(&self) -> std::sync::MutexGuard<'_, Kept> {
-        self.0.lock().unwrap_or_else(|error| error.into_inner())
+    fn change(&self, name: ServerName<'static>, change: impl FnOnce(&mut Kept)) {
+        let mut hosts = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if hosts.all.len() == HOSTS && !hosts.all.contains_key(&name) {
+            let oldest = hosts.all.iter().min_by_key(|(_, kept)| kept.used).map(|(name, _)| name.clone());
+            oldest.map(|name| hosts.all.remove(&name));
+        }
+        change(hosts.all.entry(name).or_default());
+    }
+
+    // A handshake asks here first, so this is when a host was used.
+    fn look<T>(&self, name: &ServerName<'_>, look: impl FnOnce(&mut Kept) -> Option<T>) -> Option<T> {
+        let mut hosts = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        hosts.turn += 1;
+        let turn = hosts.turn;
+        let kept = hosts.all.get_mut(&name.to_owned())?;
+        kept.used = turn;
+        look(kept)
     }
 }
 
 impl ClientSessionStore for Sessions {
-    fn set_kx_hint(&self, _: ServerName<'static>, group: NamedGroup) {
-        self.kept().group = Some(group);
+    fn set_kx_hint(&self, name: ServerName<'static>, group: NamedGroup) {
+        self.change(name, |kept| kept.group = Some(group));
     }
-    fn kx_hint(&self, _: &ServerName<'_>) -> Option<NamedGroup> {
-        self.kept().group
+    fn kx_hint(&self, name: &ServerName<'_>) -> Option<NamedGroup> {
+        self.look(name, |kept| kept.group)
     }
-    fn set_tls12_session(&self, _: ServerName<'static>, value: Tls12ClientSessionValue) {
-        self.kept().tls12 = Some((Instant::now(), value));
+    fn set_tls12_session(&self, name: ServerName<'static>, value: Tls12ClientSessionValue) {
+        self.change(name, |kept| kept.tls12 = Some((Instant::now(), value)));
     }
-    fn tls12_session(&self, _: &ServerName<'_>) -> Option<Tls12ClientSessionValue> {
-        let kept = self.kept();
-        kept.tls12.as_ref().filter(|(since, _)| since.elapsed() < TICKET_LIFE).map(|(_, value)| value.clone())
+    fn tls12_session(&self, name: &ServerName<'_>) -> Option<Tls12ClientSessionValue> {
+        self.look(name, |kept| kept.tls12.as_ref().filter(|(since, _)| since.elapsed() < TICKET_LIFE).map(|(_, value)| value.clone()))
     }
-    fn remove_tls12_session(&self, _: &ServerName<'static>) {
-        self.kept().tls12 = None;
+    fn remove_tls12_session(&self, name: &ServerName<'static>) {
+        self.look(name, |kept| kept.tls12.take());
     }
-    fn insert_tls13_ticket(&self, _: ServerName<'static>, value: Tls13ClientSessionValue) {
-        let mut kept = self.kept();
-        if kept.tls13.len() == TICKETS {
-            kept.tls13.pop_front();
-        }
-        kept.tls13.push_back((Instant::now(), value));
+    fn insert_tls13_ticket(&self, name: ServerName<'static>, value: Tls13ClientSessionValue) {
+        self.change(name, |kept| {
+            if kept.tls13.len() == TICKETS {
+                kept.tls13.pop_front();
+            }
+            kept.tls13.push_back((Instant::now(), value));
+        });
     }
     // Each ticket is used once (RFC 8446 appendix C.4).
-    fn take_tls13_ticket(&self, _: &ServerName<'static>) -> Option<Tls13ClientSessionValue> {
-        let (since, value) = self.kept().tls13.pop_back()?;
+    fn take_tls13_ticket(&self, name: &ServerName<'static>) -> Option<Tls13ClientSessionValue> {
+        let (since, value) = self.look(name, |kept| kept.tls13.pop_back())?;
         (since.elapsed() < TICKET_LIFE).then_some(value)
     }
 }
 
-fn client(host: &[u8], roots: Option<&[u8]>) -> Result<Client, String> {
-    let host = std::str::from_utf8(host).map_err(|_| "the host is not a name or an address")?;
-    let name = ServerName::try_from(host.to_string()).map_err(|_| "the host is not a name or an address")?;
+fn server_name(host: &[u8]) -> Result<ServerName<'static>, String> {
+    let host = std::str::from_utf8(host).ok().and_then(|host| ServerName::try_from(host.to_string()).ok());
+    host.ok_or_else(|| "the host is not a name or an address".into())
+}
+
+fn client(host: Option<&[u8]>, roots: Option<&[u8]>) -> Result<Client, String> {
+    let name = host.map(server_name).transpose()?;
     let mut store = RootCertStore::empty();
     match roots {
         Some(pem) => {
@@ -219,6 +248,7 @@ unsafe fn with(connection: *mut Connection, run: impl FnOnce(&mut Connection) ->
 }
 
 /// Settings for one host, or null with the reason in `error`. Without `roots` the system's count.
+/// If `host` is null, use `http11_tls_connect_to`.
 ///
 /// # Safety
 /// As for the whole library.
@@ -226,7 +256,7 @@ unsafe fn with(connection: *mut Connection, run: impl FnOnce(&mut Connection) ->
 pub unsafe extern "C" fn http11_tls_client(
     host: *const u8, host_size: usize, roots: *const u8, roots_size: usize, error: *mut u8, error_size: usize, error_used: *mut usize,
 ) -> *mut Client {
-    let (host, roots) = (bytes(host, host_size), (!roots.is_null()).then(|| bytes(roots, roots_size)));
+    let (host, roots) = ((!host.is_null()).then(|| bytes(host, host_size)), (!roots.is_null()).then(|| bytes(roots, roots_size)));
     let reason = match catch_unwind(|| client(host, roots)) {
         Ok(Ok(client)) => return Box::into_raw(Box::new(client)),
         Ok(Err(reason)) => reason,
@@ -247,17 +277,30 @@ pub unsafe extern "C" fn http11_tls_client_free(client: *mut Client) {
     }
 }
 
-/// A new connection, or null.
+fn connect(client: &Client, name: ServerName<'static>) -> *mut Connection {
+    match catch_unwind(AssertUnwindSafe(|| ClientConnection::new(client.config.clone(), name))) {
+        Ok(Ok(tls)) => Box::into_raw(Box::new(Connection { tls, error: String::new(), records: Records::default() })),
+        _ => std::ptr::null_mut(),
+    }
+}
+
+/// A new connection to the client's host, or null.
 ///
 /// # Safety
 /// As for the whole library.
 #[no_mangle]
 pub unsafe extern "C" fn http11_tls_connect(client: *const Client) -> *mut Connection {
     let client = &*client;
-    match catch_unwind(AssertUnwindSafe(|| ClientConnection::new(client.config.clone(), client.name.clone()))) {
-        Ok(Ok(tls)) => Box::into_raw(Box::new(Connection { tls, error: String::new(), records: Records::default() })),
-        _ => std::ptr::null_mut(),
-    }
+    client.name.clone().map_or(std::ptr::null_mut(), |name| connect(client, name))
+}
+
+/// A new connection to this host, or null if it is not a name or an address.
+///
+/// # Safety
+/// As for the whole library.
+#[no_mangle]
+pub unsafe extern "C" fn http11_tls_connect_to(client: *const Client, host: *const u8, host_size: usize) -> *mut Connection {
+    server_name(bytes(host, host_size)).map_or(std::ptr::null_mut(), |name| connect(&*client, name))
 }
 
 /// Take bytes that arrived. The result says how many. It leaves some while plaintext waits.
@@ -372,8 +415,24 @@ mod tests {
     #[test]
     fn a_client_needs_a_name_and_a_root() {
         for (host, roots, wanted) in [("no name", None, "not a name"), ("origin.test", Some(&b""[..]), "no root"), ("origin.test", Some(&b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"[..]), "cannot be used")] {
-            let error = client(host.as_bytes(), roots).err().unwrap();
+            let error = client(Some(host.as_bytes()), roots).err().unwrap();
             assert!(error.contains(wanted), "{error}");
         }
+    }
+    #[test]
+    fn hosts_are_apart_and_the_oldest_makes_room() {
+        let name = |i: usize| server_name(format!("h{i}.test").as_bytes()).unwrap();
+        let sessions = Sessions::default();
+        for i in 0..HOSTS {
+            sessions.set_kx_hint(name(i), NamedGroup::X25519);
+            assert_eq!(sessions.kx_hint(&name(i + 1)), None);
+        }
+        for i in 0..HOSTS {
+            assert_eq!(sessions.kx_hint(&name(i)), Some(NamedGroup::X25519));
+        }
+        assert!(sessions.kx_hint(&name(0)).is_some());
+        sessions.set_kx_hint(name(HOSTS), NamedGroup::secp256r1);
+        let left: Vec<usize> = (0..=HOSTS).filter(|&i| sessions.kx_hint(&name(i)).is_none()).collect();
+        assert_eq!(left, [1]);
     }
 }

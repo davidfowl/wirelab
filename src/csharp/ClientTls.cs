@@ -33,6 +33,9 @@ public sealed class ClientTls
         client = TlsNative.Client.Create(host, options?.Roots);
     }
 
+    // For ClientHosts. Every host has its own sessions, but they share the roots and a limit.
+    internal ClientTls(ClientTlsOptions options) => client = TlsNative.Client.Create(null, options.Roots);
+
     /// <summary>As <see cref="ClientConnect.To"/>, with TLS on each connection. Its token bounds the
     /// handshake too.</summary>
     public static Func<CancellationToken, ValueTask<Stream>> To(string host, int port, ClientTlsOptions? options = null, ClientConnectOptions? connect = null)
@@ -45,13 +48,19 @@ public sealed class ClientTls
     /// <summary>Do a handshake over a connected stream, such as a tunnel through a proxy, and return
     /// the stream for a <see cref="ClientConnection"/>. It owns the transport, and so does this
     /// function: if it fails, the transport is closed.</summary>
-    public async ValueTask<Stream> OverAsync(Stream transport, CancellationToken cancellationToken = default)
+    public ValueTask<Stream> OverAsync(Stream transport, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(transport);
+        return OverAsync(transport, null, cancellationToken);
+    }
+
+    // The host is null if the constructor got it.
+    internal async ValueTask<Stream> OverAsync(Stream transport, string? host, CancellationToken cancellationToken)
+    {
         TlsStream? stream = null;
         try
         {
-            stream = new TlsStream(transport, TlsNative.Connection.Create(client));
+            stream = new TlsStream(transport, TlsNative.Connection.Create(client, host));
             await stream.ShakeAsync(cancellationToken);
             return stream;
         }
@@ -302,10 +311,10 @@ static class TlsNative
     {
         public override bool IsInvalid => handle == 0;
 
-        internal static Client Create(string host, string? roots)
+        internal static Client Create(string? host, string? roots)
         {
-            byte[] name = Encoding.UTF8.GetBytes(host), pem = Encoding.UTF8.GetBytes(roots ?? ""), error = new byte[512];
-            var client = http11_tls_client(name, name.Length, roots == null ? null : pem.Length == 0 ? new byte[1] : pem, pem.Length, error, error.Length, out nint used);
+            byte[] name = Encoding.UTF8.GetBytes(host ?? ""), pem = Encoding.UTF8.GetBytes(roots ?? ""), error = new byte[512];
+            var client = http11_tls_client(host == null ? null : name, name.Length, roots == null ? null : pem.Length == 0 ? new byte[1] : pem, pem.Length, error, error.Length, out nint used);
             if (!client.IsInvalid) return client;
             client.Dispose();
             throw new ClientTlsException($"TLS cannot start: {Encoding.UTF8.GetString(error, 0, (int)used)}");
@@ -323,12 +332,13 @@ static class TlsNative
     {
         public override bool IsInvalid => handle == 0;
 
-        internal static Connection Create(Client client)
+        internal static Connection Create(Client client, string? host)
         {
-            var connection = http11_tls_connect(client);
+            var name = Encoding.UTF8.GetBytes(host ?? "");
+            var connection = host == null ? http11_tls_connect(client) : http11_tls_connect_to(client, name, name.Length);
             if (!connection.IsInvalid) return connection;
             connection.Dispose();
-            throw new ClientTlsException("TLS cannot start");
+            throw new ClientTlsException(host == null ? "TLS cannot start" : "TLS cannot start: the host is not a name or an address");
         }
 
         internal bool Shaking => Check(http11_tls_shaking(this)) == 1;
@@ -362,9 +372,10 @@ static class TlsNative
         }
     }
 
-    [DllImport(Library)] static extern Client http11_tls_client(byte[] host, nint hostSize, byte[]? roots, nint rootsSize, byte[] error, nint errorSize, out nint used);
+    [DllImport(Library)] static extern Client http11_tls_client(byte[]? host, nint hostSize, byte[]? roots, nint rootsSize, byte[] error, nint errorSize, out nint used);
     [DllImport(Library)] static extern void http11_tls_client_free(nint client);
     [DllImport(Library)] static extern Connection http11_tls_connect(Client client);
+    [DllImport(Library)] static extern Connection http11_tls_connect_to(Client client, byte[] host, nint hostSize);
     [DllImport(Library)] static extern nint http11_tls_put(Connection connection, ref readonly byte bytes, nint size);
     [DllImport(Library)] static extern nint http11_tls_read(Connection connection, ref byte room, nint size);
     [DllImport(Library)] static extern nint http11_tls_write(Connection connection, ref readonly byte bytes, nint size);

@@ -27,6 +27,13 @@ class Peer:
 
     def serve(self):
         data = b""
+        try:
+            self.end = self.bench.over(self, self.end)
+        except OSError as error:  # Also of TLS.
+            self.bench.refused.append(error)
+            self.end.close()
+            self.bench.gone(self)
+            return
         while True:
             try:
                 part = self.end.recv(1 << 16)
@@ -51,15 +58,18 @@ class Peer:
 
 
 class Bench:
+    usual = 80
+    extra = ()  # More arguments for the client.
+
     def __init__(self, command, most=4, each=2, wait=5000, idle=30000, limit=None):
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.lock = threading.Condition()
-        self.peers, self.requests, self.said, self.opened, self.mixed = [], {}, {}, [], []
+        self.peers, self.requests, self.said, self.opened, self.mixed, self.refused = [], {}, {}, [], [], []
         self.most, self.top = most, 0
         self.sent = set()
         threading.Thread(target=self.accept, daemon=True).start()
         port = self.listener.getsockname()[1]
-        self.process = subprocess.Popen([*command, "--hosts", *map(str, (port, most, each, wait, idle, *([limit] if limit else [])))], text=True,
+        self.process = subprocess.Popen([*command, "--hosts", *map(str, (port, most, each, wait, idle, *([limit] if limit else []), *self.extra))], text=True,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         threading.Thread(target=self.listen, daemon=True).start()
 
@@ -75,6 +85,10 @@ class Bench:
                 # The end of an older one came first, but its thread may not have run yet.
                 self.lock.wait_for(lambda: len(self.peers) <= self.most, 1)
                 self.top = max(self.top, len(self.peers))
+
+    def over(self, peer, end):
+        """What to read and write instead of the socket."""
+        return end
 
     def gone(self, peer):
         with self.lock:
@@ -178,13 +192,13 @@ def again(b):
     other = b.ask("2", "b.test")
     assert first is not other
     assert b.ask("3", "a.test") is first and b.ask("4", "b.test") is other
-    assert b.opened == ["a.test 80", "b.test 80"], b.opened
+    assert b.opened == [f"a.test {b.usual}", f"b.test {b.usual}"], b.opened
 
 
 @case("spellings of one origin")
 def same(b):
     first = b.ask("1", "a.test")
-    for i, host in enumerate(("A.Test", "a.test:80", "a.TEST:080"), 2):
+    for i, host in enumerate(("A.Test", f"a.test:{b.usual}", f"a.TEST:0{b.usual}"), 2):
         assert b.ask(str(i), host) is first, host
     assert first.host == "a.test"
 
@@ -192,11 +206,11 @@ def same(b):
 @case("origins that only look alike", most=16)
 def alike(b):
     seen = []
-    for i, host in enumerate(("a.test", "a.test:8080", "a.test.", "a.test:443", "aa.test", "127.0.0.1", "[::1]", "[::1]:8080", "[0::1]")):
+    for i, host in enumerate(("a.test", "a.test:8080", "a.test.", f"a.test:{523 - b.usual}", "aa.test", "127.0.0.1", "[::1]", "[::1]:8080", "[0::1]")):
         peer = b.ask(str(i), host)
         assert peer.host == host and peer not in seen, host
         seen.append(peer)
-    assert b.opened[6:8] == ["::1 80", "::1 8080"], b.opened
+    assert b.opened[6:8] == [f"::1 {b.usual}", "::1 8080"], b.opened
 
 
 @case("an authority that is not one")
@@ -361,9 +375,9 @@ def hanging(b):
     b.ask("3", "b.test")
 
 
-def attempt(command, item):
+def attempt(command, item, make=Bench):
     name, run, options, _ = item
-    bench = Bench(command, **options)
+    bench = make(command, **options)
     problem = None
     try:
         run(bench)
@@ -380,8 +394,8 @@ def own_cases(name):
     return [item for item in CASES if item[3] in name]
 
 
-def failures(command, cases=CASES):
-    return [found for item in cases if (found := attempt(command, item))]
+def failures(command, cases=CASES, make=Bench):
+    return [found for item in cases if (found := attempt(command, item, make))]
 
 
 def main():

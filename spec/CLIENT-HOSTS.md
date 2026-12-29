@@ -20,11 +20,26 @@ let client = wire.ClientHosts.new(wire.ClientHostsOptions {})?
 let result = client.send("api.internal:8080", wire.ClientRequest { method: "GET", target: "/" })
 ```
 
-It speaks cleartext HTTP only. [A pool for one host](TLS.md) can use TLS in C# and Blood. Here its settings would become part of what tells two origins apart. **A server that takes host names from outside must limit where it connects.** Pass the [rule for public addresses](CLIENT-CONNECT.md) in its connect options.
+**A server that takes host names from outside must limit where it connects.** Pass the [rule for public addresses](CLIENT-CONNECT.md) in its connect options.
+
+### Can it speak HTTPS?
+
+In C#, yes. Blood and Rattle speak cleartext here. [A pool for one host](TLS.md) can use TLS in Blood too.
+
+```csharp
+await using var client = new ClientHosts(new() { Tls = new() });
+var reply = await client.SendAsync("api.example", new("GET", "/"));
+```
+
+One client speaks HTTPS with every host or with none, and trusts one set of roots. So the scheme and the roots cannot differ between two requests that share a connection. A program that needs both makes two clients. A port that is not given is then 443.
+
+- **The host of the request is the name that the certificate must have.** It comes from the same text as the `Host` field, so the two cannot differ.
+- **A session is resumed for the same host name only.** That can be another port of that host, whose certificate had to have the same name. Sessions stay when the last connection to a host closes. The client keeps them for 256 hosts, and the one that was connected to longest ago makes room.
+- **`Open` still connects, and TLS follows on its stream.** So a tunnel through a proxy works for many hosts too.
 
 ## What does it promise?
 
-1. **A connection serves one origin.** An origin is a host and a port. Two spellings are the same one only if they differ in the case of letters, or if one leaves out port 80. Anything else is another origin, also `a.test.` beside `a.test` and `[::1]` beside `[0::1]`. That can cost a connection. It cannot mix two hosts.
+1. **A connection serves one origin.** An origin is a host and a port. Two spellings are the same one only if they differ in the case of letters, or if one leaves out the usual port, which is 80, or 443 with HTTPS. Anything else is another origin, also `a.test.` beside `a.test` and `[::1]` beside `[0::1]`. That can cost a connection. It cannot mix two hosts.
 2. **A bad name sends nothing.** An authority that is not a host with an optional port is refused before a lookup.
 3. **Two limits.** One host gets at most its own share, and all hosts together at most the total. Connections that open or close count. So a slow host cannot take every place, unless its share is the total.
 4. **An idle connection never blocks a request.** If the total is reached and a request waits, the connection that has been idle longest closes, whoever's it is.
@@ -64,3 +79,5 @@ Go has [a limit for one host](https://github.com/golang/go/blob/e580d345730fd53d
 ## How is it tested?
 
 [client_hosts.py](../tests/library/client_hosts.py) plays every host and never closes first, so it sees how many connections there are and which hosts each one serves. Fourteen cases run on all five clients. Two more run on those with one loop: 200 waiting requests take no thread, and lookups that hang are limited. [Altered clients](../evidence/check-client-hosts.py), 11 to 14 for each, must each fail a case.
+
+[client_hosts_tls.py](../tests/library/client_hosts_tls.py) runs the fourteen again over TLS, for C#. Four more check the name that the client sends, that a certificate for another host is refused before any request, and that a session stays with its host, with TLS 1.2 and 1.3. [Four altered builds](../evidence/check-client-tls.py) are caught.
