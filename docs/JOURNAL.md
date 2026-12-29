@@ -11855,7 +11855,17 @@ The scenario for this passed at once, with every mistake in it. Its deadline nam
 a mark that never occurred, so it had measured nothing. A property that can't fail
 says as little as a test that can't.
 
-## 872 · When is a limit too small for what it guards?
+## 872 · Whose fault was it, the compiler's or ours?
+
+We had blamed the native Rattle compiler for much of its CPU. A profile of
+[requests with a browser's headers](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd)
+put the same function on top under both compilers: the one that finds the end
+of a line, one byte at a time. Eight at a time saves 9% to 12% of CPU per such
+request in Rattle, and 10% to 12% in Blood, which had the same loop. The
+proved table still decides every byte that is not plain text, and
+a test compares the two for every byte at every place.
+
+## 873 · When is a limit too small for what it guards?
 
 Our clients gave the framing of all chunks 1 MiB together, so that a peer can't send
 us a gigabyte of framing around nothing. That was plenty while content ended at 16 MiB.

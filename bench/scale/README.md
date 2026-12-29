@@ -934,11 +934,51 @@ Both figures were better in every round. With no limit on the copy, 12 KiB gaine
 - **Against memory:** a file still costs C# up to twice as much on the EPYC 7763. On an Intel Xeon 6975P-C both servers were 1% to 4% cheaper from a file.
 - **At 1 MiB** the medians of C# and Rattle moved by less than nginx's own on the 7763 and 9V45, so there is no gain to claim.
 
+#### Files on Intel and on AMD
+
+**On Intel a file closes nginx's lead at 1 MiB, and at 64 KiB it costs C# and Rattle about what memory does.** Six more hosted machines ran at 7baaac8d ([trials](sendfile-7baaac8d/)), three of them with Intel processors. Five rounds each, medians, CPU µs per reply, file / memory:
+
+| | 64 KiB: nginx | Blood | Rattle | C# | 1 MiB: nginx | Blood | Rattle | C# |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Intel Xeon 6975P-C | 14.1 | 18.8 / 16.4 | 15.1 / 15.0 | 13.6 / 14.3 | 105 | 104 / 175 | 111 / 171 | 120 / 194 |
+| Intel Xeon 6975P-C | 14.0 | 18.6 / 16.3 | 15.0 / 15.5 | 13.6 / 14.4 | 105 | 104 / 165 | 107 / 168 | 115 / 190 |
+| Intel Xeon 8573C | 17.5 | 22.7 / 19.1 | 18.5 / 17.8 | 17.1 / 18.6 | 141 | 130 / 184 | 135 / 183 | 150 / 213 |
+| AMD EPYC 9V74 | 24.8 | 40.4 / 30.3 | 34.2 / 28.0 | 28.1 / 24.9 | 188 | 176 / 204 | 190 / 211 | 197 / 225 |
+| AMD EPYC 9V45 | 23.2 | 31.1 / 21.9 | 26.6 / 20.2 | 24.0 / 17.1 | 207 | 168 / 161 | 177 / 165 | 184 / 181 |
+| AMD EPYC 9V45 | 21.9 | 28.6 / 20.4 | 24.5 / 19.0 | 22.2 / 16.1 | 178 | 159 / 145 | 161 / 149 | 178 / 174 |
+
+- **1 MiB:** all three served more from a file than nginx in every round on every machine, 1.08 to 2.40 times as much. Against memory, by round, a file takes 24% to 45% off the CPU on Intel and 8% to 15% on the EPYC 9V74. On the 9V45 memory is as good or better.
+- **64 KiB on Intel:** C# used no more CPU than nginx in any round, and less than from memory. Rattle used 1.04 to 1.08 times nginx's CPU and served 1.47 to 1.63 times as much.
+- **64 KiB on AMD:** memory is cheaper for all three, in every round. Blood is behind nginx on CPU at 64 KiB on every machine, by 26% to 72%, because its head still goes out alone. `MSG_MORE` and `TCP_CORK` would fix that, but Blood offers them only through its raw system calls. Every application that uses our library would then have to grant those. That is not worth it, so we keep the cost.
+- **So:** send files of 1 MiB with the file reply. For 64 KiB it depends on the processor, and memory is the safer choice.
+
 ### Why does native Rattle need more CPU on AMD?
 
 **Many small calls, not one slow place.** A profile on 16 hosted machines put native Rattle's own code at 8.1 to 8.7 µs per 3-byte reply on an EPYC 9V74, where the same source built with rustc took 6.2 to 6.7. On Intel the two were closer. The native compiler leaves small functions as separate calls that rustc builds into their callers. Several ran for every byte of a field name or value.
 
-The parser now finds the colon, checks the name and lowercases it in one loop with a table. Old and new native builds ran in turn, ten times each, on a shared Intel Xeon. With a browser's 12 extra header lines the median went from 17.9 to 17.1 µs with 4 connections and from 20.1 to 19.5 with 100, and it was lower in 8 of 10 rounds each time. With only `Host` there was no difference. A second profile on 16 hosted machines shows the same for AMD: 8.0 to 8.7 µs on the EPYC 9V74 before and after. It sent only `Host`. The profile now sends the browser's lines too, and has not run yet.
+The parser now finds the colon, checks the name and lowercases it in one loop with a table. Old and new native builds ran in turn, ten times each, on a shared Intel Xeon. With a browser's 12 extra header lines the median went from 17.9 to 17.1 µs with 4 connections and from 20.1 to 19.5 with 100, and it was lower in 8 of 10 rounds each time. With only `Host` there was no difference. A second profile on 16 hosted machines shows the same for AMD: 8.0 to 8.7 µs on the EPYC 9V74 before and after.
+
+**A third profile sent the browser's lines, and they cost 3 to 9 µs per request in our own code.** Finding the end of each line took the most, under both compilers, so this was our algorithm. The reader looked every byte up in a table. It now tests eight at a time for a control byte or DEL and asks [the table](../../lean/StrictLine.lean) only about those. A second check of each value for control bytes is gone, because the first had refused them. Old and new native builds in turn, ten rounds each, on a shared Intel Xeon:
+
+| Request | Connections | CPU µs, before → after | Replies/s | Lower CPU |
+|---|---:|---:|---:|---:|
+| With a browser's 12 lines | 4 | 17.2 → 15.7 | 68,312 → 72,414 | 10 of 10 |
+| | 100 | 16.9 → 14.9 | 57,838 → 62,292 | 10 of 10 |
+| With only `Host` | 4 | 12.8 → 12.4 | 80,291 → 83,901 | 8 of 10 |
+| | 100 | 11.4 → 11.1 | 67,050 → 68,046 | 8 of 10 |
+
+A [test](../../src/rattle/compat_tests.rs) compares the reader with the table for every byte at every place in lines of 7 to 23 bytes, also where a read or the limit cuts them. Reserving room for 16 fields at once gave nothing we could measure, so it is not in.
+
+**Blood had the same loop, and looked each `-` of a field name up in a list of 15 characters.** Both are gone. Instructions per request with the browser's lines, counted by Callgrind, fell from 62,000 to 51,000. Same machine and method:
+
+| Request | Connections | Blood CPU µs, before → after | Replies/s | Lower CPU |
+|---|---:|---:|---:|---:|
+| With a browser's 12 lines | 4 | 17.4 → 15.7 | 54,088 → 57,688 | 9 of 10 |
+| | 100 | 17.0 → 14.9 | 55,100 → 60,780 | 10 of 10 |
+| With only `Host` | 4 | 11.3 → 11.3 | 75,116 → 73,182 | 7 of 10 |
+| | 100 | 11.1 → 10.7 | 73,139 → 74,861 | 5 of 10 |
+
+With only `Host` we claim no difference. C# already searched for the end of a line with vector instructions.
 
 ### Why is native Rattle slow on one processor?
 
@@ -966,6 +1006,63 @@ To repeat it on Linux with glibc, with a rustc build of the store:
 gcc -O2 -shared -fPIC -o shim.so bench/scale/page_offset/shim.c -ldl
 LD_PRELOAD=$PWD/shim.so AT=64 python3 -B -m bench.scale.profile "at 64" ./store 18931
 ```
+
+### All servers with a browser's headers, at 7baaac8d
+
+A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 29 December 2026 ([trials](ci-7baaac8d/)), and the first that also sends a browser's 12 header lines to every server. All three machines had an Intel Xeon 6975P-C with four CPUs. Their hosts took less than 0.02% of the CPU time away. Rattle came from its native compiler.
+
+- **With a browser's headers** all of ours serve more than one nginx process in every round. On CPU C# is well ahead, at 0.63 to 0.76 times nginx, and Blood slightly, at 0.94 to 0.99. **Rattle is behind, at 1.15 to 1.19 times**, and so is C17, at 1.45 to 1.49.
+- **Headers cost Rattle the most.** The 12 lines add 4.6 µs per request there, 3.7 in C17, 3.2 in Blood, 2.3 in C# with AOT, 0.9 without, and 2.0 in nginx. Rattle and Blood here still [looked at a line one byte at a time](#why-does-native-rattle-need-more-cpu-on-amd).
+- **Small replies, and 100 or 1,000 open:** Rattle, Blood and C# beat one nginx process on throughput and CPU in every round, for the fourth run in a row. C17 did on throughput.
+- **64 KiB:** Rattle, Blood and C17 are ahead on throughput in every round. nginx used least CPU: Rattle needs up to 20% more, C# up to 14%, Blood 12% to 39%, C17 36% to 42%.
+- **1 MiB** from memory: nginx used 106 µs of CPU and ours 172 to 202. C# also served less in every round. On this processor [a file closes that gap](#files-on-intel-and-on-amd).
+- **Just after launch** C# without AOT is behind nginx on CPU everywhere. With AOT it leads on small replies, open connections and browser requests.
+
+For the figures just after launch, run `python3 -B -m bench.scale.summary bench/scale/ci-7baaac8d/machine-*`.
+
+#### Warmed up: Requests per second, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 188,841 | 141,231 | 156,591 | 172,476 | 140,732 | 114,058 | 118,713 | 91,004 | 92,952 | 86,050 | 82,033 |
+| 64 KiB | 101,466 | 94,114 | 67,478 | 67,985 | 76,790 | 68,905 | 82,684 | 33,171 | 56,417 | 24,218 | 23,667 |
+| 1 MiB | 9,616 | 9,436 | 7,796 | 7,770 | 9,132 | 9,259 | 11,388 | 6,105 | 6,479 | 2,578 | 2,582 |
+| 100 open | 127,073 | 142,273 | 136,806 | 141,627 | 136,557 | 113,658 | 95,805 | 84,683 | 89,285 | 79,252 | 76,098 |
+| 1000 open | 134,990 | 136,953 | 132,839 | 132,263 | 142,139 | 109,204 | 94,409 | 86,267 | 87,812 | 73,347 | 72,153 |
+| browser | 144,020 | 97,410 | 144,633 | 126,766 | 116,715 | 92,384 | 107,559 | 78,154 | 72,021 | 82,225 | 77,230 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 1.50 to 1.77, ahead | 1.22 to 1.26, ahead | 1.35 to 1.45, ahead | 1.46 to 1.56, ahead | 1.19 to 1.24, ahead |
+| 64 KiB | 1.33 to 1.61, ahead | 1.23 to 1.43, ahead | 0.94 to 1.00, 1 of 15 | 0.89 to 1.02, 4 of 15 | 1.08 to 1.14, ahead |
+| 1 MiB | 0.94 to 1.09, 12 of 15 | 0.92 to 1.07, 7 of 15 | 0.75 to 0.86, behind | 0.75 to 0.86, behind | 0.87 to 1.00, behind |
+| 100 open | 1.09 to 1.15, ahead | 1.21 to 1.28, ahead | 1.17 to 1.23, ahead | 1.20 to 1.33, ahead | 1.19 to 1.23, ahead |
+| 1000 open | 1.20 to 1.33, ahead | 1.20 to 1.31, ahead | 1.15 to 1.27, ahead | 1.13 to 1.28, ahead | 1.23 to 1.35, ahead |
+| browser | 1.53 to 1.62, ahead | 1.03 to 1.08, ahead | 1.55 to 1.60, ahead | 1.35 to 1.39, ahead | 1.24 to 1.29, ahead |
+
+#### Warmed up: CPU µs per request, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 8.0 | 7.0 | 6.0 | 5.7 | 12.1 | 8.7 | 11.2 | 20.1 | 10.8 | 25.2 | 27.1 |
+| 64 KiB | 15.3 | 16.8 | 15.0 | 14.9 | 19.9 | 14.3 | 16.6 | 62.9 | 17.8 | 103.3 | 106.2 |
+| 1 MiB | 174.4 | 179.8 | 201.5 | 200.8 | 172.3 | 106.3 | 102.4 | 344.1 | 155.3 | 1,158.2 | 1,161.9 |
+| 100 open | 8.4 | 7.0 | 6.9 | 6.7 | 13.0 | 8.7 | 13.5 | 22.2 | 11.2 | 27.1 | 29.4 |
+| 1000 open | 7.4 | 7.2 | 7.1 | 7.0 | 12.5 | 9.1 | 13.6 | 21.2 | 11.5 | 29.2 | 30.6 |
+| browser | 12.6 | 10.2 | 6.9 | 8.0 | 15.8 | 10.7 | 13.2 | 25.9 | 13.9 | 26.9 | 28.8 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 0.88 to 1.00, ahead | 0.80 to 0.82, ahead | 0.67 to 0.71, ahead | 0.65 to 0.68, ahead | 1.38 to 1.44, behind |
+| 64 KiB | 1.00 to 1.20, behind | 1.12 to 1.39, behind | 1.02 to 1.09, behind | 1.00 to 1.14, behind | 1.36 to 1.42, behind |
+| 1 MiB | 1.60 to 1.90, behind | 1.61 to 1.99, behind | 1.86 to 2.20, behind | 1.83 to 2.21, behind | 1.59 to 1.90, behind |
+| 100 open | 0.94 to 0.98, ahead | 0.78 to 0.82, ahead | 0.77 to 0.84, ahead | 0.73 to 0.79, ahead | 1.42 to 1.51, behind |
+| 1000 open | 0.76 to 0.84, ahead | 0.75 to 0.81, ahead | 0.76 to 0.82, ahead | 0.74 to 0.82, ahead | 1.29 to 1.41, behind |
+| browser | 1.15 to 1.19, behind | 0.94 to 0.99, ahead | 0.63 to 0.66, ahead | 0.73 to 0.76, ahead | 1.45 to 1.49, behind |
 
 ### All servers on three hosted machines at b1ab0552
 

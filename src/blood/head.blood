@@ -1,8 +1,10 @@
 namespace wire
 
 priv fn token(b: u8) -> bool {
-    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
-        || std.bytes.find_byte_opt(b"!#$%&'*+-.^_`|~", b) is .Some(_)
+    // One bit for each of RFC 9110's tchar, below 64 and from 64 on.
+    if b >= 128 { return false }
+    let bits: u64 = if b < 64 { 0x03ff6cfa00000000 } else { 0x57ffffffc7fffffe }
+    (bits >> (b & 63).to_u64()) & 1 == 1
 }
 
 priv fn number(d: [u8]) -> Option<u64> { number_to(d, MAX_BODY_BYTES) }

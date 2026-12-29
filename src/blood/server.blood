@@ -5,6 +5,25 @@ priv fn line(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut dst: std.bytes.Bytes,
     bounded_line(peer, mut rx, mut dst, until, MAX_LINE_BYTES, .None)?
 }
 
+// Where the bytes from `from` stop being surely text, looking at eight at a
+// time and never past `cap`. The line table takes every byte from 32 on but
+// DEL. It decides on the others, and on the last few bytes of a read.
+@overflow(wrap)
+priv fn text_end(bytes: [u8], from: u64, cap: u64) -> u64 {
+    let ones: u64 = 0x0101010101010101
+    let limit = if bytes.len < cap { bytes.len } else { cap }
+    let at = from
+    while at < limit && limit - at >= 8 {
+        let word = std.bytes.load_u64_le(bytes, at)
+        let del = word ^ (ones * 0x7f)
+        // A borrow can only reach bytes above the first one found.
+        let stop = (((word - ones * 32) & ~word) | ((del - ones) & ~del)) & (ones * 128)
+        if stop != 0 { return at + std.u64.trailing_zeros(stop) / 8 }
+        at += 8
+    }
+    at
+}
+
 // RFC 9112 §2.2 permits bare LF in heads. Kestrel tests both modes. We
 // require CRLF everywhere so field boundaries agree with the strict chunk
 // reader (§7.1). See CVE-2022-35256 and CVE-2025-22871 in evidence/LINES.md.
@@ -14,6 +33,10 @@ priv fn bounded_line(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut dst: std.byte
     let after_cr = false
     loop {
         while i < rx.len() {
+            if !after_cr && i < cap {
+                i = text_end(rx.view_of(), i, cap)
+                if i == rx.len() { break }
+            }
             let action = line_step(rx.view_of()[i], after_cr)
             if action == 3 {
                 dst.push_bytes(rx.view_range(0, i-1))

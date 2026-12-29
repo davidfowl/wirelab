@@ -51,6 +51,24 @@ pub fn line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize) -> Opti
 
 enum Line { Eof, Empty, Content }
 
+// How many bytes at the start of a line's rest are surely text, found eight at a
+// time. The line table takes every byte from 32 on but DEL. It decides on the
+// others, and on the last few bytes of a block.
+fn text(bytes: &[u8]) -> usize {
+    const ONES: u64 = u64::MAX / 255;
+    const HIGH: u64 = ONES << 7;
+    let mut at = 0;
+    while let Some(&eight) = bytes[at..].first_chunk::<8>() {
+        let word = u64::from_le_bytes(eight);
+        let del = word ^ (ONES * 0x7f);
+        // A borrow can only reach bytes above the first one found.
+        let stop = ((word.wrapping_sub(ONES * 32) & !word) | (del.wrapping_sub(ONES) & !del)) & HIGH;
+        if stop != 0 { return at + stop.trailing_zeros() as usize / 8; }
+        at += 8;
+    }
+    at
+}
+
 // A contiguous field can be processed before consume invalidates the input.
 // Split fields and callers of line() still own the bytes in out.
 fn scan_line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize,
@@ -69,7 +87,14 @@ fn scan_line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize,
         let mut data = 0;
         let room = cap - out.len();
         let mut complete = false;
-        for &b in block {
+        while used < block.len() {
+            if !after_cr {
+                let plain = text(&block[used..]).min(room - data);
+                used += plain;
+                data += plain;
+                if used == block.len() { break; }
+            }
+            let b = block[used];
             used += 1;
             match crate::line_table::step(b, after_cr) {
                 1 if data < room => data += 1,
@@ -364,10 +389,8 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
         count += 1;
         let name = if colon <= short.len() { &short[..colon] } else { &long[..] };
         let key = std::str::from_utf8(name).ok()?;
+        // The line table has refused control bytes already.
         let value = trim(&raw[colon + 1..]);
-        for &c in value {
-            if (c < 32 && c != 9) || c == 127 { return None; }
-        }
         see(key, value)?;
         // Keep protocol inputs until the server checks nominations and
         // CONNECT's raw Host. Selection never changes validation or dispatch.
