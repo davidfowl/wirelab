@@ -1007,6 +1007,63 @@ gcc -O2 -shared -fPIC -o shim.so bench/scale/page_offset/shim.c -ldl
 LD_PRELOAD=$PWD/shim.so AT=64 python3 -B -m bench.scale.profile "at 64" ./store 18931
 ```
 
+### All servers with a browser's headers, at 7baaac8d
+
+A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 29 December 2026 ([trials](ci-7baaac8d/)), and the first that also sends a browser's 12 header lines to every server. All three machines had an Intel Xeon 6975P-C with four CPUs. Their hosts took less than 0.02% of the CPU time away. Rattle came from its native compiler.
+
+- **With a browser's headers** all of ours serve more than one nginx process in every round. On CPU C# is well ahead, at 0.63 to 0.76 times nginx, and Blood slightly, at 0.94 to 0.99. **Rattle is behind, at 1.15 to 1.19 times**, and so is C17, at 1.45 to 1.49.
+- **Headers cost Rattle the most.** The 12 lines add 4.6 µs per request there, 3.7 in C17, 3.2 in Blood, 2.3 in C# with AOT, 0.9 without, and 2.0 in nginx. Rattle and Blood here still [looked at a line one byte at a time](#why-does-native-rattle-need-more-cpu-on-amd).
+- **Small replies, and 100 or 1,000 open:** Rattle, Blood and C# beat one nginx process on throughput and CPU in every round, for the fourth run in a row. C17 did on throughput.
+- **64 KiB:** Rattle, Blood and C17 are ahead on throughput in every round. nginx used least CPU: Rattle needs up to 20% more, C# up to 14%, Blood 12% to 39%, C17 36% to 42%.
+- **1 MiB** from memory: nginx used 106 µs of CPU and ours 172 to 202. C# also served less in every round. On this processor [a file closes that gap](#files-on-intel-and-on-amd).
+- **Just after launch** C# without AOT is behind nginx on CPU everywhere. With AOT it leads on small replies, open connections and browser requests.
+
+For the figures just after launch, run `python3 -B -m bench.scale.summary bench/scale/ci-7baaac8d/machine-*`.
+
+#### Warmed up: Requests per second, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 188,841 | 141,231 | 156,591 | 172,476 | 140,732 | 114,058 | 118,713 | 91,004 | 92,952 | 86,050 | 82,033 |
+| 64 KiB | 101,466 | 94,114 | 67,478 | 67,985 | 76,790 | 68,905 | 82,684 | 33,171 | 56,417 | 24,218 | 23,667 |
+| 1 MiB | 9,616 | 9,436 | 7,796 | 7,770 | 9,132 | 9,259 | 11,388 | 6,105 | 6,479 | 2,578 | 2,582 |
+| 100 open | 127,073 | 142,273 | 136,806 | 141,627 | 136,557 | 113,658 | 95,805 | 84,683 | 89,285 | 79,252 | 76,098 |
+| 1000 open | 134,990 | 136,953 | 132,839 | 132,263 | 142,139 | 109,204 | 94,409 | 86,267 | 87,812 | 73,347 | 72,153 |
+| browser | 144,020 | 97,410 | 144,633 | 126,766 | 116,715 | 92,384 | 107,559 | 78,154 | 72,021 | 82,225 | 77,230 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 1.50 to 1.77, ahead | 1.22 to 1.26, ahead | 1.35 to 1.45, ahead | 1.46 to 1.56, ahead | 1.19 to 1.24, ahead |
+| 64 KiB | 1.33 to 1.61, ahead | 1.23 to 1.43, ahead | 0.94 to 1.00, 1 of 15 | 0.89 to 1.02, 4 of 15 | 1.08 to 1.14, ahead |
+| 1 MiB | 0.94 to 1.09, 12 of 15 | 0.92 to 1.07, 7 of 15 | 0.75 to 0.86, behind | 0.75 to 0.86, behind | 0.87 to 1.00, behind |
+| 100 open | 1.09 to 1.15, ahead | 1.21 to 1.28, ahead | 1.17 to 1.23, ahead | 1.20 to 1.33, ahead | 1.19 to 1.23, ahead |
+| 1000 open | 1.20 to 1.33, ahead | 1.20 to 1.31, ahead | 1.15 to 1.27, ahead | 1.13 to 1.28, ahead | 1.23 to 1.35, ahead |
+| browser | 1.53 to 1.62, ahead | 1.03 to 1.08, ahead | 1.55 to 1.60, ahead | 1.35 to 1.39, ahead | 1.24 to 1.29, ahead |
+
+#### Warmed up: CPU µs per request, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 8.0 | 7.0 | 6.0 | 5.7 | 12.1 | 8.7 | 11.2 | 20.1 | 10.8 | 25.2 | 27.1 |
+| 64 KiB | 15.3 | 16.8 | 15.0 | 14.9 | 19.9 | 14.3 | 16.6 | 62.9 | 17.8 | 103.3 | 106.2 |
+| 1 MiB | 174.4 | 179.8 | 201.5 | 200.8 | 172.3 | 106.3 | 102.4 | 344.1 | 155.3 | 1,158.2 | 1,161.9 |
+| 100 open | 8.4 | 7.0 | 6.9 | 6.7 | 13.0 | 8.7 | 13.5 | 22.2 | 11.2 | 27.1 | 29.4 |
+| 1000 open | 7.4 | 7.2 | 7.1 | 7.0 | 12.5 | 9.1 | 13.6 | 21.2 | 11.5 | 29.2 | 30.6 |
+| browser | 12.6 | 10.2 | 6.9 | 8.0 | 15.8 | 10.7 | 13.2 | 25.9 | 13.9 | 26.9 | 28.8 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 0.88 to 1.00, ahead | 0.80 to 0.82, ahead | 0.67 to 0.71, ahead | 0.65 to 0.68, ahead | 1.38 to 1.44, behind |
+| 64 KiB | 1.00 to 1.20, behind | 1.12 to 1.39, behind | 1.02 to 1.09, behind | 1.00 to 1.14, behind | 1.36 to 1.42, behind |
+| 1 MiB | 1.60 to 1.90, behind | 1.61 to 1.99, behind | 1.86 to 2.20, behind | 1.83 to 2.21, behind | 1.59 to 1.90, behind |
+| 100 open | 0.94 to 0.98, ahead | 0.78 to 0.82, ahead | 0.77 to 0.84, ahead | 0.73 to 0.79, ahead | 1.42 to 1.51, behind |
+| 1000 open | 0.76 to 0.84, ahead | 0.75 to 0.81, ahead | 0.76 to 0.82, ahead | 0.74 to 0.82, ahead | 1.29 to 1.41, behind |
+| browser | 1.15 to 1.19, behind | 0.94 to 0.99, ahead | 0.63 to 0.66, ahead | 0.73 to 0.76, ahead | 1.45 to 1.49, behind |
+
 ### All servers on three hosted machines at b1ab0552
 
 A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 29 December 2026 ([trials](ci-b1ab0552/)). Machine 1 had an AMD EPYC 7763, machines 2 and 3 an Intel Xeon 6975P-C, with four CPUs each. Rattle came from its native compiler. Their hosts took less than 0.1% of the CPU time away.
