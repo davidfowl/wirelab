@@ -24,7 +24,8 @@ benchmark starts a separate application built on each public library.
   programs. The public listener supplies `ApplicationHead`. The
   [fixture](blood/fixture.blood) supplies `FixtureHead` to evaluate its
   route, preconditions and range. Both send ordinary requests through
-  the same body collector, handler dispatch and response writer.
+  the same session and response writer. The fixture reads a body on its
+  worker. The public listener can [park a partial upload](blood/idle.blood).
 * **Rattle** compiles [ServerProtocol](rattle/src/lib.rs) into both
   targets. The blocking fixture supplies a head callback to
   `session_with`. The [ordinary handler](rattle/src/fixture.rs) receives
@@ -91,10 +92,10 @@ Follow a `POST /echo` through the four servers. Each connection keeps its own re
 | Step | C# | Blood | Rattle | C17 |
 | --- | --- | --- | --- | --- |
 | Accept a TCP connection | [Listen](csharp/Server.cs) | [main](blood/main.blood) | [listen](rattle/src/fixture_server.rs) | [wl_serve](c/core/listener.c) |
-| Read the request line and fields | [Session](csharp/Server.cs) · [ReadLine](csharp/Wire.cs) | [start_line and field](blood/request.blood) | [read_head](rattle/src/message.rs) | [wl_head_read](c/core/framing.c) · [scanner](c/core/reader.c) |
+| Read the request line and fields | [RequestLine](csharp/Server.cs) · [ReadLineBytes](csharp/Wire.cs) | [read_fields](blood/server.blood) · [start_line and parse_field](blood/request.blood) | [read_head_capturing](rattle/src/message.rs) | [wl_head_read](c/core/framing.c) · [scanner](c/core/reader.c) |
 | Choose the body framing | [Policy.Select](csharp/Policy.g.cs) | [select](blood/policy.blood) | [select](rattle/src/policy.rs) | [framing tables](c/core/policy.h) |
-| Consume the body | [Pump](csharp/Server.cs) | [read_body](blood/server.blood) | [read_body](rattle/src/message.rs) | [wl_body_read](c/core/body.c) |
-| Write the response and decide whether to loop | [Session](csharp/Server.cs) · [FixtureApplication](csharp/FixtureApplication.cs) | [reply](blood/reply.blood) · [session](blood/fixture.blood) | [session](rattle/src/fixture_server.rs) | [wl_written](c/core/connection.c) · [exchange](c/core/exchange.c) |
+| Consume the body | [Pump](csharp/Server.cs) | [read_body](blood/server.blood) | [Cursor::collect_into](rattle/src/request_body.rs) | [wl_body_read](c/core/body.c) |
+| Write the response and decide whether to loop | [Session](csharp/Server.cs) · [FixtureApplication](csharp/FixtureApplication.cs) | [FixtureApp.handle](blood/fixture.blood) · [serve_exchanges](blood/application.blood) | [Ordinary::handle](rattle/src/fixture.rs) · [session_with](rattle/src/lib.rs) | [wl_written](c/core/connection.c) · [exchange](c/core/exchange.c) |
 
 For the other end of the connection, start with the [C#](csharp/RequestOnce.cs), [Blood](blood/request_once.blood) or [Rattle](rattle/src/client.rs) client. The [wire tests](../tests) exercise both sides. [Verification tools](../verification) extract selected decisions for Lean. The [comparison projects](../comparison) run separately.
 
@@ -135,15 +136,29 @@ caller counterexample](../evidence/REQUEST-FIELDS.md).
 
 ## Run independently
 
-From the project root in the provisioned environment, use the checked-in
-generated tables and the following commands. No Kestrel or HTTP package
-build is required for this test.
+For a quick check of the three direct fixtures, stop manual listeners
+and run the [native demo](../docs/guide.md#run-the-three-server-demo)
+and streaming checks from the repository root.
 
 ```sh
+source env.sh
+./demo.sh --build
+RATTLE_EXE=src/rattle/bazel-bin/wire python -m tests.direct_checks
+```
+
+The longer sequence below runs in a subshell with the **rustc compatibility build**.
+It exercises protocol behavior without checking native Rattle contracts.
+Use `./verify.sh native` for the full [verification run](../verify.sh).
+The `--direct` flag on `upload_checks` skips Kestrel and the Blood HTTP package.
+
+```sh
+(
+set -e
 source env.sh
 dotnet build src/csharp -c Release
 (cd src/blood && blood check && blood lint && blood build -o wire)
 rustc --edition=2024 -A dead_code src/rattle/src/main.rs -o src/rattle/compat
+export RATTLE_EXE=src/rattle/compat
 python -m tests.client.upload_checks --direct
 python -m tests.framing.line_checks
 python -m tests.framing.extension_checks
@@ -173,10 +188,8 @@ bash evidence/check-chunk-stream.sh
 python -u -m tests.streaming.chunk_stream_checks
 python -u -m tests.server.drain_checks
 python -u evidence/check-eof.py
+)
 ```
-
-Without --direct the test also starts the two comparison servers.
-Use `./verify.sh native` for the required native gate.
 
 The upload command reads up to 8192 bytes locally before selecting framing.
 Empty input uses Content-Length 0. Nonempty input uses Expect and chunked
@@ -202,36 +215,46 @@ provisional data immediately. Its exit code is the completion signal.
 
 ## Listeners and tested scope
 
-Use `dotnet src/csharp/bin/Release/net11.0/Direct.dll serve` on
-127.0.0.1 port 18094 or `src/blood/wire serve` on 18095. The dialect
-server listens on 18092. Each test starts and stops its own process.
+After `./demo.sh --build`, start one loopback fixture with a command below.
+Stop it before running the automated tests, which manage their own listeners.
 
-The new C# and Blood servers implement [four target forms](../spec/TARGETS.md),
+| Command | Port | Concurrency | Time budgets for `POST /echo` after the head |
+| --- | ---: | --- | --- |
+| [`./demo.sh serve csharp`](csharp/FixtureOptions.cs) | 18094 | Four asynchronous slots | [Initial body budget of 30 s](csharp/ServerOptions.cs), then a separate 30 s write budget |
+| [`./demo.sh serve blood`](blood/fixture.blood) | 18095 | Four workers | [One 30 s deadline](blood/application.blood) shared by body and reply |
+| [`./demo.sh serve rattle`](rattle/src/fixture_server.rs) | 18092 | [Eight workers](rattle/src/phase.rs) | [Initial body budget of 30 s](rattle/src/lib.rs), then a separate 10 s write budget |
+
+All three allow 10 seconds for the head and up to 1,000 requests per
+connection. [C#](csharp/Server.cs) and [Rattle](rattle/src/request_body.rs) add one second
+for every 64 KiB of body content received. See [public listener defaults](../docs/ARCHITECTURE.md#plain-c-on-linux)
+for the limits that apply to applications.
+
+The three protocol fixtures implement [four target forms](../spec/TARGETS.md),
 restricted ASCII names and bracketed IPv6, fixed bodies and [ordered transfer-coding lists](../evidence/CODINGS.md) with a
-chunked decoder. They validate [token and quoted extension values](../spec/EXTENSIONS.md), consume
-trailers separately, reject selected forbidden trailer names, and never
-merge trailers into the initial fields. GET and HEAD on /health, /authority,
-/status/204 and /status/304, POST /echo, POST /stream and [POST /trailers](../spec/TRAILERS.md) are available.
+chunked decoder. They [refuse chunk extensions in requests](../spec/FRAMING.md#what-about-values-that-almost-parse).
+The clients [parse extensions in replies](../spec/EXTENSIONS.md).
+Trailers stay separate from the initial fields. The fixtures accept GET and HEAD on `/health`, `/authority`, `/status/204`,
+`/status/205` and `/status/304`, and POST on `/echo`, `/stream` and [`/trailers`](../spec/TRAILERS.md).
 [Resource OPTIONS and 405](../spec/METHODS.md) report the same Allow list. Unsupported methods get 501.
 The [entity-tag checks](../spec/CONDITIONS.md) and [date checks](../spec/VALIDATORS.md) run before the application
 receives content. A plain GET to /status/304 now returns 200. Send
 `If-None-Match: *` to obtain 304. The same applies to /health.
-[Byte ranges](../spec/RANGES.md) apply to GET on both immutable routes. With the C# listener running, the commands below each print a line containing `206 1 1-1` followed by `k`. The final command assumes the compatibility build.
+[Byte ranges](../spec/RANGES.md) apply to GET on both immutable routes. With the C# listener running, the commands below each print a line containing `206 1 1-1` followed by `k`. The Rattle command uses the native build.
 
 ```sh
 dotnet src/csharp/bin/Release/net11.0/Direct.dll range 18094 1 1
 src/blood/wire range 18094 1 1
-src/rattle/compat range 18094 1 1
+src/rattle/bazel-bin/wire range 18094 1 1
 ```
 
 The /echo handler stages data before success. The /stream handler commits
-the head before completion and withholds the last chunk on errors. Each
-socket serves up to 1,000 requests. Four workers bound concurrent sessions.
-The head deadline is ten seconds and the body and reply share thirty seconds.
+the head before completion and withholds the last chunk on errors.
 
 The readers recognize [IPvFuture literals and empty URI ports](../spec/TARGETS.md).
-Additional transfer decoders, general applications, additional response encoders
-and graceful drain remain open. Byte, field and request limits are implementation policy.
+For application routes, start with the [library examples](../examples).
+The [shutdown contract](../spec/SHUTDOWN.md#may-a-handler-outlive-its-connection)
+explains what each public listener waits for during graceful shutdown.
+Additional transfer decoders remain open.
 [Two-write tests](../tests/direct_checks.py) cut four sample requests at every
 byte boundary and append a second request. TCP may coalesce the writes.
 These are integration tests, not evidence of exhaustive transport schedules.
@@ -241,7 +264,7 @@ These are integration tests, not evidence of exhaustive transport schedules.
 After starting a direct listener, the `handoff connect PORT` and
 `handoff upgrade PORT` client commands copy stdin into the local echo
 fixture and its output to stdout. Use 18094 for C#, 18095 for Blood or
-18092 for the dialect service. Port 18093 is reserved for the scripted
+18092 for Rattle. Port 18093 is reserved for the scripted
 origin. [Handoff specification](../spec/HANDOFF.md) covers eligibility,
 half-close, buffering and remaining proof obligations.
 The [status and intent experiment](../evidence/SWITCHES.md) checks the 101 decision and the ordinary response guard separately.
@@ -262,7 +285,7 @@ unchanged, the restricted CIL interpreter, correctly classified arguments,
 and calls in the modeled order. Actual parsing, runtime, scheduling,
 method invocation and socket effects are outside these proofs.
 
-[GuardIL](../lean/GuardIL.lean) adds the sixth direct CIL method. It checks
+[GuardIL](../lean/GuardIL.lean) checks
 the ordinary response field lookup using the compiled table and instruction
 bytes. A disposable assembly changes the upload and response lookup tables.
 Each proof checks its own method separately. The upstream classifier and
@@ -274,14 +297,13 @@ the calling code still require refinement. [Direct client test run](../evidence/
 trailers. Run `python -m tests.framing.section_checks`, `python -m tests.framing.transfer_checks` and `python -m tests.server.preference_checks`.
 [Admission](../lean/Admission.lean) and [CapabilityIL](../lean/CapabilityIL.lean)
 connect the observed coding transition, message framing and decoder
-capability lookups to a token-list specification. The ninth C# method
-check covers the decoder lookup. Run `bash verification/prove.sh` for the method proofs,
+capability lookups to a token-list specification. The C# method check covers the decoder lookup. Run `bash verification/prove.sh` for the method proofs,
 the [compiled async caller check](../evidence/CALLER.md) and three temporary
 builds that change the caller while preserving the lookup methods.
 
 See [Date generation and freshness](../spec/DATE.md) for the wall-clock assumption and checks on final responses.
 
-[Expect list handling](../evidence/EXPECT.md#which-request-heads-qualify) adds a tenth direct CIL check over classified request members. Run `python -m tests.server.invitation_checks` after building.
+[Expect list handling](../evidence/EXPECT.md#which-request-heads-qualify) uses a direct CIL check over classified request members. Run `python -m tests.server.invitation_checks` after building.
 
 The [strict CRLF scanner](../evidence/LINES.md) uses the same generated byte decisions with a zero content limit immediately after counted chunk data.
 
