@@ -17,12 +17,15 @@ It needs Rust, .NET 11, `openssl`, a C compiler, Perl and CMake, and about two m
 | [ending](rust/src/bin/ending.rs) | Cuts a connection below rustls and OpenSSL |
 | [place](rust/src/bin/place.rs) | A request over loopback without TLS, with TLS in the server, and with TLS in a second process |
 | [blood](blood) | One request from Blood through rustls. Not measured |
+| [apart.py](apart.py) | [Why `SslStream` is slow](../../spec/TLS.md#why-is-sslstream-slow): the same work with one thing changed at a time. It writes [apart.csv](apart.csv) |
+| [sockets.py](sockets.py) | A small [C# server](csharp/Serve.cs) over loopback with four ways to do TLS, and [its clients](rust/src/bin/load.rs). It writes [sockets.csv](sockets.csv) |
+| [blood_tls](blood_tls) | The work of `tls-cost` with Blood's own TLS |
 
-**What this does not show.** The handshakes use one kind of certificate. No program loses packets or serves many connections at once. `SslStream` moves its bytes through a stream in memory, and that is part of its cost.
+**What this does not show.** The handshakes use one kind of certificate. No program loses packets or serves many connections at once. `SslStream` moves its bytes through a stream in memory, and that is part of its cost in the first two tables. In `sockets.py` the clients ask only for X25519, and in the others the C# program lets each library choose its key exchange.
 
-## How do I build the Blood program?
+## How do I build rustls for Blood and C#?
 
-`run.py` does not. Build [rustls-ffi 0.15.8](https://crates.io/crates/rustls-ffi/0.15.8) first:
+`run.py` does not need it. The Blood program and `apart.py` do, and `sockets.py` uses what `apart.py` built. `apart.py` also needs `blood` and the headers of the system's OpenSSL. Build [rustls-ffi 0.15.8](https://crates.io/crates/rustls-ffi/0.15.8) first:
 
 ```
 cargo rustc --release --crate-type staticlib      # in the unpacked crate

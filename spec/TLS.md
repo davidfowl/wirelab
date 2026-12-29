@@ -8,7 +8,7 @@ We do not write TLS or cryptography ourselves.
 
 | | Client | Server |
 |---|---|---|
-| **C#** | `SslStream`, with our own stream below it | The same |
+| **C#** | rustls with aws-lc, called from C#. `SslStream`, with our own stream below it, where native code of ours cannot load | The same |
 | **Blood** | [rustls](https://github.com/rustls/rustls) with aws-lc, in the process, through [its C interface](https://crates.io/crates/rustls-ffi) | The same |
 | **Rattle** | rustls with aws-lc, in the process, as an option you turn on | The same. Without the option a proxy ends TLS, as today |
 
@@ -16,10 +16,10 @@ The reasons, in the order of their weight:
 
 1. **Memory safety where the peer's bytes arrive.** rustls parses records, handshakes and certificates in Rust. Its cryptography is still C and assembly.
 2. **A cut connection is an error.** See [the next section](#can-it-tell-an-end-from-a-cut).
-3. **Someone else fixes it fast.** .NET uses the system's OpenSSL, so the system's updates fix it. rustls is part of our build, so we must release when it does.
+3. **Someone else fixes it fast.** `SslStream` uses the system's OpenSSL, so the system's updates fix it. rustls is part of our build, so we must release when it does.
 4. **Cost.** With aws-lc, rustls was the cheapest at a handshake and at small messages. At 64 KiB it and OpenSSL were alike. See [the numbers](#what-does-it-cost).
 
-**Why not one library for all?** .NET cannot use rustls without native code of ours in every C# program, and `SslStream` is what a .NET user expects and what the platform services.
+**Why not `SslStream` first in C#?** We proposed that at first, and [it is slow](#why-is-sslstream-slow). For a new connection it costs a server twice the CPU of rustls, and an idle one holds about nine times the memory. The price of rustls is a native library of ours for each platform, and a release of ours when it has a fix. The system's updates do not reach it.
 
 **Why is Rattle an option and not the default?** Its executable carries a proof. A program that calls foreign code gets [a weaker one](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#L43-L45): it covers the compiler's intermediate form and takes the library's contracts as axioms. A caller should choose that, and not get it from an update.
 
@@ -77,6 +77,8 @@ CPU microseconds, and KiB held by one idle connection. The median of five rounds
 | `SslStream` | Its default, OpenSSL 3.0.13 | 1339 together | 639 together | 5.0 | 38 | 123.6 together KiB |
 | `TlsBufferSession` | Its default, OpenSSL 3.0.13 | 984 together | 923 together | 3.7 | 63 | 97.7 together KiB |
 
+Two rows are unfair to .NET in one way: they turn resumption off, and then .NET builds a new OpenSSL context for each connection. [The next section](#why-is-sslstream-slow) has it without that.
+
 TLS inside the server or beside it, on loopback, with a processor for each process. The CPU is the server's and the helper's together:
 
 | | Reply | Time for one request | CPU |
@@ -92,6 +94,36 @@ TLS inside the server or beside it, on loopback, with a processor for each proce
 - **`TlsBufferSession` may be the better base for C# later.** It takes and gives bytes, tells a cut from an end, and holds no pending read. It is [marked experimental](https://aka.ms/dotnet-warnings/SYSLIB5007) in .NET 11, so an update may break it.
 
 [bench/tls](../bench/tls) has the programs.
+
+## Why is `SslStream` slow?
+
+First, what a small C# server pays over loopback. Its CPU for one request, the median of three rounds:
+
+| | Reused connection, 150 bytes | Reused, 64 KiB | New connection | New, resumed |
+|---|---|---|---|---|
+| No TLS | 13 µs | 20 µs | 56 µs | 55 µs |
+| `SslStream` | 22 µs | 41 µs | 581 µs | 488 µs |
+| `TlsBufferSession` | 20 µs | 50 µs | 542 µs | 468 µs |
+| rustls from C# | 15 µs | 37 µs | 273 µs | 232 µs |
+
+Then the same work in memory with one thing changed at a time. Both ends together, three rounds:
+
+| | Full handshake | 150 bytes there and back | 64 KiB | Idle |
+|---|---|---|---|---|
+| `SslStream` | 1405 µs | 7.0 µs | 47 µs | 124 KiB |
+| The server keeps its OpenSSL context, as it does by default | 1344 µs | 7.2 µs | 48 µs | 111 KiB |
+| And no read has to wait | 1103 µs | 4.5 µs | 32 µs | 111 KiB |
+| `SslStream` on OpenSSL 4.1 | 1501 µs | 7.1 µs | 48 µs | 164 KiB |
+| The same OpenSSL 3.0.13 without .NET | 675 µs | 2.3 µs | 20 µs | 34 KiB |
+| rustls from C# | 353 µs | 1.1 µs | 22 µs | 14 KiB |
+| rustls without .NET | 302 µs | 0.9 µs | 20 µs | 17 KiB |
+| Blood's `pkg/tls` | 276 µs | 0.6 µs | 30 µs | Not measured |
+
+[`SslStream`](https://github.com/dotnet/runtime/tree/v11.0.1/src/libraries/System.Net.Security/src/System/Net/Security) waits for one whole record, decrypts it with one call to OpenSSL and copies nothing it can avoid. It writes in the same way, with one call and one write below it for each 16 KiB. So little is left to win there.
+
+- **A handshake is mostly OpenSSL.** In a sampled profile of both ends, 57% was its handshake, 15% its check of the certificate chain and 11% the making of a context, which the client did for each connection. About a sixth was code of .NET. A newer OpenSSL did not help.
+- **Small messages are mostly .NET.** Plain OpenSSL takes 2.3 µs, and the layers above it add two to five more.
+- **We cannot tune this away in our code.** Neither part is ours.
 
 ## What does the record say?
 
@@ -115,12 +147,13 @@ More advisories in 2026 than before is true of every library here, since many pe
 - **BoringSSL.** [Its own page](https://github.com/google/boringssl/blob/main/README.md) advises others not to depend on it.
 - **ring below rustls.** It has no post-quantum key exchange.
 - **Linux kernel TLS.** It could send a file without copying it. But the kernel had a run of memory bugs in this code, among them [CVE-2025-38471](https://nvd.nist.gov/vuln/detail/CVE-2025-38471) and [CVE-2026-31533](https://nvd.nist.gov/vuln/detail/CVE-2026-31533), and a program must still handle tickets and key updates [itself](https://docs.kernel.org/networking/tls.html). The kernel we test on does not have it, so we have no numbers.
-- **Blood's `pkg/tls`.** Its notes call it unaudited and advise a proxy or a native library.
+- **Blood's `pkg/tls`, for now.** It has TLS 1.3 for both ends in Blood alone, and it is as fast as rustls at a handshake and at small messages. But [its notes](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/pkg/tls/README.md) call it an unaudited early pre-alpha, not for production. It has no resumption, no client certificates and no TLS 1.2. We put TLS behind an interface that it could fill after an audit.
 - **s2n-tls and LibreSSL.** Not measured. Both are C, like OpenSSL.
 
 ## What did we try, and what not?
 
 - Blood made a request with rustls through [50 lines of C](../bench/tls/blood). It refused a wrong name and an unknown issuer.
 - Rattle's build can link [C and Rust libraries](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#L280). We read how and have not linked rustls yet. **If that fails, Rattle keeps the proxy.**
+- C# called rustls through [a small C file](../bench/tls/csharp/rustls.c) on Linux x64. It is a program for measuring, not a library: other platforms, a wrong certificate and Native AOT are not tried with it.
 - `SslStream` with Native AOT, client certificates and OpenSSL 3.5 below .NET are not tried.
 - Vectors, bad certificates and slow handshakes come with [#409](https://github.com/davidfowl/wirelab/issues/409).

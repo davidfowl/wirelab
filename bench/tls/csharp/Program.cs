@@ -14,6 +14,7 @@ SslClientAuthenticationOptions Client(bool resume) => new() { TargetHost = "orig
 var certificate = SslStreamCertificateContext.Create(pem, null, offline: true);
 SslServerAuthenticationOptions Server(bool resume) => new() { ServerCertificateContext = certificate, EnabledSslProtocols = SslProtocols.Tls13, AllowTlsResume = resume };
 
+if (args[0] == "serve") { await Serve.Run(args[2], int.Parse(args[3]), Server(true), folder); return; }
 if (args[0] == "ending")
 {
     foreach (var clean in new[] { true, false })
@@ -80,6 +81,9 @@ static double Median(List<double> values) { values.Sort(); return values[values.
 Func<Pair> Maker(bool resume)
 {
     if (args[0] == "SslStream") return () => new StreamPair(Client(resume), Server(resume));
+    if (args[0] == "SslStream, server context kept") return () => new StreamPair(Client(resume), Server(true));
+    if (args[0] == "SslStream, read after write") return () => new StreamPair(Client(resume), Server(true)) { Sync = true };
+    if (args[0] == "rustls from C#") { var (a, b) = (Rust.Client(folder), Rust.Server(folder, 0)); return () => new RustPair(a, b); }
     var client = TlsContext.CreateClient(Client(resume));
     var server = TlsContext.CreateServer(Server(resume));
     return () => new SessionPair(client, server);
@@ -184,8 +188,17 @@ sealed class StreamPair : Pair
         catch (Exception error) { return "error: " + error.Message; }
     }
     static async Task Read(SslStream from, Memory<byte> into) => await from.ReadExactlyAsync(into);
+    /// <summary>Write first and read then, so that no read has to wait.</summary>
+    public bool Sync;
+    static void Fill(SslStream from, Memory<byte> into) { while (into.Length != 0) { var t = from.ReadAsync(into); if (!t.IsCompleted) throw new Exception("not there"); into = into[t.GetAwaiter().GetResult()..]; } }
     public override void Exchange(byte[] request, byte[] buffer, int size)
     {
+        if (Sync)
+        {
+            client.WriteAsync(request).GetAwaiter().GetResult(); Fill(server, buffer.AsMemory(0, request.Length));
+            server.WriteAsync(buffer.AsMemory(buffer.Length - size)).GetAwaiter().GetResult(); Fill(client, buffer.AsMemory(0, size));
+            return;
+        }
         var got = Read(server, buffer.AsMemory(0, request.Length));
         client.WriteAsync(request).AsTask().GetAwaiter().GetResult();
         got.GetAwaiter().GetResult();

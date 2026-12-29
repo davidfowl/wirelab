@@ -1,0 +1,110 @@
+// The same work as tls-cost with Blood's own TLS, both ends in one process.
+// cost shake|small|big COUNT CERTIFICATES NOW, with NOW in seconds since 1970. The caller takes the time.
+namespace cost
+
+struct Pair { client: tls.Session, server: tls.Session }
+
+fn seed(n: u64) -> [u8; 32] {
+    let out: [u8; 32] = [7; 32]
+    out[0] = (n & 255).to_u8()
+    out[1] = ((n >> 8) & 255).to_u8()
+    out[2] = ((n >> 16) & 255).to_u8()
+    out
+}
+
+fn connect(server: tls.TlsServer, cfg: tls.ClientConfig, now: std.time.Timestamp, n: u64) -> Pair fails { tls.Error } {
+    let up = std.bytes.Bytes.new()
+    let down = std.bytes.Bytes.new()
+    let c = tls.TlsHandshake.client(cfg, seed(n * 2), now)
+    let c2 = match c.step(mut down, mut up)? {
+        tls.Progress.NeedMore { hs } => hs,
+        tls.Progress.Established { session, peer: _ } => {
+            session.abort()
+            fail tls.Error.Truncated { at: tls.Phase.Connected }
+        },
+    }
+    let s = server.handshake(seed(n * 2 + 1))
+    let s2 = match (s.step(mut up, mut down) catch { err => {
+        let _ = c2.abort()
+        fail err
+    } }) {
+        tls.ServerProgress.NeedMore { hs } => hs,
+        tls.ServerProgress.Established { session, peer: _ } => {
+            session.abort()
+            let _ = c2.abort()
+            fail tls.Error.Truncated { at: tls.Phase.Connected }
+        },
+    }
+    let client = match (c2.step(mut down, mut up) catch { err => {
+        let _ = s2.abort()
+        fail err
+    } }) {
+        tls.Progress.Established { session, peer: _ } => session,
+        tls.Progress.NeedMore { hs } => {
+            let _ = s2.abort()
+            fail tls.Error.Truncated { at: hs.abort() }
+        },
+    }
+    let there = match (s2.step(mut up, mut down) catch { err => {
+        client.abort()
+        fail err
+    } }) {
+        tls.ServerProgress.Established { session, peer: _ } => session,
+        tls.ServerProgress.NeedMore { hs } => {
+            client.abort()
+            fail tls.Error.Truncated { at: hs.abort() }
+        },
+    }
+    Pair { client, server: there }
+}
+
+fn exchange(mut p: Pair, request: [u8], reply: [u8], mut wire: std.bytes.Bytes, mut back: std.bytes.Bytes, mut plain: std.bytes.Bytes) fails { tls.Error } {
+    wire.reserve(tls.sealed_len(request.len))
+    p.client.seal(request, mut wire)?
+    plain.clear()
+    while plain.len() < request.len { let _ = p.server.open(mut wire, mut plain, mut back)? }
+    back.reserve(tls.sealed_len(reply.len))
+    p.server.seal(reply, mut back)?
+    plain.clear()
+    while plain.len() < reply.len { let _ = p.client.open(mut back, mut plain, mut wire)? }
+}
+
+pub fn main() -> u8 fails { tls.Error, tls.ServerConfigError, std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host } { run()? }
+    0
+}
+
+fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { tls.Error, tls.ServerConfigError, std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    let count = std.num.parse_u64(args[1])?
+    let dir = args[2].clone()
+    let now = std.time.Timestamp { ns: std.num.parse_i64(args[3])? * 1000000000 }
+    let roots = tls.TrustStore.from_pem(std.sys.Fs.read("$dir/ca.pem")?)?
+    let id = tls.ServerIdentity.from_pem(std.sys.Fs.read("$dir/leaf.pem")?, std.sys.Fs.read("$dir/leaf.key")?, ["origin.test"])?
+    let server = tls.TlsServer.from_config(tls.ServerConfig { identities: [id], fallback: .Some(0) })?
+    defer server.close()
+    let cfg = tls.ClientConfig { server_name: tls.ServerName.Dns { name: "origin.test" }, roots }
+    if args[0] == "shake" {
+        for n in 0..count {
+            let Pair { client, server: there } = connect(server, cfg, now, n)?
+            client.abort()
+            there.abort()
+        }
+        return
+    }
+    let request = std.Vec.filled(120, 113u8)
+    let reply = std.Vec.filled(if args[0] == "small" { 150 } else { 65536 }, 114u8)
+    let p = connect(server, cfg, now, 1)?
+    let wire = std.bytes.Bytes.new()
+    let back = std.bytes.Bytes.new()
+    let plain = std.bytes.Bytes.new()
+    for _ in 0..count { exchange(mut p, request, reply, mut wire, mut back, mut plain) catch { err => {
+        let Pair { client, server: there } = p
+        client.abort()
+        there.abort()
+        fail err
+    } } }
+    let Pair { client, server: there } = p
+    client.abort()
+    there.abort()
+}

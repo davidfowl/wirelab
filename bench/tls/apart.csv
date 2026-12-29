@@ -1,0 +1,11 @@
+both ends together,full us,resumed us,small us,64 KiB us,idle KiB,lowest full us,highest full us
+SslStream,1405.40,715.70,7.00,47.40,123.70,1389,1484
+"SslStream, server context kept",1343.90,736.70,7.20,47.80,111.40,1332,1352
+"SslStream, read after write",1103.30,663.50,4.50,31.70,111.40,1090,1347
+TlsBufferSession,962.70,916.50,4.80,62.50,100.10,903,987
+rustls from C#,352.50,,1.10,22.20,14.00,317,599
+SslStream on OpenSSL 4.1,1500.70,940.00,7.10,48.30,164.20,1424,1522
+plain OpenSSL of the system,675.10,370.90,2.30,19.80,34.10,582,682
+plain OpenSSL 4.1,544.90,329.80,1.90,18.00,50.80,538,594
+plain rustls,302.10,174.20,0.90,19.90,17.10,296,304
+Blood's own TLS,275.74,,0.63,30.04,,262,282

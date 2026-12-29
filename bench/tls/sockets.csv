@@ -1,0 +1,17 @@
+TLS,reply bytes,connection,server CPU us,lowest,highest
+No TLS,150,reuse,12.5,11.0,13.6
+SslStream,150,reuse,22.3,21.4,22.8
+TlsBufferSession,150,reuse,20.0,18.6,22.1
+rustls from C#,150,reuse,15.0,13.6,15.6
+No TLS,65536,reuse,19.7,18.3,20.8
+SslStream,65536,reuse,41.0,37.4,49.3
+TlsBufferSession,65536,reuse,49.9,47.9,50.7
+rustls from C#,65536,reuse,37.0,32.4,37.1
+No TLS,150,new,55.5,54.2,56.4
+SslStream,150,new,581.3,524.5,660.7
+TlsBufferSession,150,new,542.1,522.5,563.8
+rustls from C#,150,new,273.0,244.6,280.4
+No TLS,150,resume,55.0,54.5,56.6
+SslStream,150,resume,488.2,405.2,529.4
+TlsBufferSession,150,resume,467.6,418.0,468.5
+rustls from C#,150,resume,232.2,209.5,234.9

@@ -4,3 +4,4 @@ csharp/obj/
 blood/native/
 .blood/
 !rust/src/bin/
+blood_tls/cost

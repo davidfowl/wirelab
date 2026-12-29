@@ -11994,3 +11994,14 @@ writes each run as steps: do this, expect that.
 as well as what came back, so the judge also sees that it did as planned. C#, Blood, C17
 and Rattle give a run of the model on all four schedules, and each of the three wrong
 servers is refused at the reply that betrays it.
+
+## 883 · Is `SslStream` slow, or did we measure it badly?
+
+Both. Our first test turned resumption off, and then .NET makes a new OpenSSL context for
+every connection. With that put right [it was still slow](../spec/TLS.md#why-is-sslstream-slow):
+a new connection costs a C# server twice the CPU that rustls does. Most of a handshake is
+OpenSSL itself, so there is nothing for us to tune. The proposal for C# now names rustls
+first. The owner has not decided.
+
+Blood's own TLS was the surprise. It is written in Blood alone and is as fast as rustls at a
+handshake. It is also unaudited, and says so.
