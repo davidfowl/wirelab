@@ -24,7 +24,7 @@ let result = client.send("api.internal:8080", wire.ClientRequest { method: "GET"
 
 ### Can it speak HTTPS?
 
-Yes. In Rattle that is for the client that blocks a thread, and with [a crate of its own](../src/tls/README.md#how-does-rattle-use-it).
+Yes. In Rattle that takes [a crate of its own](../src/tls/README.md#how-does-rattle-use-it).
 
 ```csharp
 await using var client = new ClientHosts(new() { Tls = new() });
@@ -44,11 +44,13 @@ let client = ClientTls::many(None)?.hosts(64, ClientPoolOptions::default(), Dura
 let reply = client.send("api.example", &ClientRequest::new("GET", "/"));
 ```
 
+`async_hosts` makes the client that holds no thread for a request.
+
 One client speaks HTTPS with every host or with none, and trusts one set of roots. So the scheme and the roots cannot differ between two requests that share a connection. A program that needs both makes two clients. A port that is not given is then 443.
 
 - **The host of the request is the name that the certificate must have.** It comes from the same text as the `Host` field, so the two cannot differ.
 - **A session is resumed for the same host name only.** That can be another port of that host, whose certificate had to have the same name. Sessions stay when the last connection to a host closes. The client keeps them for 256 hosts, and the one that was connected to longest ago makes room.
-- **C#'s `Open` still connects, and TLS follows on its stream.** So a tunnel through a proxy works for many hosts too. Blood has no tunnels here. Neither has `hosts` in Rattle, but `ClientHosts::new` takes any transport, and `over_to` puts TLS on a tunnel.
+- **C#'s `Open` still connects, and TLS follows on its stream.** So a tunnel through a proxy works for many hosts too. Blood has no tunnels here. Neither have `hosts` and `async_hosts` in Rattle, but `ClientHosts::new` takes any transport, and `over_to` puts TLS on a tunnel.
 - **In Blood a layer does the TLS, and it sees addresses only.** So the client says which host a connection is for when the attempt begins. Without that name, or without the layer, nothing is sent.
 
 ## What does it promise?

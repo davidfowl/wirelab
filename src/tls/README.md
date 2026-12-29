@@ -35,7 +35,7 @@ This folder is also a Blood package, `https`. Its library becomes part of your p
 
 ## How does Rattle use it?
 
-[src/rattle/tls](../rattle/tls) is a crate of its own, `http11_tls`. Depend on it and on `http11`, and pass `TlsTransport` where a client takes a transport. [How to call it](../../examples/client/README.md#https).
+[src/rattle/tls](../rattle/tls) is a crate of its own, `http11_tls`. Depend on it and on `http11`, and pass `TlsTransport` where a client takes a transport. For the clients that hold no thread for a request, `ClientTls` has `async_pool` and `async_hosts`. They use [a small interface](../rattle/src/client_layer.rs) of `http11` that knows nothing about TLS. [How to call it](../../examples/client/README.md#https).
 
 - **A program that uses it has no verdict.** It calls foreign code. Without the crate nothing changes: `http11` does not depend on it.
 - **Rattle never holds a pointer.** [A short Rust file](../rattle/tls/safe.rs) turns the C functions into functions on two opaque types. The unsafe code is there, in one place.

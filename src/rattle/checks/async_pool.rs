@@ -1,7 +1,7 @@
 //! The pool without waiting threads, driven like client_pool.rs.
-use crate::client_pool::{verdict, Content};
+use crate::client_pool::{options, verdict, Content};
 use crate::tasks::Tasks;
-use http11::{AsyncClientPool, ClientExchange, ClientOptions, ClientPoolOptions, ClientRequest, ClientResume, ClientStreams};
+use http11::{AsyncClientPool, ClientExchange, ClientRequest, ClientResume, ClientStreams};
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -70,17 +70,12 @@ fn start(pool: &AsyncClientPool, path: &str) -> (ClientExchange, Option<Shared>)
 }
 
 pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
-    let number = |index: usize| args[index].parse::<u64>().unwrap();
-    let limit = Duration::from_secs(2);
-    let options = ClientPoolOptions {
-        max_connections: number(0) as usize,
-        idle_timeout: Duration::from_millis(number(1)),
-        max_wait: Duration::from_millis(number(2)),
-        send_idempotent_again: args.get(3).is_some_and(|word| word == "again"),
-        client: ClientOptions { read_timeout: limit, write_timeout: limit, ..ClientOptions::default() },
-    };
     let authority = format!("127.0.0.1:{port}");
-    let pool = Arc::new(AsyncClientPool::new(&authority, authority.parse().unwrap(), limit, options)?);
+    drive(AsyncClientPool::new(&authority, authority.parse().unwrap(), Duration::from_secs(2), options(&args))?)
+}
+
+pub fn drive(pool: AsyncClientPool) -> io::Result<()> {
+    let pool = Arc::new(pool);
     let tasks = Tasks::default();
     let worker = { let tasks = tasks.clone(); std::thread::spawn(move || tasks.run()) };
     let mut closers = Vec::new();

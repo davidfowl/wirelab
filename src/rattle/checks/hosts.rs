@@ -38,7 +38,12 @@ async fn report(name: String, exchange: ClientExchange) {
 pub fn run_async(args: Vec<String>) -> io::Result<()> {
     let (port, most, options) = read(&args);
     let limit = args.get(5).map_or(10_000, |word| word.parse().unwrap());
-    let hosts = Arc::new(AsyncClientHosts::new(most, options, move |host, at| {
+    drive_async(AsyncClientHosts::new(most, options, stand_in(port, limit))?)
+}
+
+/// Every name leads to this port here.
+pub fn stand_in(port: u16, limit: u64) -> impl Fn(&str, u16) -> io::Result<ClientConnect> + Send + Sync + 'static {
+    move |host, at| {
         let host = host.to_owned();
         // The resolver stands in for every name, also for one that is an address.
         ClientConnect::new("any.test", port, ClientConnectOptions {
@@ -52,7 +57,11 @@ pub fn run_async(args: Vec<String>) -> io::Result<()> {
             })),
             ..ClientConnectOptions::default()
         })
-    })?);
+    }
+}
+
+pub fn drive_async(hosts: AsyncClientHosts) -> io::Result<()> {
+    let hosts = Arc::new(hosts);
     let tasks = Tasks::default();
     let worker = { let tasks = tasks.clone(); std::thread::spawn(move || tasks.run()) };
     let mut closers = Vec::new();

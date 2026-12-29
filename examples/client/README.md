@@ -92,7 +92,7 @@ let tls = ClientTls::new("api.test", None)?;   // Keep it. It remembers sessions
 let pool = ClientPool::new("api.test", options, move || tls.over(to.open()?, Duration::from_secs(10)))?;
 ```
 
-`over` takes any `TcpStream`. After a tunnel handshake, `into_transport` gives you the one below. `AsyncClientPool` has no TLS yet.
+`over` takes any `TcpStream`. After a tunnel handshake, `into_transport` gives you the one below. `tls.async_pool("api.test", to, options)` makes the pool that holds no thread for a request. It has no tunnels.
 
 The certificate and the name are always checked, against the system's roots or those you pass. A failed handshake is an [Unopened](../../spec/CLIENT-POOL.md#is-it-safe-to-send-again) failure of the pool: no request was sent. [What it does and does not do](../../spec/TLS.md).
 

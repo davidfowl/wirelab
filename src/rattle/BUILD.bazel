@@ -92,6 +92,7 @@ rattle_binary(
     root = "checks/tls.rs",
     rust_deps = [],
     srcs = [
+        "checks/async_pool.rs",
         "checks/client_pool.rs",
         "checks/hosts.rs",
         "checks/tasks.rs",

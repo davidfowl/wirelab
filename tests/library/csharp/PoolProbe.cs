@@ -28,6 +28,7 @@ static class PoolProbe
         }, new()
         {
             MaxConnections = max,
+            ConnectTimeout = TimeSpan.FromSeconds(5),
             IdleTimeout = TimeSpan.FromMilliseconds(idleMs),
             WaitTimeout = TimeSpan.FromMilliseconds(waitMs),
             SendIdempotentAgain = stream is ["again"],

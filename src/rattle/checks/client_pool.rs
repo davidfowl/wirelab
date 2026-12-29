@@ -117,7 +117,7 @@ fn send<T: ClientTransport>(pool: &ClientPool<T>, method: &str, path: &str) {
 }
 
 /// The most connections, the times in milliseconds and whether to send again.
-fn options(args: &[String]) -> ClientPoolOptions {
+pub fn options(args: &[String]) -> ClientPoolOptions {
     let number = |index: usize| args[index].parse::<u64>().unwrap();
     let limit = Duration::from_secs(2);
     ClientPoolOptions {

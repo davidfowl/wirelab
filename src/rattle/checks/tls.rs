@@ -1,5 +1,6 @@
 //! The Rattle client over TLS, for conformance/tls/run.py, tests/library/client_tls.py and
 //! tests/library/client_hosts_tls.py.
+mod async_pool;
 mod client_pool;
 mod hosts;
 mod tasks;
@@ -7,7 +8,7 @@ mod tasks;
 use http11::{ClientConnect, ClientConnectOptions, ClientConnection, ClientHandshake, ClientHandshakeResult, ClientOptions, ClientPool, ClientPoolOptions, ClientRequest, ClientTransport};
 use http11_tls::{ClientTls, TlsTransport};
 use std::io::{self, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, TcpStream};
+use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -40,23 +41,12 @@ fn tunnel(socket: TcpStream, authority: &str) -> io::Result<TcpStream> {
     }
 }
 
-fn many(args: &[String]) -> io::Result<()> {
+fn many(args: &[String], threads: bool) -> io::Result<()> {
     let (port, most, options) = hosts::read(args);
     let tls = ClientTls::many(Some(&std::fs::read(&args[args.len() - 1])?))?;
-    let connect = move |host: &str, at: u16| {
-        let host = host.to_owned();
-        // The resolver stands in for every name, also for one that is an address.
-        ClientConnect::new("any.test", port, ClientConnectOptions {
-            resolve: Some(Box::new(move |_| {
-                println!("open {host} {at}");
-                if host == "closed.test" { return Err(io::ErrorKind::ConnectionRefused.into()); }
-                if host == "slow.names" { std::thread::sleep(Duration::from_millis(1500)); }
-                Ok(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)])
-            })),
-            ..ClientConnectOptions::default()
-        })
-    };
-    hosts::drive(Arc::new(tls.hosts(most, options, LIMIT, connect)?))
+    let connect = hosts::stand_in(port, if args.len() == 7 { args[5].parse().unwrap() } else { 5000 });
+    if threads { hosts::drive(Arc::new(tls.hosts(most, options, LIMIT, connect)?)) }
+    else { hosts::drive_async(tls.async_hosts(most, options, connect)?) }
 }
 
 fn main() -> io::Result<()> {
@@ -95,7 +85,14 @@ fn main() -> io::Result<()> {
             let _ = to.read(&mut [0; 100]);
             Ok(())
         }
-        "--hosts" => many(&args[1..]),
+        "--hosts" => many(&args[1..], true),
+        // --async --hosts ... and --async --pool PORT ... tls ROOTS
+        "--async" if args[1] == "--hosts" => many(&args[2..], false),
+        "--async" => {
+            let tls = ClientTls::new("origin.test", Some(&std::fs::read(&args[args.len() - 1])?))?;
+            let target = ClientConnect::new("127.0.0.1", args[2].parse().unwrap(), ClientConnectOptions { limit: Duration::from_secs(2), ..ClientConnectOptions::default() })?;
+            async_pool::drive(tls.async_pool(&format!("127.0.0.1:{}", args[2]), target, client_pool::options(&args[3..]))?)
+        }
         // --pool PORT ... tls|tunnel ROOTS
         "--pool" => {
             let (how, roots) = (args[args.len() - 2].clone(), &args[args.len() - 1]);

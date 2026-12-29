@@ -77,8 +77,8 @@ CHANGES = {
         ("keep sockets that lost", SILENT, RS, "                Ok(None) => return Some(socket),", "                Ok(None) => { std::mem::forget(std::mem::take(&mut self.running)); return Some(socket); }"),
         ("look up in the loop", BESIDE, RS, "        std::thread::Builder::new().spawn(move || {\n            let mut running = Running(names.clone(), Err(io::ErrorKind::Other), counted);\n            running.1 = names.resolve().map_err(|error| error.kind());\n        })?;",
          "        let _ = counted;\n        let found = names.resolve().map_err(|error| error.kind());\n        *answer.found.lock().unwrap() = Some(found);\n        let _ = (&answer.bell).write(&1u64.to_le_bytes());\n        return Ok(answer);"),
-        ("give a failed opening's place away", PLACES, RA, "            Err(error) => {\n                self.open -= 1;\n", "            Err(error) => {\n"),
-        ("lose the time of an opening", LIMIT, RA, "                self.soonest = earlier(self.soonest, earlier(opening.wake(), job.until));\n", ""),
+        ("give a failed opening's place away", PLACES, RA, "                drop(dial);\n                self.open -= 1;\n", "                drop(dial);\n"),
+        ("lose the time of an opening", LIMIT, RA, "                self.soonest = earlier(self.soonest, earlier(dial.opening.wake(), job.until));\n", ""),
     ],
     "blood": [
         ("give no head start", SILENT, BL, "(opening.sockets.len_linear() == 0 || now >= opening.turn)", "true"),

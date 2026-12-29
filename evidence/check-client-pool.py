@@ -133,7 +133,7 @@ CHANGES = {
          "self.exchange(idempotent(request), |client| { let mut all = Vec::new(); let reply = client.download(request, &mut all)?; sink.write_all(&all)?; Ok(reply) })"),
     ]),
     "rust-async": ("src/rattle/src/async_pool.rs", [
-        ("open one too many", MAXIMUM, "Front::start(options.max_connections, options, Some(only), None)", "Front::start(options.max_connections + 1, ClientPoolOptions { max_connections: options.max_connections + 1, ..options }, Some(only), None)"),
+        ("open one too many", MAXIMUM, "Front::start(options.max_connections, options, Some(only), None, layer, 80)", "Front::start(options.max_connections + 1, ClientPoolOptions { max_connections: options.max_connections + 1, ..options }, Some(only), None, layer, 80)"),
         ("wait without a limit", FULL, "let limit = self.options.max_wait;", "let limit = Duration::from_secs(60);"),
         ("send without waking the thread", REUSE, "if asleep { let _", "if false { let _"),
         ("take the oldest first", NEWEST, "self.idle.iter().rposition(", "self.idle.iter().position("),

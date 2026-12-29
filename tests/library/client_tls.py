@@ -472,6 +472,20 @@ def offered(command, how):
         assert content == (bytes(range(251)) * (size // 251 + 1))[:size], f"other content, {len(content)} bytes"
 
 
+def mute(command, how):
+    """A server that takes the connection and says nothing. The handshake has the limit for connecting."""
+    with bench(command, how) as pool:
+        pool.tell("send /1")
+        with pool.listener.accept()[0] as raw:
+            raw.settimeout(TIMEOUT)
+            if how == "tunnel":
+                assert raw.recv(4096).startswith(b"CONNECT ")
+                raw.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+            pool.says("/1 unopened")
+            while raw.recv(4096):
+                pass
+
+
 def bare(command, how):
     """A program that asks for TLS and has no layer for it sends nothing."""
     if how != "tls" or "blood" not in command[0] or command[-1] == "--async":
@@ -502,11 +516,12 @@ COMMANDS = {"csharp": STREAMING["csharp"], "blood": ["tests/library/tls/blood/ch
             "rattle": ["src/rattle/bazel-bin/tls_checks"]}
 # The same client on SslStream, for a machine that cannot load our library.
 COMMANDS["csharp-sslstream"] = ["env", "HTTP11_SSLSTREAM=1", *COMMANDS["csharp"]]
-COMMANDS["blood-async"] = [*COMMANDS["blood"], "--async"]
-# This pool dials by itself, and has no way to ask a proxy for a tunnel first.
-HOW = {"blood-async": ("tls",)}
+for language in ("blood", "rattle"):
+    COMMANDS[language + "-async"] = [*COMMANDS[language], "--async"]
+# These pools dial by themselves, and have no way to ask a proxy for a tunnel first.
+HOW = {"blood-async": ("tls",), "rattle-async": ("tls",)}
 
-OWN = [without_library, early, full, offered, bare, apart, refusal, key_update, idle_bytes, with_reply, tickets, silence, says_goodbye, cut_reply, changed]
+OWN = [without_library, early, full, offered, mute, bare, apart, refusal, key_update, idle_bytes, with_reply, tickets, silence, says_goodbye, cut_reply, changed]
 
 
 def prepare(folder):

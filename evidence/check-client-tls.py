@@ -117,7 +117,7 @@ RATTLE, HANDOFF = "src/rattle/tls/src/lib.rs", "src/rattle/src/client_handoff.rs
 RATTLE_CHANGES = [
     ("take a cut for the end", client_tls.cut_reply, RATTLE, "            self.fetch(left)?;\n", "            if let Err(error) = self.fetch(left) { return if error.kind() == io::ErrorKind::UnexpectedEof { Ok(0) } else { Err(error) }; }\n"),
     ("end without a close message", client_tls.says_goodbye, RATTLE, "        ffi::close(&mut self.session().tls);\n", ""),
-    ("do not look at an idle connection", client_tls.idle_bytes, RATTLE, "Ok(!still?)", "Ok(still.is_err())"),
+    ("do not look at an idle connection", client_tls.idle_bytes, RATTLE, "Ok(!self.shared.at_once(|| self.shared.still())?)", "{ let _ = self.shared.at_once(|| self.shared.still()); Ok(false) }"),
     ("look only at the socket", client_tls.with_reply, RATTLE, "return Ok(session.held.is_empty() && ffi::quiet(&mut session.tls));", "let _ = &mut session; return Ok(true);"),
     ("take new keys for a reply", client_tls.key_update, RATTLE, "                    seen += count;\n", "                    seen += count; if seen != 0 { return Ok(false); }\n"),
     ("let a handshake wait without end", "silence", RATTLE, "1 => it.fetch(limit.saturating_sub(start.elapsed()))?", "1 => it.fetch(Duration::from_secs(60))?"),
@@ -126,6 +126,20 @@ RATTLE_CHANGES = [
     ("check every host for the same name", HOST_CHECK, RATTLE, "tls.over_to(&host,", 'tls.over_to(if host.is_empty() { &host } else { "a.test" },'),
     ("take 80 for the usual port", HOST_AGAIN, RATTLE, ".default_port(443)", ".default_port(80)"),
     ("drop what a proxy added to its answer", client_tls.early, HANDOFF, "        if !self.reader.buffer().is_empty() { return Err(io::ErrorKind::InvalidData.into()); }\n", ""),
+]
+LAYER, POOL = "src/rattle/src/client_layer.rs", "src/rattle/src/async_pool.rs"
+# For the pool without a thread for each request.
+RATTLE_ASYNC_CHANGES = [
+    ("do not look at an idle connection", client_tls.idle_bytes, LAYER, "matches!(socket.quiet(), Ok(true))", "{ let _ = socket.quiet(); true }"),
+    ("wait for an event that never comes", client_tls.cut_reply, POOL, "link.wire.plain() && count < scratch.len()", "count < scratch.len()"),
+    ("take a cut for the end", client_tls.cut_reply, RATTLE, "        self.0.fetch(&mut [0; RECORD])?;\n", "        if let Err(error) = self.0.fetch(&mut [0; RECORD]) { return if error.kind() == io::ErrorKind::UnexpectedEof { Ok(0) } else { Err(error) }; }\n"),
+    ("end without a close message", client_tls.says_goodbye, RATTLE, "impl Drop for TlsSocket {\n    fn drop(&mut self) { self.0.goodbye(); }", "impl Drop for TlsSocket {\n    fn drop(&mut self) {}"),
+    ("take new keys for a reply", client_tls.key_update, RATTLE, "                    seen += count;\n", "                    seen += count; if seen != 0 { return Ok(false); }\n"),
+    ("send content twice", of_pool(client_pool.large), RATTLE, "if waits(&error) { sending.owed = taken; }", ""),
+    ("send before the handshake", client_tls.refusal, POOL, "let state = layered.shake()?;", "let _ = layered.shake()?; let state = LayerState::Open;"),
+    ("let a handshake wait without end", client_tls.mute, POOL, "return if due(dial.opening.wake(), now) {", "return if due(None, now) {"),
+    ("check every host for the same name", HOST_CHECK, POOL, "layer.start(&origin.host, socket)", 'layer.start("a.test", socket)'),
+    ("take 80 for the usual port", HOST_AGAIN, RATTLE, "options, 443, Box::new(self)", "options, 80, Box::new(self)"),
 ]
 RUSTC = ["rustc", "--edition=2024", "-A", "dead_code", "-A", "deprecated", "-A", "unused_imports", "-O", "-L", "."]
 RLIB = [*RUSTC, "--crate-type", "rlib", "--crate-name"]
@@ -149,7 +163,7 @@ def fails(command, case, folder):
 
 
 def run(changes, certificates, blood=False, variant=""):
-    rattle = changes is RATTLE_CHANGES
+    rattle = changes is RATTLE_CHANGES or changes is RATTLE_ASYNC_CHANGES
     missed = 0
     with tempfile.TemporaryDirectory(prefix="tls.") as folder:
         copy = Path(folder)
@@ -169,6 +183,8 @@ def run(changes, certificates, blood=False, variant=""):
                 command.append("--async")
         elif rattle:
             command, steps = [str(copy / "src/rattle/adapter")], RATTLE_STEPS
+            if changes is RATTLE_ASYNC_CHANGES:
+                command.append("--async")
         elif variant:
             command = ["env", "HTTP11_SSLSTREAM=1", *command]
         # Its own folder, so that the library in the checkout stays the unaltered one.
@@ -191,14 +207,16 @@ def run(changes, certificates, blood=False, variant=""):
         for case in dict.fromkeys(change[1] for change in changes):
             if found := fails(command, case, certificates):
                 raise SystemExit(f"fails unaltered: {found}")
+        last = ""
         for label, case, path, old, new in changes:
             file = copy / path
             text = file.read_text()
             if text.count(old) != 1:
                 raise SystemExit(f"The code moved: {label}, {text.count(old)} times")
             file.write_text(text.replace(old, new))
-            # The two crates below Rattle's TLS stay as they are.
-            build(path == RUST, 2 if path == RATTLE else 0)
+            # The two crates below Rattle's TLS stay as they are, unless the last change was in one.
+            build(path == RUST, 2 if path == RATTLE == last else 0)
+            last = path
             file.write_text(text)
             found = fails(command, case, certificates)
             missed += not found
@@ -214,7 +232,7 @@ def main():
         half = (len(SHARP_CHANGES) + 1) // 2
         parts = {"csharp": [(SHARP_CHANGES[:half],), (SHARP_CHANGES[half:],)], "rust": [(RUST_CHANGES,)],
                  "blood": [(BLOOD_CHANGES, True), (ASYNC_CHANGES, True)],
-                 "rattle": [(RATTLE_CHANGES,)],
+                 "rattle": [(RATTLE_CHANGES,), (RATTLE_ASYNC_CHANGES,)],
                  "sslstream": [(SYSTEM_CHANGES[:6], False, "sslstream"), (SYSTEM_CHANGES[6:-1], False, "sslstream"), (SYSTEM_CHANGES[-1:],)]}
         wanted = [part for name in sys.argv[1:] or parts for part in parts[name]]
         missed = sum(pool.map(lambda part: run(part[0], certificates, *part[1:]), wanted))

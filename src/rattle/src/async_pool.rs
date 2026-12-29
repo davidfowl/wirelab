@@ -10,13 +10,14 @@ use crate::message::{self, Chunks, Head};
 #[cfg(not(feature = "contracts"))]
 use crate::outbound;
 use crate::policy::Mode;
-use crate::shutdown::{os_error, unread};
+use crate::client_layer::{ClientLayer, LayerState, LayeredSocket, Wire};
+use crate::shutdown::os_error;
 use crate::{client_hosts, line_table, ClientUpload, Fields};
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::future::Future;
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -59,7 +60,7 @@ pub struct AsyncClientPool {
     authority: String,
 }
 
-/// One client for many hosts, over cleartext HTTP. Its only thread keeps the
+/// One client for many hosts. Its only thread keeps the
 /// connections to all of them. A host without a connection or a request takes
 /// no memory. Dropping the client closes it, as with `AsyncClientPool`.
 pub struct AsyncClientHosts {
@@ -68,6 +69,8 @@ pub struct AsyncClientHosts {
 
 struct Front {
     shared: Arc<Shared>,
+    // The port of an authority that names none.
+    usual: u16,
     max_body: usize,
     again: bool,
 }
@@ -279,9 +282,20 @@ impl AsyncClientPool {
     /// The same for a host name, which each new connection looks up again. A
     /// lookup runs on a thread of its own, and there is never more than one.
     pub fn connecting(authority: &str, target: ClientConnect, options: ClientPoolOptions) -> io::Result<Self> {
+        Self::start(authority, target, options, None)
+    }
+
+    /// The same with a layer such as TLS on every connection. The limit of `target` covers the
+    /// layer's start too.
+    pub fn layered(authority: &str, target: ClientConnect, layer: Box<dyn ClientLayer>, options: ClientPoolOptions) -> io::Result<Self> {
+        Self::start(authority, target, options, Some(layer))
+    }
+
+    fn start(authority: &str, target: ClientConnect, options: ClientPoolOptions, layer: Option<Box<dyn ClientLayer>>) -> io::Result<Self> {
         if !connection::valid(authority, &options.client) { return Err(io::ErrorKind::InvalidInput.into()); }
-        let only = Origin { name: None, target, places: 0, waiting: VecDeque::new() };
-        Ok(Self { front: Front::start(options.max_connections, options, Some(only), None)?, authority: authority.to_owned() })
+        let Some((host, _)) = client_hosts::split(authority, 80) else { return Err(io::ErrorKind::InvalidInput.into()); };
+        let only = Origin { name: None, host: bare(&host).to_owned(), target, places: 0, waiting: VecDeque::new() };
+        Ok(Self { front: Front::start(options.max_connections, options, Some(only), None, layer, 80)?, authority: authority.to_owned() })
     }
 
     /// Start a request and return at once. The body is copied. A request the
@@ -323,8 +337,19 @@ impl AsyncClientHosts {
     /// that a request that needs a lookup fails with `Unopened`.
     pub fn new(most: usize, options: ClientPoolOptions,
                connector: impl Fn(&str, u16) -> io::Result<ClientConnect> + Send + 'static) -> io::Result<Self> {
+        Self::start(most, options, 80, None, Box::new(connector))
+    }
+
+    /// The same with a layer such as TLS on every connection. `usual` is the port of an
+    /// authority that names none, so 443 for HTTPS.
+    pub fn layered(most: usize, options: ClientPoolOptions, usual: u16, layer: Box<dyn ClientLayer>,
+                   connector: impl Fn(&str, u16) -> io::Result<ClientConnect> + Send + 'static) -> io::Result<Self> {
+        Self::start(most, options, usual, Some(layer), Box::new(connector))
+    }
+
+    fn start(most: usize, options: ClientPoolOptions, usual: u16, layer: Option<Box<dyn ClientLayer>>, connector: Box<Connector>) -> io::Result<Self> {
         if most < options.max_connections { return Err(io::ErrorKind::InvalidInput.into()); }
-        Ok(Self { front: Front::start(most, options, None, Some(Box::new(connector)))? })
+        Ok(Self { front: Front::start(most, options, None, Some(connector), layer, usual)? })
     }
 
     /// Start a request to a host[:port] and return at once, as `AsyncClientPool::send` does.
@@ -332,8 +357,8 @@ impl AsyncClientHosts {
 
     /// The same for a request that streams its content, its reply or both.
     pub fn stream(&self, authority: &str, request: &ClientRequest<'_>, streams: ClientStreams) -> ClientExchange {
-        let Some((host, port)) = client_hosts::split(authority, 80) else { return ClientExchange::refused(); };
-        self.front.stream(&client_hosts::spell(&host, port, 80), Some((host, port)), request, streams)
+        let Some((host, port)) = client_hosts::split(authority, self.front.usual) else { return ClientExchange::refused(); };
+        self.front.stream(&client_hosts::spell(&host, port, self.front.usual), Some((host, port)), request, streams)
     }
 
     /// Hosts with a connection or a request right now.
@@ -352,7 +377,8 @@ impl Drop for AsyncClientHosts {
 }
 
 impl Front {
-    fn start(most: usize, options: ClientPoolOptions, only: Option<Origin>, connector: Option<Box<Connector>>) -> io::Result<Self> {
+    fn start(most: usize, options: ClientPoolOptions, only: Option<Origin>, connector: Option<Box<Connector>>,
+             layer: Option<Box<dyn ClientLayer>>, usual: u16) -> io::Result<Self> {
         if options.max_connections == 0 { return Err(io::ErrorKind::InvalidInput.into()); }
         let set = own(linux::epoll_create1(CLOEXEC))?;
         let bell = own(linux::eventfd2(0, CLOEXEC | NONBLOCK))?;
@@ -362,14 +388,14 @@ impl Front {
             bell: File::from(bell), ended: Condvar::new(), hosts: AtomicUsize::new(0),
         });
         let mut engine = Engine {
-            shared: shared.clone(), set, options, most, connector, lookups: Arc::new(AtomicUsize::new(0)),
+            shared: shared.clone(), set, options, most, usual, layer, connector, lookups: Arc::new(AtomicUsize::new(0)),
             origins: only.into_iter().map(Some).collect(), unused: Vec::new(), names: HashMap::new(),
             fresh: Vec::new(), look: VecDeque::new(), queue: VecDeque::new(), turns: None,
             openings: Vec::new(), opened: 0, seats: Vec::new(), vacant: Vec::new(), idle: Vec::new(), again: Vec::new(), go: Vec::new(),
             open: 0, soonest: None, closing: false, woken: Vec::new(),
         };
         std::thread::Builder::new().spawn(move || engine.run())?;
-        Ok(Self { shared, max_body: options.client.max_request_body_bytes, again: options.send_idempotent_again })
+        Ok(Self { shared, usual, max_body: options.client.max_request_body_bytes, again: options.send_idempotent_again })
     }
 
     fn stream(&self, authority: &str, host: Option<(String, u16)>, request: &ClientRequest<'_>, mut streams: ClientStreams) -> ClientExchange {
@@ -448,7 +474,7 @@ struct Seat {
 }
 
 struct Link {
-    socket: TcpStream,
+    wire: Wire,
     origin: usize,
     // It answered a request before.
     served: bool,
@@ -475,6 +501,8 @@ const OPENING: u64 = 1 << 31;
 struct Origin {
     // None for the one that stays.
     name: Option<String>,
+    // For the layer.
+    host: String,
     target: ClientConnect,
     // Connections, those on their way and requests in the queue. Each request
     // that runs or is in the queue has one of them.
@@ -490,6 +518,8 @@ struct Engine {
     options: ClientPoolOptions,
     // Connections to all hosts together.
     most: usize,
+    usual: u16,
+    layer: Option<Box<dyn ClientLayer>>,
     connector: Option<Box<Connector>>,
     // Threads that look a name up, for all hosts together.
     lookups: Arc<AtomicUsize>,
@@ -504,7 +534,7 @@ struct Engine {
     // No request that waits for a turn gives up before this.
     turns: Option<Instant>,
     // Connections on their way, each with the number in its token.
-    openings: Vec<(u64, Opening, Job)>,
+    openings: Vec<(u64, Dial, Job)>,
     opened: u64,
     seats: Vec<Seat>,
     vacant: Vec<usize>,
@@ -521,6 +551,12 @@ struct Engine {
     closing: bool,
     woken: Vec<Waker>,
 }
+
+// A connection on its way. The second is there while a layer starts on the open socket.
+struct Dial { opening: Opening, layer: Option<(i32, Box<dyn LayeredSocket>)> }
+
+// The brackets of an IPv6 address belong to the authority.
+fn bare(host: &str) -> &str { host.trim_start_matches('[').trim_end_matches(']') }
 
 // If the loop ever dies, nobody may wait for it.
 impl Drop for Engine {
@@ -558,7 +594,7 @@ pub(crate) fn own(fd: isize) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-fn event(events: u32, data: u64) -> [u8; 12] {
+pub(crate) fn event(events: u32, data: u64) -> [u8; 12] {
     let [a, b, c, d] = events.to_le_bytes();
     let [e, f, g, h, i, j, k, l] = data.to_le_bytes();
     [a, b, c, d, e, f, g, h, i, j, k, l]
@@ -701,11 +737,11 @@ impl Engine {
             self.hang_up(index);
         }
         if !due(self.soonest, now) { return; }
-        for (id, opening, job) in std::mem::take(&mut self.openings) {
-            if due(earlier(opening.wake(), job.until), now) { self.open_on(id, opening, job, now); }
-            else { self.openings.push((id, opening, job)); }
+        for (id, dial, job) in std::mem::take(&mut self.openings) {
+            if due(earlier(dial.opening.wake(), job.until), now) { self.open_on(id, dial, job, now); }
+            else { self.openings.push((id, dial, job)); }
         }
-        let mut soonest = self.openings.iter().fold(None, |it, (_, opening, job)| earlier(it, earlier(opening.wake(), job.until)));
+        let mut soonest = self.openings.iter().fold(None, |it, (_, dial, job)| earlier(it, earlier(dial.opening.wake(), job.until)));
         for index in 0..self.seats.len() {
             let Some(work) = self.seats[index].link.as_ref().and_then(|link| link.work.as_ref()) else { continue; };
             let deadline = work.deadline;
@@ -760,11 +796,11 @@ impl Engine {
     // The origin that a request names, new or not. A pool has only one.
     fn find(&mut self, job: &mut Job) -> io::Result<usize> {
         let (Some((host, port)), Some(connector)) = (job.host.take(), self.connector.as_ref()) else { return Ok(0); };
-        let name = client_hosts::spell(&host, port, 80);
+        let name = client_hosts::spell(&host, port, self.usual);
         if let Some(&index) = self.names.get(&name) { return Ok(index); }
-        let mut target = connector(host.trim_start_matches('[').trim_end_matches(']'), port)?;
+        let mut target = connector(bare(&host), port)?;
         target.share_lookups(self.lookups.clone(), self.most.saturating_mul(2));
-        let origin = Some(Origin { name: Some(name.clone()), target, places: 0, waiting: VecDeque::new() });
+        let origin = Some(Origin { name: Some(name.clone()), host: bare(&host).to_owned(), target, places: 0, waiting: VecDeque::new() });
         let index = match self.unused.pop() {
             Some(index) => { self.origins[index] = origin; index }
             None => { self.origins.push(origin); self.origins.len() - 1 }
@@ -846,7 +882,7 @@ impl Engine {
         // RFC 9112 §9.2. What the peer said or did while the connection
         // was idle belongs to no request. Nothing was sent yet, so a new
         // connection may carry this one. It takes over the place.
-        let quiet = self.seats[index].link.as_ref().is_some_and(|link| matches!(unread(&link.socket, 0), Ok(false)));
+        let quiet = self.seats[index].link.as_mut().is_some_and(|link| link.wire.quiet());
         if quiet { return self.begin(index, job, now); }
         self.vacate(index);
         self.connect(job, now);
@@ -862,7 +898,7 @@ impl Engine {
             Ok(opening)
         });
         match started {
-            Ok(opening) => { self.open += 1; self.open_on(id, opening, job, now); }
+            Ok(opening) => { self.open += 1; self.open_on(id, Dial { opening, layer: None }, job, now); }
             Err(error) => self.unopened(job, error),
         }
     }
@@ -876,38 +912,56 @@ impl Engine {
 
     // Go on with a connection that is on its way. Once it is open, the request
     // that waited for it is the first to use it.
-    fn open_on(&mut self, id: u64, mut opening: Opening, job: Job, now: Instant) {
+    fn open_on(&mut self, id: u64, mut dial: Dial, job: Job, now: Instant) {
         if due(job.until, now) {
             self.open -= 1;
             self.release(job.origin);
             return self.answer(job, Err(failed(false, io::ErrorKind::TimedOut.into())));
         }
-        let Some(origin) = self.origins[job.origin].as_ref() else { return; };
-        let socket = match opening.step(&origin.target, now) {
-            Ok(Some(socket)) => socket,
+        let (socket, wire) = match self.step(&mut dial, job.origin, now) {
+            Ok(Some(open)) => open,
             Ok(None) => {
-                self.soonest = earlier(self.soonest, earlier(opening.wake(), job.until));
-                self.openings.push((id, opening, job));
+                self.soonest = earlier(self.soonest, earlier(dial.opening.wake(), job.until));
+                self.openings.push((id, dial, job));
                 return;
             }
             Err(error) => {
+                drop(dial);
                 self.open -= 1;
                 return self.unopened(job, error);
             }
         };
-        drop(opening);
+        drop(dial);
         let index = self.vacant.pop().unwrap_or_else(|| {
             self.seats.push(Seat { turn: 0, link: None });
             self.seats.len() - 1
         });
         let token = u64::from(self.seats[index].turn) << 32 | index as u64;
-        if let Err(error) = watch(&self.set, socket.as_raw_fd(), token, EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET) {
+        if let Err(error) = watch(&self.set, socket, token, EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET) {
             self.vacant.push(index);
             self.open -= 1;
             return self.unopened(job, error);
         }
-        self.seats[index].link = Some(Link { socket, origin: job.origin, served: false, work: None });
+        self.seats[index].link = Some(Link { wire, origin: job.origin, served: false, work: None });
         self.begin(index, job, now);
+    }
+
+    // The number of the socket, and the connection once a request may go out.
+    fn step(&self, dial: &mut Dial, origin: usize, now: Instant) -> io::Result<Option<(i32, Wire)>> {
+        let Some(origin) = self.origins[origin].as_ref() else { return Err(io::ErrorKind::Other.into()); };
+        if dial.layer.is_none() {
+            let Some(socket) = dial.opening.step(&origin.target, now)? else { return Ok(None); };
+            let number = socket.as_raw_fd();
+            let Some(layer) = &self.layer else { return Ok(Some((number, Wire::Plain(socket)))); };
+            dial.layer = Some((number, layer.start(&origin.host, socket)?));
+        }
+        let Some((number, layered)) = dial.layer.as_mut() else { return Ok(None); };
+        // Here only the deadline is left to wake for.
+        let state = layered.shake()?;
+        let events = match state { LayerState::Open => 0, LayerState::NeedsRead => EPOLLIN | EPOLLRDHUP, LayerState::NeedsWrite => EPOLLOUT };
+        dial.opening.keep(*number, events)?;
+        if events != 0 { return if due(dial.opening.wake(), now) { Err(io::ErrorKind::TimedOut.into()) } else { Ok(None) }; }
+        Ok(dial.layer.take().map(|(number, layered)| (number, Wire::Layered(layered))))
     }
 
     // From here on the peer may have acted on the request, so an error goes to
@@ -948,7 +1002,7 @@ impl Engine {
                     &streams.part[streams.sent..]
                 }
             };
-            match link.socket.write(rest) {
+            match link.wire.write(rest) {
                 Ok(0) => work.write_error = Some(io::ErrorKind::WriteZero.into()),
                 Ok(count) => match work.job.streams.as_mut().filter(|_| whole) {
                     None => work.sent += count,
@@ -975,8 +1029,8 @@ impl Engine {
     fn ready(&mut self, token: u64, events: u32, now: Instant, scratch: &mut [u8]) {
         if token & OPENING != 0 {
             let Some(at) = self.openings.iter().position(|(id, _, _)| *id == token >> 32) else { return; };
-            let (id, opening, job) = self.openings.swap_remove(at);
-            return self.open_on(id, opening, job, now);
+            let (id, dial, job) = self.openings.swap_remove(at);
+            return self.open_on(id, dial, job, now);
         }
         let index = (token & u64::from(u32::MAX)) as usize;
         let Some(seat) = self.seats.get_mut(index) else { return; };
@@ -986,7 +1040,7 @@ impl Engine {
             // Bytes or an end that nobody asked for. A bare writable event is
             // left over from the last request.
             if events & (EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR) != 0
-                && !matches!(unread(&link.socket, 0), Ok(false))
+                && !link.wire.quiet()
             {
                 self.idle.retain(|(it, _)| *it != index);
                 self.hang_up(index);
@@ -1015,7 +1069,7 @@ impl Engine {
                 Err(error) => return self.fail(index, true, error),
             }
             if work.job.streams.is_some() && work.reply.complete() { return self.settle(index, now); }
-            let count = match link.socket.read(scratch) {
+            let count = match link.wire.read(scratch) {
                 Ok(count) => count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
@@ -1033,7 +1087,7 @@ impl Engine {
                 // RFC 9112 §9.5. The peer can wait for our FIN before it
                 // finishes the error.
                 work.stopped = true;
-                let _ = link.socket.shutdown(Shutdown::Write);
+                link.wire.finish();
             }
             match step {
                 None if count == 0 => return self.fail(index, false, io::ErrorKind::UnexpectedEof.into()),
@@ -1046,8 +1100,8 @@ impl Engine {
                 },
             }
             // A short read emptied the socket. What comes later is a new
-            // event, but an end reported with these bytes is not.
-            if count < scratch.len() && events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR) == 0 { return; }
+            // event, but an end reported with these bytes is not. A layer may hold more.
+            if link.wire.plain() && count < scratch.len() && events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR) == 0 { return; }
         }
         self.again.push(token);
     }

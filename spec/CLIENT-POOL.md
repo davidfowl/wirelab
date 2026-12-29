@@ -82,7 +82,7 @@ The peer can go silent, end the connection or reset it, and the caller can give 
 
 [The test](../tests/library/client_interrupt.py) stops four replies after every byte, an upload at five points and `100 Continue` after every byte. It does this on connections that were used before, 48 at a time, and then fills the whole pool again. That makes 760 to 1,015 interruptions for each of the five clients. Rattle's blocking client cannot be cancelled. The async pools refuse `Expect`. [38 altered clients](../evidence/check-client-interrupt.py) fail it. [client_places.vigil](vigil/client_places.vigil) states who holds the place and when.
 
-**Not tested:** a real network that loses packets, other operating systems, TLS in Rattle's pool [without a thread for each request](TLS.md), and streamed bodies at every byte.
+**Not tested:** a real network that loses packets, other operating systems, and streamed bodies at every byte.
 
 ## How does it stream?
 

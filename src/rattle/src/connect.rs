@@ -1,5 +1,5 @@
 //! Connecting by host name. See spec/CLIENT-CONNECT.md.
-use crate::async_pool::{dial, own, watch, CLOEXEC, EPOLLIN, EPOLLOUT, NONBLOCK};
+use crate::async_pool::{dial, event, own, watch, CLOEXEC, EPOLLIN, EPOLLOUT, NONBLOCK};
 use std::fs::File;
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
@@ -12,9 +12,11 @@ use std::time::{Duration, Instant};
 use std::os::linux;
 #[cfg(not(feature = "contracts"))]
 use crate::shutdown::linux;
+use crate::shutdown::os_error;
 
 // One answer cannot make us try addresses without end.
 const MAX_ADDRESSES: usize = 16;
+const EPOLL_CTL_MOD: u32 = 3;
 const BELL: u64 = u64::MAX;
 
 type Allow = dyn Fn(IpAddr) -> bool + Send + Sync;
@@ -208,6 +210,15 @@ impl Opening {
     pub(crate) fn wake(&self) -> Option<Instant> {
         if self.next == self.addresses.len() { return self.deadline; }
         Some(self.deadline.map_or(self.turn, |it| it.min(self.turn)))
+    }
+
+    /// Watch only the socket that `step` returned, for the layer above it. The deadline stays.
+    pub(crate) fn keep(&mut self, socket: i32, events: u32) -> io::Result<()> {
+        self.running.clear();
+        self.next = self.addresses.len();
+        let entry = event(events, BELL);
+        let result = linux::epoll_ctl_mod(self.set.as_raw_fd() as u32, EPOLL_CTL_MOD, socket as u32, Some(&entry));
+        if result < 0 { Err(os_error(result)) } else { Ok(()) }
     }
 
     /// Go on without waiting. The socket it returns does not block.

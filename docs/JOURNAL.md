@@ -12190,3 +12190,22 @@ line that sent an alert was not needed, because closing sends it. A client that 
 had added to its answer failed anyway, but only at the limit of the handshake. And nothing filled
 the socket while content was offered without waiting, where TLS has to remember what it has
 already encrypted. There are [cases for both](../tests/library/client_tls.py) now.
+
+## 898 · How does a pool that owns its sockets take TLS from outside?
+
+Rattle's async pool opens its own sockets and hears from the kernel only when something changes.
+It cannot know our TLS crate, because then every program would link it. So it takes
+[a layer](../src/rattle/src/client_layer.rs): something that gets an open socket, says when a
+request may go out, and never waits.
+
+Two habits of the pool are wrong above such a layer. After a short read it stops, since the
+kernel will call again. But the layer may hold more, and nobody calls for that. And after a write
+that would block it offers the same bytes again, though the layer has encrypted them already. The
+layer has to go on where it was.
+
+The handshake belongs to connecting and has the same limit. So a server that says nothing costs a
+request no more than one that cannot be reached, and nothing was sent. [Every client](../tests/library/client_tls.py)
+has a case for that now.
+
+One altered build was first caught for the wrong reason. The script had kept a library from the
+change before it. The message gave it away, and not the word "caught".
