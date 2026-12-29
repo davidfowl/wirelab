@@ -37,6 +37,14 @@ class ControlText(unittest.TestCase):
         script = CONTROL.replace("text = text.replace(", "broken = pools.altered(\"csharp\", ")
         self.assertEqual(self.check("if (old rule)", "", script)[0][3], 0)
 
+    def test_a_script_that_hands_its_edits_to_a_builder(self):
+        script = CONTROL.replace("text = text.replace(", "broken = builds(\"csharp\", ")
+        self.assertEqual(self.check("if (old rule)", "", script)[0][3], 0)
+
+    def test_a_script_that_searches_all_files(self):
+        self.assertTrue(names('source.glob("*.rs")', "src/rattle/src/room.rs"))
+        self.assertFalse(names('source.glob("*.rs")', "src/blood/room.blood"))
+
     def test_docstrings_and_single_words_are_not_edits(self):
         self.assertEqual(quoted('"""A note about it."""\nx = "transferred"\ny = "a = b + c;"\n'), {"a = b + c;"})
 

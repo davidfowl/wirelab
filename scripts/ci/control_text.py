@@ -63,9 +63,9 @@ def quoted(script):
 
 
 def names(script, path):
-    """A script names a file by its name, or a model by its stem."""
+    """A script names a file by its name or with *.rs, or a model by its stem."""
     path = PurePosixPath(path)
-    return path.name in script or re.search(rf"\b{re.escape(path.stem)}\b", script) is not None and path.suffix in (".lean", ".tla")
+    return path.name in script or f'"*{path.suffix}"' in script or re.search(rf"\b{re.escape(path.stem)}\b", script) is not None and path.suffix in (".lean", ".tla")
 
 
 def runs(plan, path):
@@ -78,7 +78,7 @@ def moved(scripts, before, after):
     """(script, source, text, times it occurs now) for each quoted text that no longer occurs once."""
     found = []
     for name, script in sorted(scripts.items()):
-        files = [path for path in before if names(script, path)] if re.search(r"\.replace\(|\baltered\(", script) else []
+        files = [path for path in before if names(script, path)] if re.search(r"\.replace\(|\b(altered|builds)\(", script) else []
         if not files:
             continue
         for text in sorted(quoted(script)):

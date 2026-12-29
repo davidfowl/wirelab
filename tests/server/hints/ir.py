@@ -29,13 +29,13 @@ def refusal_pointer(body, block):
 # Response.early_hints writes the 103 status and then sets res.hints.
 # Check the pinned layout on both sides, even if a compiler moves them
 # together. Every exported copy must have the same entry block prefix.
-HINT_OFFSET = 226
+HINT_OFFSET = 282
 
 
 def check_setter(body):
     entry = f"""  br label %bb_0
 bb_0:
-  %gep_f_0 = getelementptr inbounds i8, ptr %arg_0, i64 224
+  %gep_f_0 = getelementptr inbounds i8, ptr %arg_0, i64 280
   store i16 103, ptr %gep_f_0, align 2
   %gep_f_1 = getelementptr inbounds i8, ptr %arg_0, i64 {HINT_OFFSET}
   %bz8_2 = zext i1 true to i8
