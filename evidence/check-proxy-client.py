@@ -100,7 +100,7 @@ CHANGES = {
         ("send an absolute target on", "an absolute target", BLOOD, "if target.len == 0 || target[0] == 47 || target[0] == 42 {", "if target.len != 0 {"),
         ("ask for / instead of *", "OPTIONS for the whole server", BLOOD, 'if std.bytes.eq(method, b"OPTIONS") { "*" } else { "/" }', 'if method.len == 0 { "*" } else { "/" }'),
         ("call a value we cannot write a success", "a value that we cannot write", BLOOD, "    if encoded is .Invalid { return false }\n", "    out.begun = true\n    if encoded is .Invalid { return false }\n"),
-        ("free the place before the content", "a client that leaves gives its connection up", "src/blood/client_pool.blood", "    client.used = false\n", "    client.used = false\n    if streaming { return_slot(pool.gate, .Empty) }\n"),
+        ("free the place before the content", "a client that leaves gives its connection up", "src/blood/client_pool.blood", "    client.used = false\n", "    client.used = false\n    if streaming { give(.Empty) }\n"),
     ],
     # A rustc build of the Rattle source. It carries no native verdict.
     "rust": [
