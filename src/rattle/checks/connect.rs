@@ -23,6 +23,8 @@ pub fn run(pooled: bool, args: Vec<String>) -> io::Result<()> {
             println!("asked {name}");
             let answer = script.lock().unwrap().clone();
             if answer == "hang" { loop { std::thread::sleep(Duration::from_secs(60)); } }
+            // A real lookup takes a while. By then the loop hears of the answer only if somebody tells it.
+            std::thread::sleep(Duration::from_millis(50));
             if answer == "fail" { return Err(io::ErrorKind::NotFound.into()); }
             Ok(answer.split(',').filter(|it| !it.is_empty()).map(|it| it.parse().unwrap()).collect())
         })) },

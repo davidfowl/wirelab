@@ -10,6 +10,10 @@ priv layer ScriptDns(system: bool, answer: std.sync.Shared<std.sync.Mutex<str>>)
             let never = std.sync.WaitFlag.new()
             let _ = never.wait_timeout(3600000000000)
         }
+        // A real lookup takes a while. The loop has nothing else to do by then, so it
+        // hears of the answer only if somebody tells it.
+        let moment = std.sync.WaitFlag.new()
+        let _ = moment.wait_timeout(50000000)
         if text == "fail" { fail std.sys.DnsError.NotFound { host: host.clone() } }
         let all: Vec<str> = []
         for part in text.split(",") { if part.len != 0 { all.push(part.clone()) } }
