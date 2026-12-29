@@ -533,10 +533,10 @@ impl<T: ClientTransport> ClientConnection<T> {
         if done.is_err() && rest.owed { let _ = rest.reader.get_ref().shutdown_write(); }
         if let Some(error) = out.error { return Err(error); }
         let done = done?;
-        if rest.owed {
-            // RFC 9112 §9.3. Another request would go into the middle of this one.
-            if outbound::client_reuse(rest.close, rest.reader.buffer().len()) == 1 { self.parked = Some(rest.reader); }
-        } else if outbound::client_reuse(rest.close, rest.reader.buffer().len()) == 1 { self.reader = Some(rest.reader); }
+        if outbound::client_reuse(rest.close, rest.reader.buffer().len()) == 1 {
+            // RFC 9112 §9.3. Another request would go into the middle of an upload.
+            if rest.owed { self.parked = Some(rest.reader); } else { self.reader = Some(rest.reader); }
+        }
         Ok(done.bytes_written)
     }
 

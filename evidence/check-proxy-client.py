@@ -133,7 +133,7 @@ CHANGES = {
         ("wait for content that nobody wants", "a refusal does not wait for the content", RATTLE, "&|| { let _ = (&bell).write(&1u64.to_le_bytes()); }, asker, true)", "&|| {}, asker, true)"),
         ("wait for the size of the next chunk", "a refusal after a whole chunk", "src/rattle/src/request_body.rs", "let owed = self.left == 0 &&", "let owed = false &&"),
         ("hold a success until the request ends", "a success passes while the request goes on", RATTLE, "asker, true)", "asker, false)"),
-        ("reuse a connection in the middle of a request", "a whole success comes before the request ends, and another request", "src/rattle/src/connection.rs", "self.parked = Some(rest.reader)", "self.reader = Some(rest.reader)"),
+        ("reuse a connection in the middle of a request", "a whole success comes before the request ends, and another request", "src/rattle/src/connection.rs", "if rest.owed { self.parked = Some(rest.reader); }", "if rest.owed { self.reader = Some(rest.reader); }"),
         ("forget the connection of an early reply", "a whole success comes before the request ends", RATTLE, "            reply.sent();\n", ""),
         ("start the count again after the pause", "a whole success comes before the request ends", "src/rattle/src/source.rs", "            self.left -= n;", "            self.left -= n.min(5);"),
         ("say that an early reply is whole when one side fails", "the origin stops in the middle of both", RATTLE, ".map(|_| ()).map_err(|_| io::ErrorKind::BrokenPipe.into()))?;", ".map(|_| ()).or(Ok(())))?;"),
