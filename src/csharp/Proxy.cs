@@ -96,15 +96,21 @@ public sealed class Proxy
         }
         catch (Exception) { asker.Dispose(); throw; }
         _ = reply.Completion.ContinueWith(static (_, state) => ((Asker)state!).Dispose(), asker, TaskScheduler.Default);
-        // The server takes the request body back when the handler returns. A refusal stops
-        // the upload, so only its last read is left. Otherwise wait for the whole body.
-        if (source != null && reply.StatusCode >= 400) await source.StoppedAsync();
-        else if (source != null && !await source.EndedAsync(reply))
+        // The server takes the request body back when the handler returns. If the upload is
+        // over, as after a refusal, only its last read is left. A reply with content can go
+        // out beside the upload. One without says all when the request has ended.
+        bool both = false;
+        if (source is { Ended: false })
         {
-            await reply.DisposeAsync();
-            return new(502);
+            if (!reply.Uploading) await source.StoppedAsync();
+            else if (reply.HasContent) both = await source.PauseAsync();
+            else if (!await source.EndedAsync(reply))
+            {
+                await reply.DisposeAsync();
+                return new(502);
+            }
         }
-        var response = Answer(reply, request.Method == "HEAD");
+        var response = Answer(reply, request.Method == "HEAD", both ? source : null);
         if (response == null || !reply.HasContent) await reply.DisposeAsync();
         if (response != null) return response;
         options.Failed?.Invoke(new InvalidDataException("The reply cannot be passed on"));
@@ -168,6 +174,7 @@ public sealed class Proxy
         {
             Upload = source == null ? null : new(source, body.ContentLength),
             ExpectContinue = asked,
+            Forwarded = true,
             // RFC 9110 §15.2. If we asked for a 100, the upload passes it on.
             OnInterim = (interim, stop) => asked && interim.StatusCode == 100 ? default : PassAsync(interim, body, writing, stop)
         };
@@ -186,12 +193,20 @@ public sealed class Proxy
         finally { writing.Release(); }
     }
 
-    HttpResponse? Answer(ClientReply reply, bool head)
+    HttpResponse? Answer(ClientReply reply, bool head, Source? upload)
     {
         if (reply.StatusCode == 426 || Passed(reply.Headers) is not { } fields) return null;
         // A reply to HEAD has no content but may state how long it would be.
         int? length = head ? Stated(reply.Headers) : reply.ContentLength;
-        var response = reply.HasContent || head && reply.StatusCode is not (204 or 205 or 304)
+        var response = upload != null
+            ? HttpResponse.Duplex(async (input, body, _) =>
+            {
+                upload.Resume(input);
+                // This ends when both directions have.
+                await using (reply) await reply.CopyToAsync(new Sink(body));
+                await input.DrainAsync();
+            }, reply.StatusCode)
+            : reply.HasContent || head && reply.StatusCode is not (204 or 205 or 304)
             ? HttpResponse.Stream(async (body, _) =>
             {
                 await using (reply) await reply.CopyToAsync(new Sink(body));
@@ -286,6 +301,12 @@ public sealed class Proxy
     // waiting for a slow sender, and the read that is left behind must not touch the client's memory.
     sealed class Source(HttpRequestBody body) : ReadOnly
     {
+        // Whoever holds this may use the body.
+        readonly SemaphoreSlim use = new(1);
+        readonly CancellationTokenSource pause = new();
+        volatile TaskCompletionSource? paused;
+        CancellationTokenSource? either;
+        CancellationToken token;
         readonly byte[] buffer = new byte[Limits.ReadBufferBytes];
         readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int? left = body.ContentLength;
@@ -295,6 +316,27 @@ public sealed class Proxy
         // Nothing reads the request any more.
         internal bool Quiet => quiet || ended.Task.IsCompleted;
         volatile bool quiet;
+        internal bool Ended => ended.Task.IsCompleted;
+
+        // The server is about to take the body back while the upload goes on. False if the
+        // upload has just ended. Only a wait can be interrupted, not a read in a chunk's size.
+        internal async ValueTask<bool> PauseAsync()
+        {
+            paused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            pause.Cancel();
+            await use.WaitAsync();
+            return !Ended;
+        }
+
+        // Go on with the same content, as the server gives it back.
+        internal void Resume(HttpRequestBody same)
+        {
+            body = same;
+            var waiting = paused!;
+            paused = null;
+            use.Release();
+            waiting.SetResult();
+        }
 
         public override async ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken cancellation = default)
         {
@@ -309,14 +351,39 @@ public sealed class Proxy
 
         async ValueTask<int> FillAsync(int size, CancellationToken cancellation)
         {
-            if (body.Grant)
+            while (true)
             {
-                await Writing.WaitAsync(cancellation);
-                try { await body.GrantAsync(); }
-                finally { Writing.Release(); }
+                if (paused is { } waiting) await waiting.Task.WaitAsync(cancellation);
+                await use.WaitAsync(cancellation);
+                try
+                {
+                    if (paused != null) continue;
+                    if (body.Grant)
+                    {
+                        await Writing.WaitAsync(cancellation);
+                        try { await body.GrantAsync(); }
+                        finally { Writing.Release(); }
+                    }
+                    if (await WaitAsync(cancellation)) return await body.ReadAsync(buffer.AsMemory(0, size));
+                }
+                finally { use.Release(); }
             }
-            await body.WaitAsync(cancellation);
-            return await body.ReadAsync(buffer.AsMemory(0, size));
+        }
+
+        // False if the body has to be given up first.
+        async ValueTask<bool> WaitAsync(CancellationToken cancellation)
+        {
+            if (pause.IsCancellationRequested)
+            {
+                // It is paused once at most.
+                await body.WaitAsync(cancellation);
+                return true;
+            }
+            // The client gives every read the same token.
+            if (either == null || token != cancellation) (either, token) = (CancellationTokenSource.CreateLinkedTokenSource(cancellation, pause.Token), cancellation);
+            try { await body.WaitAsync(either.Token); }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) { return false; }
+            return true;
         }
 
         async Task<int> Watch(Task<int> read, CancellationToken cancellation)

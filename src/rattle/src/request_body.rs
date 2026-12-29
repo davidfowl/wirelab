@@ -172,6 +172,17 @@ impl Cursor {
 
     pub(super) fn trailers(&self) -> Option<&Fields> { self.trailers.as_ref() }
 
+    // Take the line end after a chunk. With only that here, a read would go on to wait for
+    // the next size, and a wait inside a read cannot be ended early. Returns true if it
+    // is still to come.
+    fn between<T: TimedRead>(&mut self, source: &mut Phase<'_, T>) -> bool {
+        let owed = self.left == 0 && !self.ending && !self.failed && self.chunks.after_data;
+        if !owed || !source.reader.buffer().starts_with(b"\r\n") { return owed; }
+        source.consume(2);
+        self.chunks.after_data = false;
+        false
+    }
+
     // Content of a large body, without a copy through the reader's buffer.
     fn step_direct<S: Source>(&mut self, source: &mut S, window: usize, body: &mut Vec<u8>) -> io::Result<usize> {
         if self.failed { return Err(io::ErrorKind::InvalidData.into()); }
@@ -269,13 +280,17 @@ impl RequestBody<'_, TcpStream> {
         if self.is_complete() { return Ok(true); }
         self.granted()?;
         loop {
+            let between = self.cursor.between(&mut self.source);
             // Out of time, the read finds that out as well and reports it.
             let left = self.source.budget.remaining();
             if self.source.holds() || left == 0 { return Ok(true); }
             let millis = u32::try_from(left.div_ceil(1_000_000)).unwrap_or(u32::MAX).min(i32::MAX as u32);
             shutdown::poll_either(self.source.transport().as_raw_fd(), bell, millis);
             if shutdown::poll_read(bell, 0) > 0 { return Ok(false); }
-            if shutdown::poll_read(self.source.transport().as_raw_fd(), 0) != 0 { return Ok(true); }
+            if shutdown::poll_read(self.source.transport().as_raw_fd(), 0) != 0 {
+                // The next read finds an end or an error again.
+                if !between || self.source.fill_buf().map_or(true, |bytes| bytes.is_empty()) { return Ok(true); }
+            }
         }
     }
 }

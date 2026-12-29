@@ -11801,3 +11801,21 @@ that happened sent nothing.
 
 A test marks what the peer receives, and the model judges those marks for all
 five pools.
+
+## 868 · Can the reply overtake the request?
+
+An origin may answer while its client is still sending. Blood's proxy passed the
+answer on at once, and the C# and Rattle proxies [held a success back](../spec/PROXY.md#what-if-the-origin-answers-before-the-request-has-ended)
+until the request had ended. Two peers that take turns would wait for each other
+until a time limit. Now the upload pauses between two pieces, the reply begins,
+and the upload goes on.
+
+The pause showed something older. After a whole chunk only its line end was here,
+and the reader took that and then waited for the next size, where nothing could
+interrupt it. So even a refusal waited for the client's next chunk. The first
+test of this had used a request with a length.
+
+The new danger is a reply that is over before its request. Rattle's pool would
+have lent that connection to the next request, into the middle of the first one.
+It now stays out of the pool until both directions have ended, and a test asks
+for it in between.

@@ -403,6 +403,167 @@ def early(p):
     assert client.ended(), "kept a connection in the middle of a request"
 
 
+def content(client, size):
+    """The next bytes of a reply, whether it is in chunks or has a length."""
+    if "transfer-encoding" not in dict(names(client.fields)):
+        return client.take(size)
+    body = b""
+    while len(body) < size:
+        while b"\r\n" not in client.data:
+            client.more()
+        length, client.data = client.data.split(b"\r\n", 1)
+        assert length != b"0", f"ended after {body!r}"
+        body += client.take(int(length, 16) + 2)[:-2]
+    return body
+
+
+def finish(client, origin):
+    """The reply is whole, and both connections serve the next request."""
+    if "transfer-encoding" in dict(names(client.fields)):
+        assert client.take(5) == b"0\r\n\r\n"
+    client.send(get("/next"))
+    assert origin.head()[0] == "GET /next HTTP/1.1"
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("a success passes while the request goes on")
+def beside(p):
+    client = p.client(get("/", "Transfer-Encoding: chunked", method="POST", body=b"3\r\none\r\n"))
+    origin = p.origin()
+    origin.head()
+    assert origin.take(8) == b"3\r\none\r\n"
+    time.sleep(0.1)  # Let the proxy start to wait for the rest.
+    origin.send(b"HTTP/1.1 200 OK\r\nX-A: 1\r\nTransfer-Encoding: chunked\r\n\r\n")
+    assert status(client) == 200 and ("x-a", "1") in names(client.fields)
+    for word in (b"two", b"six", b"ten"):
+        origin.send(b"3\r\n%b\r\n" % word)
+        assert content(client, 3) == word
+        client.send(b"3\r\n%b\r\n" % word)
+        assert origin.take(8) == b"3\r\n%b\r\n" % word
+    client.send(b"0\r\n\r\n")
+    assert origin.take(5) == b"0\r\n\r\n"
+    origin.send(b"0\r\n\r\n")
+    finish(client, origin)
+
+
+@case("a whole success comes before the request ends")
+def ahead(p):
+    client = p.client(get("/", "Content-Length: 300000", method="POST", body=b"x" * 10))
+    origin = p.origin()
+    origin.head()
+    assert origin.take(10) == b"x" * 10
+    time.sleep(0.1)
+    origin.send(OK)
+    assert status(client) == 200 and content(client, 2) == b"ok"
+    client.send(b"y" * 299990)
+    assert origin.take(299990) == b"y" * 299990
+    finish(client, origin)
+
+
+@case("a whole success comes before the request ends, and another request")
+def ahead_other(p):
+    client = p.client(get("/", "Content-Length: 6", method="POST", body=b"one"))
+    origin = p.origin()
+    origin.head()
+    assert origin.take(3) == b"one"
+    time.sleep(0.1)
+    origin.send(OK)
+    assert status(client) == 200 and content(client, 2) == b"ok"
+    # The only connection is in the middle of the first request.
+    assert status(p.client(get("/other"))) == 503
+    client.send(b"two")
+    assert origin.take(3) == b"two"
+    finish(client, origin)
+
+
+@case("a success without content while the request goes on")
+def ahead_empty(p):
+    client = p.client(get("/", "Content-Length: 6", method="POST", body=b"one"))
+    origin = p.origin()
+    origin.head()
+    assert origin.take(3) == b"one"
+    time.sleep(0.1)
+    origin.send(b"HTTP/1.1 204 No Content\r\n\r\n")
+    client.send(b"two")
+    assert origin.take(3) == b"two" and status(client) == 204
+    client.fields = []
+    finish(client, origin)
+
+
+@case("an early success to an HTTP/1.0 client")
+def beside_old(p):
+    client = p.client(get("/", "Content-Length: 6", method="POST", version="1.0", body=b"one"))
+    origin = p.origin()
+    origin.head()
+    assert origin.take(3) == b"one"
+    time.sleep(0.1)
+    origin.send(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n")
+    assert status(client, "transfer-encoding", "content-length") == 200 and client.take(5) == b"hello"
+    client.send(b"two")
+    assert origin.take(3) == b"two"
+    origin.send(b"0\r\n\r\n")
+    assert client.ended()
+
+
+for side in ("origin", "client"):
+    def beside_cut(p, side=side):
+        client = p.client(get("/", "Transfer-Encoding: chunked", method="POST", body=b"3\r\none\r\n"))
+        origin = p.origin()
+        origin.head()
+        assert origin.take(8) == b"3\r\none\r\n"
+        time.sleep(0.1)
+        origin.send(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\ntwo\r\n")
+        assert status(client) == 200 and content(client, 3) == b"two"
+        begin = time.monotonic()
+        (origin if side == "origin" else client).peer.shutdown(socket.SHUT_WR)
+        assert client.ended(), "looks whole"
+        assert time.monotonic() - begin < 2, "only the time limit ended it"
+        assert origin.ended()
+        works(p)
+    CASES.append((f"the {side} stops in the middle of both", beside_cut, {}))
+
+
+@case("a success in place of 100 Continue")
+def instead(p):
+    client = p.client(get("/", "Expect: 100-continue", "Content-Length: 2", method="POST"))
+    origin = p.origin()
+    origin.head()
+    origin.send(OK)
+    assert status(client) == 200 and content(client, 2) == b"ok"
+
+
+for at_once in (True, False):
+    def expect_empty(p, at_once=at_once):
+        client = p.client(get("/", "Expect: 100-continue", "Transfer-Encoding: chunked", method="POST", body=b"0\r\n\r\n" if at_once else b""))
+        origin = p.origin()
+        origin.head()
+        origin.send(b"HTTP/1.1 100 Continue\r\n\r\n")
+        if not at_once:
+            assert status(client) == 100
+            client.send(b"0\r\n\r\n")
+        assert origin.take(5) == b"0\r\n\r\n"
+        origin.send(OK)
+        seen = status(client)
+        assert (status(client) if seen == 100 else seen) == 200 and content(client, 2) == b"ok"
+        finish(client, origin)
+    CASES.append((f"100 Continue for content that is empty{', already here' if at_once else ''}", expect_empty, {}))
+
+
+@case("a refusal after a whole chunk")
+def early_chunk(p):
+    client = p.client(get("/", "Transfer-Encoding: chunked", method="POST", body=b"3\r\none\r\n"))
+    origin = p.origin()
+    origin.head()
+    assert origin.take(8) == b"3\r\none\r\n"
+    time.sleep(0.1)
+    begin = time.monotonic()
+    origin.send(b"HTTP/1.1 413 Large\r\nContent-Length: 2\r\n\r\nno")
+    assert status(client) == 413 and client.take(2) == b"no"
+    assert time.monotonic() - begin < 2
+    assert client.ended(), "kept a connection in the middle of a request"
+
+
 # What comes back.
 
 def replied(p, reply, method="GET", version="1.1", end=False):

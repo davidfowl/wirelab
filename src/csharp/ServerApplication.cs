@@ -139,8 +139,22 @@ sealed partial class Wire
     // Another kind of stream has no such wait, and its next read is not cancelable.
     internal async ValueTask WaitInputAsync(CancellationToken cancellation)
     {
-        if (pos == end && transport is NetworkStream or WatchedStream)
+        if (transport is not (NetworkStream or WatchedStream)) return;
+        while (true)
+        {
+            // Take the line end after a chunk. With only that here, the read would go on to
+            // wait for the next size, and a wait inside a read cannot be ended early.
+            if (afterChunk && payloadLeft == 0 && input.AsSpan(pos, end - pos).StartsWith("\r\n"u8))
+            {
+                pos += 2;
+                afterChunk = false;
+            }
+            if (pos != end) return;
             _ = await transport.ReadAsync(Memory<byte>.Empty, cancellation);
+            if (!afterChunk || payloadLeft != 0) return;
+            try { await Fill(); }
+            catch (IOException) { return; } // The next read finds the same.
+        }
     }
 
     // RFC 9112 §3.2.2. For an absolute-form target, ignore the received Host.

@@ -96,7 +96,7 @@ impl<T: ClientTransport + Send + 'static> Proxy<T> {
         sent.interim = Some(&pass);
         // Framing comes from the body that the server reads, never from a field.
         let result = if body.content_length() == Some(0) {
-            self.pool.open_with(&sent, None, &|| {}, asker)
+            self.pool.open_with(&sent, None, &|| {}, asker, false)
         } else {
             sent.expect_continue = outgoing.expect;
             let bell = match room::own(linux::eventfd2(0, BELL)) {
@@ -106,7 +106,7 @@ impl<T: ClientTransport + Send + 'static> Proxy<T> {
             let length = body.content_length();
             let mut source = Source { body: &mut *body, bell: bell.as_raw_fd(), turn: client.as_ref() };
             self.pool.open_with(&sent, Some(ClientUpload { source: &mut source, length, trailers: None }),
-                &|| { let _ = (&bell).write(&1u64.to_le_bytes()); }, asker)
+                &|| { let _ = (&bell).write(&1u64.to_le_bytes()); }, asker, true)
         };
         if cut.load(Ordering::Acquire) { body.cut(); }
         match result {
@@ -187,7 +187,15 @@ fn answer<T: ClientTransport + Send + 'static>(mut reply: PendingReply<T>, head:
     let headers = std::mem::take(&mut reply.headers);
     // A reply to HEAD has no content but may state how long it would be.
     let length = if head { stated(&headers) } else { reply.content_length() };
-    let mut response = if reply.has_content() || head && !matches!(status, 204 | 205 | 304) {
+    let mut response = if let Some(unsent) = reply.unsent.take() {
+        // The request goes on. If either side fails, both end and the reply does not look whole.
+        Response::duplex(status, move |both| {
+            both.parallel(|source| unsent.finish(source, T::abort_upload),
+                          |write| reply.copy(&mut Segments(write)).map(|_| ()).map_err(|_| io::ErrorKind::BrokenPipe.into()))?;
+            reply.sent();
+            Ok(())
+        })
+    } else if reply.has_content() || head && !matches!(status, 204 | 205 | 304) {
         Response::stream(status, length, move |body| {
             match reply.copy_to(&mut Sink(body)) { Ok(_) => Ok(()), Err(_) => Err(io::ErrorKind::BrokenPipe.into()) }
         })
@@ -272,7 +280,7 @@ fn stated(fields: &Fields) -> Option<usize> {
 }
 
 // The request's content as the client's upload. The bell ends a wait for a slow sender,
-// so that a refusal can pass. Only a read inside a chunk's size cannot be ended that way,
+// so that the reply can pass. Only a read inside a chunk's size cannot be ended that way,
 // and the body's time limit ends it.
 struct Source<'a, 'b> {
     body: &'a mut RequestBody<'b>,
@@ -287,9 +295,19 @@ impl Read for Source<'_, '_> {
             let _turn = self.turn.map(|turn| turn.lock().unwrap());
             self.body.granted()?;
         }
-        if !self.body.ready(self.bell)? { return Err(io::ErrorKind::BrokenPipe.into()); }
+        if !self.body.ready(self.bell)? { return Err(io::ErrorKind::Interrupted.into()); }
         self.body.read(dst)
     }
+}
+
+struct Segments<'a>(&'a mut dyn FnMut(&[u8]) -> io::Result<()>);
+
+impl Write for Segments<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        (self.0)(bytes)?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
 
 struct Sink<'a, 'b>(&'a mut ResponseBody<'b>);

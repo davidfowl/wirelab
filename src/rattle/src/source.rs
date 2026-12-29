@@ -73,47 +73,75 @@ impl<W: Write> Write for Peer<'_, W> {
     fn flush(&mut self) -> io::Result<()> { self.writer.flush() }
 }
 
-impl ClientUpload<'_> {
-    pub(super) fn send<W: Write>(self, writer: &mut W, limit: usize, expect: bool,
-                                stopped: &AtomicBool, failed: &AtomicBool) -> io::Result<()> {
-        let mut writer = Peer { writer, failed: false };
-        let sent = self.send_to(&mut writer, limit, expect, stopped);
-        // Without a failed write it was the source. After a stop nobody asks.
-        if sent.is_err() && !writer.failed && !stopped.load(Ordering::Acquire) { failed.store(true, Ordering::Release); }
-        sent
-    }
+/// How far an upload has come. One that was paused goes on from here.
+pub(crate) struct Progress { chunked: bool, left: usize, limit: usize, overhead: usize, expect: bool }
 
-    fn send_to<W: Write>(self, writer: &mut W, limit: usize, expect: bool, stopped: &AtomicBool) -> io::Result<()> {
-        let chunked = self.length.is_none();
-        let mut left = self.length.unwrap_or(limit);
+/// The rest of an upload whose reply has already begun, with the way to the peer.
+pub(crate) struct Unsent<W> { pub(crate) writer: W, pub(crate) progress: Progress }
+
+/// What another thread asks of an upload: to give up, or to leave the rest for later.
+#[derive(Clone, Copy)]
+pub(crate) struct Orders<'a> { pub(crate) stopped: &'a AtomicBool, pub(crate) paused: Option<&'a AtomicBool> }
+
+impl<W: Write> Unsent<W> {
+    /// Send what is left. A failure closes both ways, so the reply cannot look whole.
+    pub(crate) fn finish(mut self, source: &mut dyn Read, abort: fn(&W)) -> io::Result<()> {
+        let never = AtomicBool::new(false);
+        let sent = self.progress.advance(source, None, &mut self.writer, Orders { stopped: &never, paused: None });
+        if sent.is_err() { abort(&self.writer); }
+        sent.map(|_| ())
+    }
+}
+
+impl ClientUpload<'_> {
+    // Returns the rest if it was paused.
+    pub(super) fn send<W: Write>(self, writer: &mut W, limit: usize, expect: bool,
+                                orders: Orders<'_>, failed: &AtomicBool) -> io::Result<Option<Progress>> {
+        let mut writer = Peer { writer, failed: false };
+        let mut progress = Progress {
+            chunked: self.length.is_none(), left: self.length.unwrap_or(limit), limit,
+            overhead: message::CHUNK_OVERHEAD - b"0\r\n\r\n".len(), expect,
+        };
+        let sent = progress.advance(self.source, self.trailers, &mut writer, orders);
+        // Without a failed write it was the source. After a stop nobody asks.
+        if sent.is_err() && !writer.failed && !orders.stopped.load(Ordering::Acquire) { failed.store(true, Ordering::Release); }
+        Ok(if sent? { None } else { Some(progress) })
+    }
+}
+
+impl Progress {
+    // Returns false if it was paused, between two pieces.
+    fn advance<W: Write>(&mut self, source: &mut dyn Read, trailers: Option<ClientTrailers<'_>>, writer: &mut W, orders: Orders<'_>) -> io::Result<bool> {
+        let stopped = orders.stopped;
+        let chunked = self.chunked;
         // One buffer for the size line, payload and trailing CRLF. Never
         // copy the payload or allocate a new buffer for the next chunk.
         const BLOCK: usize = 8192;
         const PREFIX: usize = 4 + 2;
         let mut bytes = [0u8; PREFIX + BLOCK + 2];
-        let mut overhead = message::CHUNK_OVERHEAD - b"0\r\n\r\n".len();
         loop {
             if stopped.load(Ordering::Acquire) { return Err(io::ErrorKind::BrokenPipe.into()); }
-            let window = outbound::source_window(chunked, left, BLOCK);
-            if window == 0 { return Ok(()); }
-            let n = match self.source.read(&mut bytes[PREFIX..PREFIX + window]) {
+            let window = outbound::source_window(chunked, self.left, BLOCK);
+            if window == 0 { return Ok(true); }
+            if orders.paused.is_some_and(|it| it.load(Ordering::Acquire)) { return Ok(false); }
+            let n = match source.read(&mut bytes[PREFIX..PREFIX + window]) {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 other => other?,
             };
             if stopped.load(Ordering::Acquire) { return Err(io::ErrorKind::BrokenPipe.into()); }
-            if n > window || n > left { return Err(io::ErrorKind::InvalidData.into()); }
+            if n > window || n > self.left { return Err(io::ErrorKind::InvalidData.into()); }
             if n == 0 {
                 // RFC 9112 §§6.3, 7.1 and 8. Never terminate a failed
                 // upload or consume another byte after a fixed prefix.
-                if !chunked || (expect && left == limit) {
+                if !chunked || (self.expect && self.left == self.limit) {
                     return Err(io::ErrorKind::UnexpectedEof.into());
                 }
-                let Some(trailers) = self.trailers else { return writer.write_all(b"0\r\n\r\n"); };
+                let Some(trailers) = trailers else { return writer.write_all(b"0\r\n\r\n").map(|_| true); };
                 let mut end = b"0\r\n".to_vec();
                 trailers.stage(&mut end)?;
                 if stopped.load(Ordering::Acquire) { return Err(io::ErrorKind::BrokenPipe.into()); }
                 end.extend_from_slice(b"\r\n");
-                return writer.write_all(&end);
+                return writer.write_all(&end).map(|_| true);
             }
             let end = PREFIX + n;
             if chunked {
@@ -126,14 +154,14 @@ impl ClientUpload<'_> {
                 }
                 // Keep the same metadata budget as the reader. Tiny
                 // chunks can exhaust it before the payload reaches its cap.
-                overhead = overhead.checked_sub(PREFIX - start + 2).ok_or(io::ErrorKind::InvalidData)?;
+                self.overhead = self.overhead.checked_sub(PREFIX - start + 2).ok_or(io::ErrorKind::InvalidData)?;
                 bytes[PREFIX - 2..PREFIX].copy_from_slice(b"\r\n");
                 bytes[end..end + 2].copy_from_slice(b"\r\n");
                 writer.write_all(&bytes[start..end + 2])?;
             } else {
                 writer.write_all(&bytes[PREFIX..end])?;
             }
-            left -= n;
+            self.left -= n;
         }
     }
 }

@@ -51,6 +51,8 @@ public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<
     public List<HttpField> Headers { get; } = [];
     // For ClientReply. Called once with the final head, before any content.
     internal Action<ClientHead>? OnHead { get; init; }
+    // A proxy learns only from the end that content in chunks is empty.
+    internal bool Forwarded { get; init; }
 }
 
 /// <summary>A reply with a 1xx status, other than 101. The final reply is still to come.</summary>

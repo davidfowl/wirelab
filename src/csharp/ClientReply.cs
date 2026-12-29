@@ -20,6 +20,7 @@ public sealed class ClientReply : IAsyncDisposable
         Headers = head.Headers;
         ContentLength = head.Length;
         HasContent = head.HasContent;
+        Uploading = head.Uploading;
     }
 
     public int StatusCode { get; }
@@ -29,6 +30,8 @@ public sealed class ClientReply : IAsyncDisposable
     /// <summary>False for a reply that cannot have content, and for one of length zero.</summary>
     public bool HasContent { get; }
 
+    // The upload still ran when the head arrived, and it goes on.
+    internal bool Uploading { get; }
     // Ends with the exchange, however that goes.
     internal Task Completion => exchange.Running;
 
@@ -113,4 +116,4 @@ public sealed class ClientReply : IAsyncDisposable
     }
 }
 
-internal readonly record struct ClientHead(int StatusCode, IReadOnlyList<HttpField> Headers, int? Length, bool HasContent);
+internal readonly record struct ClientHead(int StatusCode, IReadOnlyList<HttpField> Headers, int? Length, bool HasContent, bool Uploading);

@@ -1,4 +1,5 @@
 //! A bounded set of connections to one origin. See spec/CLIENT-POOL.md.
+use crate::source::Unsent;
 use crate::{shutdown, target, ClientConnection, ClientDownload, ClientOptions, ClientRequest, ClientTrailers, ClientTransport, ClientUpload, Fields, Response, TimedRead};
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
@@ -206,6 +207,8 @@ pub struct PendingReply<T: ClientTransport = TcpStream> {
     pub status: usize,
     pub headers: Fields,
     length: Option<usize>,
+    // Sent beside the content. The connection stays out of the pool until both have ended.
+    pub(crate) unsent: Option<Unsent<T::Writer>>,
     lease: Option<Lease<T, Arc<ClientPool<T>>>>,
 }
 
@@ -217,8 +220,15 @@ impl<T: ClientTransport> PendingReply<T> {
 
     /// Write the content to `sink` as it arrives and return its size. It is complete
     /// only if this returns Ok. A failure can leave a prefix.
-    pub fn copy_to(mut self, sink: &mut dyn Write) -> Result<usize, ClientPoolError> {
-        let Some(mut lease) = self.lease.take() else { return Ok(0); };
+    pub fn copy_to(mut self, sink: &mut dyn Write) -> Result<usize, ClientPoolError> { self.copy(sink) }
+
+    /// The rest of the upload has been sent, and the content copied.
+    pub(crate) fn sent(mut self) {
+        if let Some(held) = self.lease.as_mut().and_then(|lease| lease.held.as_mut()) { held.client.sent(); }
+    }
+
+    pub(crate) fn copy(&mut self, sink: &mut dyn Write) -> Result<usize, ClientPoolError> {
+        let Some(lease) = &mut self.lease else { return Ok(0); };
         let Some(held) = &mut lease.held else { return Ok(0); };
         let result = held.client.finish(sink);
         let local = held.client.local;
@@ -307,18 +317,19 @@ impl<T: ClientTransport> ClientPool<T> {
     /// Send a request and return at the head of its final reply. See `PendingReply`.
     /// An upload has ended by then, or was stopped because the reply is an error.
     pub fn open(self: &Arc<Self>, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>) -> Result<PendingReply<T>, ClientPoolError> {
-        self.open_with(request, upload, &|| {}, NOBODY)
+        self.open_with(request, upload, &|| {}, NOBODY, false)
     }
 
-    // `wake` runs when the upload is stopped, for a source that waits for its own peer.
+    // `wake` runs when the upload is stopped or paused, for a source that waits for its own peer.
+    // With `partial`, a reply with content comes at once, and `unsent` holds the rest of the upload.
     // The exchange ends if the socket `asker` is given up. It must stay open until then.
     pub(crate) fn open_with(self: &Arc<Self>, request: &ClientRequest<'_>, mut upload: Option<ClientUpload<'_>>,
-                            wake: &dyn Fn(), asker: i32) -> Result<PendingReply<T>, ClientPoolError> {
+                            wake: &dyn Fn(), asker: i32, partial: bool) -> Result<PendingReply<T>, ClientPoolError> {
         let repeat = upload.is_none() && idempotent(request);
-        let (reply, lease) = Self::carry(self.clone(), asker, repeat, |client| client.open(request, upload.as_mut().map(lend), wake))?;
+        let ((reply, unsent), lease) = Self::carry(self.clone(), asker, repeat, |client| client.open(request, upload.as_mut().map(lend), wake, partial))?;
         let left = lease.held.as_ref().and_then(|held| held.client.left());
         // Without content the exchange is over, and the place is free again.
-        Ok(PendingReply { status: reply.status, headers: reply.headers, length: left.unwrap_or(Some(0)),
+        Ok(PendingReply { status: reply.status, headers: reply.headers, length: left.unwrap_or(Some(0)), unsent,
                           lease: left.map(|_| lease) })
     }
 

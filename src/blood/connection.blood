@@ -264,7 +264,8 @@ priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Op
         sent = transmit_head(client.peer, tx.view_of(), req.body, until)?
     }
     if source is .Some(body) && !(body.length is .Some(0)) {
-        let result = source_exchange(client.peer, until, client.options.max_request_body_bytes, req.expect_continue, body.length, mut state, read, names, finish, interim, write)?
+        // A proxy learns only from the end that content in chunks is empty.
+        let result = source_exchange(client.peer, until, client.options.max_request_body_bytes, req.expect_continue && !client.heads, body.length, mut state, read, names, finish, interim, write)?
         if result is .Some(_) { client.ready = state.ready && !req.close }
         return move result
     }

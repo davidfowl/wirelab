@@ -126,6 +126,22 @@ A client that only stops sending counts as gone. HTTP allows it to wait for the 
 
 The upload may send a 100 while the reply brings a 103. Each message goes out whole before the next begins, and no 100 follows the final head. An interim reply that could not be written in time may have been cut short, so the connection ends there, without a status. [proxy_writes.vigil](vigil/proxy_writes.vigil) states this and what goes wrong without it.
 
+## What if the origin answers before the request has ended?
+
+**An error** goes to the client at once, and the rest of the request is not read.
+
+**A success with content** goes out beside the rest of the request. In C# and Rattle the upload first gives the request's content back to the server, which lends it out again once the reply has begun. A client that is slow to send does not delay this, except in the middle of a chunk's size line. A client that says HTTP/1.0 gets it too.
+
+- If either side fails, both connections close. The client never sees a reply that looks whole.
+- The connection to the origin serves nobody else before both directions have ended, also if the reply was whole long before.
+- Both directions then share [one time limit](DUPLEX-RESPONSE.md), 30 seconds unless you change it. An upload no longer earns time by sending more. Blood has [one limit for the exchange](#what-do-our-versions-not-do) anyway.
+
+**A success without content** goes out when the request has ended.
+
+[proxy_early.vigil](vigil/proxy_early.vigil) states this and what goes wrong without it.
+
+**A client may announce content and send none.** With `Expect: 100-continue` and chunks, a proxy learns that only from the last chunk. It passes the empty content on.
+
 ## When may a connection serve someone else?
 
 Only when all of the request was sent, all of the reply was read, nothing came after it, and neither side asked to close. After a timeout, a cancelled request or any error it is closed. This is [what our pools do](CLIENT-POOL.md) today, and it matters more here: a late reply would go to another person.
@@ -191,7 +207,6 @@ All three lack the same things, except where a language is named.
 - **Its own `Date`.** The server writes one and refuses another. nginx does the same by default.
 - **No bytes above ASCII in a field that we write.** Such a request gets 400 and such a reply 502. The servers above pass them on.
 - **No content with GET, HEAD, DELETE or OPTIONS.** Our client refuses it, so the request gets 400.
-- **An early success waits in C# and Rattle.** If the origin answers below 400 before it has the whole request, the client sees the answer when the request ends. An error is passed on at once. Blood passes both on at once.
 - **At most 16 MiB** in each direction, [like our clients](https://github.com/davidfowl/wirelab/issues/411).
 - **No `Content-Length` on a 304.**
 - **Blood and Rattle hold a thread for each request** until the reply is written, and Blood a second one while it uploads. C# holds none that only waits. Give the listener as many workers as requests that may wait for the origin at once.

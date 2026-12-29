@@ -43,6 +43,7 @@ sealed partial class Wire
 
     int downloaded;
     Action<ClientHead>? headObserver;
+    bool uploading;
 
     internal static bool ClientAuthority(string authority) =>
         authority.Length <= Limits.LineBytes - "Host: ".Length && Host(authority);
@@ -224,8 +225,9 @@ sealed partial class Wire
         // producer can depend on the remote endpoint seeing that head.
         if (request.Upload != null && !request.ExpectContinue) await transport.FlushAsync(token);
         var writer = request.Upload is { } source
-            ? WriteSourceAsync(source, options.MaxRequestBodyBytes, request.ExpectContinue, exchange, upload.Token)
+            ? WriteSourceAsync(source, options.MaxRequestBodyBytes, request.ExpectContinue && !request.Forwarded, exchange, upload.Token)
             : WriteClientBodyAsync(joined ? output.Written : request.Body, upload.Token);
+        uploading = !writer.IsCompleted;
         if (writer.IsCompleted)
         {
             await writer;
@@ -273,6 +275,7 @@ sealed partial class Wire
         if (StopUpload(status, upload != null))
         {
             close = true;
+            uploading = false;
             upload!.Cancel();
             ShutdownSend();
         }
@@ -361,7 +364,7 @@ sealed partial class Wire
         // the first write. Still parse the last chunk and trailers (§6.5).
         if (DownloadDestination != null && !MayPublish(status, 1)) clientBodyLimit = 0;
         headObserver?.Invoke(new(status, responseFields!, mode is Mode.Fixed or Mode.Empty ? size : null,
-            mode != Mode.Empty && !(mode == Mode.Fixed && size == 0)));
+            mode != Mode.Empty && !(mode == Mode.Fixed && size == 0), uploading));
         using var stage = DownloadDestination == null ? new BodyBuffer() : null;
         var trailers = stage != null && mode == Mode.Fixed && size > Limits.ReadBufferBytes
             ? await PumpFixedAsync(size, stage) : await Pump(mode, size, stage,

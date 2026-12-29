@@ -6,6 +6,7 @@ use crate::policy::Mode;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use crate::ClientUpload;
+use crate::source::{Orders, Unsent};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -64,11 +65,13 @@ struct Delivery<'a> {
     held: Option<(message::Head, phase::Budget)>,
     // Wakes a source that waits for its own peer.
     wake: Option<&'a dyn Fn()>,
+    // Set at a final head that leaves the upload unfinished, if the caller takes the rest.
+    paused: Option<&'a AtomicBool>,
 }
 
 impl<'a> Delivery<'a> {
     fn new(stopped: &'a AtomicBool, sink: Sink<'a>, interim: Option<Interim<'a>>) -> Self {
-        Self { stopped, sink, count: 0, error: None, interim, defer: false, held: None, wake: None }
+        Self { stopped, sink, count: 0, error: None, interim, defer: false, held: None, wake: None, paused: None }
     }
 }
 
@@ -76,6 +79,13 @@ impl Delivery<'_> {
     // Nobody wants the rest of the upload.
     fn halt(&self) {
         self.stopped.store(true, Ordering::Release);
+        if let Some(wake) = self.wake { wake(); }
+    }
+
+    // The reply can go out beside the rest of the upload.
+    fn pause(&self) {
+        let Some(paused) = self.paused else { return; };
+        paused.store(true, Ordering::Release);
         if let Some(wake) = self.wake { wake(); }
     }
 
@@ -324,6 +334,8 @@ struct Rest<T> {
     head: message::Head,
     budget: phase::Budget,
     close: bool,
+    // The upload has not ended.
+    owed: bool,
 }
 
 pub struct ClientConnection<T = TcpStream> {
@@ -332,6 +344,8 @@ pub struct ClientConnection<T = TcpStream> {
     pub(crate) options: ClientOptions,
     used: bool,
     rest: Option<Rest<T>>,
+    // Its reply is over and its upload is not. Only `sent` makes it ready again.
+    parked: Option<BufReader<T>>,
     // The last failure came from the caller's source, sink or callback.
     pub(crate) local: bool,
 }
@@ -340,7 +354,7 @@ impl<T: ClientTransport> ClientConnection<T> {
     pub fn new(socket: T, authority: &str, options: ClientOptions) -> io::Result<Self> {
         if !valid(authority, &options) { return Err(io::ErrorKind::InvalidInput.into()); }
         socket.configure(options.write_timeout)?;
-        Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options, used: false, rest: None, local: false })
+        Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options, used: false, rest: None, parked: None, local: false })
     }
 
     // RFC 9112 §9.2. No request is outstanding here, so nothing the peer has
@@ -478,20 +492,27 @@ impl<T: ClientTransport> ClientConnection<T> {
                 mut sink: Sink<'_>) -> io::Result<ClientDownload> {
         let stop = AtomicBool::new(false);
         let delivery = Delivery::new(&stop, sink.borrow(), request.interim);
-        self.settle(request, upload, delivery)
+        self.settle(request, upload, delivery, &mut None)
     }
 
     /// Send a request and return at the head of its final reply. Content that is left
     /// stays here for `finish`, which has to come before another request. An upload has
     /// ended by then, or has been stopped because the reply is an error. `wake` is called
     /// when it is stopped, for a source that waits for something else.
-    pub(crate) fn open(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, wake: &dyn Fn()) -> io::Result<ClientDownload> {
+    /// With `partial`, a reply with content does not wait for the upload. If that returns
+    /// the rest of it, send that, then call `sent`. The connection is not ready before.
+    pub(crate) fn open(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, wake: &dyn Fn(), partial: bool)
+        -> io::Result<(ClientDownload, Option<Unsent<T::Writer>>)> {
         let stop = AtomicBool::new(false);
+        let pause = AtomicBool::new(false);
         let mut nowhere = io::sink();
         let mut delivery = Delivery::new(&stop, Sink::Stream(&mut nowhere), request.interim);
         delivery.defer = true;
         delivery.wake = Some(wake);
-        self.settle(request, upload, delivery)
+        if partial { delivery.paused = Some(&pause); }
+        let mut unsent = None;
+        let reply = self.settle(request, upload, delivery, &mut unsent)?;
+        Ok((reply, unsent))
     }
 
     /// The length of the content that is left. None inside if only its end will tell.
@@ -508,15 +529,23 @@ impl<T: ClientTransport> ClientConnection<T> {
         phase.budget = rest.budget;
         let done = finish(&mut phase, rest.head, &mut out).ok_or_else(|| read_failure(&phase));
         self.local = out.error.is_some();
+        // Wake an upload that waits for the peer.
+        if done.is_err() && rest.owed { let _ = rest.reader.get_ref().shutdown_write(); }
         if let Some(error) = out.error { return Err(error); }
         let done = done?;
-        if outbound::client_reuse(rest.close, rest.reader.buffer().len()) == 1 { self.reader = Some(rest.reader); }
+        if rest.owed {
+            // RFC 9112 §9.3. Another request would go into the middle of this one.
+            if outbound::client_reuse(rest.close, rest.reader.buffer().len()) == 1 { self.parked = Some(rest.reader); }
+        } else if outbound::client_reuse(rest.close, rest.reader.buffer().len()) == 1 { self.reader = Some(rest.reader); }
         Ok(done.bytes_written)
     }
 
-    fn settle(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, mut delivery: Delivery<'_>) -> io::Result<ClientDownload> {
+    /// The upload that `open` left has ended as well.
+    pub(crate) fn sent(&mut self) { self.reader = self.parked.take(); }
+
+    fn settle(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, mut delivery: Delivery<'_>, unsent: &mut Option<Unsent<T::Writer>>) -> io::Result<ClientDownload> {
         let source = AtomicBool::new(false);
-        let result = self.deliver(request, upload, &mut delivery, &source);
+        let result = self.deliver(request, upload, &mut delivery, &source, unsent);
         // The peer did nothing wrong if the caller's source, sink or callback failed.
         self.local = delivery.error.is_some() || source.load(Ordering::Acquire);
         match delivery.error {
@@ -525,7 +554,7 @@ impl<T: ClientTransport> ClientConnection<T> {
         }
     }
 
-    fn deliver(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, out: &mut Delivery<'_>, failed: &AtomicBool) -> io::Result<ClientDownload> {
+    fn deliver(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, out: &mut Delivery<'_>, failed: &AtomicBool, unsent: &mut Option<Unsent<T::Writer>>) -> io::Result<ClientDownload> {
         let mut head = Vec::new();
         request.encode_into(&mut head, &self.authority, upload.as_ref(), self.options.max_request_body_bytes)
             .ok_or(io::ErrorKind::InvalidInput)?;
@@ -544,11 +573,11 @@ impl<T: ClientTransport> ClientConnection<T> {
             // The declared request body was never sent. Always retire.
             (Some(response), _) => (response, true),
             (None, Some(source)) if source.length != Some(0) =>
-                stream_exchange(&mut reader, request, source, &options, out, failed)?,
+                stream_exchange(&mut reader, request, source, &options, out, failed, unsent)?,
             _ => exchange(&mut reader, request, offset, &options, out)?,
         };
         if let Some((head, budget)) = out.held.take() {
-            self.rest = Some(Rest { reader, head, budget, close: close || request.close });
+            self.rest = Some(Rest { reader, head, budget, close: close || request.close, owed: unsent.is_some() });
             return Ok(response);
         }
         // RFC 9112 §9.2. With no outstanding successor, read-ahead has
@@ -608,15 +637,17 @@ fn wait_for_continue<T: ClientTransport>(reader: &mut BufReader<T>, method: &str
 // A borrowed source may block before its first byte. Keep reading
 // concurrently and join it even if parsing fails or the sink stops.
 fn stream_exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientRequest<'_>,
-    upload: ClientUpload<'_>, options: &ClientOptions, out: &mut Delivery<'_>, failed: &AtomicBool) -> io::Result<(ClientDownload, bool)> {
+    upload: ClientUpload<'_>, options: &ClientOptions, out: &mut Delivery<'_>, failed: &AtomicBool, unsent: &mut Option<Unsent<T::Writer>>) -> io::Result<(ClientDownload, bool)> {
     let mut writer = reader.get_ref().upload_writer()?;
     let stop = out.stopped;
-    let expect = request.expect_continue;
+    let orders = Orders { stopped: stop, paused: out.paused };
+    // A proxy learns only from the end that content in chunks is empty.
+    let expect = request.expect_continue && out.paused.is_none();
     std::thread::scope(|scope| {
         let sending = std::thread::Builder::new().spawn_scoped(scope, move || {
-            let sent = upload.send(&mut writer, options.max_request_body_bytes, expect, stop, failed);
+            let sent = upload.send(&mut writer, options.max_request_body_bytes, expect, orders, failed);
             if sent.is_err() && !stop.load(Ordering::Acquire) { T::abort_upload(&writer); }
-            sent
+            sent.map(|rest| rest.map(|progress| Unsent { writer, progress }))
         }).map_err(|_| io::ErrorKind::Other)?;
         let reply = read_response(reader, request.method, options, true, out);
         if reply.is_err() {
@@ -624,7 +655,7 @@ fn stream_exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &Clie
             let _ = reader.get_ref().shutdown_write();
         }
         let sent = sending.join().map_err(|_| io::ErrorKind::Other)?;
-        if !stop.load(Ordering::Acquire) { sent?; }
+        if !stop.load(Ordering::Acquire) { *unsent = sent?; }
         reply
     })
 }
@@ -723,6 +754,7 @@ fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, mut h: message::
         let headers = std::mem::take(&mut h.fields);
         let status = h.status;
         out.held = Some((h, reader.budget.clone()));
+        out.pause();
         return Some(ClientDownload { status, headers, bytes_written: 0, trailers: Vec::new() });
     }
     if let Sink::Memory(body) = &mut out.sink

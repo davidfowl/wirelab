@@ -707,7 +707,7 @@ pub(super) struct Chunks {
     raw: Vec<u8>,
     overhead: usize,
     remaining: usize,
-    after_data: bool,
+    pub(super) after_data: bool,
     pub(super) too_large: bool,
     // A server refuses every chunk extension. RFC 9112 §7.1.1 says to
     // ignore those it does not know, and no client we know sends one.
