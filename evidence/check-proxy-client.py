@@ -53,9 +53,13 @@ CHANGES = {
         ("refuse empty content", "100 Continue for content that is empty", PROXY, "            Forwarded = true,\n", ""),
         ("take a timeout for a bad reply", "an origin that never answers", PROXY, "ClientFailureReason.TimedOut => 504,\n", ""),
         ("take a full pool for a bad reply", "no place in the pool", PROXY, "ClientFailureReason.PoolFull or ClientFailureReason.PoolClosed => 503,\n", ""),
-        ("close after a reply without content", "a reply to HEAD", REPLY, "&& content) stop.Cancel();", ") stop.Cancel();"),
+        ("close after a reply without content", "a reply to HEAD", REPLY, "&& content) stop.Cancel();", ") stop.Cancel();",
+         # Such an exchange ends by itself, often before the mistake can stop it. Leave it time.
+         REPLY, "head.TrySetResult(value);", "head.TrySetResult(value);\n            Thread.Sleep(20);"),
         ("end a short reply well", "a reply cut short never looks whole", PROXY, "async (body, _) =>\n            {\n                await using (reply) await reply.CopyToAsync(new Sink(body));", "async (body, _) =>\n            {\n                await using (reply) try { await reply.CopyToAsync(new Sink(body)); } catch (Exception) { }"),
-        ("keep a reply that nobody reads", "a client that leaves gives its connection up", REPLY, "await destination.WriteAsync(bytes, cancellation);", "try { await destination.WriteAsync(bytes, cancellation); } catch (Exception) { }"),
+        ("keep a reply that nobody reads", "a client that leaves gives its connection up", REPLY, "await destination.WriteAsync(bytes, cancellation);", "try { await destination.WriteAsync(bytes, cancellation); } catch (Exception) { }",
+         # The proxy also looks for the client every second. Either finds that it left.
+         PROXY, "if (!gone) return;", "if (!gone || Look > TimeSpan.Zero) return;"),
         ("use a connection with bytes left over", "another reply right after a reply 304", "src/csharp/ClientWire.cs", "ClientReuse(close, end - pos)", "ClientReuse(close, 0)"),
         ("never look for the client", "a client that closes while the origin is silent", "src/csharp/Proxy.cs", "if (!gone) return;", "if (!gone || Look > TimeSpan.Zero) return;"),
         ("keep the exchange of a reply that is dropped", "a client that aborts its upload as the reply begins", "src/csharp/Application.cs", "try { lifetime.Cancel(); }", "try { }"),
@@ -174,15 +178,19 @@ def main():
             if found := proxy.failures(run):
                 raise SystemExit(f"{name} fails unaltered: {found}")
             print(name, "unaltered proxy passed", flush=True)
-            for label, case, path, old, new in CHANGES[name]:
-                file = copy / path
-                text = file.read_text()
-                if text.count(old) != 1:
-                    raise SystemExit(f"The code moved: {label}, {text.count(old)} times")
-                file.write_text(text.replace(old, new))
+            for label, case, *edits in CHANGES[name]:
+                originals = {}
+                for path, old, new in zip(*[iter(edits)] * 3, strict=True):
+                    file = copy / path
+                    text = file.read_text()
+                    originals.setdefault(file, text)
+                    if text.count(old) != 1:
+                        raise SystemExit(f"The code moved: {label}, {text.count(old)} times")
+                    file.write_text(text.replace(old, new))
                 build()
                 found = proxy.failures(run, [cases[case]])
-                file.write_text(text)
+                for file, text in originals.items():
+                    file.write_text(text)
                 missed += not found
                 print(f"{name} caught, {label}: {found[0][:150]}" if found else f"{name}: NOBODY NOTICED: {label}", flush=True)
 

@@ -110,7 +110,9 @@ takes precedence over the recorded scenario's policy.
 
 **A scope says where a rule applies.** `never started after stop_began` is the whole of "after stop, no handler starts". The scope mark covers the marks whose arguments begin with its own, so `closed(1)` covers `reply(1, 2)` and not `reply(2, 1)`, and a mark with no arguments covers them all. `before` reads as "only after": every `a` needs a covering `b` earlier. These are over marks alone, so `judge` asks them of a recording. The scopes are those of Dwyer, Avrunin and Corbett's specification patterns. A rule that needs more memory than one open scope still has to be an assertion in a process.
 
-**A property can hold because nothing happened.** If no run reaches a wait's deadline, every property about that deadline holds. `sometimes` is the guard: it fails unless some state of some run, in some scenario of the file, makes it true. A scenario that runs with a mutant is not a witness, and neither is a run with `--broken`. `check` reports each one after the file's scenarios, and does not ask when one scenario is chosen. In a `sample` scenario the witnesses are the states its seeds visit. [idle.vigil](../models/idle.vigil) uses two.
+**A property can hold because nothing happened.** If no run reaches a wait's deadline, every property about that deadline holds. `sometimes` is the guard: it fails unless some state of some run, in some scenario of the file, makes it true.
+
+Properties over marks need no guard for their own marks. `deadline p: from asked(9) to answered` never matches `asked(9, "b")`, and used to hold without a word. `check` now fails a `deadline`, `fair`, `leads`, `order` or `never` that had nothing to compare in any scenario of the file, and names the mark it waited for. A mark that only a broken build makes counts, because it shows what the property would catch. A scenario that runs with a mutant is not a witness, and neither is a run with `--broken`. `check` reports each one after the file's scenarios, and does not ask when one scenario is chosen. In a `sample` scenario the witnesses are the states its seeds visit. [idle.vigil](../models/idle.vigil) uses two.
 
 There is no unbounded "eventually". A fair scheduler can run a worker after ten seconds, so a liveness result without a number does not protect a one-second budget. Every run ends in quiet or at the `horizon`.
 
@@ -174,6 +176,6 @@ use "../std/http.vigil"
 
 brings in everything that file declares: policies, pools, chans, procs, routines, properties and mutants. Two things stay behind: the module's scenarios, and anything it marks `local`. Those are the module's own checks, and they run when you `check` the module itself.
 
-A file may restate a module's `policy` or `chan` to change the default, and may define a routine that a module calls. Nothing else can be declared twice. The path is relative to the file that says `use`, a file used twice is read once, and both files must count time in the same `tick`.
+A file may restate a module's `policy` or `chan` to change the default, and may define a routine that a module calls. Nothing else can be declared twice. A routine cannot assign a `var`, not even one of its own file. Its variables are its own, so it means the same after it moves to a module, and a caller sees every change to shared state in its own lines. The path is relative to the file that says `use`, a file used twice is read once, and both files must count time in the same `tick`.
 
 [workload.vigil](../models/workload.vigil) uses the HTTP listener and adds 200 clients. [ninth.vigil](../models/ninth.vigil) uses it with three places and no handler time, and gets the same 111 ms and 1,221 ms it got when it carried its own copy of the listener.
