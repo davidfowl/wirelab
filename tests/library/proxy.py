@@ -1037,9 +1037,9 @@ def itself(p):
     assert status(client) == 508
 
 
-@case("a reply of more than 2 GiB", exchange=60000)
+@case("a reply of more than 4 GiB", exchange=60000)
 def more_than_an_int(p):
-    size, block = (2 << 30) + 5, b"x" * (1 << 20)
+    size, block = (4 << 30) + 5, b"x" * (1 << 20)
     client = p.client(get())
     origin = p.origin()
     origin.head()
@@ -1073,7 +1073,7 @@ def over_the_limit(p):
     client = p.client(get())
     origin = p.origin()
     origin.head()
-    origin.send(f"HTTP/1.1 200 OK\r\nContent-Length: {(3 << 30) + 1}\r\n\r\n".encode())
+    origin.send(f"HTTP/1.1 200 OK\r\nContent-Length: {(5 << 30) + 1}\r\n\r\n".encode())
     assert status(client) == 502
 
 

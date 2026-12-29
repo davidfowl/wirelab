@@ -71,6 +71,11 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in sys.argv[1:] or CHANGES:
         changes = CHANGES[name]
         missed, quiet = short(copy, name)
+        # Memory that .NET keeps can jump once by a few MiB. Three readings cannot
+        # tell that from a leak, so look again for longer. A leak grows again.
+        if missed and all(miss.startswith("quiet RSS grew") for miss in missed):
+            print(f"{name}: {missed}, quiet KiB {quiet}. Looking again", flush=True)
+            missed, quiet = short(copy, name, max(LONGER.values()))
         if missed:
             raise RuntimeError(f"{name}: {missed}, quiet KiB {quiet}")
         print(f"{name}: every limit held", flush=True)

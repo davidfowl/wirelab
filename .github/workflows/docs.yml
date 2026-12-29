@@ -1,0 +1,31 @@
+name: Documentation links
+
+on:
+  workflow_dispatch:
+  push:
+    # A move or deletion can break links without changing a Markdown file.
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  links:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Markdown parser
+        run: |
+          python3 -m venv "$RUNNER_TEMP/docs"
+          "$RUNNER_TEMP/docs/bin/python" -m pip install --require-hashes -r scripts/docs/requirements.txt
+      - name: Test the checker and check local links
+        run: |
+          "$RUNNER_TEMP/docs/bin/python" -m unittest scripts.docs.test_links
+          "$RUNNER_TEMP/docs/bin/python" -m scripts.docs.links

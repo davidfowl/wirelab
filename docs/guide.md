@@ -5,8 +5,8 @@
 [Fast server and admission checks](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml)
 runs five kinds of checks in **one five-minute Linux job**. A timeout is
 a failed check. The [workflow](../.github/workflows/fast-checks.yml)
-skips Markdown-only pushes and feature branches. A manual run on main
-selects the whole fast set. No scheduled jobs, traffic benchmarks or
+skips Markdown-only pushes and feature branches. [Documentation links](#documentation-links)
+run separately. A manual run on main selects the whole fast set. No scheduled jobs, traffic benchmarks or
 compiler bootstraps are part of this workflow.
 
 1. [Server checks](../scripts/ci/server.sh) build the public example and
@@ -69,6 +69,26 @@ python3 -B -m scripts.ci.admission lean
 python3 -B -m scripts.ci.admission tlc
 scripts/ci/vigil.sh
 ```
+
+## Documentation links
+
+[Documentation links](../.github/workflows/docs.yml) checks every tracked
+Markdown file on each push to `main`, including pushes that only move or
+delete a link target. Run the same checks from the repository root with
+Python 3.12. Stage new files first so Git knows about them.
+
+```sh
+python3 -m venv ../scratch/docs
+../scratch/docs/bin/python -m pip install --require-hashes -r scripts/docs/requirements.txt
+../scratch/docs/bin/python -m unittest scripts.docs.test_links
+../scratch/docs/bin/python -m scripts.docs.links
+```
+
+The [checker](../scripts/docs/links.py) reports the source file, line and
+destination for broken local links and images. It checks Markdown headings,
+explicit anchors, directory README anchors and line ranges such as `#L2-L5`.
+It skips external URLs and files inside submodules. A line range can still
+point to the wrong code after an edit. Review the cited text when moving it.
 
 ## Controls every night
 
