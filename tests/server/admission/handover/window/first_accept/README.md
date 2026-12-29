@@ -197,3 +197,61 @@ At c4f8b6a5 the reviewer reproduced eight tests, both Lean
 comparisons, the three failures, both TLC checks and five controls.
 The [fixed-work retry](cost.jsonl.gz) called the same sample
 function directly. No sustained load or release qualification.
+
+## How long did the listener have a free place?
+
+The latest request on each original socket starts with a partial head.
+Those eight heads must keep their places. With 39 pauses of exactly 30 ms
+and a 200 ms head start, only 30 ms remain for all other work before the
+ninth client misses its one-second target.
+
+[First.splitFloor](First.lean) gives a schedule on which no listener
+optimization can meet that target. If each of those pauses lasts at least
+31 ms on all eight sockets, the head start is at most 200 ms and no place
+changes hands before its final suffix, the waiter needs at least
+39 × 31 − 200 = **1,009 ms**. These are hypotheses about the schedule.
+Lean does not predict how long the kernel will suspend a client.
+
+The [vacancy probe](vacancy.py) timestamps the change from zero to one
+vacant places under the table lock. The first successful accept after
+the eight owners must belong to the waiter. The replay checks the order
+of the earliest final send attempt, vacancy, accept, first worker visit
+and verified reply. It can then separate time at capacity from time
+spent dispatching work. The timestamp is observed after the slot is
+released. Instrumentation and client scheduling affect these measurements.
+
+Run on Linux with CPUs 0 and 1. The ordinary executable has no probes.
+The ninth place in the second ordinary run is a control only. A late
+reply in any run fails the command, even if every owner got every reply.
+
+```sh
+source env.sh
+(cd examples/blood && blood build -o hello)
+work=$(mktemp -d)
+module=tests.server.admission.handover.window.first_accept
+lean -DwarningAsError=true tests/server/admission/handover/window/first_accept/First.lean
+python3 -B -m unittest "$module.test_first_accept"
+python3 -B -m "$module.build" "$work" vacancy
+python3 tools/netns.py taskset -c 0,1 python3 -Bu -m "$module.vacancy" \
+    "$work/vacancy/examples/blood/probe" --ordinary examples/blood/hello
+```
+
+### Server RC1 measurements
+
+Two repeats on [819e2e5d](https://github.com/davidfowl/wirelab/tree/819e2e5d66ccda912ffbd5668a054c409a16862b)
+during other builds preserved all 328 owner replies in each ordinary run.
+Both runs failed the eight-place check. Each row has three separate runs.
+Times are milliseconds from the waiter's connection attempt for the
+ordinary runs and the first traced interval. The last three columns are
+successive intervals on the traced eight-place run.
+
+| Repeat | Ordinary, 8 | Ordinary, 9 | To first vacancy | Vacancy to accept | To worker | To verified reply |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 1,234.823 | 76.198 | 1,581.688 | 0.032 | 0.116 | 4.110 |
+| 2 | 1,301.252 | 0.398 | 1,376.858 | 0.025 | 0.193 | 7.580 |
+
+Both traces crossed the deadline before any place became free.
+They leave the behavior on a quiet host open. The ordinary example
+had SHA-256 `9920a73c4b4a266c89ac6e8782289299fe357b3c0db9a84d1f5a89a1fb427f21`
+and the instrumented copy had
+`71ef723020e6ac56946a0df348d23022236a5cd287fae5662873ef4f348aea3b`.
