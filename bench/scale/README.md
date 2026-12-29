@@ -928,7 +928,7 @@ CPU was lower in 35 of the 36 pairs up to 64 KiB, and in 3 of 6 at 1 MiB for eac
 
 **Many small calls, not one slow place.** A profile on 16 hosted machines put native Rattle's own code at 8.1 to 8.7 µs per 3-byte reply on an EPYC 9V74, where the same source built with rustc took 6.2 to 6.7. On Intel the two were closer. The native compiler leaves small functions as separate calls that rustc builds into their callers. Several ran for every byte of a field name or value.
 
-The parser now finds the colon, checks the name and lowercases it in one loop with a table. Old and new native builds ran in turn, ten times each, on a shared Intel Xeon. With a browser's 12 extra header lines the median went from 17.9 to 17.1 µs with 4 connections and from 20.1 to 19.5 with 100, and it was lower in 8 of 10 rounds each time. With only `Host` there was no difference. The effect on AMD is not measured yet.
+The parser now finds the colon, checks the name and lowercases it in one loop with a table. Old and new native builds ran in turn, ten times each, on a shared Intel Xeon. With a browser's 12 extra header lines the median went from 17.9 to 17.1 µs with 4 connections and from 20.1 to 19.5 with 100, and it was lower in 8 of 10 rounds each time. With only `Host` there was no difference. A second profile on 16 hosted machines shows the same for AMD: 8.0 to 8.7 µs on the EPYC 9V74 before and after. It sent only `Host`. The profile now sends the browser's lines too, and has not run yet.
 
 ### Why is native Rattle slow on one processor?
 
@@ -956,6 +956,57 @@ To repeat it on Linux with glibc, with a rustc build of the store:
 gcc -O2 -shared -fPIC -o shim.so bench/scale/page_offset/shim.c -ldl
 LD_PRELOAD=$PWD/shim.so AT=64 python3 -B -m bench.scale.profile "at 64" ./store 18931
 ```
+
+### All servers on three hosted machines at b1ab0552
+
+A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 29 December 2026 ([trials](ci-b1ab0552/)). Machine 1 had an AMD EPYC 7763, machines 2 and 3 an Intel Xeon 6975P-C, with four CPUs each. Rattle came from its native compiler. Their hosts took less than 0.1% of the CPU time away.
+
+- **Small replies, and 100 or 1,000 open:** Rattle, Blood and C# with or without AOT beat one nginx process on throughput and CPU in every round, as in both runs before. That is now nine machines with four kinds of processor. C17 did on throughput.
+- **64 KiB:** Rattle, Blood and C17 are ahead on throughput in every round. C# is on the EPYC and level on the Intel machines. On CPU nginx wins every round on the Intel machines, by 1% to 23%, or up to 52% for C17. On the EPYC Rattle and C# win every round.
+- **1 MiB:** on the Intel machines nginx used 100 to 104 µs of CPU and ours 167 to 198. C# also served less there. On the EPYC all but Rattle beat nginx on throughput in every round. Rattle still used [far more CPU there](#why-is-native-rattle-slow-on-one-processor), 712 µs against 310. nginx sends from a file and ours from memory. [Replying with a file](#what-does-replying-with-a-file-save-in-all-three) is the like-for-like comparison.
+- **Just after launch** C# without AOT is behind nginx on CPU in every round but one. With AOT it leads on small replies and open connections.
+
+Two of three machines have the same processor, so the medians lean towards it. Do not compare them with the run below, which leans towards another. For the figures just after launch, run `python3 -B -m bench.scale.summary bench/scale/ci-b1ab0552/machine-*`.
+
+#### Warmed up: Requests per second, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 186,632 | 142,146 | 152,593 | 173,308 | 140,887 | 114,169 | 117,954 | 91,338 | 93,526 | 85,003 | 82,213 |
+| 64 KiB | 102,893 | 92,337 | 68,839 | 68,993 | 77,427 | 69,123 | 82,613 | 33,303 | 56,215 | 24,487 | 23,807 |
+| 1 MiB | 9,803 | 9,721 | 8,013 | 7,926 | 9,286 | 9,527 | 11,412 | 6,250 | 6,627 | 2,627 | 2,610 |
+| 100 open | 127,871 | 142,982 | 138,260 | 141,937 | 136,658 | 114,088 | 95,926 | 85,779 | 89,475 | 77,440 | 75,217 |
+| 1000 open | 134,131 | 137,335 | 130,350 | 132,707 | 142,361 | 108,925 | 94,325 | 85,400 | 88,416 | 70,071 | 69,290 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 1.56 to 2.16, ahead | 1.24 to 1.79, ahead | 1.33 to 2.39, ahead | 1.48 to 2.68, ahead | 1.20 to 2.00, ahead |
+| 64 KiB | 1.43 to 2.05, ahead | 1.28 to 1.89, ahead | 0.97 to 1.61, 9 of 15 | 0.99 to 1.56, 10 of 15 | 1.02 to 1.69, ahead |
+| 1 MiB | 0.95 to 1.23, 9 of 15 | 0.98 to 2.29, 12 of 15 | 0.80 to 1.82, 5 of 15 | 0.80 to 1.84, 5 of 15 | 0.92 to 2.24, 8 of 15 |
+| 100 open | 1.08 to 1.88, ahead | 1.21 to 1.84, ahead | 1.16 to 2.42, ahead | 1.19 to 2.49, ahead | 1.16 to 2.09, ahead |
+| 1000 open | 1.22 to 2.02, ahead | 1.24 to 2.05, ahead | 1.17 to 2.17, ahead | 1.17 to 2.19, ahead | 1.29 to 1.95, ahead |
+
+#### Warmed up: CPU µs per request, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 8.0 | 7.0 | 6.1 | 5.7 | 12.2 | 8.7 | 11.3 | 20.1 | 10.7 | 25.6 | 27.0 |
+| 64 KiB | 15.3 | 16.9 | 14.7 | 14.6 | 19.5 | 14.2 | 16.5 | 63.1 | 17.8 | 102.7 | 104.9 |
+| 1 MiB | 170.3 | 175.5 | 197.5 | 193.7 | 168.1 | 103.8 | 102.6 | 333.9 | 151.7 | 1,139.2 | 1,149.2 |
+| 100 open | 8.4 | 7.0 | 6.8 | 6.7 | 12.7 | 8.7 | 13.4 | 21.9 | 11.2 | 28.1 | 28.9 |
+| 1000 open | 7.4 | 7.1 | 7.2 | 7.1 | 12.4 | 9.1 | 13.7 | 21.5 | 11.4 | 29.8 | 31.2 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 0.67 to 0.99, ahead | 0.56 to 0.81, ahead | 0.41 to 0.72, ahead | 0.38 to 0.67, ahead | 0.85 to 1.43, 5 of 15 |
+| 64 KiB | 0.79 to 1.10, 5 of 15 | 0.86 to 1.23, 4 of 15 | 0.63 to 1.05, 5 of 15 | 0.65 to 1.04, 5 of 15 | 0.98 to 1.52, 2 of 15 |
+| 1 MiB | 1.59 to 2.65, behind | 0.83 to 1.80, 4 of 15 | 0.90 to 2.03, 3 of 15 | 0.88 to 1.98, 3 of 15 | 0.79 to 1.75, 5 of 15 |
+| 100 open | 0.58 to 1.00, ahead | 0.55 to 0.83, ahead | 0.41 to 0.83, ahead | 0.41 to 0.80, ahead | 0.83 to 1.54, 5 of 15 |
+| 1000 open | 0.50 to 0.83, ahead | 0.49 to 0.80, ahead | 0.46 to 0.80, ahead | 0.46 to 0.80, ahead | 0.88 to 1.39, 5 of 15 |
 
 ### All servers on three hosted machines at f1bed81e, with native Rattle
 

@@ -1,9 +1,10 @@
 """Show where a server spends its CPU, for processors we do not own.
 
-    [SIZE=BYTES] python3 -B -m bench.scale.profile NAME COMMAND PORT [ARGUMENT ...]
+    [SIZE=BYTES] [CASE=browser] python3 -B -m bench.scale.profile NAME COMMAND PORT [ARGUMENT ...]
 
 Stores 1 MiB or SIZE bytes, reads them over four connections, and prints user and system time,
 page faults, how the kernel holds the content, and a profile if perf is there.
+CASE=browser adds a browser's header lines to each request.
 Compare two builds on one machine only.
 """
 import http.client
@@ -15,6 +16,9 @@ import threading
 import time
 from collections import Counter
 
+from bench.scale.run import HEADERS
+
+LINES = dict(line.split(": ", 1) for line in HEADERS.get(os.environ.get("CASE"), "").splitlines())
 SIZE = int(os.environ.get("SIZE", 1 << 20))
 CONNECTIONS, REPLIES = 4, 1500 if SIZE > 1 << 16 else 25000
 
@@ -29,7 +33,7 @@ def read(port):
     peer = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
     room = bytearray(1 << 18)
     for _ in range(REPLIES):
-        peer.request("GET", "/x")
+        peer.request("GET", "/x", headers=LINES)
         reply = peer.getresponse()
         while reply.readinto(room):
             pass
