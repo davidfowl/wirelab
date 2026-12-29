@@ -46,6 +46,9 @@ BLOOD = [
     ("start at the beginning", "AssertionError", FILE, ".Some(FilePart { at: want.offset, left })", ".Some(FilePart { at: 0, left })"),
     ("copy from the wrong place", "AssertionError", FILE, "                part.at += n\n", ""),
     ("copy always", "sendfile was not used", FILE, "    if !copies && ", "    if part.at == NEVER && "),
+    ("send the head alone", "the head left alone", FILE, "    if rest.sent != 0 || start.left == 0 ||", "    if true ||"),
+    ("skip a byte after the head", "AssertionError", FILE, "part.at += count - head\n", "part.at += count - head + 1\n"),
+    ("count the head as content", "AssertionError|Timeout|timed out", FILE, "part.left -= count - head\n", "part.left -= if count < part.left { count } else { part.left }\n"),
     ("hold the worker while the client is slow", "waited|timed out|TimeoutError", FILE, "                if may_wait(full, rest.size, most) { return .Slow }\n", ""),
 ]
 PART, LIB = "src/rattle/src/file.rs", "src/rattle/src/lib.rs"
