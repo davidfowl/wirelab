@@ -129,6 +129,27 @@ always joined:                   not join_handlers or count(stopped) == 0 or siz
 -- the same of the model, and no recording can see it.
 never   nothing_starts_after_stop: started after stop_began
 
+-- What one client is owed, in order. A request gets one outcome. Once its
+-- work was cut, that outcome cannot be an answer.
+monitor one_outcome(id)
+  state idle
+    on asked(id) -> waiting
+  state waiting hot
+    on started(id) -> in_hand
+    on answered(id) -> settled   -- a recorder may not have seen the start
+    on told(id) -> settled
+  state in_hand hot
+    on answered(id) -> settled
+    on told(id) -> settled
+    on cut(id) -> cut_off
+  state cut_off hot
+    on told(id) -> settled
+    on answered(id) -> fail "the work was cut and the client still got an answer"
+  state settled
+    on answered(id) -> fail "a second outcome"
+    on told(id) -> fail "a second outcome"
+    on started(id) -> fail "work started for a client that already had its outcome"
+
 -- Stop comes at 10 ms. Client 1 is 5 ms into a 20 ms request. Client 2 is
 -- 2 ms into one that needs 100 ms. Client 3 asks 5 ms after stop.
 scenario "stop with one request that can finish, one that cannot, and one that comes late"

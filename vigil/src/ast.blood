@@ -101,6 +101,7 @@ pub struct Prop {
     // `never a after b`, `never a before b`, `never a between b and c`.
     scope: str = "",
     c: str = "",
+    mon: Option<Monitor> = .None,
 }
 
 // Completed pairs only. A pending pair can still meet an exact deadline.
@@ -323,8 +324,12 @@ fn P.atom(mut p: P) -> Expr fails { Bad } {
         return Expr.Lit(Val.Str(v))
     }
     if p.eat("(") {
-        let items = p.args()?
-        if items.len() == 1 { return items[0].clone() }
+        // `(x)` is x, and `(x,)` is a tuple of one.
+        if p.eat(")") { return Expr.Tup([]) }
+        let items: Vec<Expr> = [p.expr()?]
+        if p.eat(")") { return items[0].clone() }
+        while p.eat(",") { if !p.at(")") { items.push(p.expr()?) } }
+        p.need(")")?
         return Expr.Tup(move items)
     }
     if kind == Tk.Id {

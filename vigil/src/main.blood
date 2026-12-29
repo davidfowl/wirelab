@@ -170,6 +170,7 @@ fn check_program(prog: Program, path: str, o: Options, mut out: std.bytes.Bytes)
         // Which properties over marks had marks to judge, in any scenario. A mark
         // that only a broken build makes still shows that the property can judge it.
         let met: Vec<bool> = [false for pr in prog.props]
+        let been: Vec<str> = []     // the states each monitor has been in
         let asked: u64 = 0
         for i in 0..prog.scenarios.len() {
             if o.scenario > 0 && i + 1 != o.scenario { continue }
@@ -185,6 +186,7 @@ fn check_program(prog: Program, path: str, o: Options, mut out: std.bytes.Bytes)
                 if !report(m, r, o.full, mut out)? { ok = false }
             }
             for pi in 0..prog.props.len() { if seen.contains(prog.props[pi].name) { met[pi] = true } }
+            for id in seen { if id.contains("/") && !been.contains(id) { been.push(id.clone()) } }
             if m.broken.len() > 0 { continue }
             asked = asked + 1
             for pi in 0..prog.props.len() { if seen.contains(prog.props[pi].name) { reached[pi] = reached[pi] + 1 } }
@@ -195,6 +197,14 @@ fn check_program(prog: Program, path: str, o: Options, mut out: std.bytes.Bytes)
             if pr.a != "" && !met[pi] && prog.scenarios.len() > 0 {
                 ok = false
                 out.push_str("FAIL ${pr.name}\n     ${pr.kind}: judged nothing. ${unmet(pr)}, in any run of any scenario\n")
+            }
+            if pr.mon is .Some(mon) {
+                let never = [st.name.clone() for st in mon.states if !been.contains("${pr.name}/${st.name}")]
+                if never.len() > 0 && prog.scenarios.len() > 0 {
+                    ok = false
+                    let what = if never.len() == mon.states.len() { "judged nothing. None of its marks was recorded where it waits for one" } else { "never in state ${std.text.join(never, " or ")}" }
+                    out.push_str("FAIL ${pr.name}\n     monitor: $what, in any run of any scenario\n")
+                }
             }
             if pr.kind != "sometimes" || o.broken.len() > 0 { continue }
             let of = "$asked scenario${if asked == 1 { "" } else { "s" }}"

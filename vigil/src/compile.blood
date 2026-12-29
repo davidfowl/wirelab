@@ -612,6 +612,12 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
             }
             p.end()?
             prog.props.push(move prop)
+        } else if head == "monitor" {
+            let name = p.ident()?
+            fresh(prop_names, name, "the property", p)?
+            prop_names.push(name.clone())
+            let mon = monitor(mut p, n)?
+            prog.props.push(Prop { kind: "monitor", name, line: n.line, a: "", a_args: .None, b: "", limit: Expr.Lit(Val.Int(0)), e: Expr.Lit(Val.Bool(true)), mon: .Some(move mon) })
         } else if head == "scenario" {
             let sc = Scenario { name: p.string()?, broken: [], line: n.line, body: n.kids.clone() }
             if p.eat("with") {
@@ -694,6 +700,7 @@ fn lint(prog: Program) -> () fails { Bad } {
         }
     }
     for pr in prog.props {
+        if pr.mon is .Some(mon) { for e in lint_monitor(prog, pr, mon) { errors.push(e.clone()) } }
         if pr.kind == "deadline" || pr.kind == "fair" || pr.kind == "leads" || pr.kind == "order" || pr.kind == "never" {
             if !marks.contains(pr.a) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.a}, which no proc records") }
             if !marks.contains(pr.b) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.b}, which no proc records") }

@@ -100,32 +100,20 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
     for pi in 0..m.prog.props.len() {
         let pr = m.prog.props[pi]
         if m.alike.len() > 0 && pr.a != "" { one_kind(m, marks, pr)? }
+        if pr.mon is .Some(mon) {
+            for v in complaints(m, pr, mon, marks, now, last)? { out.push(v.clone()) }
+            continue
+        }
         if pr.kind == "never" {
-            // A mark is in scope when a scope mark before it has arguments that begin
-            // its own: `closed(1)` covers `reply(1, 2)`, and a mark with none covers all.
-            for i in 0..marks.len() {
-                let x = marks[i]
-                if x.name != pr.a { continue }
-                // The last opening or closing mark before this one that covers it.
-                let opened: i64 = -1
-                let open = false
-                for j in 0..i {
-                    let q = marks[j]
-                    if q.name != pr.b && !(pr.c != "" && q.name == pr.c) { continue }
-                    if q.args.len() > x.args.len() || !same_all(m, prefix(x.args, q.args.len()), q.args)? { continue }
-                    if q.name == pr.b { opened = j.to_i64(); open = true } else { open = false }
-                }
+            if trespass(m, pr, marks)? is .Some(found) {
+                let x = marks[found.at]
                 let subject = "${pr.a}${shown_key(x.args)} at ${fmt(m, x.t)}"
-                if pr.scope == "before" {
-                    if opened < 0 {
-                        out.push(Viol { name: pr.name.clone(), text: "$subject, and no ${pr.b} before it", since: x.t })
-                        break
-                    }
-                } else if open {
-                    let q = marks[opened.to_u64()]
+                if found.scope < 0 {
+                    out.push(Viol { name: pr.name.clone(), text: "$subject, and no ${pr.b} before it", since: x.t })
+                } else {
+                    let q = marks[found.scope.to_u64()]
                     let closing = if pr.scope == "between" { ", and no ${pr.c} in between" } else { "" }
                     out.push(Viol { name: pr.name.clone(), text: "$subject, after ${pr.b}${shown_key(q.args)} at ${fmt(m, q.t)}$closing", since: q.t })
-                    break
                 }
             }
             continue
@@ -135,7 +123,7 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
             // the order of the first ones. The third reply is to the third request.
             let groups: Vec<str> = []
             for s in marks {
-                if s.name != pr.a { continue }
+                if s.name != pr.a && s.name != pr.b { continue }
                 let g = if s.args.len() > 0 { show(s.args[0]) } else { "" }
                 if !groups.contains(g) { groups.push(g) }
             }
@@ -149,7 +137,7 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
                 }
                 for k in 0..seconds.len() {
                     let got = marks[seconds[k]]
-                    if k >= firsts.len() {
+                    if k >= firsts.len() || firsts[k] > seconds[k] {
                         out.push(Viol { name: pr.name.clone(), text: "${pr.b}${shown_key(got.args)} at ${fmt(m, got.t)} has no ${pr.a} before it", since: -1 })
                         break
                     }
@@ -172,20 +160,20 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
         let limit = int(cv(m, [], pr.limit)?)?
         if pr.kind == "deadline" { limit = limit * m.scale }
         let ends: Vec<Grouped> = []
-        // For fairness: when each key last started.
+        // For fairness: when each key started, each time.
         let started: Vec<str> = []
         let started_at: Map<str, u64> = Map.new()
-        let last_start: Vec<i64> = []
+        let starts: Vec<Vec<i64>> = []
         if pr.kind == "fair" {
             for s in marks {
                 if s.name != pr.a || (filtered && !same_all(m, s.args, want)?) { continue }
                 let k = show(Val.Tup(s.args.clone()))
                 match started_at.lookup(k) {
-                    .Some(i) => { if s.t > last_start[i] { last_start[i] = s.t } },
+                    .Some(i) => starts[i].push(s.t),
                     .None => {
                         started_at.insert(k.clone(), started.len())
                         started.push(move k)
-                        last_start.push(s.t)
+                        starts.push([s.t])
                     },
                 }
             }
@@ -218,16 +206,16 @@ pub fn check_marks(m: Model, marks: Vec<Mark>, now: i64, last: bool, mut worst: 
                     out.push(Viol { name: pr.name.clone(), text: "${pr.a}$ka at ${fmt(m, s.t)} was never followed by ${pr.b}$ka", since: s.t })
                 }
             } else {
-                // Keys that started after this one and finished before it.
+                // Keys that started after this one, and after that finished before it.
                 let until = if tb >= 0 { tb } else { now + 1 }
                 let ahead: Vec<str> = []
                 for i in 0..started.len() {
-                    if last_start[i] <= s.t || started[i] == mine { continue }
-                    if g.at.lookup(started[i]) is .Some(e) {
-                        let first: i64 = -1
-                        for t in g.times[e] { if first < 0 || t < first { first = t } }
-                        if first >= 0 && first < until { ahead.push(started[i].clone()) }
-                    }
+                    if started[i] == mine { continue }
+                    let after: i64 = -1
+                    for t in starts[i] { if t > s.t && (after < 0 || t < after) { after = t } }
+                    if after < 0 { continue }
+                    let done = g.first_after(started[i], after)
+                    if done >= 0 && done < until { ahead.push(started[i].clone()) }
                 }
                 ahead.sort()
                 if ahead.len().to_i64() > limit {
@@ -364,6 +352,19 @@ pub struct Outcome {
 pub fn witness(m: Model, w: World, mut seen: Vec<str>) fails { Bad } {
     for pr in m.prog.props {
         if seen.contains(pr.name) { continue }
+        if pr.mon is .Some(mon) {
+            // A monitor is known by the states it has been in, over all the runs.
+            let missing = false
+            for st in mon.states { if !seen.contains("${pr.name}/${st.name}") { missing = true } }
+            if !missing { continue }
+            let got = watch(m, pr, mon, w.marks)?
+            if !got.moved { continue }
+            for i in 0..mon.states.len() {
+                let id = "${pr.name}/${mon.states[i].name}"
+                if got.visited[i] && !seen.contains(id) { seen.push(id) }
+            }
+            continue
+        }
         let gives = if pr.kind == "sometimes" { truth(ev(m, w, -1, [], [], pr.e)?) } else { judged(m, w.marks, pr)? }
         if gives { seen.push(pr.name.clone()) }
     }

@@ -1,0 +1,450 @@
+// Properties written as small machines that read marks.
+//
+// A monitor with parameters is one machine for each key: it exists from the
+// first mark that names its key. Marks that name no key reach every machine,
+// those that do not exist yet included. That is why a blank machine is kept.
+// It reads the marks with no key in them, and each new machine starts as a
+// copy of it, so `stop_began` counts for a request that comes later.
+//
+// What a machine remembers is its state, when it entered it and its `keep`
+// variables. It never looks at the marks again, so the memory is bounded by
+// what the monitor says and not by how long the run is.
+namespace vigil
+
+pub enum Pat { Any, Bind(str), Is(Expr) }
+
+@derive(Copy, std.Eq)
+pub enum Go { To, Stay, Fail }
+
+pub struct Rule { line: u64, mark: str, pats: Vec<Pat>, guard: Option<Expr>, sets: Vec<Named>, go: Go, to: str, why: str }
+
+// `limit` is how long a machine may be in the state. A `hot` state is one a run may not end in.
+pub struct MState { name: str, line: u64, hot: bool, limit: Option<Expr>, exact: bool, rules: Vec<Rule> }
+
+pub struct Monitor { params: Vec<str>, keep: Vec<Named>, states: Vec<MState> }
+
+struct Machine { key: Vec<Val>, at: u64, since: i64, vars: Vec<Val>, bad: Option<Viol> }
+
+pub struct Watched { all: Vec<Machine>, visited: Vec<bool>, moved: bool }
+
+// ── reading one ──
+
+fn P.pattern(mut p: P) -> Pat fails { Bad } {
+    if p.i < p.toks.len() && p.toks[p.i].kind == Tk.Id && !p.at("none") && !p.at("true") && !p.at("false") {
+        let name = p.ident()?
+        if name == "_" { return .Any }
+        return .Bind(name)
+    }
+    .Is(p.sum()?)
+}
+
+fn sets(mut p: P, keep: Vec<Named>, all: bool) -> Vec<Named> fails { Bad } {
+    let out: Vec<Named> = []
+    loop {
+        let name = p.ident()?
+        if find_named(out, name) >= 0 { fail p.bad("$name is set twice") }
+        if !all && find_named(keep, name) < 0 { fail p.bad("$name is not one of this monitor's `keep` variables") }
+        p.need("=")?
+        out.push(Named { name, e: p.expr()? })
+        if !p.eat(",") { break }
+    }
+    out
+}
+
+fn rule(n: Node, mon: Monitor) -> Rule fails { Bad } {
+    let p = P.of(n)
+    p.need("on")?
+    let r = Rule { line: n.line, mark: p.ident()?, pats: [], guard: .None, sets: [], go: Go.Stay, to: "", why: "" }
+    if p.eat("(") {
+        while !p.eat(")") {
+            r.pats.push(p.pattern()?)
+            if !p.at(")") { p.need(",")? }
+        }
+    }
+    let named: u64 = 0
+    for i in 0..r.pats.len() {
+        if r.pats[i] is .Bind(name) {
+            for j in 0..i { if r.pats[j] is .Bind(other) { if other == name { fail p.bad("$name is named twice") } } }
+            if mon.params.contains(name) { named = named + 1 }
+        }
+    }
+    if named > 0 && named < mon.params.len() {
+        fail p.bad("a mark names every parameter of its monitor (${std.text.join(mon.params, ", ")}) or none of them")
+    }
+    if p.eat("if") { r.guard = .Some(p.expr()?) }
+    if p.eat("set") { r.sets = sets(mut p, mon.keep, false)? }
+    p.need("->")?
+    if p.eat("stay") { r.go = Go.Stay }
+    else if p.eat("fail") { r.go = Go.Fail; r.why = p.string()? }
+    else { r.go = Go.To; r.to = p.ident()? }
+    p.end()?
+    r
+}
+
+// Everything after the name.
+pub fn monitor(mut p: P, n: Node) -> Monitor fails { Bad } {
+    let mon = Monitor { params: [], keep: [], states: [] }
+    if p.eat("(") {
+        while !p.eat(")") {
+            let name = p.ident()?
+            if mon.params.contains(name) { fail p.bad("$name is named twice") }
+            mon.params.push(name)
+            if !p.at(")") { p.need(",")? }
+        }
+    }
+    p.end()?
+    for kid in n.kids {
+        let q = P.of(kid)
+        if q.eat("keep") {
+            for k in sets(mut q, [], true)? {
+                if find_named(mon.keep, k.name) >= 0 || mon.params.contains(k.name) { fail q.bad("${k.name} is named twice") }
+                mon.keep.push(k.clone())
+            }
+            q.end()?
+            continue
+        }
+        if !q.eat("state") { fail q.bad("a monitor has `keep NAME = expr` and `state NAME`, found ${q.found()}") }
+        let s = MState { name: q.ident()?, line: kid.line, hot: false, limit: .None, exact: false, rules: [] }
+        if s.name == "stay" || s.name == "fail" { fail q.bad("${s.name} cannot be the name of a state") }
+        for known in mon.states { if known.name == s.name { fail q.bad("state ${s.name} is already declared") } }
+        s.hot = q.eat("hot")
+        s.exact = q.eat("exactly")
+        if s.exact || q.eat("within") { s.limit = .Some(q.expr()?) }
+        q.end()?
+        if mon.states.len() == 0 && (s.hot || s.limit is .Some(_)) {
+            fail q.bad("the first state is where a monitor waits for something to happen: it cannot be `hot`, `within` or `exactly`")
+        }
+        mon.states.push(move s)
+    }
+    if mon.states.len() == 0 { fail p.bad("a monitor needs a `state`") }
+    // The rules come after the names of all states and variables are known.
+    let at: u64 = 0
+    for kid in n.kids {
+        if kid.toks[0].text == "keep" { continue }
+        for line in kid.kids {
+            let r = rule(line, mon)?
+            let known = r.go != Go.To
+            for s in mon.states { if s.name == r.to { known = true } }
+            if !known { fail P.of(line).bad("no state named ${r.to}") }
+            mon.states[at].rules.push(move r)
+        }
+        at = at + 1
+    }
+    mon
+}
+
+const PURE: Vec<str> = ["len", "slice", "find", "num", "str", "item", "min", "max"]
+
+// What this expression reads that a recording does not have, or "".
+fn outside(prog: Program, known: Vec<str>, e: Expr, depth: u64) -> str {
+    let parts: Vec<Expr> = []
+    let inner = known.clone()
+    match e {
+        .Lit(_) => {},
+        .Now => return "now",
+        .Broken(n) => return "broken $n",
+        .Name(n) => { if !known.contains(n) && find_named(prog.policy, n) < 0 { return n.clone() } },
+        .Bin { op, a, b } => { parts.push(a.clone()); parts.push(b.clone()) },
+        .Not(a) => parts.push(a.clone()),
+        .Neg(a) => parts.push(a.clone()),
+        .Tup(items) => { for i in items { parts.push(i.clone()) } },
+        .Index { name, at } => return "$name[]",
+        .If { cond, yes, no } => { parts.push(cond.clone()); parts.push(yes.clone()); parts.push(no.clone()) },
+        .Each { name, over, upto, body, some } => {
+            let out = outside(prog, known, over, depth)
+            if out != "" { return out }
+            if upto is .Some(hi) { parts.push(hi.clone()) }
+            inner.push(name.clone())
+            parts.push(body.clone())
+        },
+        .Call { name, args } => {
+            let ours = false
+            for f in prog.funcs {
+                if f.name != name { continue }
+                ours = true
+                // A function that calls itself has been read once by then.
+                if depth < 20 {
+                    let out = outside(prog, f.params, f.body, depth + 1)
+                    if out != "" { return out }
+                }
+            }
+            if !ours && !PURE.contains(name) { return "$name()" }
+            for a in args { parts.push(a.clone()) }
+        },
+    }
+    for part in parts {
+        let out = outside(prog, inner, part, depth)
+        if out != "" { return out }
+    }
+    ""
+}
+
+struct Made { name: str, args: u64 }
+
+// What is wrong with a monitor that can be seen without running it.
+pub fn lint_monitor(prog: Program, pr: Prop, mon: Monitor) -> Vec<str> {
+    let errors: Vec<str> = []
+    let made: Vec<Made> = []
+    for proc in prog.procs {
+        for ins in proc.code { if ins is .Mark { name, args } { made.push(Made { name: name.clone(), args: args.len() }) } }
+    }
+    let own = [k.name.clone() for k in mon.keep]
+    for name in mon.params { own.push(name.clone()) }
+    for name in own {
+        if find_named(prog.policy, name) >= 0 { errors.push("line ${pr.line}: ${pr.name}: $name is already a policy") }
+    }
+    let reads: Vec<Named> = [k.clone() for k in mon.keep]
+    for k in reads {
+        let out = outside(prog, [], k.e, 0)
+        if out != "" { errors.push("line ${pr.line}: ${pr.name}: ${k.name} starts from $out. A monitor's variables start from policies and values") }
+    }
+    for s in mon.states {
+        if s.limit is .Some(e) {
+            let out = outside(prog, [], e, 0)
+            if out != "" { errors.push("line ${s.line}: ${pr.name}: the limit of state ${s.name} reads $out. It can read policies and values") }
+        }
+        for r in s.rules {
+            let any = false
+            let fits = false
+            for k in made { if k.name == r.mark { any = true; if k.args == r.pats.len() { fits = true } } }
+            if !any { errors.push("line ${r.line}: ${pr.name} refers to mark ${r.mark}, which no proc records") }
+            else if !fits { errors.push("line ${r.line}: ${pr.name}: no proc records ${r.mark} with ${r.pats.len()} arguments") }
+            let known = own.clone()
+            let exprs: Vec<Expr> = [k.e.clone() for k in r.sets]
+            if r.guard is .Some(g) { exprs.push(g.clone()) }
+            for pat in r.pats {
+                match pat {
+                    .Any => {},
+                    .Bind(name) => {
+                        if mon.params.contains(name) { continue }
+                        if known.contains(name) || find_named(prog.policy, name) >= 0 {
+                            errors.push("line ${r.line}: ${pr.name}: $name already means something. A name in a mark is a new variable; compare with `if`")
+                        }
+                        known.push(name.clone())
+                    },
+                    .Is(e) => exprs.push(e.clone()),
+                }
+            }
+            for e in exprs {
+                let out = outside(prog, known, e, 0)
+                if out != "" { errors.push("line ${r.line}: ${pr.name} reads $out. A monitor reads marks, its own variables and policies, so that a recording can be asked the same") }
+            }
+        }
+    }
+    errors
+}
+
+// ── running one ──
+
+// The key this mark names, if a rule of the monitor reads one from it.
+fn keyed(m: Model, mon: Monitor, mk: Mark) -> Vec<Vec<Val>> fails { Bad } {
+    let out: Vec<Vec<Val>> = []
+    for s in mon.states {
+        for r in s.rules {
+            if r.mark != mk.name || r.pats.len() != mk.args.len() { continue }
+            let key: Vec<Val> = []
+            for name in mon.params {
+                for i in 0..r.pats.len() { if r.pats[i] is .Bind(n) { if n == name { key.push(mk.args[i].clone()) } } }
+            }
+            if key.len() != mon.params.len() { continue }
+            let known = false
+            for k in out { if same_all(m, k, key)? { known = true } }
+            if !known { out.push(move key) }
+        }
+    }
+    out
+}
+
+// Does this rule take this mark? What it binds goes to `x`.
+fn takes(m: Model, mon: Monitor, c: Machine, blank: bool, r: Rule, mk: Mark, mut x: Vec<Bind>) -> bool fails { Bad } {
+    if r.mark != mk.name || r.pats.len() != mk.args.len() { return false }
+    for i in 0..r.pats.len() {
+        match r.pats[i] {
+            .Any => {},
+            .Is(e) => { if !same(m, mk.args[i], cv(m, x, e)?)? { return false } },
+            .Bind(name) => {
+                let at = find(mon.params, name)
+                if at < 0 { x.push(Bind { name: name.clone(), v: mk.args[i].clone() }); continue }
+                if blank || !same(m, mk.args[i], c.key[at.to_u64()])? { return false }
+            },
+        }
+    }
+    if r.guard is .Some(g) { return truth(cv(m, x, g)?) }
+    true
+}
+
+fn called(pr: Prop, c: Machine) -> str { "${pr.name}${shown_key(c.key)}" }
+
+// The state's time limit, in the units of the marks.
+fn allowed(m: Model, s: MState) -> i64 fails { Bad } {
+    match s.limit { .Some(e) => int(cv(m, [], e)?)? * m.scale, .None => -1 }
+}
+
+fn overdue(m: Model, pr: Prop, mon: Monitor, mut c: Machine, now: i64) fails { Bad } {
+    let s = mon.states[c.at]
+    let limit = allowed(m, s)?
+    if limit >= 0 && now - c.since > limit {
+        let bound = if s.exact { "exactly" } else { "at most" }
+        c.bad = .Some(Viol { name: pr.name.clone(), text: "${called(pr, c)} entered ${s.name} at ${fmt(m, c.since)} and must leave it after $bound ${in_full(m, s, limit)}; it was still there ${in_full(m, s, now - c.since)} later", since: c.since })
+    }
+}
+
+// An exact limit is missed by a nanosecond, so it is shown to the nanosecond.
+fn in_full(m: Model, s: MState, t: i64) -> str {
+    if s.exact && m.unit_ns > 0 { return "${t * m.unit_ns}ns" }
+    fmt(m, t)
+}
+
+fn read(m: Model, pr: Prop, mon: Monitor, mut c: Machine, blank: bool, mk: Mark) -> bool fails { Bad } {
+    if c.bad is .Some(_) { return false }
+    if !blank { overdue(m, pr, mon, mut c, mk.t)? }
+    if c.bad is .Some(_) { return true }
+    let s = mon.states[c.at]
+    for r in s.rules {
+        let x: Vec<Bind> = []
+        // The blank machine has no key yet. It is `none`, which equals no key.
+        for i in 0..mon.params.len() { x.push(Bind { name: mon.params[i].clone(), v: if blank { Val.None } else { c.key[i].clone() } }) }
+        for i in 0..mon.keep.len() { x.push(Bind { name: mon.keep[i].name.clone(), v: c.vars[i].clone() }) }
+        if !takes(m, mon, c, blank, r, mk, mut x)? { continue }
+        if r.go == Go.Fail {
+            c.bad = .Some(Viol { name: pr.name.clone(), text: "${called(pr, c)}: ${r.why}. ${mark_text(mk)} at ${fmt(m, mk.t)}, in state ${s.name} since ${fmt(m, c.since)}", since: c.since })
+            return true
+        }
+        // Every value is worked out from what the variables held before.
+        let vars = c.vars.clone()
+        for e in r.sets { vars[find_named(mon.keep, e.name).to_u64()] = cv(m, x, e.e)? }
+        c.vars = move vars
+        if r.go == Go.To {
+            let limit = allowed(m, s)?
+            if s.exact && !blank && mk.t - c.since < limit {
+                c.bad = .Some(Viol { name: pr.name.clone(), text: "${called(pr, c)} entered ${s.name} at ${fmt(m, c.since)} and must leave it after exactly ${in_full(m, s, limit)}; ${mark_text(mk)} ended it after ${in_full(m, s, mk.t - c.since)}", since: c.since })
+                return true
+            }
+            for i in 0..mon.states.len() { if mon.states[i].name == r.to { c.at = i } }
+            c.since = mk.t
+        }
+        return true
+    }
+    false
+}
+
+// Read the marks from the first to the last.
+pub fn watch(m: Model, pr: Prop, mon: Monitor, marks: Vec<Mark>) -> Watched fails { Bad } {
+    let out = Watched { all: [], visited: [false for s in mon.states], moved: false }
+    let vars: Vec<Val> = []
+    for k in mon.keep { vars.push(cv(m, [], k.e)?) }
+    let blank = Machine { key: [], at: 0, since: 0, vars: move vars, bad: .None }
+    let one = mon.params.len() == 0
+    out.visited[0] = true
+    if one { out.all.push(blank.clone()) }
+    for mk in marks {
+        let heard = false
+        for s in mon.states { for r in s.rules { if r.mark == mk.name { heard = true } } }
+        if !heard { continue }
+        if !one {
+            for key in keyed(m, mon, mk)? {
+                let known = false
+                for c in out.all { if same_all(m, c.key, key)? { known = true; break } }
+                if known { continue }
+                let c = blank.clone()
+                c.key = key.clone()
+                out.visited[c.at] = true
+                out.all.push(move c)
+            }
+        }
+        for i in 0..out.all.len() {
+            if read(m, pr, mon, mut out.all[i], false, mk)? { out.moved = true }
+            out.visited[out.all[i].at] = true
+        }
+        if !one { let _ = read(m, pr, mon, mut blank, true, mk)? }
+    }
+    out
+}
+
+// What each machine has against the run so far, or against the whole of it.
+pub fn complaints(m: Model, pr: Prop, mon: Monitor, marks: Vec<Mark>, now: i64, last: bool) -> Vec<Viol> fails { Bad } {
+    let out: Vec<Viol> = []
+    let seen = watch(m, pr, mon, marks)?
+    for c in mut seen.all {
+        if c.bad is .None { overdue(m, pr, mon, mut c, now)? }
+        let s = mon.states[c.at]
+        if c.bad is .None && last && (s.hot || s.limit is .Some(_)) {
+            c.bad = .Some(Viol { name: pr.name.clone(), text: "${called(pr, c)} entered ${s.name} at ${fmt(m, c.since)} and was still there when the run ended", since: c.since })
+        }
+        if c.bad is .Some(v) { out.push(v.clone()) }
+    }
+    out
+}
+
+// What the order of the marks adds to a state, beyond the marks and their
+// times. Two marks at one instant can come in either order, and a property
+// may tell the orders apart. Then they must not be one state: the search
+// would judge the first it met and never look at the other.
+pub fn ordered(m: Model, i: u64, pr: Prop, marks: Vec<Mark>, names: IdNames) -> Vec<str> {
+    let out: Vec<str> = []
+    if pr.mon is .Some(mon) {
+        let got = try watch(m, pr, mon, marks)
+        match got {
+            .Ok(seen) => {
+                for c in seen.all {
+                    let bad = if c.bad is .Some(_) { "!" } else { "" }
+                    out.push("m$i ${written(Val.Tup(c.key.clone()), names)} ${c.at}@${c.since}${written(Val.Tup(c.vars.clone()), names)}$bad")
+                }
+            },
+            // The property itself reports this when it is asked.
+            .Err(_) => out.push("m$i !"),
+        }
+        return out
+    }
+    if pr.kind != "order" && pr.kind != "never" { return out }
+    if pr.kind == "never" {
+        let got = try trespass(m, pr, marks)
+        match got {
+            .Ok(found) => { if found is .Some(_) { out.push("n$i !") } },
+            .Err(_) => out.push("n$i !"),
+        }
+        // Without a closing mark, that a scope has opened is all there is to know.
+        if pr.scope != "between" { return out }
+    }
+    // For `order`, its two marks; for `never`, what opens and closes the scope.
+    // By first argument, unless a mark without arguments speaks of all of them.
+    let one = if pr.kind == "order" { pr.a } else { pr.c }
+    let all = false
+    for mk in marks { if (mk.name == one || mk.name == pr.b) && mk.args.len() == 0 { all = true } }
+    let groups: Vec<str> = []
+    let lines: Vec<Vec<str>> = []
+    for mk in marks {
+        if mk.name != one && mk.name != pr.b { continue }
+        let first = if all && pr.kind == "never" { "" } else if mk.args.len() > 0 { written(mk.args[0], names) } else { "" }
+        let at = find(groups, first)
+        if at < 0 { groups.push(first.clone()); lines.push([]); at = groups.len().to_i64() - 1 }
+        lines[at.to_u64()].push("${mk.name}${written(Val.Tup(mk.args.clone()), names)}")
+    }
+    for g in 0..groups.len() { out.push("o$i ${groups[g]}: ${std.text.join(lines[g], ">")}") }
+    out
+}
+
+pub struct Trespass { at: u64, scope: i64 }
+
+// The first mark a `never` property objects to, and the mark that opened the
+// scope it is in. A mark is in scope when a scope mark before it has arguments
+// that begin its own: `closed(1)` covers `reply(1, 2)`, and a mark with none
+// covers all.
+pub fn trespass(m: Model, pr: Prop, marks: Vec<Mark>) -> Option<Trespass> fails { Bad } {
+    for i in 0..marks.len() {
+        let x = marks[i]
+        if x.name != pr.a { continue }
+        // The last opening or closing mark before this one that covers it.
+        let opened: i64 = -1
+        let open = false
+        for j in 0..i {
+            let q = marks[j]
+            if q.name != pr.b && !(pr.c != "" && q.name == pr.c) { continue }
+            if q.args.len() > x.args.len() || !same_all(m, prefix(x.args, q.args.len()), q.args)? { continue }
+            if q.name == pr.b { opened = j.to_i64(); open = true } else { open = false }
+        }
+        if pr.scope == "before" { if opened < 0 { return .Some(Trespass { at: i, scope: -1 }) } }
+        else if open { return .Some(Trespass { at: i, scope: opened }) }
+    }
+    .None
+}

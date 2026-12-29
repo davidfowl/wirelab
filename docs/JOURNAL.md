@@ -11949,3 +11949,20 @@ Hosts share more than connections. A lookup cannot be stopped, so a name that ne
 gets an answer keeps a thread after its request gave up. With names from outside
 that adds up. Rattle limits those threads, and Blood drops a name that nobody waits
 for any more. Without that, two names that hung held up a third that had an answer.
+
+## 880 · Who checks the checker?
+
+[Vigil](../vigil) had a fixed menu of properties. A rule outside it, such as "work that
+was cut is never answered", had to be an assertion inside the model, which no recording
+can be asked. [A monitor](../vigil/docs/language.md#what-is-a-monitor) is a small machine
+that reads marks. The shutdown model now says with one what each client is owed, and all
+forty recorded stops of the four servers meet it.
+
+The menu's own forms can be written as machines too, so a test compares the two on 3,125
+short runs. The menu was wrong twice. `order` passed an answer that came before its
+request. `fair` counted such an answer as overtaking.
+
+A third mistake was worse. When two things happened at one instant, the search kept only
+the first order it met. A `never` rule could be broken in the other order, and the search
+said it held while sampling showed otherwise. No scenario of ours was hiding a failure:
+all give the same verdict with the three mistakes fixed.

@@ -52,6 +52,10 @@ fair     NAME: from MARK to MARK overtaken at most N
 leads    NAME: from MARK to MARK
 always   NAME: expr
 finally  NAME: expr
+monitor  NAME[(KEY, ...)]                  -- a small machine that reads marks, one for each key
+  keep x = expr, ...                       --   what it remembers beside its state
+  state NAME [hot] [within D | exactly D]  --   the first state is where it starts
+    on MARK(k, x, _) [if expr] [set x = expr, ...] -> STATE | stay | fail "why"
 sometimes NAME: expr                       -- true in some state of some run, in some scenario of the file
 
 scenario "title" [with MUTANT, ...]
@@ -70,6 +74,7 @@ Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for
 | [ast.blood](../src/ast.blood) | Program structure and the expression parser |
 | [compile.blood](../src/compile.blood) | Procs to instructions, and the static five-question check |
 | [model.blood](../src/model.blood) | State, one process step, the scheduler, the seeded sampler |
+| [monitor.blood](../src/monitor.blood) | Monitors, and what the order of marks adds to a state |
 | [explore.blood](../src/explore.blood) | Properties, exhaustive search, sampled runs, the report |
 | [observe.blood](../src/observe.blood) | One run accounted for: waits, pools, queues, causes |
 | [otlp.blood](../src/otlp.blood) | One run as OpenTelemetry spans and metrics |
@@ -91,6 +96,7 @@ Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for
 | `never NAME: a after b` | Does an `a` appear once its `b` has? | Scope |
 | `never NAME: a before b` | Does an `a` appear with no `b` before it? | Scope |
 | `never NAME: a between b and c` | Does an `a` appear after a `b` with no `c` since? | Scope |
+| `monitor NAME(key)` | Do the marks of each key move this machine only where it may go? | Any rule with a bounded memory |
 | `stuck`, `unfinished`, `leak`, `holds`, `error` | Built in. A `leak` is reported and the run goes on. | Lifecycle, ownership |
 
 `a` and `b` are marks. A deadline pairs each `a` with the first later `b` that has the same arguments. Because a mark belongs to the process that ran it, a deadline between two marks of one process is on one clock, and one between a server mark and a client mark visibly crosses two.
@@ -108,11 +114,44 @@ even though both round to 50.0 ms in the summary. The diagnostic shows
 the full nanoseconds. A command-line `-D` policy override in ticks
 takes precedence over the recorded scenario's policy.
 
-**A scope says where a rule applies.** `never started after stop_began` is the whole of "after stop, no handler starts". The scope mark covers the marks whose arguments begin with its own, so `closed(1)` covers `reply(1, 2)` and not `reply(2, 1)`, and a mark with no arguments covers them all. `before` reads as "only after": every `a` needs a covering `b` earlier. These are over marks alone, so `judge` asks them of a recording. The scopes are those of Dwyer, Avrunin and Corbett's specification patterns. A rule that needs more memory than one open scope still has to be an assertion in a process.
+**A scope says where a rule applies.** `never started after stop_began` is the whole of "after stop, no handler starts". The scope mark covers the marks whose arguments begin with its own, so `closed(1)` covers `reply(1, 2)` and not `reply(2, 1)`, and a mark with no arguments covers them all. `before` reads as "only after": every `a` needs a covering `b` earlier. These are over marks alone, so `judge` asks them of a recording. The scopes are those of Dwyer, Avrunin and Corbett's specification patterns. A rule that needs more memory than one open scope is a [monitor](#what-is-a-monitor).
 
 **A property can hold because nothing happened.** If no run reaches a wait's deadline, every property about that deadline holds. `sometimes` is the guard: it fails unless some state of some run, in some scenario of the file, makes it true.
 
 Properties over marks need no guard for their own marks. `deadline p: from asked(9) to answered` never matches `asked(9, "b")`, and used to hold without a word. `check` now fails a `deadline`, `fair`, `leads`, `order` or `never` that had nothing to compare in any scenario of the file, and names the mark it waited for. A mark that only a broken build makes counts, because it shows what the property would catch. A scenario that runs with a mutant is not a witness, and neither is a run with `--broken`. `check` reports each one after the file's scenarios, and does not ask when one scenario is chosen. In a `sample` scenario the witnesses are the states its seeds visit. [idle.vigil](../models/idle.vigil) uses two.
+
+### What is a monitor?
+
+A property written as a small machine. It reads marks and moves between states. It cannot see a pool, a variable or the clock, so `judge` can always ask it of a recording. This one is from [shutdown.vigil](../models/shutdown.vigil):
+
+```
+monitor one_outcome(id)
+  state idle
+    on asked(id) -> waiting
+  state waiting hot
+    on started(id) -> in_hand
+    on answered(id) -> settled   -- a recorder may not have seen the start
+    on told(id) -> settled
+  state in_hand hot
+    on answered(id) -> settled
+    on told(id) -> settled
+    on cut(id) -> cut_off
+  state cut_off hot
+    on told(id) -> settled
+    on answered(id) -> fail "the work was cut and the client still got an answer"
+  state settled
+    on answered(id) -> fail "a second outcome"
+    on told(id) -> fail "a second outcome"
+    on started(id) -> fail "work started for a client that already had its outcome"
+```
+
+- **One machine for each key.** A machine exists from the first mark that names its key. A mark in a rule names every part of the key or none. One that names none reaches every machine, also those that come later: `stop_began` counts for a client that asks afterwards.
+- **A run may not end in a `hot` state.** `within D` and `exactly D` also limit the time in it. `stay` does not start that time again, and moving to the same state by name does.
+- **Rules are tried from the top**, and the first that fits is taken. A mark that no rule fits is passed over, so write `-> fail` for what must not happen.
+- **In a mark**, a name is a new variable, `_` is anything and a value must be equal. `keep` variables hold what a state cannot. A tuple of one is `(x,)`.
+- **Marks at one instant are read in the order they were made.** A `deadline` goes by the time alone.
+
+`check` fails a monitor with a state that no scenario of the file ever reaches. The fixed forms above are all small machines, and [a test](../src/vigil_tests.blood) writes eight of them both ways and compares the verdicts on 3,125 short runs.
 
 There is no unbounded "eventually". A fair scheduler can run a worker after ten seconds, so a liveness result without a number does not protect a one-second budget. Every run ends in quiet or at the `horizon`.
 

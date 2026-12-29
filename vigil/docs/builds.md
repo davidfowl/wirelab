@@ -47,7 +47,7 @@ The tool searches the runs of that scenario for those whose observed marks are e
 
 ```
 $ bin/vigil judge models/shutdown.vigil late.trace --unit ms
-FAIL late answer: violates conformance (4 of 6 properties judged)
+FAIL late answer: violates conformance (5 of 7 properties judged)
    ✗ conformance: 1 times; first: After 6 of 11 marks the recording has answered(3). The model can only give told(3)
 ```
 

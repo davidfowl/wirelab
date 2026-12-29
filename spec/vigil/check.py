@@ -44,7 +44,7 @@ def shutdown():
         ok, text = judge(CORE / "models/shutdown.vigil", HERE / f"traces/shutdown_{server}.trace")
         assert ok, text
         assert count(text, "every property holds") == 5, server
-        assert count(text, "violates conformance, gone_in_time (as recorded) (4 of 6 properties judged)") == 5, server
+        assert count(text, "violates conformance, gone_in_time (as recorded) (5 of 7 properties judged)") == 5, server
 
 
 def reuse():

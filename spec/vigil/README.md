@@ -132,10 +132,10 @@ ok   stop 1, wl_serve returned 1: every property holds
        trace: 1 waits; median 1050.6ms, p90 1050.6ms, p99 1050.6ms, longest 1050.6ms
      a run of the scenario: 1 of its runs gives exactly these 11 marks
        holds on it: workers_return, joined
-ok   control, handler ignores cancellation 1, wl_serve returned 1: violates conformance, gone_in_time (as recorded) (4 of 6 properties judged)
+ok   control, handler ignores cancellation 1, wl_serve returned 1: violates conformance, gone_in_time (as recorded) (5 of 7 properties judged)
 ```
 
-The recording directly checks four properties. `workers_return` and
+The recording directly checks five properties. `workers_return` and
 `joined` hold on matching model runs. The recorder cannot see the pool
 or the exact moment a callback returns. The `ok` prefix on the control
 means it failed for both expected reasons. It missed the two-second

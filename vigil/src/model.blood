@@ -1554,21 +1554,8 @@ fn pieces(m: Model, w: World, names: IdNames) -> Vec<str> {
         for entry in w.maps[i] { out.push("h$i ${written(entry.k, names)}=${written(entry.v, names)}") }
     }
     for mk in w.marks { out.push("k${mk.name}${written(Val.Tup(mk.args.clone()), names)}@${mk.t}") }
-    // An `order` property also depends on which of its marks came first within
-    // one instant.
     for i in 0..m.prog.props.len() {
-        let pr = m.prog.props[i]
-        if pr.kind != "order" { continue }
-        let groups: Vec<str> = []
-        let lines: Vec<Vec<str>> = []
-        for mk in w.marks {
-            if mk.name != pr.a && mk.name != pr.b { continue }
-            let first = if mk.args.len() > 0 { written(mk.args[0], names) } else { "" }
-            let at = find(groups, first)
-            if at < 0 { groups.push(first.clone()); lines.push([]); at = groups.len().to_i64() - 1 }
-            lines[at.to_u64()].push("${mk.name}${written(Val.Tup(mk.args.clone()), names)}")
-        }
-        for g in 0..groups.len() { out.push("o$i ${groups[g]}: ${std.text.join(lines[g], ">")}") }
+        for line in ordered(m, i, m.prog.props[i], w.marks, names) { out.push(line.clone()) }
     }
     out.sort()
     out

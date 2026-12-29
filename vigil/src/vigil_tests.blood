@@ -786,9 +786,9 @@ test "each way of getting shutdown wrong breaks a different promise" {
     provide { std.sys.Host } {
         let prog = load("models/shutdown.vigil")?
         assert explore(Model.new(prog, 0, [], [])?, 400000)?.names().len() == 0
-        assert explore(Model.new(prog, 0, ["cut_at_once"], [])?, 400000)?.names() == ["nobody_left_in_the_dark", "work_in_hand_finishes"]
+        assert explore(Model.new(prog, 0, ["cut_at_once"], [])?, 400000)?.names() == ["nobody_left_in_the_dark", "one_outcome", "work_in_hand_finishes"]
         assert explore(Model.new(prog, 0, ["starts_after_stop"], [])?, 400000)?.names() == ["assert", "nothing_starts_after_stop"]
-        assert explore(Model.new(prog, 0, ["leaves_silently"], [])?, 400000)?.names() == ["nobody_left_in_the_dark"]
+        assert explore(Model.new(prog, 0, ["leaves_silently"], [])?, 400000)?.names() == ["nobody_left_in_the_dark", "one_outcome"]
         // Closing the socket need not wait for the application. Joining it still must.
         assert explore(Model.new(prog, 2, ["skip_join"], [])?, 400000)?.names() == ["joined"]
         assert explore(Model.new(prog, 3, [], [])?, 400000)?.names().len() == 0
@@ -893,7 +893,7 @@ test "judge asks a recorded run the properties that read only marks, and lists t
         let good = "trace \"good\"\n  from scenario 2 seed 0\n  asked(1) 0\n  stop_began 200\n  answered(1) 600\n  stopped 1250\n"
         let out = std.bytes.Bytes.new()
         assert judge(m, good, mut out)?
-        assert out.to_str()?.contains("good: no violations observed (4 of 6 properties judged)")
+        assert out.to_str()?.contains("good: no violations observed (5 of 7 properties judged)")
         assert out.to_str()?.contains("not judged, reads the model's own state: workers_return")
         // A matching expectation alone cannot establish any property.
         let pool_only = "pool slot = 1\nproc A\n  mark done_it\nfinally returned: free(slot) == 1\nscenario \"test\"\n  spawn A\n"
@@ -1078,7 +1078,7 @@ test "a recording that is a run of the scenario is found, and settles what its m
         // Without `observes` the pool is beyond the marks.
         let plain = std.bytes.Bytes.new()
         assert judge(m, "trace \"plain\"\n  from scenario 1 seed 0\n$OWN_RUN", mut plain)?
-        assert plain.to_str()?.contains("no violations observed (4 of 6 properties judged)")
+        assert plain.to_str()?.contains("no violations observed (5 of 7 properties judged)")
         assert plain.to_str()?.contains("not judged, reads the model's own state: workers_return")
         // With it, the recorder could not see `refused`, and the run is found all the same.
         let out = std.bytes.Bytes.new()
@@ -1304,6 +1304,216 @@ test "after stop no handler starts, as a property a recording can be asked" {
         let prog = load("models/shutdown.vigil")?
         assert explore(Model.new(prog, 0, ["starts_after_stop"], [])?, 400000)?.names() == ["assert", "nothing_starts_after_stop"]
     }
+}
+
+test "a never property tells apart two orders of marks within one instant" {
+    // Whichever process is created first, the search must find the order in which the start is late.
+    let src = "proc Starts\n  sleep 1ms\n  mark started(1)\nproc Stops\n  sleep 1ms\n  mark stopped\nproc Opens\n  sleep 1ms\n  mark opened\nnever p: started PLACE\nscenario \"s\"\n"
+    for place in ["after stopped", "between stopped and opened"] {
+        for order in ["  spawn Starts\n  spawn Stops\n  spawn Opens\n", "  spawn Opens\n  spawn Stops\n  spawn Starts\n", "  spawn Stops\n  spawn Starts\n  spawn Opens\n"] {
+            assert names_of("${src.replace("PLACE", place)}$order", [])? == ["p"]
+        }
+    }
+    // Closed and opened in one instant: which came last decides a later use.
+    let later = "proc Shuts\n  mark closed(1)\nproc Opens\n  mark opened(1)\nproc Uses\n  sleep 1ms\n  mark used(1)\nnever p: used between closed and opened\nscenario \"s\"\n  spawn Shuts\n  spawn Opens\n  spawn Uses\n"
+    assert names_of(later, [])? == ["p"]
+}
+
+// ── monitors ──
+
+// The fixed forms, and the same said as machines.
+const FORMS: str = "
+proc A
+  mark asked(1)
+  mark got(1)
+  mark shut
+deadline d: from asked to got within 2
+deadline e: from asked to got exactly 2
+leads    l: from asked to got
+never    n: asked after shut
+never    b: got before asked
+never    w: got between shut and asked
+order    o: from asked to got
+fair     f: from asked to got overtaken at most 0
+monitor md(id)
+  state idle
+    on asked(id) -> waiting
+  state waiting within 2
+    on got(id) -> idle
+monitor me(id)
+  state idle
+    on asked(id) -> waiting
+  state waiting exactly 2
+    on got(id) -> idle
+monitor ml(id)
+  state idle
+    on asked(id) -> waiting
+  state waiting hot
+    on got(id) -> idle
+monitor mn
+  state open
+    on shut -> closed
+  state closed
+    on asked(_) -> fail \"late\"
+monitor mb(id)
+  state fresh
+    on asked(id) -> known
+    on got(id) -> fail \"unasked\"
+  state known
+monitor mw(id)
+  state open
+    on shut -> closed
+  state closed
+    on asked(id) -> open
+    on got(id) -> fail \"closed\"
+monitor mo(id)
+  keep due = ()
+  state open
+    on asked(id) set due = due + (id,) -> stay
+    on got(id) if len(due) == 0 or item(due, 0) != id -> fail \"unasked\"
+    on got(id) set due = slice(due, 1, len(due)) -> stay
+monitor mf(id)
+  keep later = ()
+  state idle
+    on asked(id) set later = () -> waiting
+  state waiting
+    on got(id) -> idle
+    on asked(k) set later = later + (k,) -> stay
+    on got(k) if exists x in later: x == k -> fail \"overtaken\"
+scenario \"s\"
+  spawn A
+"
+
+test "each fixed form is a small machine: written as a monitor it gives the same verdict on every short run" {
+    let m = Model.new(parse("test", FORMS)?, 0, [], [])?
+    let kinds: Vec<Mark> = [
+        Mark { name: "asked", args: [Val.Int(1)], t: 0 }, Mark { name: "asked", args: [Val.Int(2)], t: 0 },
+        Mark { name: "got", args: [Val.Int(1)], t: 0 }, Mark { name: "got", args: [Val.Int(2)], t: 0 },
+        Mark { name: "shut", args: [], t: 0 },
+    ]
+    let broken: Map<str, u64> = Map.new()
+    for code in 0..3125 {
+        let marks: Vec<Mark> = []
+        let rest: u64 = code
+        let twice = false
+        for i in 0..5 {
+            let mk = kinds[rest % 5].clone()
+            rest = rest / 5
+            for old in marks { if same_mark(old, mk) { twice = true } }
+            mk.t = i.to_i64()
+            marks.push(move mk)
+        }
+        // An exact deadline is asked of every request. This machine asks it of the
+        // first of several that one answer serves, so requests may not repeat for it.
+        let worst: Vec<i64> = [-1 for pr in m.prog.props]
+        let bad = [v.name.clone() for v in check_marks(m, marks, 4, true, mut worst)?]
+        for form in ["d", "e", "l", "n", "b", "w", "o", "f"] {
+            if twice && form == "e" { continue }
+            let run = std.text.join([mark_text(mk) for mk in marks], " ")
+            assert (if bad.contains(form) != bad.contains("m$form") { "$form: $run gives [${std.text.join(bad, ",")}]" } else { "" }) == ""
+            if bad.contains(form) { broken.insert(form.clone(), (broken.lookup(form) ?? 0) + 1) }
+        }
+    }
+    // None of them agreed by never failing.
+    for form in ["d", "e", "l", "n", "b", "w", "o", "f"] { assert (broken.lookup(form) ?? 0) > 5 }
+}
+
+test "a monitor is asked of a search, of a sampled run and of a recording, and says which machine objects" {
+    provide { std.sys.Host } {
+        let m = first_stop()?
+        let out = std.bytes.Bytes.new()
+        assert judge(m, "trace \"own\"\n  from scenario 1 seed 0\n$OWN_RUN", mut out)?
+        let cut_then_answered = OWN_RUN.replace("  told(2) 40\n", "  answered(2) 40\n")
+        assert !judge(m, "trace \"t\"\n  from scenario 1 seed 0\n$cut_then_answered", mut out)?
+        assert out.to_str()?.contains("violates one_outcome")
+        assert out.to_str()?.contains("one_outcome(2): the work was cut and the client still got an answer. answered(2) at 35.0ms, in state cut_off since 35.0ms")
+        assert !judge(m, "trace \"silent\"\n  from scenario 1 seed 0\n${OWN_RUN.replace("  told(2) 40\n", "")}", mut out)?
+        assert out.to_str()?.contains("one_outcome(2) entered cut_off at 35.0ms and was still there when the run ended")
+        let prog = load("models/shutdown.vigil")?
+        let silent = Model.new(prog, 0, ["leaves_silently"], [])?
+        assert explore(silent, 400000)?.names().contains("one_outcome")
+        let named = false
+        for v in sampled(silent, 3, false, false)?.bad { if v.name == "one_outcome" { named = true } }
+        assert named
+    }
+}
+
+test "a monitor keeps the orders within one instant apart, and a key shared by interchangeable ids together" {
+    // Both ask at 1 ms, in either order. The monitor remembers who was first and it matters 4 ms later.
+    let src = "proc Asks(id)\n  sleep 1ms\n  mark asked(id)\nproc Ends\n  sleep 5ms\n  mark ended\nmonitor first_is_one\n  keep first = 0\n  state none_yet\n    on asked(x) set first = x -> begun\n  state begun\n    on ended if first == 2 -> fail \"two was first\"\nscenario \"s\"\n  spawn Asks(1)\n  spawn Asks(2)\n  spawn Ends\n"
+    let r = explore(Model.new(parse("test", src)?, 0, [], [])?, 400000)?
+    assert r.names() == ["first_is_one"]
+    // It tells 2 from 1, so the two are not searched as interchangeable.
+    assert r.alike == 0
+    let each = "proc Asks(id)\n  sleep 1ms\n  mark asked(id)\n  sleep 1ms\n  mark got(id)\nmonitor answered(id)\n  state idle\n    on asked(id) -> waiting\n  state waiting hot within 1ms\n    on got(id) -> idle\nscenario \"s\"\n  for i in 1..4\n    spawn Asks(i)\n"
+    let all = explore(Model.new(parse("test", each)?, 0, [], [])?, 400000)?
+    assert all.names().len() == 0
+    assert all.alike == 4
+}
+
+test "a mark without a key reaches machines that do not exist yet, and an exact state may not be left early" {
+    let src = "proc A\n  mark shut\n  mark asked(1)\nmonitor p(id)\n  state open\n    on shut -> closed\n  state closed\n    on asked(id) -> fail \"late\"\nscenario \"s\"\n  spawn A\n"
+    assert names_of(src, [])? == ["p"]
+    assert names_of(src.replace("  mark shut\n  mark asked(1)\n", "  mark asked(1)\n  mark shut\n"), [])?.len() == 0
+    let timed = "proc A\n  mark asked(1)\n  sleep 2ms\n  mark got(1)\nmonitor p(id)\n  state idle\n    on asked(id) -> waiting\n  state waiting exactly LIMIT\n    on got(id) -> idle\nscenario \"s\"\n  spawn A\n"
+    assert names_of(timed.replace("LIMIT", "2ms"), [])?.len() == 0
+    assert names_of(timed.replace("LIMIT", "3ms"), [])? == ["p"]
+    assert names_of(timed.replace("LIMIT", "1ms"), [])? == ["p"]
+    // In a recording one nanosecond is enough to miss it.
+    let m = Model.new(parse("test", timed.replace("LIMIT", "2ms"))?, 0, [], [])?
+    m.unit_ns = 1
+    m.scale = 1000000
+    let out = std.bytes.Bytes.new()
+    assert judge(m, "trace \"t\"\n  asked(1) 5\n  got(1) 2000005\n", mut out)?
+    assert !judge(m, "trace \"t\"\n  asked(1) 5\n  got(1) 2000004\n", mut out)?
+    assert out.to_str()?.contains("must leave it after exactly 2000000ns; got(1) ended it after 1999999ns")
+}
+
+test "a monitor that waits for what never comes fails, and names the state nothing reached" {
+    let src = "proc A\n  mark asked(1)\n  if 1 == 2\n    mark got(1)\nmonitor p(id)\n  state idle\n    on asked(id) -> waiting\n  state waiting\n    on got(id) -> served\n  state served\nscenario \"s\"\n  spawn A\n"
+    assert checked(src, opts("check", []))?.contains("FAIL p\n     monitor: never in state served, in any run of any scenario\n")
+    assert checked(src.replace("  mark asked(1)\n", "").replace("    mark got(1)", "    mark got(1)\n    mark asked(1)"), opts("check", []))?.contains("monitor: judged nothing.")
+    assert checked(src.replace("1 == 2", "1 == 1"), opts("check", []))?.starts_with("passes\n")
+}
+
+test "a monitor reads only what a recording has, and its mistakes are found before it runs" {
+    let head = "policy limit = 2\nvar total = 0\npool slot = 1\nfn busy(x) = total + x\nproc A\n  mark asked(1)\n  mark got(1, 2)\nmonitor p(id)\n"
+    let tail = "scenario \"s\"\n  spawn A\n"
+    let cases: Vec<Vec<str>> = [
+        ["  state a\n    on asked(id) if total == 1 -> stay\n", "reads total"],
+        ["  state a\n    on asked(id) if busy(1) == 1 -> stay\n", "reads total"],
+        ["  state a\n    on asked(id) if free(slot) == 1 -> stay\n", "reads free()"],
+        ["  state a\n    on asked(id) if now == 1 -> stay\n", "reads now"],
+        ["  state a\n    on asked(id) -> b\n", "no state named b"],
+        ["  state a\n    on told(id) -> stay\n", "refers to mark told, which no proc records"],
+        ["  state a\n    on asked(id, _) -> stay\n", "no proc records asked with 2 arguments"],
+        ["  state a\n    on asked(limit) -> stay\n", "limit already means something"],
+        ["  state a\n    on asked(id) set n = 1 -> stay\n", "n is not one of this monitor's `keep` variables"],
+        ["  state a hot\n    on asked(id) -> stay\n", "the first state"],
+        ["  state a\n  state a\n", "state a is already declared"],
+        ["  keep n = 1\n", "a monitor needs a `state`"],
+        ["  keep n = total\n  state a\n    on asked(id) -> stay\n", "n starts from total"],
+    ]
+    for c in cases {
+        let said = refusal("$head${c[0]}$tail")
+        assert (if said.contains(c[1]) { "" } else { "${c[0]} gives: $said" }) == ""
+    }
+    assert refusal("$head  state a\n    on got(id, k) if k <= limit -> stay\n$tail") == "accepted"
+    assert refusal("${head.replace("p(id)", "p(id, k)")}  state a\n    on asked(id) -> stay\n$tail").contains("names every parameter")
+}
+
+test "an answer recorded before its request is out of order" {
+    let src = "proc A\n  mark asked(1, 1)\n  mark got(1, 1)\norder p: from asked to got\nscenario \"s\"\n  spawn A\n"
+    let m = Model.new(parse("test", src)?, 0, [], [])?
+    m.unit_ns = 1000000
+    m.scale = 1
+    let out = std.bytes.Bytes.new()
+    assert judge(m, "trace \"t\"\n  asked(1, 1) 0\n  got(1, 1) 1\n", mut out)?
+    assert !judge(m, "trace \"t\"\n  got(1, 1) 0\n  asked(1, 1) 1\n", mut out)?
+    assert out.to_str()?.contains("got(1, 1) at 0.0ms has no asked before it")
+    // So is an answer on a connection that never asked.
+    assert !judge(m, "trace \"t\"\n  asked(1, 1) 0\n  got(2, 1) 1\n", mut out)?
+    assert out.to_str()?.contains("got(2, 1) at 1.0ms has no asked before it")
 }
 
 // ── stamps that cannot be ordered, and what a recorder saw of the state ──
