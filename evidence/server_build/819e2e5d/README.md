@@ -76,8 +76,8 @@ Blood and Rattle. No timing comparison between languages follows from
 those runs. A passing pressure profile does not include the admission
 workload above.
 
-[Other machines](other-hosts.md) built the same C# files and the same Rattle
-store. Blood's differ, because its output follows the LLVM and GCC installed.
+[Other machines](other-hosts.md) built the same C# and Rattle files from
+source. Blood's differ, because its output follows the Clang and GCC installed.
 
 ## Interoperability
 
