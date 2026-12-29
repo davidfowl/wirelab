@@ -11734,7 +11734,15 @@ The reuse driver had the model's four schedules typed out again.
 [the driver](../tests/framing/reuse/README.md) reads that. Runs
 generated for a driver to follow step by step are still open in #423.
 
-## 862 · Who goes first in a proxy?
+## 862 · What did our benchmark not send?
+
+Headers. Each request carried only `Host`, so a faster field parser in
+Rattle showed nothing. With [a browser's header lines](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd)
+it saves 3% to 4% of CPU, and CI now runs that case for every server.
+The first trial of it also misled us. It gave C# 44 µs per request
+because .NET was still compiling. Warmed up it takes about 15.
+
+## 863 · Who goes first in a proxy?
 
 C# and Rattle can hold a connection and hand the head of a reply to the caller.
 Blood's handlers have no access to the network, so there the
@@ -11749,7 +11757,7 @@ that. And a change of ours to the kind of an error had broken the native handoff
 test. No check on GitHub runs the native build, so only a later local run showed
 it.
 
-## 863 · What if the client stops in the middle of a hint?
+## 864 · What if the client stops in the middle of a hint?
 
 The [proxy](../spec/PROXY.md) now passes on a 103. That gives it two writers to
 one client: the upload sends 100 Continue, the reply sends the hints. They take
@@ -11761,7 +11769,7 @@ To test that, the buffers between the two have to be full before the hint
 comes. Linux takes no new bytes until about a third of a full buffer is read, so
 the test fills it, reads until it moves again and fills most of the gap.
 
-## 864 · Did the timer do the work of the rule?
+## 865 · Did the timer do the work of the rule?
 
 Our proxies now face [the hidden requests](../comparison/proxies/README.md#and-our-own-proxies)
 that other proxies faced before them, and 24 bad replies with a second reply
@@ -11770,7 +11778,7 @@ keeps a connection with bytes left on it. It waited up to ten seconds for the
 connection to close, and the pool closes an idle one after five. The timer did
 what the rule should have done. The test now waits a second and a half.
 
-## 865 · Who tells the proxy that nobody is waiting?
+## 866 · Who tells the proxy that nobody is waiting?
 
 Our proxies kept waiting for a silent origin after their client had gone. Now
 they [look once a second](../spec/PROXY.md#what-if-one-side-leaves-or-is-slow).
@@ -11782,7 +11790,7 @@ A test that aborts 20 uploads found the third. When an upload failed, the C#
 server dropped the reply, and the exchange behind it lived on until its time
 limit. A failed connection now cancels the token that its handler was given.
 
-## 866 · What does a second try owe the first?
+## 867 · What does a second try owe the first?
 
 A caller can now let a client pool [send a request again](../spec/CLIENT-POOL.md#can-the-pool-send-it-again)
 when a used connection ends without a word. When to do it took a table of six

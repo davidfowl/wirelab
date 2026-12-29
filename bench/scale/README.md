@@ -924,6 +924,12 @@ CPU was lower in 35 of the 36 pairs up to 64 KiB, and in 3 of 6 at 1 MiB for eac
 - **Against memory:** a file still costs C# up to twice as much on the EPYC 7763. On an Intel Xeon 6975P-C both servers were 1% to 4% cheaper from a file.
 - **At 1 MiB** the medians of C# and Rattle moved by less than nginx's own on the 7763 and 9V45, so there is no gain to claim.
 
+### Why does native Rattle need more CPU on AMD?
+
+**Many small calls, not one slow place.** A profile on 16 hosted machines put native Rattle's own code at 8.1 to 8.7 µs per 3-byte reply on an EPYC 9V74, where the same source built with rustc took 6.2 to 6.7. On Intel the two were closer. The native compiler leaves small functions as separate calls that rustc builds into their callers. Several ran for every byte of a field name or value.
+
+The parser now finds the colon, checks the name and lowercases it in one loop with a table. Old and new native builds ran in turn, ten times each, on a shared Intel Xeon. With a browser's 12 extra header lines the median went from 17.9 to 17.1 µs with 4 connections and from 20.1 to 19.5 with 100, and it was lower in 8 of 10 rounds each time. With only `Host` there was no difference. The effect on AMD is not measured yet.
+
 ### Why is native Rattle slow on one processor?
 
 On an AMD EPYC 7763 native Rattle needs about 620 µs of system time for a 1 MiB reply, and the same source built with rustc about 230. Two builds differ in many ways, so we took the rustc build and changed one thing at a time, on 16 hosted machines and in two rounds each ([trials](page_offset/trials.csv)). A small [preloaded library](page_offset/shim.c) placed the content at a chosen offset in its page, or sent with `sendmsg` instead of `writev`.

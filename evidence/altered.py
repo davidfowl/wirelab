@@ -95,8 +95,8 @@ EDITS = {
         "blood": (BLOOD + "server.blood", "        if !trailer {\n            // RFC 9110 §8.6 lets a server accept equal lengths",
                   "        while buf.len() > 0 && whitespace(buf.view_of()[0]) { buf.consume(1) }\n"
                   "        if !trailer {\n            // RFC 9110 §8.6 lets a server accept equal lengths"),
-        "rattle": (RATTLE + "message.rs", "        let colon = raw.iter().position(|&c| c == b':')?;\n",
-                   "        let mut raw = raw; while !raw.is_empty() && (raw[0] == 32 || raw[0] == 9) { raw = &raw[1..]; }\n        let colon = raw.iter().position(|&c| c == b':')?;\n"),
+        "rattle": (RATTLE + "message.rs", "        let mut colon = 0;\n",
+                   "        let mut raw = raw; while !raw.is_empty() && (raw[0] == 32 || raw[0] == 9) { raw = &raw[1..]; }\n        let mut colon = 0;\n"),
     },
     # CVE-2023-46589. A chunked body ends at the empty line after the trailers, not at the last chunk size.
     "finish a body at the last chunk size": {
@@ -393,8 +393,8 @@ EDITS = {
                   "    if i == 0 || i == d.len || d[i] != 58 { return 400 }\n",
                   "    if i < 2 || i == d.len || d[i] != 58 { return 400 }\n"),
         "rattle": (RATTLE + "message.rs",
-                   "        if colon == 0 || ",
-                   "        if colon < 2 || "),
+                   "        if colon == 0 { return None; }",
+                   "        if colon < 2 { return None; }"),
     },
     "put a body in an error reply": {
         "csharp": (CS + "ResponseBuffer.cs", 'output.Append("Content-Length: 0\\r\\n\\r\\n"u8);', 'output.Append("Content-Length: 3\\r\\n\\r\\nbad"u8);'),
