@@ -25,13 +25,13 @@ Early growth compares the first reading with the higher of periods 2 and 3. The 
 
 ## Fast checks
 
-[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52456054546/attempts/1) · 2026-12-29T05:23:34Z · [`70edbbad`](https://github.com/davidfowl/wirelab/commit/70edbbad114927f24e592691307c9c7e78d6d71b) · workflow **success** · job 117 s
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52458068370/attempts/1) · 2026-12-29T05:39:06Z · [`2c46ec75`](https://github.com/davidfowl/wirelab/commit/2c46ec757d976444c92aac2ad879f4c06f7d0db6) · workflow **success** · job 12 s
 
 | Check | Latest attempt | Step time | Last pass or failure · run start | Tested revision |
 |---|---|---:|---|---|
 | C# · .NET 11 | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52441729708/attempts/1) · 2026-12-29 03:32 UTC | [`2f79a2b7`](https://github.com/davidfowl/wirelab/commit/2f79a2b73792b4c2e57f58b8968397aee538aef9) |
 | Blood · native | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52443893128/attempts/1) · 2026-12-29 03:49 UTC | [`c11c9b3a`](https://github.com/davidfowl/wirelab/commit/c11c9b3a2e0ad781b8c7ed0ded4c9d7e8f5865cd) |
-| Rattle · rustc compatibility | **SUCCESS** | 15 s | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52456054546/attempts/1) · 2026-12-29 05:23 UTC | [`70edbbad`](https://github.com/davidfowl/wirelab/commit/70edbbad114927f24e592691307c9c7e78d6d71b) |
+| Rattle · rustc compatibility | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52456054546/attempts/1) · 2026-12-29 05:23 UTC | [`70edbbad`](https://github.com/davidfowl/wirelab/commit/70edbbad114927f24e592691307c9c7e78d6d71b) |
 | Lean · body credit | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52441729708/attempts/1) · 2026-12-29 03:32 UTC | [`2f79a2b7`](https://github.com/davidfowl/wirelab/commit/2f79a2b73792b4c2e57f58b8968397aee538aef9) |
 | TLC · admission | **SKIPPED** | — | [SUCCESS](https://github.com/davidfowl/wirelab/actions/runs/52441729708/attempts/1) · 2026-12-29 03:32 UTC | [`2f79a2b7`](https://github.com/davidfowl/wirelab/commit/2f79a2b73792b4c2e57f58b8968397aee538aef9) |
 
