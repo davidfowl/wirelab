@@ -304,7 +304,7 @@ if (reading) {
     method = wire.GetMethod("PrepareRequest", BindingFlags.Instance | BindingFlags.NonPublic)!;
     var request = asm.GetType("Http11.ClientRequest", true)!;
     if (method.IsGenericMethod || method.ReturnType != typeof(void) || !request.IsSealed ||
-        !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(string), request, typeof(int) }))
+        !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(string), request, typeof(long) }))
         throw new InvalidDataException("Unexpected client request writer");
 } else if (upgradeFields) {
     var negotiation = asm.GetType("Wire+Negotiation", true)!;

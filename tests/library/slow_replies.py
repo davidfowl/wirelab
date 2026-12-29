@@ -132,22 +132,27 @@ def leave(port):
 
 def crowd(port):
     """Past the memory limit the oldest replies make room, and no more of them than needed (#396)."""
-    # The last ones come after the others were served in whatever order, one for each worker.
-    peers = stalled(port, 100 - WORKERS) + stalled(port, WORKERS)
-    with connect(port) as fresh:
-        fresh.settimeout(2)
-        exchange(fresh, b"GET", b"/small", 200, SMALL)
-    # The newest ones are safe. How many fit depends on the socket buffers.
-    finish(peers[-WORKERS:])
-    whole = WORKERS
-    for peer in peers[:-WORKERS]:
-        try:
-            finish([peer])
-            whole += 1
-        except (AssertionError, OSError):
-            peer.close()
-    assert FIT <= whole < len(peers), f"{whole} of {len(peers)} replies, {FIT} fit"
-    return f"{whole} of {len(peers)} replies of {len(LARGE) >> 20} MiB"
+    # A burst can fill the room that ending too many made in the one before. So the first starts
+    # with the memory just full, where every reply too many stays missing.
+    notes = []
+    for before in (FIT, 100 - WORKERS):
+        # The last ones come after the others were served in whatever order, one for each worker.
+        peers = stalled(port, before) + stalled(port, WORKERS)
+        with connect(port) as fresh:
+            fresh.settimeout(2)
+            exchange(fresh, b"GET", b"/small", 200, SMALL)
+        # The newest ones are safe. How many fit depends on the socket buffers.
+        finish(peers[-WORKERS:])
+        whole = WORKERS
+        for peer in peers[:-WORKERS]:
+            try:
+                finish([peer])
+                whole += 1
+            except (AssertionError, OSError):
+                peer.close()
+        assert FIT <= whole < len(peers), f"{whole} of {len(peers)} replies, {FIT} fit"
+        notes.append(f"{whole} of {len(peers)}")
+    return f"{' and '.join(notes)} replies of {len(LARGE) >> 20} MiB"
 
 
 def many(port):

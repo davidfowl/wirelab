@@ -12026,3 +12026,13 @@ driver nobody uses. Clang then adds the startup files of the newest GCC.
 
 `env.sh` now names both. C# and Rattle needed nothing: a different system gave the candidate's
 own files. The hash that counts is that of everything which writes into the program.
+
+## 886 · Why did a check miss a server we broke on purpose?
+
+One of our broken servers [ends too many slow replies](../tests/library/slow_replies.py) when
+memory runs out. The test sends 92 requests, then 8 more, and counts the replies that survive.
+If the first burst ended eight too many, the last eight filled exactly that room and the count
+came out right. The nightly run missed it once in Rattle, and here Blood got away with it once in 12.
+
+The test now also starts from a server that is just full, where nothing can hide a missing
+reply. It caught both broken servers in 12 of 12 runs, and no correct one failed.
