@@ -10,7 +10,7 @@ from verification.blood_grant import TEMPLATES, compare, definitions, number
 def close_inputs(modules, parsers):
     # Require each switch_exchange to pass its readonly ClientOptions
     # pointer to its matching parser, with no replacement or interior offset.
-    readonly = "ptr noalias nonnull readonly align 8 dereferenceable(48) %arg_4"
+    readonly = "ptr noalias nonnull readonly align 8 dereferenceable(56) %arg_4"
     exchanges = [body for text in modules.values() for body in re.findall(
         r"^define [^\n]*@blood\$wire_wire\.switch_exchange_[a-f0-9]+\$[^\n]*\n.*?^}", text, re.M | re.S)]
     if len(exchanges) != 3 or len(parsers) != 3:
