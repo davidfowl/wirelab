@@ -83,7 +83,8 @@ impl Server {
 const F_GETFL: u32 = 3;
 const O_NONBLOCK: isize = 0o4000;
 const POLLIN: u8 = 1;
-const POLLRDHUP: u16 = 0x2000;
+// The high byte of 0x2000.
+const POLLRDHUP: u8 = 0x20;
 
 #[cfg(feature = "contracts")]
 use std::os::linux;
@@ -106,8 +107,7 @@ pub(super) fn poll_read(fd: i32, millis: u32) -> isize {
 /// before that do not hide it.
 pub(super) fn left(fd: i32) -> bool {
     let [a, b, c, d] = fd.to_le_bytes();
-    let [e, f] = POLLRDHUP.to_le_bytes();
-    let mut entry = [a, b, c, d, e, f, 0, 0];
+    let mut entry = [a, b, c, d, 0, POLLRDHUP, 0, 0];
     #[cfg(feature = "contracts")]
     let result = linux::poll(&mut entry, 1, 0);
     #[cfg(not(feature = "contracts"))]
