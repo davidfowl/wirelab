@@ -20,6 +20,12 @@ pub struct ClientPoolOptions {
     /// request holds a runtime thread. An exchange with a large body needs one
     /// more, so bound how many requests you start.
     pub wait_timeout_ms: u64 = 10000,
+    /// Off by default. Send a request a second time, on a new connection, if the
+    /// origin ended a connection that had served before without a byte of a reply.
+    /// Only for GET, HEAD, OPTIONS, TRACE, PUT and DELETE (RFC 9110 §9.2.2), and
+    /// never with a source. Turn it on only if the origin really treats these
+    /// methods as idempotent. Both tries share one exchange timeout.
+    pub send_idempotent_again: bool = false,
     pub client: ClientOptions = ClientOptions {},
 }
 
@@ -33,8 +39,32 @@ pub enum ClientPoolResult {
     Invalid,
     Unopened { error: std.sys.IoError },
     /// The peer may have received some or all of the request. The pool never
-    /// sends it again. No error means that the reply was refused.
-    Failed { error: Option<std.sys.IoError> },
+    /// sends it again.
+    Failed { fault: ClientFault, error: Option<std.sys.IoError> },
+}
+
+/// What ended an exchange whose request may have been sent.
+@derive(Copy, Eq)
+pub enum ClientFault {
+    TimedOut,
+    /// The caller gave up.
+    Cancelled,
+    /// The peer ended or reset the connection before its reply was complete.
+    Ended,
+    /// The reply breaks the protocol or exceeds a limit of this client.
+    BadReply,
+    /// The caller's own source, destination or callback failed.
+    Local,
+}
+
+/// False only if no byte of the request was offered to a connection, so that
+/// another try cannot repeat it. See spec/CLIENT-POOL.md.
+pub fn ClientPoolResult.may_have_been_sent(result: view ClientPoolResult) -> bool {
+    match result {
+        .Reply { .. } => true,
+        .Failed { .. } => true,
+        _ => false,
+    }
 }
 
 // Permission to hold one of the open connections, with a connection if the
@@ -63,6 +93,9 @@ priv struct PoolState {
 priv struct PoolGate {
     options: ClientPoolOptions,
     state: std.sync.Mutex<PoolState>,
+    // Takes the place of the origin in a pool that connects by name.
+    named: bool,
+    target: ClientConnect,
     // Set once the pool is closed and no connection is open.
     drained: std.sync.WaitFlag,
 }
@@ -77,6 +110,35 @@ pub struct ClientPool<T> {
 /// The authority is the Host of each request, as in ClientConnection.new.
 /// Fails with EINVAL if it is not valid or an option is out of range.
 pub fn ClientPool.new<T: ClientOrigin + std.Shareable>(move origin: T, authority: str, options: ClientPoolOptions) -> ClientPool<T> fails { std.sys.IoError } {
+    check_pool(authority, options)?
+    pool_of(move origin, false, new_target("", 0, .None, ClientConnectOptions {}), authority, options)
+}
+
+/// The origin of a pool that connects by name.
+@derive(Copy)
+pub struct ByName {}
+
+impl ClientOrigin for ByName {
+    fn connect(_origin: ByName, _dial: (std.sys.SocketAddr, Option<std.os.Timespec>) -> bool) {}
+}
+
+/// A pool for a host name or IP address. Each new connection looks the name up
+/// again and tries its addresses in turn. Run lookups in a task beside it.
+pub fn ClientPool.connecting(move connect: ClientConnect, authority: str, options: ClientPoolOptions) -> ClientPool<ByName> fails { std.sys.IoError } {
+    if (try check_pool(authority, options)) is .Err(error) {
+        connect.release()
+        fail error
+    }
+    pool_of(ByName {}, true, move connect, authority, options)
+}
+
+/// Look up names for a pool made with connecting, until it is closed. See
+/// ClientConnect.lookups.
+pub fn ClientPool.lookups<T>(pool: view ClientPool<T>) needs { std.sys.Dns } {
+    pool.gate.target.lookups()
+}
+
+priv fn check_pool(authority: str, options: ClientPoolOptions) fails { std.sys.IoError } {
     let client = options.client
     let host = std.bytes.Bytes.new()
     host.push_str(authority)
@@ -84,23 +146,65 @@ pub fn ClientPool.new<T: ClientOrigin + std.Shareable>(move origin: T, authority
     for ms in [options.idle_timeout_ms, client.exchange_timeout_ms, client.continue_timeout_ms] {
         if ms == 0 || ms > MAX_TIMEOUT_MS { fail std.sys.io_of(std.os.EINVAL, "") }
     }
+}
+
+priv fn pool_of<T: ClientOrigin + std.Shareable>(move origin: T, named: bool, move target: ClientConnect, authority: str, options: ClientPoolOptions) -> ClientPool<T> {
     let state = PoolState { idle: Vec.new_linear<IdleClient>(), waiting: Vec.new_linear<PoolWaiter>() }
     ClientPool {
         origin: move origin, authority: authority.clone(),
-        gate: PoolGate { options: options.clone(), state: std.sync.Mutex.new(move state), drained: std.sync.WaitFlag.new() },
+        gate: PoolGate { named, target: move target, options: options.clone(), state: std.sync.Mutex.new(move state), drained: std.sync.WaitFlag.new() },
     }
 }
 
 /// One exchange on a connection of its own, with the whole reply in memory.
 pub fn ClientPool.send<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    pool_exchange(pool, req, .None, |mut _data: std.bytes.Bytes, _n: u64| -> bool { false }, [], |mut _fields: Vec<Field>| -> bool { false }, false, false, |_status: u16, _fields: Vec<Field>| -> bool { true }, |_bytes: [u8]| -> bool { false })
+}
+
+/// Stream the content of the reply into write, as ClientConnection.download
+/// does. The response in the result then has no body. The connection stays in
+/// use until all of it was written, so a slow destination keeps its place.
+pub fn ClientPool.download<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    pool_exchange(pool, req, .None, |mut _data: std.bytes.Bytes, _n: u64| -> bool { false }, [], |mut _fields: Vec<Field>| -> bool { false }, true, false, |_status: u16, _fields: Vec<Field>| -> bool { true }, write)
+}
+
+/// Stream an upload and the reply, as ClientConnection.upload does. The source
+/// is read once, and only after the request has a connection.
+pub fn ClientPool.upload<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, length: Option<u64>, read: (mut std.bytes.Bytes, u64) -> bool, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    pool_exchange(pool, req, .Some(Stream { length }), read, [], |mut _fields: Vec<Field>| -> bool { false }, true, false, |_status: u16, _fields: Vec<Field>| -> bool { true }, write)
+}
+
+/// The same with trailers and interim replies. See ClientConnection.transfer_observed.
+pub fn ClientPool.transfer<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    pool_exchange(pool, req, source, read, names, finish, true, true, interim, write)
+}
+
+priv fn pool_exchange<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, streaming: bool, observe: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    pool_carry(pool, req, source, read, names, finish, streaming, observe, interim, write, false, .None)
+}
+
+// With heads the client calls interim once more, with the head of the final
+// reply and before any of its content.
+priv fn pool_carry<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, streaming: bool, observe: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool, heads: bool, asker: Option<i32>) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let start = std.sys.Clock.now()
     let slot = match move acquire_slot(pool.gate) {
         .Ok(taken) => move taken,
         .Err(refusal) => return move refusal,
     }
+    // The client of a proxy may have given up while its request waited for the place.
+    if asker is .Some(fd) && std.sys.Clock.now() - start >= LOOK_NS && (hung_up(fd) ?? false) {
+        return_slot(pool.gate, move slot)
+        return .Cancelled
+    }
+    carry_slot(pool.gate.options, move slot, || -> Result<ClientConnection, std.sys.IoError> { open_client(pool) }, { move given => return_slot(pool.gate, move given) }, req, source, read, names, finish, streaming, observe, interim, write, heads)
+}
+
+// One exchange in a place that this request holds. Every way out calls give.
+priv fn carry_slot(options: ClientPoolOptions, move slot: PoolSlot, open: () -> Result<ClientConnection, std.sys.IoError>, give: (move PoolSlot) -> (), req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, streaming: bool, observe: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool, heads: bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
     // Nothing of the request is offered to any connection in this loop.
     let client = loop {
         if std.tasks.scope_cancelled() {
-            return_slot(pool.gate, move slot)
+            give(move slot)
             return .Cancelled
         }
         match move slot {
@@ -109,32 +213,76 @@ pub fn ClientPool.send<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>
                 ClientConnection.close(move old) ?? ()
                 slot = .Empty
             },
-            .Empty => match move open_client(pool) {
+            .Empty => match move open() {
                 .Ok(fresh) => break move fresh,
                 .Err(error) => {
-                    return_slot(pool.gate, .Empty)
+                    give(.Empty)
                     return .Unopened { error }
                 },
             },
         }
     }
-    // client_send sets used when it has accepted the request, just before the
-    // first write. The connection has passed client_open here, so clearing
-    // used only skips a second look. If used is still false afterwards, no
-    // byte was offered. The reply alone cannot tell: it is None either way.
-    client.used = false
-    let result = try ClientConnection.send(mut client, req)
-    let offered = client.used
-    client.used = true
-    return_slot(pool.gate, .Held { client: move client })
-    match move result {
-        .Ok(.Some(response)) => .Reply { response: move response },
-        .Ok(.None) => if offered { .Failed { error: .None } } else { .Invalid },
-        .Err(error) => .Failed { error: .Some(error) },
+    // The time of both tries, if the request is sent again.
+    let limit = std.sys.Clock.now() + options.client.exchange_timeout_ms * 1000000
+    let again = false
+    loop {
+        // client_send sets used when it has accepted the request, just before the
+        // first write. The connection has passed client_open here, so clearing
+        // used only skips a second look. If used is still false afterwards, no
+        // byte was offered. The reply alone cannot tell: it is None either way.
+        let served = client.used
+        client.used = false
+        client.heads = heads
+        let result = try client_send(mut client, req, source, read, names, finish, streaming, observe, interim, write)
+        let offered = client.used
+        client.used = true
+        client.until = NEVER
+        let fault: ClientFault = if std.tasks.scope_cancelled() { .Cancelled } else {
+            client.fault ?? match result {
+                .Ok(_) => .BadReply,
+                .Err(error) => if error.kind is .TimedOut { .TimedOut } else { .Ended },
+            }
+        }
+        // RFC 9112 §9.3.1 and RFC 9110 §9.2.2. The origin may close an idle connection
+        // just as a request arrives. On one that never served, or after any byte, it is
+        // something else.
+        if options.send_idempotent_again && !again && served && offered && !client.heard && fault == .Ended && source is .None && idempotent(req.method) && std.sys.Clock.now() < limit {
+            again = true
+            ClientConnection.close(move client) ?? ()
+            match move open() {
+                .Ok(fresh) => {
+                    client = move fresh
+                    client.until = limit
+                    continue
+                },
+                .Err(error) => {
+                    // The first try may have reached the origin.
+                    give(.Empty)
+                    return .Failed { fault: if std.tasks.scope_cancelled() { .Cancelled } else { .Ended }, error: .Some(error) }
+                },
+            }
+        }
+        give(.Held { client: move client })
+        return match move result {
+            .Ok(.Some(response)) => .Reply { response: move response },
+            .Ok(.None) => if offered || again { .Failed { fault, error: .None } } else { .Invalid },
+            .Err(error) => .Failed { fault, error: .Some(error) },
+        }
     }
 }
 
-priv fn open_client<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>) -> Result<ClientConnection, std.sys.IoError> needs { std.sys.Net } {
+// RFC 9110 §9.2.2. A second one has the effect of one.
+priv fn idempotent(method: str) -> bool {
+    method == "GET" || method == "HEAD" || method == "OPTIONS" || method == "TRACE" || method == "PUT" || method == "DELETE"
+}
+
+priv fn open_client<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>) -> Result<ClientConnection, std.sys.IoError> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    if pool.gate.named {
+        return match move (try pool.gate.target.open()) {
+            .Ok(fd) => .Ok(ClientConnection.new(move fd, pool.authority, pool.gate.options.client)),
+            .Err(error) => .Err(error),
+        }
+    }
     let peer: Option<std.os.Fd> = .None
     let error = std.sys.io_of(std.os.EINVAL, "")
     ClientOrigin.connect(pool.origin, { at, timeout =>
@@ -158,6 +306,7 @@ priv fn open_client<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>) -
 /// the running requests, which end within their own timeouts. False means the
 /// caller's task was cancelled during that wait. The pool stays closed.
 pub fn ClientPool.close<T>(pool: view ClientPool<T>) -> bool needs { std.sys.Net, std.sys.Clock } {
+    pool.gate.target.close()
     let unused = pool.gate.state.with { mut s =>
         s.closed = true
         for i in 0..s.waiting.len_linear() { wake(s.waiting.view_linear()[i]) }
@@ -173,7 +322,8 @@ pub fn ClientPool.close<T>(pool: view ClientPool<T>) -> bool needs { std.sys.Net
 pub fn ClientPool.release<T>(move pool: ClientPool<T>) needs { std.sys.Net, std.sys.Clock } {
     let _ = pool.close()
     let ClientPool { gate, .. } = move pool
-    let PoolGate { state, .. } = move gate
+    let PoolGate { state, target, .. } = move gate
+    target.release()
     let PoolState { idle, waiting, .. } = std.sync.Mutex.into_inner(move state)
     // Both are empty. The checker cannot know that.
     idle.drain_with { move item => { let _ = close_client(move item) } }

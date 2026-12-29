@@ -105,7 +105,9 @@ def talk(listener, command, operation, wire, fields=(), *, width=0, then=b"", wa
 def sent(name, listener, command):
     for operation, line, fields, status, reply in (
             (UPGRADE, GET, KEY, 101, SWITCHED),
-            (CONNECT, TUNNEL, LOGIN, 200, b"HTTP/1.1 200 OK\r\nVia: 1.1 p\r\nContent-Length: 9\r\n\r\n")):
+            (CONNECT, TUNNEL, LOGIN, 200, b"HTTP/1.1 200 OK\r\nVia: 1.1 p\r\nContent-Length: 9\r\n\r\n"),
+            # What Apache and Tinyproxy send (comparison/forward_proxies).
+            (CONNECT, TUNNEL, LOGIN, 200, b"HTTP/1.0 200 Connection established\r\nProxy-agent: p\r\n\r\n")):
         expected = line + b"".join(f"{key}: {value}\r\n".encode() for key, value in fields) + b"\r\n"
         seen = b"".join(key.lower() + b":" + value + b"\n" for key, value in
                         (row.split(b": ") for row in reply.split(b"\r\n")[1:-2]))
@@ -143,6 +145,21 @@ def refused(name, listener, command):
     return count
 
 
+def older(name, listener, command):
+    """RFC 9112 §9.3. A refusal in HTTP/1.0 is read like any other. That version has no switch."""
+    for operation in (UPGRADE, CONNECT):
+        for width in (0, 1):
+            _, output, code, _ = talk(listener, command, operation, b"HTTP/1.0 407 No\r\nProxy-Authenticate: Basic\r\n\r\nlogin", KEY, width=width)
+            assert (output, code) == (b"refused 407\nproxy-authenticate:Basic\n\n\nlogin", 0), f"{name}, {operation[0]}, a refusal in HTTP/1.0: {output}, {code}"
+        for label, reply in (("a switch in HTTP/1.0", SWITCHED.replace(b"/1.1", b"/1.0")),
+                             ("an interim reply in HTTP/1.0", b"HTTP/1.0 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n\r\n"),
+                             ("a closing tunnel in HTTP/1.0", b"HTTP/1.0 200 OK\r\nConnection: close\r\n\r\n")):
+            if operation is UPGRADE and "tunnel" in label: continue
+            _, output, code, _ = talk(listener, command, operation, reply, KEY)
+            assert (output, code) == (b"", 1), f"{name}, {operation[0]}, {label}: {output}, {code}"
+    return 9
+
+
 def broken(name, listener, command):
     cases = [(f"{operation[0]}, {label}", operation, reply) for operation in (UPGRADE, CONNECT) for label, reply in BROKEN.items()]
     cases += [("a closing tunnel", CONNECT, b"200 OK\r\nConnection: close\r\n\r\n")]
@@ -171,5 +188,5 @@ if __name__ == "__main__":
             listener.settimeout(10)
             sent(name, listener, command)
             print(f"{name}: sent the caller's fields and switched, kept the connection after {local(name, listener, command)} "
-                  f"bad requests, returned {refused(name, listener, command)} refusals whole and "
+                  f"bad requests, returned {refused(name, listener, command)} refusals whole, read {older(name, listener, command)} in HTTP/1.0 and "
                   f"failed on {broken(name, listener, command)} broken replies", flush=True)

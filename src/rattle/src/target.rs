@@ -16,9 +16,9 @@ fn component(bytes: &[u8], path_query: bool) -> bool {
             // the path next, so `%00` is refused here (#229). See spec/TARGETS.md.
             if &bytes[i + 1..i + 3] == b"00" { return false; }
             i += 3;
-        } else if c.is_ascii_alphanumeric()
-            || b"-._~!$&'()*+;=".contains(&c)
-            || (path_query && b",:@/?".contains(&c))
+        } else if matches!(c, b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'-' | b'.' | b'_' | b'~' | b'!' | b'$'
+                | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b';' | b'=')
+            || (path_query && matches!(c, b',' | b':' | b'@' | b'/' | b'?'))
         {
             i += 1;
         } else {
@@ -111,7 +111,10 @@ fn resolve_target(method: &str, raw: &str, host: &str) -> Option<(String, String
     if !component(path.as_bytes(), true) {
         return None;
     }
-    let target = if path.starts_with('/') {
+    // RFC 9112 §3.2.4. Without a path OPTIONS asks about the server, not about "/".
+    let target = if path.is_empty() && method == "OPTIONS" {
+        "*".to_string()
+    } else if path.starts_with('/') {
         path.to_string()
     } else {
         format!("/{}", path)

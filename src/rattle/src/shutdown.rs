@@ -1,6 +1,7 @@
 //! Graceful stop on Linux. See spec/SHUTDOWN.md for admission and expiry.
 #[cfg(not(feature = "contracts"))]
 use super::outbound;
+use super::{outcomes, ListenerOutcome};
 use super::{phase::{self, Budget}, room::{Guest, Link, Room}, Endpoints, Visit, Request, RequestBody, Response, Server, ServerOptions, ServerProtocol};
 use std::io;
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -73,7 +74,7 @@ impl Server {
     /// Consume the listener. Each connection needs one extra socket
     /// descriptor so the coordinator can interrupt a blocked read or write.
     pub fn graceful(self, grace: Duration) -> io::Result<GracefulServer> {
-        GracefulServer::new(self, grace, false, None)
+        outcomes::startup(self.protocol.options.observer.clone(), GracefulServer::new(self, grace, false, None))
     }
 }
 
@@ -82,6 +83,8 @@ impl Server {
 const F_GETFL: u32 = 3;
 const O_NONBLOCK: isize = 0o4000;
 const POLLIN: u8 = 1;
+// The high byte of 0x2000.
+const POLLRDHUP: u8 = 0x20;
 
 #[cfg(feature = "contracts")]
 use std::os::linux;
@@ -97,6 +100,30 @@ pub(super) fn poll_read(fd: i32, millis: u32) -> isize {
     let result = linux::poll(&mut entry, 1, millis);
     #[cfg(not(feature = "contracts"))]
     let result = linux::wait(&mut entry, millis);
+    result
+}
+
+/// Whether the peer of a socket has stopped sending or is gone. Bytes that it sent
+/// before that do not hide it.
+pub(super) fn left(fd: i32) -> bool {
+    let [a, b, c, d] = fd.to_le_bytes();
+    let mut entry = [a, b, c, d, 0, POLLRDHUP, 0, 0];
+    #[cfg(feature = "contracts")]
+    let result = linux::poll(&mut entry, 1, 0);
+    #[cfg(not(feature = "contracts"))]
+    let result = linux::wait(&mut entry, 0);
+    result > 0
+}
+
+/// Wait for input, an end or an error on either of two descriptors.
+pub(super) fn poll_either(first: i32, second: i32, millis: u32) -> isize {
+    let [a, b, c, d] = first.to_le_bytes();
+    let [e, f, g, h] = second.to_le_bytes();
+    let mut entries = [a, b, c, d, POLLIN, 0, 0, 0, e, f, g, h, POLLIN, 0, 0, 0];
+    #[cfg(feature = "contracts")]
+    let result = linux::poll(&mut entries, 2, millis);
+    #[cfg(not(feature = "contracts"))]
+    let result = linux::wait(&mut entries, millis);
     result
 }
 
@@ -134,14 +161,19 @@ impl GracefulServer {
     /// the host can hand back the accept queue before closing head admission.
     pub fn with_preparation(listener: TcpListener, options: ServerOptions, grace: Duration,
                             interval: Duration) -> io::Result<Self> {
-        if interval.is_zero() || interval.as_nanos() > u64::MAX as u128 {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
         Self::inherited(listener, options, grace, Some(interval))
     }
 
     fn inherited(listener: TcpListener, options: ServerOptions, grace: Duration,
                  preparation: Option<Duration>) -> io::Result<Self> {
+        outcomes::startup(options.observer.clone(), Self::adopt(listener, options, grace, preparation))
+    }
+
+    fn adopt(listener: TcpListener, options: ServerOptions, grace: Duration,
+             preparation: Option<Duration>) -> io::Result<Self> {
+        if preparation.is_some_and(|interval| interval.is_zero() || interval.as_nanos() > u64::MAX as u128) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let flags = linux::fcntl_getfl(listener.as_raw_fd() as u32, F_GETFL);
         if flags < 0 || flags & O_NONBLOCK == 0 {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a nonblocking listener"));
@@ -349,6 +381,17 @@ impl GracefulServer {
             // All children have exited. Preserve the original launch error.
             // Drop clears the unused slots and wakes retained control handles.
             let _ = self.control.stop();
+        }
+        // A retained control handle must not keep the socket bound when
+        // the observer learns that this generation finished (#10).
+        let observer = self.server.protocol.options.observer.clone();
+        drop(self);
+        if let Some(observer) = observer {
+            observer.listener_ended(match &result {
+                Ok(ShutdownResult::Drained) => ListenerOutcome::Drained,
+                Ok(ShutdownResult::TimedOut) => ListenerOutcome::TimedOut,
+                Err(_) => ListenerOutcome::Failed,
+            });
         }
         result
     }

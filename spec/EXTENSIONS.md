@@ -68,14 +68,16 @@ that a successful split consumes exactly the digits the scanner skips.
 | Line without CRLF | Decision before body accounting |
 |---|---|
 | `;v=x` | Reject the missing first digit. |
-| `1000000` | Accept exactly 16 MiB at the local per-chunk cap. |
-| `1000001` | Reject a representable size above the cap. |
-| `100000000` | Reject an unsigned 32-bit overflow. |
+| `4000000000000` | Accept exactly 1 PiB at the local per-chunk cap. |
+| `4000000000001` | Reject a representable size above the cap. |
+| `10000000000000000` | Reject an unsigned 64-bit overflow. |
 | `aF;v=` | The size fits. Reject the missing extension value. |
 
 The cap and the 8 KiB line budget are local policy. RFC 9112 §7.1
 requires a hexadecimal size and calls out overflow. The server also
 enforces cumulative payload and overhead limits outside this method.
+Those hold every request to 16 MiB, so only a client whose caller raised
+its limit accepts a larger chunk.
 
 ## What connects this to the compiled parser?
 
@@ -83,7 +85,7 @@ The [inspector](../verification/inspect/Program.cs) resolves the specific
 `ReadOnlySpan<byte>` indexer and unsigned `Utf8Parser.TryParse` overload,
 then [compares](../verification/ext_path.py) the .NET 11 test executable
 and public library. It allows metadata token numbers to differ after
-resolving their identities. It compares the 131-byte method, local types,
+resolving their identities. It compares the 135-byte method, local types,
 both lookup methods and all 356 cells.
 
 [ChunkCaller.exactChunk](../lean/ChunkCaller.lean) checks a specialized
@@ -92,7 +94,7 @@ requirement, for every byte list and returned size. The layout includes
 the first-digit guard, format `X`, unsigned cap, byte loads, early throw
 on state 9 and final column. [The prefix theorem](../lean/ChunkPrefix.lean)
 assumes that for an input starting with hex, the runtime returns the exact
-unsigned 32-bit value and maximal consumed length, or reports overflow.
+unsigned 64-bit value and maximal consumed length, or reports overflow.
 The theorem also relies on the model of the instruction sequence,
 reflection, span access and the digit predicate. It does not verify the
 BCL, JIT, transport, or the machine code of Blood or Rattle.

@@ -37,9 +37,33 @@ if (args is ["--pipeline-pressure", var peerPort, var millis, ..])
     return;
 }
 
+if (args is ["--connect" or "--pool-connect", var connectHost, var connectPort, var connectLimit, var connectDelay, var connectRule])
+{
+    await ConnectProbe.Run(args[0] != "--connect", connectHost, int.Parse(connectPort), int.Parse(connectLimit), int.Parse(connectDelay), connectRule);
+    return;
+}
+
 if (args is ["--pool", var poolPort, var poolMax, var poolIdle, var poolWait, .. var poolStream])
 {
     await PoolProbe.Run(int.Parse(poolPort), int.Parse(poolMax), int.Parse(poolIdle), int.Parse(poolWait), poolStream);
+    return;
+}
+
+if (args is ["--proxy", var originPort, var proxyMax, var proxyExchange, var proxyWait])
+{
+    await ProxyProbe.Run(int.Parse(originPort), int.Parse(proxyMax), int.Parse(proxyExchange), int.Parse(proxyWait));
+    return;
+}
+
+if (args is ["--large", _, _, _, _, _])
+{
+    await LargeProbe.Run(int.Parse(args[1]), args[2], long.Parse(args[3]), long.Parse(args[4]), long.Parse(args[5]));
+    return;
+}
+
+if (args is ["--hosts", var hostsPort, var hostsMost, var hostsEach, var hostsWait, var hostsIdle])
+{
+    await HostsProbe.Run(int.Parse(hostsPort), int.Parse(hostsMost), int.Parse(hostsEach), int.Parse(hostsWait), int.Parse(hostsIdle));
     return;
 }
 
@@ -94,6 +118,12 @@ if (args is ["--pipeline", var pipelinePort, var pipelineMode])
 if (args is ["generation-credit"])
 {
     await GenerationCreditChecks.Check(Console.Out);
+    return;
+}
+
+if (args is ["--outcomes", .. var listenerArgs, "listener"])
+{
+    await new ListenerOutcomes().Run(listenerArgs);
     return;
 }
 
@@ -229,6 +259,11 @@ if (args is ["--tunnel" or "--tunnel-compat", var proxyPort, var destination])
     return;
 }
 
+if (args is ["--proxied", _, _, _, _, _, _, _, ..])
+{
+    Environment.ExitCode = await HandshakeProbe.Proxied(args);
+    return;
+}
 if (args is ["--handshake", _, _, _, _, _, ..])
 {
     Environment.ExitCode = await HandshakeProbe.Run(args);

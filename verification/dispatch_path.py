@@ -41,7 +41,7 @@ def extract(assembly,path):
     e,s,r=(Machine(assembly,n) for n in ('Exchange','Send','Receive'))
     send='Wire::System.Threading.Tasks.Task Send(System.String, Int32)'
     recv='Wire::System.Threading.Tasks.Task`1[System.Boolean] Receive(System.String, Boolean, System.IO.Stream)'
-    head='Wire::System.Threading.Tasks.Task`1[System.ValueTuple`4[System.Int32,Mode,System.Int32,System.Boolean]] Head(Boolean)'
+    head='Wire::System.Threading.Tasks.Task`1[System.ValueTuple`4[System.Int32,Mode,System.Int64,System.Boolean]] Head(Boolean)'
     write='Wire::System.Threading.Tasks.ValueTask Write(System.String)'
     done='System.Runtime.CompilerServices.TaskAwaiter`1[System.Boolean]::Boolean GetResult()'
     eq='System.String::Boolean op_Equality(System.String, System.String)'

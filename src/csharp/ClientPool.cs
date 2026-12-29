@@ -18,19 +18,20 @@ public sealed record ClientPoolOptions
     public TimeSpan WaitTimeout { get; init; } = TimeSpan.FromSeconds(10);
     /// <summary>When to cancel the token given to the open function.</summary>
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(10);
+    /// <summary>Off by default. Send a request a second time, on a new connection, if the origin ended a
+    /// connection that had served before without a byte of a reply. Only for GET, HEAD, OPTIONS, TRACE,
+    /// PUT and DELETE (RFC 9110 §9.2.2), and never with an <see cref="ClientUpload"/>. Turn it on only
+    /// if the origin really treats these methods as idempotent. Both tries share one exchange timeout.</summary>
+    public bool SendIdempotentAgain { get; init; }
     /// <summary>Applies to every connection. Its exchange timeout starts after the wait and the connect.</summary>
     public ClientOptions Connection { get; init; } = new();
 }
 
-/// <summary>Every connection stayed in use for the whole wait. Nothing of the request was sent.</summary>
-public sealed class ClientPoolFullException() :
-    IOException("No connection became free in time. The request was not sent");
-
 /// <summary>A bounded set of connections to one origin. Any number of callers may send at once.
-/// A request is sent at most once. A failure never causes a second send.</summary>
+/// A request is sent at most once, unless <see cref="ClientPoolOptions.SendIdempotentAgain"/> is on.</summary>
 public sealed class ClientPool : IAsyncDisposable
 {
-    sealed class Held(ClientConnection connection, bool checkable)
+    internal sealed class Held(ClientConnection connection, bool checkable)
     {
         public readonly ClientConnection Connection = connection;
         // Only a NetworkStream can show what a peer did while idle.
@@ -49,6 +50,8 @@ public sealed class ClientPool : IAsyncDisposable
     readonly LinkedList<TaskCompletionSource<Held?>> waiters = [];
     readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly Timer sweeper;
+    // For ClientHosts. Every open connection also has a place here, idle or not.
+    readonly ClientPlaces? shared;
     int places;
     bool sweeping, closed;
 
@@ -56,7 +59,11 @@ public sealed class ClientPool : IAsyncDisposable
     /// NetworkStream with ownsSocket: true, or its socket stays open. The function
     /// must honor its token, since a request keeps its place until the function returns.</summary>
     public ClientPool(string authority, Func<CancellationToken, ValueTask<Stream>> open, ClientPoolOptions? options = null)
+        : this(authority, open, options, null) { }
+
+    internal ClientPool(string authority, Func<CancellationToken, ValueTask<Stream>> open, ClientPoolOptions? options, ClientPlaces? shared)
     {
+        this.shared = shared;
         ArgumentNullException.ThrowIfNull(open);
         this.options = options ?? new();
         if (this.options.MaxConnections < 1 ||
@@ -71,14 +78,39 @@ public sealed class ClientPool : IAsyncDisposable
         sweeper = new(static pool => ((ClientPool)pool!).Sweep(), this, Timeout.Infinite, Timeout.Infinite);
     }
 
-    /// <summary>Send one request and return its complete response. <see cref="ClientPoolFullException"/>
-    /// and an <see cref="ObjectDisposedException"/> from this pool mean that nothing was sent.
-    /// After any other failure the origin may have acted on the request.</summary>
-    public async ValueTask<ClientResponse> SendAsync(ClientRequest request, CancellationToken cancellationToken = default)
+    /// <summary>Send one request and return its complete response. Every failure is an
+    /// <see cref="IClientFailure"/> that says why, and whether the origin may have the request.</summary>
+    /// <remarks>An upload is read once, and only after the request has a connection.</remarks>
+    public ValueTask<ClientResponse> SendAsync(ClientRequest request, CancellationToken cancellationToken = default) =>
+        SendCoreAsync(request, null, cancellationToken);
+
+    /// <summary>Send one request and write the content of its response to a stream of the caller, as
+    /// <see cref="ClientConnection.DownloadAsync"/> does. The connection stays in use until the
+    /// whole response was written, so a slow destination keeps its place.</summary>
+    public ValueTask<ClientResponse> DownloadAsync(ClientRequest request, Stream destination, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (!destination.CanWrite) throw new ArgumentException("Expected a writable destination", nameof(destination));
+        return SendCoreAsync(request, destination, cancellationToken);
+    }
+
+    /// <summary>Send one request and return as soon as the head of its final reply is here. The reply
+    /// keeps its connection until its content was copied or it is disposed. Every failure before
+    /// the head is an <see cref="IClientFailure"/>, as for <see cref="SendAsync"/>.</summary>
+    public ValueTask<ClientReply> OpenAsync(ClientRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Upload != null) throw new ArgumentException("The pool sends buffered bodies only", nameof(request));
+        return ClientReply.OpenAsync(this, request, cancellationToken);
+    }
+
+    async ValueTask<ClientResponse> SendCoreAsync(ClientRequest request, Stream? destination, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        long asked = Environment.TickCount64;
         var held = await TakeAsync(cancellationToken);
+        bool counted = held != null; // Whether this request has a shared place as well.
+        long start = 0;
+        Exception? first = null; // Why it is sent again.
         // This request now owns one place. Every way out gives it back.
         try
         {
@@ -89,19 +121,49 @@ public sealed class ClientPool : IAsyncDisposable
             }
             while (true)
             {
-                held ??= await OpenAsync(cancellationToken);
+                if (held == null && !counted && shared != null)
+                {
+                    var left = options.WaitTimeout.TotalMilliseconds - (Environment.TickCount64 - asked);
+                    held = await shared.TakeAsync(this, TimeSpan.FromMilliseconds(Math.Max(0, left)), cancellationToken);
+                    counted = true;
+                    continue;
+                }
+                if (held == null)
+                {
+                    try { held = await OpenAsync(cancellationToken, first == null ? null : Left(start)); }
+                    // The first try may have reached the origin, so it decides what the caller learns.
+                    catch (ClientCanceledException error) when (first != null) { throw new ClientCanceledException(true, error, cancellationToken); }
+                    catch (ClientException) when (first != null) { throw first; }
+                }
+                if (first == null) start = Environment.TickCount64;
+                else held.Connection.Limit = Left(start);
                 try
                 {
-                    var response = await held.Connection.SendAsync(request, cancellationToken);
+                    var response = destination == null
+                        ? await held.Connection.SendAsync(request, cancellationToken)
+                        : await held.Connection.DownloadAsync(request, destination, cancellationToken);
                     held.Answered = true;
+                    held.Connection.Limit = null;
                     return response;
                 }
                 // Only a reused connection can refuse this way, so the loop
                 // ends with the new one. It has already closed its transport.
                 catch (Exception) when (held.Connection.Unsent) { held = null; }
+                catch (Exception error) when (first == null && MayRepeat(held, request) && Left(start) > TimeSpan.Zero)
+                {
+                    // It has closed its transport, and this request keeps the place.
+                    first = Failure(held.Connection, error, cancellationToken);
+                    held = null;
+                }
+                catch (Exception error)
+                {
+                    if (first == null || held.Connection.Offered) throw Failure(held.Connection, error, cancellationToken);
+                    if (cancellationToken.IsCancellationRequested) throw new ClientCanceledException(true, error, cancellationToken);
+                    throw first;
+                }
             }
         }
-        finally { await ReturnAsync(held); }
+        finally { await ReturnAsync(held, counted); }
     }
 
     /// <summary>Refuse new and waiting requests, close idle connections and wait for
@@ -126,14 +188,35 @@ public sealed class ClientPool : IAsyncDisposable
         await drained.Task;
     }
 
-    static ObjectDisposedException Refusal() => new(nameof(ClientPool), "The pool is closed. The request was not sent");
+    static ClientPoolClosedException Refusal() => new();
+
+    // The connection knows whether it offered a byte and who is to blame. The
+    // type of the exception cannot tell.
+    static Exception Failure(ClientConnection connection, Exception error, CancellationToken cancellationToken)
+    {
+        bool sent = connection.Offered;
+        var reason = connection.Failure ?? ClientFailureReason.Refused;
+        if (reason == ClientFailureReason.Canceled || !sent && cancellationToken.IsCancellationRequested)
+            return new ClientCanceledException(sent, error, cancellationToken);
+        return new ClientException(reason, sent, error);
+    }
+
+    // RFC 9112 §9.3.1 and RFC 9110 §9.2.2. The origin may close an idle connection just as
+    // a request arrives. On one that never served, or after any byte, it is something else.
+    bool MayRepeat(Held held, ClientRequest request) =>
+        options.SendIdempotentAgain && held.Answered && request.Upload == null &&
+        held.Connection is { Offered: true, Heard: false, Failure: ClientFailureReason.Ended } &&
+        request.Method is "GET" or "HEAD" or "OPTIONS" or "TRACE" or "PUT" or "DELETE";
+
+    TimeSpan Left(long start) => TimeSpan.FromMilliseconds(Math.Max(0,
+        options.Connection.ExchangeTimeout.TotalMilliseconds - (Environment.TickCount64 - start)));
 
     bool Expired(Held held) => Environment.TickCount64 - held.Since >= options.IdleTimeout.TotalMilliseconds;
 
     // The result is an idle connection, or null for the right to open one.
     async ValueTask<Held?> TakeAsync(CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested) throw new ClientCanceledException(false, null, cancellationToken);
         LinkedListNode<TaskCompletionSource<Held?>> waiter;
         lock (gate)
         {
@@ -160,7 +243,7 @@ public sealed class ClientPool : IAsyncDisposable
                 {
                     waiters.Remove(waiter);
                     if (error is TimeoutException) throw new ClientPoolFullException();
-                    throw;
+                    throw new ClientCanceledException(false, error, cancellationToken);
                 }
             }
         }
@@ -169,11 +252,11 @@ public sealed class ClientPool : IAsyncDisposable
         return await waiter.Value.Task;
     }
 
-    async ValueTask<Held> OpenAsync(CancellationToken cancellationToken)
+    async ValueTask<Held> OpenAsync(CancellationToken cancellationToken, TimeSpan? left)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested) throw new ClientCanceledException(false, null, cancellationToken);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(options.ConnectTimeout);
+        timeout.CancelAfter(left is { } rest && rest < options.ConnectTimeout ? rest : options.ConnectTimeout);
         Stream? stream = null;
         try
         {
@@ -188,42 +271,74 @@ public sealed class ClientPool : IAsyncDisposable
                 try { await stream.DisposeAsync(); }
                 catch (Exception) { } // The first error is the one to report.
             }
-            if (error is OperationCanceledException && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                throw new TimeoutException("No connection opened in time. The request was not sent", error);
-            throw;
+            if (error is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                throw new ClientCanceledException(false, error, cancellationToken);
+            throw new ClientException(ClientFailureReason.Unopened, false, error);
         }
     }
 
     // RFC 9112 §9.3. The client decides whether its connection can send again.
     // It skips the unread check on a first use, so keep only one that answered.
-    async ValueTask ReturnAsync(Held? held)
+    async ValueTask ReturnAsync(Held? held, bool counted)
     {
         if (held is { Answered: true, Checkable: true, Connection.CanSend: true })
         {
-            lock (gate)
+            held.Since = Environment.TickCount64;
+            // A request for another host may have waited longer than any of ours.
+            if (shared is { Wanted: true })
             {
-                held.Since = Environment.TickCount64;
-                if (GrantLocked(held)) return;
-                if (!closed)
-                {
-                    idle.Add(held);
-                    ScheduleLocked();
-                    return;
-                }
+                if (shared.Offer(this, held)) { Release(false); return; }
+            }
+            else if (Keep(held))
+            {
+                // Someone may have begun to wait just now, before it could see this one.
+                if (shared is { Wanted: true }) shared.Evict();
+                return;
             }
         }
         if (held != null) await CloseAsync(held);
-        Release();
+        Release(counted);
     }
 
-    // Only after the transport has closed. Otherwise the next one could exceed the maximum.
-    void Release()
+    bool Keep(Held held)
     {
         lock (gate)
         {
-            if (GrantLocked(null)) return;
-            if (--places == 0 && closed) drained.SetResult();
+            if (GrantLocked(held)) return true;
+            if (closed) return false;
+            idle.Add(held);
+            ScheduleLocked();
+            return true;
         }
+    }
+
+    // When the connection that was used least recently became idle.
+    internal long? Oldest { get { lock (gate) return idle.Count == 0 ? null : idle[0].Since; } }
+
+    internal bool Empty { get { lock (gate) return places == 0; } }
+
+    internal void Evict()
+    {
+        Held oldest;
+        lock (gate)
+        {
+            if (idle.Count == 0) return;
+            oldest = idle[0];
+            idle.RemoveAt(0);
+        }
+        _ = RetireAsync([oldest]);
+    }
+
+    // Only after the transport has closed. Otherwise the next one could exceed the maximum.
+    void Release(bool counted)
+    {
+        if (counted) shared?.Give();
+        lock (gate)
+        {
+            if (GrantLocked(null) || --places != 0) return;
+            if (closed) drained.SetResult();
+        }
+        shared?.Emptied(this);
     }
 
     bool GrantLocked(Held? held)
@@ -265,7 +380,7 @@ public sealed class ClientPool : IAsyncDisposable
         foreach (var held in connections)
         {
             await CloseAsync(held);
-            Release();
+            Release(true);
         }
     }
 

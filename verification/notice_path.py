@@ -6,7 +6,7 @@ else: from dispatch_path import Machine
 
 def extract(assembly,path):
     m=Machine(assembly,'Receive')
-    tupleType='System.ValueTuple`4[System.Int32,Mode,System.Int32,System.Boolean]'
+    tupleType='System.ValueTuple`4[System.Int32,Mode,System.Int64,System.Boolean]'
     result='System.Runtime.CompilerServices.TaskAwaiter`1['+tupleType+']::'+tupleType+' GetResult()'
     head='Wire::System.Threading.Tasks.Task`1['+tupleType+'] Head(Boolean)'
     begin=m.find(head)-17
@@ -37,7 +37,7 @@ def extract(assembly,path):
         message=m.operand(reject,'Too many interim responses'),
         error=m.operand(reject+5,'System.IO.InvalidDataException::Void .ctor(System.String)'),
         threshold=m.raw[start+70],quota=m.raw[again+25],incrementSlot=slot)
-    for n,(offset,ty) in enumerate([(12,'Int32'),(24,'Mode'),(32,'Int32'),(41,'Boolean')],1):
+    for n,(offset,ty) in enumerate([(12,'Int32'),(24,'Mode'),(32,'Int64'),(41,'Boolean')],1):
         values['item'+str(n)]=m.operand(start+offset,f'{tupleType}::{ty} Item{n}')
     print('Receive status limit',values['threshold'],'notice edge',start+74,again,'guard',again+18,
           'quota',values['quota'],'back to',begin,'or throw',reject+10)

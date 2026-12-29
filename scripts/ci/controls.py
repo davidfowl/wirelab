@@ -79,12 +79,16 @@ PIECES = {
 }
 # Seconds, for the checks over a minute. Only the split between jobs uses them, so they may be rough.
 SLOW = {
-    "evidence/check-client-pool.py": 976,
+    "evidence/check-client-pool.py": 1400,
     "evidence/check-client-reuse.py": 944,
+    "evidence/check-client-connect.py": 600,
     "evidence/check-slow-requests.py blood": 900,
     "evidence/check-slow-requests.py rattle": 900,
     "evidence/check-cve-public.py": 843,
     "evidence/check-targets.py": 667,
+    "evidence/check-proxy-client.py": 300,
+    "evidence/check-client-hosts.py": 400,
+    "evidence/check-client-large.py": 300,
     "evidence/check-fuzz-clients.py": 600,
     "evidence/check-upload-trailers.py": 538,
     "evidence/check-quiet-connections.py": 517,
@@ -97,6 +101,8 @@ SLOW = {
     "evidence/check-soak.py": 320,
     "evidence/check-fuzz.py": 290,
     "evidence/check-simulation.py": 276,
+    "evidence/check-file-replies.py": 600,
+    "evidence/check-client-interrupt.py": 190,
     "evidence/check-rattle-hints.py": 183,
     "evidence/check-outbound.py": 132,
     "evidence/check-long-replies.py": 118,

@@ -1,0 +1,142 @@
+-- A caller of the C# client can take the head of a reply first and its content later.
+-- The connection and its pool place wait for that caller. What if it never comes back?
+--
+-- The exchange itself owns the place and the time limit. It ends when the caller has
+-- the content, when the caller gives the reply up, or when the time is over, whichever
+-- comes first. The connection closes, or is ready for the next request, before the
+-- place goes back.
+
+tick 100ms
+
+policy places = 1                -- MaxConnections: 8 by default
+policy limit  = 1s               -- ExchangeTimeout: 30 s by default
+policy travel = 200ms            -- until the head is here
+policy moving = 200ms            -- the content, once somebody takes it
+policy tidy   = 100ms            -- to close a connection
+
+pool room = places fifo
+map asked                        -- replies whose caller has the head
+map said                         -- replies whose caller said what to do
+chan caller[]                    -- "copy" or "give up"
+var open = 0                     -- connections the peer can see
+var taken_twice = false
+
+mutant forgets_time "wait for the caller as long as it takes"
+mutant frees_early  "give the place back once the caller has the head"
+mutant twice        "a second copy of the content is allowed"
+
+proc Exchange(id, after)
+  if after > 0
+    sleep after "until the call is made"
+  mark called(id)
+  wait a_place
+    owner other_calls
+    holds nothing
+    on take room
+    forever "each place comes back in time, which this scenario has to show"
+  begun = now
+  mark began(id)
+  open = open + 1
+  sleep travel "the head"
+  asked[id] = true
+  mark head(id)
+  if broken frees_early
+    give room
+  what = "late"
+  if broken forgets_time
+    wait the_caller_for_ever
+      owner caller
+      holds room * mine(room)
+      on recv caller[id] as word
+        what = word
+      forever "nobody watches the time"
+  else
+    wait the_caller
+      owner caller
+      holds room * mine(room)
+      on recv caller[id] as word
+        what = word
+      within limit since begun
+        what = "late"
+  if what == "copy"
+    if now - begun + moving <= limit or broken forgets_time
+      sleep moving "the content"
+      mark whole(id)
+    else
+      sleep limit - (now - begun) "the rest of the time"
+      what = "late"
+  if what != "copy"
+    sleep tidy "closing the connection"
+  open = open - 1
+  if not broken frees_early
+    give room
+  mark over(id)
+
+-- The first word counts. A copy after that is refused.
+proc Caller(id, after, word)
+  sleep after "the caller does something else"
+  if has(asked, id) and (not has(said, id) or broken twice)
+    if has(said, id)
+      taken_twice = true
+    said[id] = true
+    send caller[id] <- word
+
+always   the_maximum:  open <= places
+always   one_copy:     not taken_twice
+deadline gives_back:   from began(1) to over within limit + tidy
+finally  all_ended:    count(over) == count(called)
+finally  nothing_left: open == 0
+
+scenario "the caller copies the content"
+  spawn Exchange(1, 0)
+  spawn Caller(1, 400ms, "copy")
+  spawn Exchange(2, 100ms)
+  spawn Caller(2, 900ms, "copy")
+  expect holds
+
+scenario "the caller gives the reply up"
+  spawn Exchange(1, 0)
+  spawn Caller(1, 400ms, "give up")
+  spawn Exchange(2, 100ms)
+  spawn Caller(2, 900ms, "copy")
+  expect holds
+
+scenario "the caller forgets the reply"
+  spawn Exchange(1, 0)
+  spawn Exchange(2, 100ms)
+  expect holds
+
+scenario "nobody ends a forgotten reply" with forgets_time
+  spawn Exchange(1, 0)
+  spawn Exchange(2, 100ms)
+  expect violates gives_back, all_ended, nothing_left, stuck
+
+scenario "the caller comes back just as the time ends"
+  spawn Exchange(1, 0)
+  spawn Caller(1, 1s, "copy")
+  spawn Exchange(2, 100ms)
+  expect holds
+
+scenario "the caller copies too late for the content to arrive"
+  spawn Exchange(1, 0)
+  spawn Caller(1, 900ms, "copy")
+  spawn Exchange(2, 100ms)
+  expect holds
+
+scenario "the place is free while the content waits" with frees_early
+  spawn Exchange(1, 0)
+  spawn Caller(1, 600ms, "copy")
+  spawn Exchange(2, 100ms)
+  expect violates the_maximum
+
+scenario "two copies at once"
+  spawn Exchange(1, 0)
+  spawn Caller(1, 400ms, "copy")
+  spawn Caller(1, 400ms, "copy")
+  expect holds
+
+scenario "two copies are allowed" with twice
+  spawn Exchange(1, 0)
+  spawn Caller(1, 400ms, "copy")
+  spawn Caller(1, 400ms, "copy")
+  expect violates one_copy

@@ -15,13 +15,18 @@ public sealed record ClientOptions
     public int MaxInterim { get; init; } = 16;
     /// <summary>Accept a closing 2xx CONNECT from a known proxy. HTTP reuse stays forbidden.</summary>
     public bool AllowConnectClose { get; init; }
-    public int MaxRequestBodyBytes { get; init; } = Limits.BodyBytes;
-    public int MaxResponseBodyBytes { get; init; } = Limits.BodyBytes;
+    /// <summary>The most content to send in one request. The default is 16 MiB. Raise it, to
+    /// at most 1 PiB, for an Upload. A Body in memory stays at 16 MiB or less.</summary>
+    public long MaxRequestBodyBytes { get; init; } = Limits.BodyBytes;
+    /// <summary>The most decoded content to take in one reply. The default is 16 MiB. Raise it, to
+    /// at most 1 PiB, for a reply that goes to a stream. A reply in memory stays at 16 MiB or
+    /// less. ExchangeTimeout covers the whole exchange, so a long transfer needs more of it too.</summary>
+    public long MaxResponseBodyBytes { get; init; } = Limits.BodyBytes;
 }
 
 /// <summary>Borrow a readable stream for one exchange. With a length, send that
 /// exact prefix. Without a length, send chunks through EOF. The caller owns Source.</summary>
-public sealed record ClientUpload(Stream Source, int? Length = null)
+public sealed record ClientUpload(Stream Source, long? Length = null)
 {
     /// <summary>Send trailer fields after a chunked upload. Not allowed with a Length.</summary>
     public ClientTrailers? Trailers { get; init; }
@@ -49,6 +54,10 @@ public sealed record ClientRequest(string Method, string Target, ReadOnlyMemory<
     /// advice from the server and never part of the final reply.</summary>
     public Func<ClientInterim, CancellationToken, ValueTask>? OnInterim { get; init; }
     public List<HttpField> Headers { get; } = [];
+    // For ClientReply. Called once with the final head, before any content.
+    internal Action<ClientHead>? OnHead { get; init; }
+    // A proxy learns only from the end that content in chunks is empty.
+    internal bool Forwarded { get; init; }
 }
 
 /// <summary>A reply with a 1xx status, other than 101. The final reply is still to come.</summary>
@@ -58,7 +67,7 @@ public sealed record ClientResponse(int StatusCode, IReadOnlyList<HttpField> Hea
     ReadOnlyMemory<byte> Body, IReadOnlyList<HttpField> Trailers)
 {
     /// <summary>Null for buffered sends. For downloads Body is empty and this counts decoded bytes.</summary>
-    public int? StreamedBytes { get; internal init; }
+    public long? StreamedBytes { get; internal init; }
 }
 
 /// <summary>Owns an already connected duplex stream. Send one request or bounded pipeline at a time.
@@ -83,8 +92,8 @@ public sealed partial class ClientConnection : IAsyncDisposable
         if (this.options.ExchangeTimeout.TotalMilliseconds is < 1 or > int.MaxValue ||
             this.options.ContinueTimeout.TotalMilliseconds is < 1 or > int.MaxValue || this.options.MaxInterim < 0 ||
             this.options.MaxPipelineRequests < 0 ||
-            this.options.MaxRequestBodyBytes is < 0 or > Limits.BodyBytes ||
-            this.options.MaxResponseBodyBytes is < 0 or > Limits.BodyBytes)
+            this.options.MaxRequestBodyBytes is < 0 or > Limits.StreamBytes ||
+            this.options.MaxResponseBodyBytes is < 0 or > Limits.StreamBytes)
             throw new ArgumentOutOfRangeException(nameof(options));
         this.transport = transport;
         this.authority = authority;
@@ -117,13 +126,14 @@ public sealed partial class ClientConnection : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(request);
         if (Interlocked.CompareExchange(ref state, Busy, Ready) != Ready)
             throw new InvalidOperationException("Connection is busy or closed");
+        Offered = false;
         bool reusable = true;
         CancellationTokenSource? timeout = null;
         try
         {
             timeout = Interlocked.Exchange(ref clock, null) ?? new();
             using var caller = cancellationToken.UnsafeRegister(static source => ((CancellationTokenSource)source!).Cancel(), timeout);
-            timeout.CancelAfter(options.ExchangeTimeout);
+            timeout.CancelAfter(Limit ?? options.ExchangeTimeout);
             using var wire = new Wire(transport, timeout.Token, late) { DownloadDestination = destination };
             wire.PrepareRequest(authority, request, options.MaxRequestBodyBytes);
             timeout.Token.ThrowIfCancellationRequested();
@@ -131,8 +141,20 @@ public sealed partial class ClientConnection : IAsyncDisposable
             // failure is terminal. Never replay a request on an uncertain stream.
             reusable = false;
             CheckUnread();
-            var (response, keep) = await wire.ExchangeAsync(request, options, timeout);
-            timeout.Token.ThrowIfCancellationRequested();
+            Offered = true;
+            ClientResponse response;
+            bool keep;
+            try
+            {
+                (response, keep) = await wire.ExchangeAsync(request, options, timeout);
+                timeout.Token.ThrowIfCancellationRequested();
+            }
+            catch (Exception error)
+            {
+                Heard = wire.Heard;
+                Failure = Blame(error, wire.CallerFailed, timeout.IsCancellationRequested, cancellationToken.IsCancellationRequested);
+                throw;
+            }
             // RFC 9112 §9.6. We said this is the last request, so it is.
             reusable = keep && !request.Close;
             return response;
@@ -164,6 +186,22 @@ public sealed partial class ClientConnection : IAsyncDisposable
         try { await DisposeAsync(); }
         catch (Exception error) { RetirementError = error; }
     }
+
+    // For ClientPool. Whether the last request may have been sent, and what ended it.
+    internal bool Offered { get; private set; }
+    internal ClientFailureReason? Failure { get; private set; }
+    internal bool Heard { get; private set; }
+    // What is left of the time for a request that is sent again.
+    internal TimeSpan? Limit { get; set; }
+
+    static ClientFailureReason Blame(Exception error, bool caller, bool expired, bool canceled) => error switch
+    {
+        _ when canceled => ClientFailureReason.Canceled,
+        _ when caller => ClientFailureReason.Local,
+        OperationCanceledException when expired => ClientFailureReason.TimedOut,
+        InvalidDataException or Wire.Rejection => ClientFailureReason.BadReply,
+        _ => ClientFailureReason.Ended
+    };
 
     // True only after CheckUnread refused a request. ClientPool may then send it elsewhere.
     internal bool Unsent { get; private set; }

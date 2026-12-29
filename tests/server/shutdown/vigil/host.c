@@ -79,8 +79,9 @@ int main(int argc, char **argv)
     printf("port %u\n", (unsigned)wl_port(listener));
     fflush(stdout);
     pthread_t thread;
-    pthread_create(&thread, NULL, stopper, NULL);
+    if (pthread_create(&thread, NULL, stopper, NULL)) return 1;
     int result = wl_serve(listener);
+    pthread_join(thread, NULL); /* the driver always sends the stop line */
     mark("stopped", -1);
     printf("result %d\n", result);
     fflush(stdout);

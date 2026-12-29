@@ -6,7 +6,7 @@ escapes. This [second candidate](../../membership.patch) uses safe
 query byte. A percent sign still takes the original two-hex-digit branch.
 The authority grammar stays scalar. There is no size cutoff.
 
-Use the [same build and paired methodology](../../README.md#reproduce-on-linux)
+Use the [same build and paired methodology](../../README.md#reproduce-the-original-probe-and-socket-runs)
 and select the membership patch. The standalone probe now also samples the
 child process's total user plus system CPU from Python's `resource.getrusage`
 before and after each invocation. That measurement includes startup and

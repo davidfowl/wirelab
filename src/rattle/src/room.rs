@@ -254,7 +254,7 @@ fn patience(moved: u64, now: u64) -> u64 {
 
 fn nanos(time: Duration) -> u64 { u64::try_from(time.as_nanos()).unwrap_or(NEVER) }
 
-fn own(fd: isize) -> io::Result<OwnedFd> {
+pub(super) fn own(fd: isize) -> io::Result<OwnedFd> {
     let Ok(fd) = i32::try_from(fd) else { return Err(io::ErrorKind::Other.into()); };
     if fd < 0 { return Err(io::ErrorKind::Other.into()); }
     // SAFETY: the kernel has just returned this descriptor and nobody else
@@ -539,7 +539,7 @@ impl<'a, T: TimedRead> Intake<'a, T> {
     // Wait a moment for bytes on their way. If no other worker is free, or
     // this visit has waited enough, let the connection wait without a worker.
     fn fill_socket(&mut self) -> io::Result<&[u8]> {
-        self.input(&mut |reader| reader.fill_buf().map(|data| data.len()))?;
+        if !self.phase.at_hand() { self.input(&mut |reader| reader.fill_buf().map(|data| data.len()))?; }
         Ok(self.phase.reader.buffer())
     }
 
@@ -1440,8 +1440,9 @@ fn compare_timeouts(guest: &Guest) {
     if guest.used == 0 || guest.upload.is_some() || !guest.kept.is_empty() { return; }
     for (believed, real) in [(guest.timers.read, guest.socket.read_timeout()), (guest.timers.write, guest.socket.write_timeout())] {
         let real = real.unwrap().map_or(0, nanos);
-        // The kernel rounds up to its own clock tick.
-        if believed != PROMPT_NANOS || !(believed..believed + 10 * MILLI).contains(&real) {
+        // The kernel rounds up to its own clock tick. A wait that ended early
+        // leaves a shorter last one, so PROMPT_NANOS is only the longest.
+        if believed == 0 || believed > PROMPT_NANOS || !(believed..believed + 10 * MILLI).contains(&real) {
             eprintln!("believed {believed}, but the timeout is {real}");
             guest.socket.shutdown(Shutdown::Both).unwrap();
         }

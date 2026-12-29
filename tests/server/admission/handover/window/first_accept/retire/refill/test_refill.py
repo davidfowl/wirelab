@@ -13,8 +13,10 @@ class Refill(unittest.TestCase):
         stock = (build.ROOT / "src/blood/room.blood").read_text()
         guarded = build.candidate(build.patch(stock, wide=True))
         joint = build.combined(stock)
-        self.assertEqual(sha256(joint.encode()).hexdigest(),
-                         "79d99a2c1d0b0d40bbf1ec722d2120e3a630644eab7a55ed6c77499f77f93136")
+        # The first is the recorded watcher, the second starts from the source after #396.
+        self.assertIn(sha256(joint.encode()).hexdigest(),
+                      ("79d99a2c1d0b0d40bbf1ec722d2120e3a630644eab7a55ed6c77499f77f93136",
+                       "cc75f93e548f2a7310fec683e62d3544811aefc8df7902c6b1eaa64c73731b73"))
         for name in ("give_up", "make_room", "following_scan", "retirement_budget", "accept_some"):
             self.assertEqual(build.function(guarded, name), build.function(joint, name))
         self.assertEqual(build.function(joint, "protected_wait"),

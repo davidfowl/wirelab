@@ -1,0 +1,45 @@
+-- #10. Three independent listeners. Each mark carries the final drain,
+-- expiry and failure counters followed by the relevant request count.
+-- Ticks order observations, with no claim about elapsed time.
+tick 1ms
+
+mutant skip "report only if at least one worker ran"
+mutant conflate "charge an invalid handler response to the listener"
+mutant twice "report expiry at cancellation and again at join"
+
+proc Driver()
+  -- An occupied port prevents startup before a request can arrive.
+  mark bind_error(0, 0, if broken skip then 0 else 1, 0)
+  sleep 1ms
+
+  -- A failed handler, then a successful GET, then an orderly stop.
+  failed = 1
+  mark drain(1, 0, if broken conflate then failed else 0, failed)
+  sleep 1ms
+
+  -- Stop while the handler is held. The request is cancelled and the
+  -- listener reports that its grace period expired.
+  cancelled = 1
+  mark expired(0, if broken twice then cancelled + 1 else 1, 0, cancelled)
+
+always order: count(bind_error) >= count(drain) and count(drain) >= count(expired)
+finally once: count(bind_error) == 1 and count(expired) == 1
+finally startup: seen(bind_error, 0, 0, 1, 0)
+finally separate: seen(drain, 1, 0, 0, 1)
+finally joined: seen(expired, 0, 1, 0, 1)
+
+scenario "bind failure, drain, expiry"
+  spawn Driver()
+  expect holds
+
+scenario "failed bind goes unreported" with skip
+  spawn Driver()
+  expect violates startup
+
+scenario "failed handler also counted as a failed listener" with conflate
+  spawn Driver()
+  expect violates separate
+
+scenario "cancelling a handler counts a second expiry" with twice
+  spawn Driver()
+  expect violates joined

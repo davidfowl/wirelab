@@ -43,7 +43,7 @@ One `write_timeout_ms` deadline covers short writes, the final chunk and the hos
 
 ## Address limits
 
-`ServerOptions.max_connections_per_address` defaults to zero. With a nonzero cap, one [listener](shutdown.blood) counts accepted connections from each IPv4 address or IPv6 /64. IPv4-mapped IPv6 shares the IPv4 count. The listener holds the reservation through keep-alive, protocol handoff and drain, then releases it on close. Excess clients get one nonblocking attempt to send 503 and an immediate close. The peer may see only the close. A locked vector holds one address per worker. Admission scans at most `workers` entries. The disabled path skips address lookup and the scan.
+`ServerOptions.max_connections_per_address` defaults to zero. With a nonzero cap, one [listener](shutdown.blood) counts accepted connections from each IPv4 address or IPv6 /64. IPv4-mapped IPv6 shares the IPv4 count. The listener holds the reservation through keep-alive, protocol handoff and drain, then releases it on close. Excess clients get one nonblocking attempt to send 503 and an immediate close. The peer may see only the close. With the limit enabled, the [listener](shutdown.blood) allocates one address entry per connection slot. A quiet connection still owns its entry when its worker moves on. [Admission](address.blood) scans at most `connections` entries under a lock, 512 by default. Disabling the limit skips the lookup and scan.
 
 For a limit, supply [`wire.PeerAddress`](address.blood) and use `RequestBodyBudget.listen_with_addresses` or `listen_with_addresses_gracefully`. Pass `.None` to bind or `.Some(move fd)` to adopt a dedicated descriptor. The existing listener entry points reject a nonzero limit with `EINVAL` before serving. A host using `ServerProtocol.serve_connection` owns admission itself.
 
@@ -119,6 +119,20 @@ impl wire.Handler for App {
 For an unknown length use `wire.Stream {}`. Leave `res.body` empty. The server validates the head and trailers before calling the producer and skips it on HEAD. A known length remains binding if negotiated trailers select chunked framing. Each nonempty write produces one chunk in that mode. An empty write cannot finish the message.
 
 The [writer](response_stream.blood) borrows the bytes until the call returns. It uses a nonblocking descriptor and waits on poll for capacity. All writes share one deadline. The callback is sequential, and the deadline cannot interrupt computation inside the handler. Return false on failure. Ignoring a failed write still suppresses the last chunk and prevents reuse. The default producer returns false. See the [test application](../../tests/library/blood/main.blood) and [completion proof](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
+
+## Replying with a file
+
+```blood
+struct Page { path: str }
+
+impl wire.Handler for Page {
+    fn handle(app: Page, _req: wire.Request, mut res: wire.Response) {
+        res.file = .Some(wire.FileReply { path: app.path.clone() })
+    }
+}
+```
+
+Handlers are pure, so the server opens the path. That is why listening needs `std.sys.Fs`. Add `offset` and `length` to send a part. A missing file gives a 404. On Linux the kernel sends the file without a copy, except that up to 8 KiB goes out in one write with the head. A slow client holds no worker. Never use a path from the request without checking that it stays in your folder. See [the rules](../../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file).
 
 ## Making a reply in pieces
 
@@ -227,6 +241,12 @@ A nonempty outgoing slice sends and flushes one chunk. With a read or drain, the
 
 After `.Failed`, stop. The incoming destination retains its previous bytes, but some output can already be visible. Returning true cannot revive a failed operation. Complete the request before finishing the response. See the [deadlines and completion rule](../../spec/DUPLEX-RESPONSE.md#what-does-blood-guarantee) and [repeatable checks](../../bench/blood/duplex).
 
+## Forwarding a request to another server
+
+`listen_forwarding` is a listener for a handler that sends requests to another server. `Handler.forward` says yes for each request that should go there, and adds the fields that you vouch for. It may answer others itself. Both bodies are streamed. The listener removes what must not travel, writes your fields last, and turns a failure into a status without detail. `Handler.forward_failed` tells you the reason. [The rules, an example and what is missing](../../spec/PROXY.md).
+
+The pool is in a `Shared`, because all workers use it. Close it after the listener returns. A worker is held until the reply is written, and an upload takes one more thread, so the task runtime needs `1 + workers * 2`.
+
 ## Accepting a protocol switch
 
 Both switches are disabled by default. To try them, replace the [example program](../../examples/blood/main.blood) with this loopback echo handler. It echoes opaque bytes for a configured CONNECT destination or an offered chat protocol. It opens no outbound connection.
@@ -306,6 +326,8 @@ The pinned compiler refuses a function that serves connections and also forks it
 ### How much memory should a deployment allow?
 
 Allow 512 KiB per worker, plus the body budget. [How we measured it](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need). Buffered request bodies over 256 KiB go back to the system after the exchange. A response body that you build in `res.body` stays with the worker thread, so use `res.stream` for large ones.
+
+On glibc, start the process with `MALLOC_ARENA_MAX=1`. Otherwise the C library keeps freed memory in a pool for each of many threads, and the process [grows slowly for hours](../../bench/soak/README.md#why-does-blood-grow). We measured no loss of speed.
 
 ### How many workers can I ask for?
 
@@ -399,6 +421,9 @@ struct App { metrics: wire.ServerMetrics }
 
 impl wire.Handler for App {
     fn ended(app: App, outcome: wire.ExchangeOutcome) { app.metrics.record(outcome) }
+    fn listener_ended(app: App, outcome: wire.ListenerOutcome) {
+        app.metrics.record_listener(outcome)
+    }
     // ...
 }
 ```
@@ -406,6 +431,22 @@ impl wire.Handler for App {
 Read a total with `app.metrics.count(.Overloaded)`. The callback runs on the worker that served the exchange, so return promptly.
 
 The outcomes match [the C# list](../csharp/Http11/README.md#counting-how-exchanges-end) except `HandlerTimeout`, because Blood handlers have no deadline. Each exchange counts once, for its first cause, and idle connections never count. A transport error comes before a callback's own failure, even if the callback claims success. A timeout reported by the host before our deadline is a `TransportFailed`. [Checks and altered builds](../../tests/library#how-did-each-exchange-end)
+
+### Did the listener finish?
+
+Read `app.metrics.listener_count(.TimedOut)` for the number of listeners
+that exhausted grace. One expired listener can cancel many requests.
+[The listener callback](shutdown.blood) runs on the calling task after
+cleanup. It defaults to doing nothing. A failed bind or another returned
+I/O error reports `Failed`. A graceful call reports `Drained` or `TimedOut`
+on success. An [ordinary listener](listener.blood) returning normally
+reports `Stopped`, with no claim about a grace period.
+
+A listener using a shared body budget or a host-supplied descriptor still
+reports once. Serving a single connection emits exchange reports only.
+The callback belongs to `Handler`. The built-in projected and endpoint
+adapters use its default implementation. Their callers can observe the
+listener result directly. See [the shared check](../../spec/SHUTDOWN.md#which-results-agree-across-the-native-listeners).
 
 ## Protocol fixture
 

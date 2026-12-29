@@ -194,7 +194,7 @@ Two workers showed one full 4,608 KiB unmap. Credit returned
 in all four parked schedules. This comparison uses identical
 idle and client synchronization. The [idle model](../idle_return/model/)
 repeated 103, 59 and 89 states plus its two counterexamples.
-The [split workload model](../fixed_phases/model/) covered 399
+The [split workload model](../fixed_phases/README.md#evidence-and-limits) covered 399
 states and rejected early and missing release. Their existing
 bounds and fairness assumptions apply. No inference about
 allocator or scheduling fairness follows.

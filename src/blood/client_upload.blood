@@ -83,6 +83,8 @@ priv fn source_pump(peer: std.os.Fd, until: u64, limit: u64, expect: bool, lengt
             while value >= 16 { cost += 1; value /= 16 }
             if cost > overhead { return false }
             overhead -= cost
+            // A larger limit has room for any number of chunks, as when we read.
+            if limit > MAX_BODY_BYTES { overhead = earn_overhead(overhead, n) }
         }
         if !write_segment(peer, mut output, data.view_of())? { return false }
         left -= n
@@ -93,12 +95,19 @@ priv fn source_exchange(peer: std.os.Fd, until: u64, limit: u64, expect: bool, l
     // A source error must wake the response reader. Keep this token
     // alive through the writer join. A peer refusal stops just the writer.
     let stop = std.sync.WaitFlag.new()
+    let failed = std.sync.Atomic.new(false)
+    defer { if failed.load(.SeqCst) { state.fault = .Some(.Local) } }
     scope {
         let cancel = std.tasks.scope_token()
         scope {
             let writer = fork {
-                let sent = source_pump(peer, until, limit, expect, length, stop, read, names, finish) ?? false
+                // Without an error it gave up for the caller's sake or for lack of time.
+                let (sent, gave_up) = match (try source_pump(peer, until, limit, expect, length, stop, read, names, finish)) {
+                    .Ok(whole) => (whole, !whole),
+                    .Err(_) => (false, false),
+                }
                 if !sent && !stop.is_set() {
+                    if gave_up && !std.tasks.scope_cancelled() && std.sys.Clock.now() < until { failed.store(true, .SeqCst) }
                     std.sys.Net.shutdown_write(peer) ?? ()
                     cancel.cancel()
                 }
@@ -117,6 +126,11 @@ priv fn source_exchange(peer: std.os.Fd, until: u64, limit: u64, expect: bool, l
             if reply is .None {
                 stop.notify_all()
                 std.sys.Net.shutdown_write(peer) ?? ()
+            }
+            // Nobody needs the rest. The source may be waiting for its own peer.
+            if stop.is_set() {
+                std.tasks.Task.cancel(move writer)
+                return move reply
             }
             let sent = std.tasks.Task.join_ok(move writer)
             let .Some(res) = move reply else { return .None }

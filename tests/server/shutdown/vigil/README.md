@@ -8,7 +8,7 @@
 | 2 | 200 ms | 3,000 ms | To be told. It cannot finish by 1,300 ms. |
 | 3 | 500 ms | 50 ms | To be told. It came after stop. |
 
-Each host uses its library's public API only. Its handler holds a request for the time in the path and gives up when the library says grace has expired. It writes `started`, `cut`, `stop_began` and `stopped` with the time on `CLOCK_MONOTONIC`. [run.py](run.py) is the three clients. It writes `asked`, then `answered` for a 200 or `told` for any other reply, a closed connection or a refused one. Each run is followed by a control whose handler does not cooperate.
+Each host uses its library's public API only. Its handler holds a request for the time in the path and gives up when the library says grace has expired. It writes `started`, `cut` (Blood records `watch_cut`), `stop_began` and `stopped` with the time on `CLOCK_MONOTONIC`. [run.py](run.py) is the three clients. It writes `asked`, then `answered` for a 200 or `told` for any other reply, a closed connection or a refused one. Each run is followed by a control whose handler does not cooperate.
 
 | Server | Host | How the handler learns of expiry | The control |
 | --- | --- | --- | --- |
@@ -17,7 +17,22 @@ Each host uses its library's public API only. Its handler holds a request for th
 | C# | [Program.cs](csharp/Program.cs) | Its cancellation token | Blocks its thread with `Thread.Sleep` |
 | Rattle | [shutdown_marks.rs](../../../../src/rattle/checks/shutdown_marks.rs) | Polls `is_cancelled` every millisecond | Sleeps through it |
 
-A Blood handler holds neither the clock nor standard output. A watcher task stamps its marks, up to 200 microseconds late.
+Select the [shutdown policy](../../../../spec/SHUTDOWN.md#may-a-handler-outlive-its-connection)
+from the host API before the trial. The driver writes the scenario and
+observed marks into every trace. C17 uses scenario 2, Rattle uses 3,
+C# uses 4 and Blood uses 5. All four have the same requests and deadlines.
+
+`cut` is the handler noticing expiry. In Blood a watcher records
+`watch_cut` when it sees expiry. Its 200 µs polling interval gives no
+upper bound on scheduling delay. In a fresh trial the peer saw EOF
+before the watcher noticed. The handler can wake through scope
+cancellation first. New trials require the handler to signal its own
+notice by listener return and the control to withhold that signal.
+The driver fails if the host exits unsuccessfully.
+
+The five archived Blood stops predate that check. Their watcher mark
+was renamed from `cut` to `watch_cut`. All recorded times and event
+orders are unchanged. None of the four hosts stamps callback return.
 
 ```sh
 (cd src/rattle && bazel build :shutdown_marks)
@@ -25,7 +40,7 @@ python3 tests/server/shutdown/vigil/run.py spec/vigil/traces/shutdown_c17.trace 
 python3 tests/server/shutdown/vigil/run.py spec/vigil/traces/shutdown_blood.trace blood 5
 python3 tests/server/shutdown/vigil/run.py spec/vigil/traces/shutdown_csharp.trace csharp 5
 python3 tests/server/shutdown/vigil/run.py spec/vigil/traces/shutdown_rattle.trace rattle 5
-for s in c17 blood csharp rattle; do vigil/bin/vigil judge vigil/models/shutdown.vigil vigil/traces/shutdown_$s.trace --unit ns; done
+for s in c17 blood csharp rattle; do vigil/bin/vigil judge vigil/models/shutdown.vigil spec/vigil/traces/shutdown_$s.trace --unit ns; done
 ```
 
 ## What the recorded runs show
@@ -35,7 +50,7 @@ Five stops and five controls of each, on one machine: Linux 6.18, x86-64, cc 13.
 | In five stops | C17 | Blood | C# | Rattle |
 | --- | --- | --- | --- | --- |
 | Client 1 answered with 200 | 5 | 5 | 5 | 5 |
-| Client 2 cut at grace expiry and told | 5 | 5 | 5 | 5 |
+| Client 2 told and expiry observed | 5 | 5 | 5 | 5 |
 | Client 3 told, and how soon | 5, within 1.0 ms | 5, within 0.7 ms | 5, within 0.8 ms | 5, within 0.9 ms |
 | A handler started for client 3 | 0 | 0 | 0 | 0 |
 | Stop to the listener returning | 1,050.0 to 1,050.7 ms | 1,000.7 to 1,001.0 ms | 1,002.8 to 1,008.1 ms | 1,000.6 to 1,001.4 ms |
@@ -44,7 +59,7 @@ Five stops and five controls of each, on one machine: Linux 6.18, x86-64, cc 13.
 | In five controls | C17 | Blood | C# | Rattle |
 | --- | --- | --- | --- | --- |
 | Stop to the listener returning | 2,900.9 to 2,901.4 ms | 2,900.9 to 2,901.2 ms | 2,903.8 to 2,905.5 ms | 2,901.0 to 2,901.3 ms |
-| Verdict | Violates `gone_in_time` | Violates `gone_in_time` | Violates `gone_in_time` | Violates `gone_in_time` |
+| Verdict | Violates `gone_in_time` and `conformance` | Violates `gone_in_time` and `conformance` | Violates `gone_in_time` and `conformance` | Violates `gone_in_time` and `conformance` |
 
 The scenario allows the grace period plus an allowance, set here to the 1,000 ms of [SHUTDOWN.md](../../../../spec/SHUTDOWN.md#how-can-a-timed-out-writer-miss-the-stop-budget). The C17 listener returned 50 ms after its grace period in every stop, and Blood, C# and Rattle within 8.1 ms. Where C17's 50 ms goes was not investigated.
 
@@ -56,6 +71,6 @@ The first C# host opened the listening socket itself and lent it to the library.
 
 ## What this does not show
 
-- `workers_return` reads the model's pool. `judge` lists it as not judged. That a listener returned says its workers were joined; it is not this property.
+- `workers_return` and `joined` are checked on the matching model runs. The recorder cannot see either directly.
 - "Nothing new starts after stop" is an assertion inside the model. Here no handler started for client 3 in forty runs of one schedule.
 - One machine, loopback, five runs each.

@@ -1,0 +1,8 @@
+library,group or library below,full client us,full server us,resumed client us,resumed server us,small us,64 KiB us,client KiB,server KiB
+rustls-aws-lc,X25519MLKEM768,225.4,108.0,110.1,104.8,0.8,18.3,8.4,11.6
+rustls-aws-lc,X25519,160.6,74.9,63.9,72.1,0.7,16.2,8.4,8.7
+openssl,X25519MLKEM768,477.8,250.6,264.2,230.7,1.9,18.1,35.2,32.3
+openssl,X25519,361.4,185.6,159.3,166.8,1.9,18.1,27.2,23.6
+rustls-ring,X25519,218.6,110.4,92.7,101.1,0.9,24.3,8.2,8.6
+SslStream,OpenSSL 3.0.13,1339.0,,638.9,,5.0,37.5,123.6,
+TlsBufferSession,OpenSSL 3.0.13,984.0,,923.2,,3.7,63.0,97.7,

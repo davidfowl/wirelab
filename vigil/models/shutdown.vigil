@@ -3,7 +3,8 @@
 -- The promise: a request already being handled gets its reply if it can
 -- finish within the grace period. Every other client is told the server is
 -- closing. Nobody is left waiting for a reply that will never come, nothing
--- new starts after stop, and the server is gone when the grace period ends.
+-- new starts after stop, and the listener reports within its budget.
+-- A callback may still be unwinding if the host permits it.
 
 tick 1ms
 
@@ -13,13 +14,28 @@ policy grace = 30ms              -- how long work in hand may run after stop
 policy patience = 200ms          -- how long a client waits before it counts itself abandoned
 policy allowance = 0ms           -- how long after the grace period the host may take to report
 
+policy independent_close = false -- may close without waiting for application notice
+policy join_handlers = true      -- must all callbacks return before stopped?
+policy watch_expiry = false      -- a separate observer polls the expiry signal
+
 pool worker = 2
+map retiring                     -- cancelled handlers that have not returned
 var stopping = false
 map in_hand                      -- connection → when its request started
 
 mutant cut_at_once   "stop ends requests in hand immediately and silently"
 mutant starts_after_stop "a request that arrives after stop is still handled"
 mutant leaves_silently "at the end of the grace period, work still running is ended without telling its client"
+
+mutant skip_join "report stopped without waiting for callbacks on a joining listener"
+
+-- The application observes cancellation. It has lost the right to send a
+-- reply, but may still be unwinding. Only the model observes its return.
+proc Finish(id)
+  mark cut(id)
+  yield
+  del retiring[id]
+  mark returned(id)
 
 proc Conn(id) daemon
   wait request
@@ -36,13 +52,18 @@ proc Conn(id) daemon
     holds nothing
     on take worker
     forever "the worker pool has no deadline of its own"
+  mark started(id)
   assert not stopping "nothing new starts after stop"
   in_hand[id] = now
-  mark started(id)
   sleep work "was handling a request"
   del in_hand[id]
   send down[id] <- "200"
   give worker
+
+-- A polling observer and the application can notice expiry in either
+-- order. A mark from this observer says nothing about callback completion.
+proc Watch(id)
+  mark watch_cut(id)
 
 proc Shutdown(at)
   sleep at
@@ -55,15 +76,32 @@ proc Shutdown(at)
       give all
       del in_hand[id]
   sleep grace "was the grace period"
-  -- Whatever is still running is ended, and its client is told.
+  -- Revoke each unfinished exchange. The listener owns the transport.
+  -- The application can observe expiry later, even after the peer sees EOF.
   while size(in_hand) > 0
     id = oldest(in_hand)
     stop Conn(id)
     give all
     del in_hand[id]
+    retiring[id] = now
+    if watch_expiry
+      spawn Watch(id)
+    spawn Finish(id)
+    if not independent_close
+      wait handler
+        owner listener
+        holds nothing
+        on when not has(retiring, id)
+        forever "this connection closes on return from the handler"
     if not broken leaves_silently
       send down[id] <- "closing"
-    mark cut(id)
+  if join_handlers and not broken skip_join
+    wait join
+      owner listener
+      holds nothing
+      on when size(retiring) == 0
+      forever "all cancelled handlers must return on a joining listener"
+  yield
   mark stopped
 
 proc Client(id, at, work)
@@ -86,6 +124,10 @@ finally nobody_left_in_the_dark: count(left_in_the_dark) == 0
 finally work_in_hand_finishes:   seen(answered, 1)
 deadline gone_in_time:           from stop_began to stopped within grace + allowance
 finally workers_return:          free(worker) == cap(worker)
+always joined:                   not join_handlers or count(stopped) == 0 or size(retiring) == 0
+-- Said over marks, so a recorded run can be asked. The assertion in Conn says
+-- the same of the model, and no recording can see it.
+never   nothing_starts_after_stop: started after stop_began
 
 -- Stop comes at 10 ms. Client 1 is 5 ms into a 20 ms request. Client 2 is
 -- 2 ms into one that needs 100 ms. Client 3 asks 5 ms after stop.
@@ -109,3 +151,45 @@ scenario "the recorded run: a 1,000 ms grace, stop at 300 ms"
   spawn Client(3, 500ms, 50ms)
   spawn Shutdown(300ms)
   expect holds
+
+scenario "close independently and join handlers"
+  let independent_close = true
+  let grace = 1000ms
+  let allowance = 1000ms
+  let patience = 5000ms
+  spawn Client(1, 100ms, 600ms)
+  spawn Client(2, 200ms, 3000ms)
+  spawn Client(3, 500ms, 50ms)
+  spawn Shutdown(300ms)
+  expect holds
+
+scenario "close independently and allow asynchronous cleanup"
+  let independent_close = true
+  let join_handlers = false
+  let grace = 1000ms
+  let allowance = 1000ms
+  let patience = 5000ms
+  spawn Client(1, 100ms, 600ms)
+  spawn Client(2, 200ms, 3000ms)
+  spawn Client(3, 500ms, 50ms)
+  spawn Shutdown(300ms)
+  expect holds
+
+scenario "join handlers with a separate expiry observer"
+  let watch_expiry = true
+  let grace = 1000ms
+  let allowance = 1000ms
+  let patience = 5000ms
+  spawn Client(1, 100ms, 600ms)
+  spawn Client(2, 200ms, 3000ms)
+  spawn Client(3, 500ms, 50ms)
+  spawn Shutdown(300ms)
+  expect holds
+
+scenario "return while a required callback is still running" with skip_join
+  let independent_close = true
+  spawn Client(1, 5ms, 20ms)
+  spawn Client(2, 8ms, 100ms)
+  spawn Client(3, 15ms, 5ms)
+  spawn Shutdown(10ms)
+  expect violates joined

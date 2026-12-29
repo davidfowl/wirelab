@@ -12,7 +12,7 @@ mkdir -p bazel-bin
 rust=(rustc --edition=2024 -A dead_code -A deprecated -O)
 "${rust[@]}" --crate-type rlib --crate-name http11 src/lib.rs -o bazel-bin/libhttp11.rlib
 "${rust[@]}" src/main.rs -o bazel-bin/wire
-for source in examples/{hello,store,client_example} checks/{activation,duplex_progress,framing_marks,shutdown_marks}; do
+for source in examples/{hello,store,client_example} checks/{activation,duplex_progress,files,framing_marks,shutdown_marks,soak}; do
   "${rust[@]}" --extern http11=bazel-bin/libhttp11.rlib "$source.rs" -o "bazel-bin/${source##*/}"
 done
 "${rust[@]}" --extern http11=bazel-bin/libhttp11.rlib checks/handler.rs -o bazel-bin/handler_checks

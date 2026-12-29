@@ -93,12 +93,13 @@ The current Blood build shifted the register numbers in both upload loops by one
 
 ## Which copy of the limit did we check?
 
-In the [cached build](grant-cached.log), Blood emitted both a primary
+In an [earlier cached build](https://github.com/davidfowl/wirelab/blob/7d7095bb/evidence/grant-cached.log), Blood emitted both a primary
 definition and an inline copy of the upload limit. The inline copy omits
 two LLVM progress attributes. The reader takes the value from the unique
 primary definition and checks the full body of every copy against it.
 Changing just one copy from 16 to 17 fails extraction. Changing both
 consistently makes it through extraction and fails the Lean contract.
+The [latest record](grant-cached.log) has one copy of each function and the same results.
 
 The [case index](case-index.json) uses the new proof run for this decision.
 The [original run](source-end-proof.log) and [its inputs](source-end.inputs)

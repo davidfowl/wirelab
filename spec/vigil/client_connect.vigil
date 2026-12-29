@@ -1,0 +1,129 @@
+-- A client connects by host name. The lookup can hang, and an address can stay
+-- silent. Does one limit still hold, and does a good address get its chance?
+--
+-- The name's owner can change the answer at any time. So the rule about
+-- addresses looks at the very address that is dialed, not at the name.
+
+tick 50ms
+
+policy limit  = 1s              -- what the tests allow. The default is 10 s
+policy alone  = 250ms           -- one address by itself (RFC 8305)
+policy hangs  = false           -- the lookup never answers
+policy silent = 2               -- addresses before the good one that never answer
+policy good   = true            -- there is a good one after them
+policy moves  = false           -- the name points inside after the first answer
+
+var found    = false
+var inside   = false            -- where the name points now
+var answered = false
+
+mutant one_by_one   "each address may use the whole limit before the next is tried"
+mutant fresh_limit  "each address starts the limit again"
+mutant wait_lookup  "the limit starts once the lookup has ended"
+mutant asks_twice   "the rule checks one answer, and another one is dialed"
+
+proc Resolver() daemon
+  if hangs
+    sleep 20s "a name server that never answers"
+  sleep 50ms "a lookup"
+  found = true
+
+proc NameOwner()
+  if moves
+    sleep 50ms "as long as the lookup takes"
+    inside = true
+
+proc Address(n) daemon
+  if n > silent and good
+    sleep 50ms "a handshake"
+    answered = true
+
+proc Client()
+  mark began()
+  started = now
+  result = "open"
+  wait a_lookup
+    owner resolver
+    holds nothing
+    on when found
+    within if broken wait_lookup then 10s else limit since started
+      result = "late"
+  if result == "open"
+    if broken wait_lookup
+      started = now
+    -- One look at the answer gives the address that is checked and dialed.
+    checked = inside
+    yield
+    dialed = if broken asks_twice then inside else checked
+    if checked
+      result = "refused"
+    n = 1
+    while result == "open" and not answered
+      if n <= silent + 1
+        mark dial(dialed)
+        spawn Address(n)
+        if broken fresh_limit
+          started = now
+      turn = if n > silent then 10s else if broken one_by_one then limit else alone
+      since_dial = now
+      wait an_address
+        owner peer
+        holds nothing
+        on when answered
+        within min(turn, limit - (now - started)) since since_dial
+          if now - started >= limit
+            result = "late"
+      n = n + 1
+  mark ended(result)
+
+deadline in_time: from began() to ended within limit
+finally  reached: if hangs or not good or seen(ended, "refused") then not seen(ended, "open") else seen(ended, "open")
+always   outside: not seen(dial, true)
+
+scenario "a good address behind two silent ones"
+  spawn Resolver()
+  spawn Client()
+  expect holds
+
+scenario "only silent addresses"
+  let good = false
+  spawn Resolver()
+  spawn Client()
+  expect holds
+
+scenario "a lookup that hangs"
+  let hangs = true
+  spawn Resolver()
+  spawn Client()
+  expect holds
+
+scenario "a name that turns inside while the client connects"
+  let moves = true
+  spawn Resolver()
+  spawn NameOwner()
+  spawn Client()
+  expect holds
+
+scenario "no head start for the next address" with one_by_one
+  spawn Resolver()
+  spawn Client()
+  expect violates reached
+
+scenario "a limit for each address" with fresh_limit
+  let good = false
+  spawn Resolver()
+  spawn Client()
+  expect violates in_time
+
+scenario "a lookup outside the limit" with wait_lookup
+  let hangs = true
+  spawn Resolver()
+  spawn Client()
+  expect violates in_time
+
+scenario "a rule for the name instead of the address" with asks_twice
+  let moves = true
+  spawn Resolver()
+  spawn NameOwner()
+  spawn Client()
+  expect violates outside

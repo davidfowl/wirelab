@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using Microsoft.Win32.SafeHandles;
 using System.IO;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -439,17 +440,95 @@ sealed class WatchedStream : Stream
             Result.OnCompleted(then, state, version, flags);
     }
 
-    internal sealed class WriteSide(WatchedStream stream) : SocketWatch.Side(stream), IValueTaskSource
+    internal sealed class WriteSide(WatchedStream stream) : SocketWatch.Side(stream), IValueTaskSource, IValueTaskSource<int>
     {
         // The second part follows the first.
         ReadOnlyMemory<byte> source, rest;
-        bool watched;
+        bool watched, fileFollows;
         ArraySegment<byte>[]? pair;
+        SafeFileHandle? file;
+        long at;
+        int left;
+
+        [DllImport("libc", SetLastError = true)] static extern nint sendfile(int to, nint from, ref long offset, nint count);
+        [DllImport("libc")] static extern nint send(int to, ref byte bytes, nint count, int flags);
+
+        // #417. Without MSG_MORE the head leaves in a packet of its own, and
+        // the client wakes up once for it and again for the file.
+        int SendAhead(ReadOnlySpan<byte> head)
+        {
+            const int DontWait = 0x40, NoSignal = 0x4000, More = 0x8000;
+            return (int)send((int)Stream.Socket.Handle, ref MemoryMarshal.GetReference(head), head.Length, DontWait | NoSignal | More);
+        }
+
+        // #417. Completes with the number of bytes that the kernel did not take.
+        // The caller copies those, and then sees why.
+        bool TryFile(out int count)
+        {
+            const int Interrupted = 4, Again = 11;
+            count = 0;
+            while (left != 0)
+            {
+                nint sent = sendfile((int)Stream.Socket.Handle, file!.DangerousGetHandle(), ref at, left);
+                if (sent > 0)
+                {
+                    left -= (int)sent;
+                    continue;
+                }
+                int error = sent == 0 ? 0 : Marshal.GetLastPInvokeError();
+                if (error == Interrupted) continue;
+                if (error == Again)
+                {
+                    if (watched) return false;
+                    watched = true;
+                    if (Stream.watch.WatchWrites(Stream)) return false;
+                }
+                break;
+            }
+            count = left;
+            return true;
+        }
+
+        internal ValueTask<int> Send(SafeFileHandle from, long offset, int length, CancellationToken token)
+        {
+            if (token.IsCancellationRequested) return ValueTask.FromCanceled<int>(token);
+            // The offset below is 64 bits wide, and so is off_t only there.
+            if (!Environment.Is64BitProcess) return new(length);
+            // Whatever the application does, the descriptor stays ours until the end.
+            bool held = false;
+            from.DangerousAddRef(ref held);
+            (file, at, left) = (from, offset, length);
+            Consume();
+            if (TryFile(out int count))
+            {
+                Release();
+                return new(count);
+            }
+            Begin(token);
+            return new(this, Result.Version);
+        }
+
+        void Release()
+        {
+            file?.DangerousRelease();
+            file = null;
+        }
+
+        int IValueTaskSource<int>.GetResult(short version)
+        {
+            try { return Finish(version); }
+            finally { Release(); }
+        }
+
+        ValueTaskSourceStatus IValueTaskSource<int>.GetStatus(short version) => Result.GetStatus(version);
+        void IValueTaskSource<int>.OnCompleted(Action<object?> then, object? state, short version, ValueTaskSourceOnCompletedFlags flags) =>
+            Result.OnCompleted(then, state, version, flags);
 
         protected override bool Try(out int count, out Exception? error)
         {
-            count = 0;
             error = null;
+            if (file != null) return TryFile(out count);
+            count = 0;
             while (true)
             {
                 if (source.IsEmpty)
@@ -457,9 +536,11 @@ sealed class WatchedStream : Stream
                     if (rest.IsEmpty) return true;
                     (source, rest) = (rest, default);
                 }
-                int sent;
-                SocketError status;
-                if (!rest.IsEmpty && MemoryMarshal.TryGetArray(source, out var one) && MemoryMarshal.TryGetArray(rest, out var two))
+                int sent = fileFollows ? SendAhead(source.Span) : 0;
+                SocketError status = SocketError.Success;
+                // If that sends nothing, the ordinary call says why.
+                if (sent > 0) { }
+                else if (!rest.IsEmpty && MemoryMarshal.TryGetArray(source, out var one) && MemoryMarshal.TryGetArray(rest, out var two))
                 {
                     pair ??= new ArraySegment<byte>[2];
                     (pair[0], pair[1]) = (one, two);
@@ -487,10 +568,10 @@ sealed class WatchedStream : Stream
             }
         }
 
-        internal ValueTask Write(ReadOnlyMemory<byte> from, ReadOnlyMemory<byte> then, CancellationToken token)
+        internal ValueTask Write(ReadOnlyMemory<byte> from, ReadOnlyMemory<byte> then, CancellationToken token, bool beforeFile = false)
         {
             if (token.IsCancellationRequested) return ValueTask.FromCanceled(token);
-            (source, rest) = (from, then);
+            (source, rest, fileFollows) = (from, then, beforeFile);
             Consume();
             if (Try(out _, out var error))
             {
@@ -516,9 +597,14 @@ sealed class WatchedStream : Stream
         Reader.Read(buffer, cancellationToken);
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
         Writer.Write(buffer, default, cancellationToken);
+    internal ValueTask<int> SendFileAsync(SafeFileHandle file, long offset, int length, CancellationToken token) =>
+        Writer.Send(file, offset, length, token);
     // A head and its body in one call to the kernel.
     internal ValueTask WriteAsync(ReadOnlyMemory<byte> first, ReadOnlyMemory<byte> second, CancellationToken token) =>
         Writer.Write(first, second, token);
+    // The kernel may keep the head until SendFileAsync adds the file.
+    internal ValueTask WriteBeforeFileAsync(ReadOnlyMemory<byte> head, CancellationToken token) =>
+        Writer.Write(head, default, token, beforeFile: true);
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
         ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>

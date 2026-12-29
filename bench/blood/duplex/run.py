@@ -34,12 +34,15 @@ def capacity():
     # As in evidence/check-blood-threads.py, RLIMIT_NPROC=64 gives
     # PoolTasks 14 carriers, of which 10 are available to the listener. One of
     # them keeps the quiet connections and each worker takes two.
-    import resource
+    # The kernel counts every thread this user runs, so start the server in a
+    # user namespace, which has a count of its own. There root cannot enter
+    # another user's private folder, as in CI, but root has no limit to share.
+    limited = ["prlimit", "--nproc=64:", SERVER]
+    own = ["unshare", "--user", "--map-current-user"]
+    if subprocess.run([*own, "test", "-x", SERVER], capture_output=True).returncode == 0:
+        limited = own + limited
 
-    def lower():
-        resource.setrlimit(resource.RLIMIT_NPROC, (64, resource.getrlimit(resource.RLIMIT_NPROC)[1]))
-
-    with subprocess.Popen([SERVER, "fits"], stdout=subprocess.PIPE, preexec_fn=lower) as proc, ExitStack() as stack:
+    with subprocess.Popen([*limited, "fits"], stdout=subprocess.PIPE) as proc, ExitStack() as stack:
         stack.callback(proc.kill)
         if not select.select([proc.stdout], [], [], TIMEOUT)[0]:
             raise TimeoutError("limited listener startup")
@@ -51,7 +54,7 @@ def capacity():
             assert reader.read() == b"1\r\nb\r\n0\r\n\r\n"
         control(address, "stop")
         assert proc.wait(timeout=TIMEOUT) == 0 and proc.stdout.read() == b"drained 5 0\n"
-    refused = subprocess.run([SERVER, "excess"], capture_output=True, preexec_fn=lower, timeout=TIMEOUT)
+    refused = subprocess.run([*limited, "excess"], capture_output=True, timeout=TIMEOUT)
     assert refused.returncode != 0 and b"workers" in refused.stderr, refused
 
 

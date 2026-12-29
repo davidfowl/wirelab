@@ -51,6 +51,47 @@ fn parse(wire: &[u8], method: Option<&str>, cap: usize) -> Option<(Vec<u8>, u64)
     Some((data, reader.stream_position().ok()?))
 }
 
+/// What the generated table says of a line, byte by byte.
+fn by_table(input: &[u8], limit: usize) -> Option<(&[u8], usize)> {
+    let mut after_cr = false;
+    let mut length = 0;
+    for (at, &b) in input.iter().enumerate() {
+        match line_table::step(b, after_cr) {
+            1 if length < limit - 2 => length += 1,
+            2 => after_cr = true,
+            3 => return Some((&input[..length], at + 1)),
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The reader looks at eight bytes at once. It must agree with the table for
+/// every byte at every place, beside others and wherever a read or the limit cuts.
+#[test]
+fn eight_bytes_at_once_follow_the_table() {
+    for around in [b' ', b'a', 0x7e, 0x80, 0xff] {
+        for byte in 0..=255 {
+            for (length, place) in [7, 8, 9, 16, 23].into_iter().flat_map(|n| (0..n).map(move |at| (n, at))) {
+                let mut input = vec![around; length];
+                input[place] = byte;
+                input.extend_from_slice(b"\r\nrest\r\n");
+                for (limit, width) in [(64, 64), (64, 11), (length + 2, 64), (length + 1, 64)] {
+                    let mut reader = BufReader::with_capacity(width, Cursor::new(&input));
+                    let mut line = Vec::new();
+                    let read = message::line(&mut reader, &mut line, limit);
+                    let expected = by_table(&input, limit);
+                    let case = format!("byte {byte} at {place} of {length} beside {around}, limit {limit}, reads of {width}");
+                    assert_eq!(read.is_some(), expected.is_some(), "{case}");
+                    if let Some((content, used)) = expected {
+                        assert_eq!((line.as_slice(), reader.stream_position().unwrap()), (content, used as u64), "{case}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn response_boundaries() {
     for (method, header, body) in [
@@ -118,8 +159,11 @@ fn errors() {
         assert_eq!(extensions::size(raw.as_bytes()), None);
     }
     // A size too large to count is still a size. The reader answers 413.
-    for raw in ["1000001", "FFFFFFFFFFFFFFFFF", "1000001;x=1"] {
+    for raw in ["4000000000001", "FFFFFFFFFFFFFFFFF", "4000000000001;x=1"] {
         assert_eq!(extensions::size(raw.as_bytes()), Some(usize::MAX));
+    }
+    for (raw, size) in [("1000001", (16 << 20) + 1), ("100000000;x=1", 1 << 32), ("4000000000000", 1 << 50)] {
+        assert_eq!(extensions::size(raw.as_bytes()), Some(size));
     }
 }
 

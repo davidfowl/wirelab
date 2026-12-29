@@ -44,6 +44,81 @@ rehearsal nor these jobs establish relative speed or qualify production. [#9](ht
 needs a dedicated load generator, deployment budgets and sustained
 per-connection progress evidence.
 
+## Does quiet memory level off?
+
+Ten minutes cannot tell a leak from a process that is still settling.
+[`hour.py`](hour.py) runs the same traffic for 120 periods and prints the
+highest quiet memory in each quarter. A leak keeps rising to the last.
+[Start it in CI](../../docs/guide.md#benchmarks-in-ci) with `soak`.
+It also runs [Kestrel and Go](peers/) for comparison.
+
+The first hour, at ef9522b3 on 28 December 2026 ([periods](hours/)). Every reply was right.
+
+| | Checked replies | Slowest small GET | Highest quiet memory per quarter, MiB | Peak, MiB | Planned | Limits missed |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| C# | 48.8 million | 737 ms | 84, 90, 85, 88 | 150 | 176 | none |
+| Blood | 24.4 million | 39 ms | 31, 32, 32, 33 | 63 | 74 | none |
+| Rattle, built with rustc | 77.6 million | 32 ms | 232, 239, 243, 252 | 266 | 67 | peak |
+
+- **C# levels off.** Its lowest quiet reading in ten periods was 77,460 KiB after five minutes and 78,232 at the end. The 39% growth in the short nightly trial was a process still settling.
+- **Blood is not flat yet.** Its lowest quiet reading rose from 29,332 KiB to 32,700 over the last 55 minutes, a little in almost every ten periods. It stays inside its limits. A longer run has to show whether it stops.
+- **Rattle's number comes from the C library, not from our code.** rustc uses the system allocator, and glibc keeps separate pools for many threads. In eight periods of ten seconds on one machine the quiet memory at the end was 160 MiB. With `MALLOC_ARENA_MAX=1` it was 12, and the server answered 10% more requests. With 4 pools it was 29. The native build has its own allocator and ended at 47. That run was too short to say whether it levels off.
+
+**If you build the Rattle server with rustc on glibc, set `MALLOC_ARENA_MAX=1`.** Later runs in CI use the native build.
+
+**Four hours, at b58b7f21 on the same day** ([periods](hours/)). Again every reply was right. The three servers ran on different machines, so do not compare their counts.
+
+| | Checked replies | Quiet memory, mean of each hour, MiB | Highest, MiB | Peak, MiB | Planned | Limits missed |
+| --- | ---: | --- | ---: | ---: | ---: | --- |
+| C# | 192.7 million | 73.6, 75.5, 77.1, 78.1 | 87.6 | 146 | 176 | none |
+| Blood | 82.2 million | 30.5, 32.3, 34.2, 35.7 | 36.7 | 65 | 74 | none |
+| Rattle, built with rustc, one glibc pool | 142.9 million | 27.5, 27.6, 27.8, 27.2 | 40.6 | 68.3 | 66.9 | peak, by 2% |
+
+- **Rattle levels off** at once with a single pool, but went over its planned peak in the last hour.
+- **Blood still grows**, by 1.9, 1.8 and 1.5 MiB an hour. It stays inside its limits, but four hours do not show an end. The next section says why.
+- **C# grows by 1.9, 1.6 and 1.1 MiB an hour.** That slows down, and each hour is smaller than the one before.
+
+**Four hours again, at f35315b7 on 29 December** ([periods](hours/)). Blood had one glibc pool, and Rattle came from its own compiler for the first time. All 445.3 million replies were right.
+
+| | Checked replies | Slowest small GET | Quiet memory, mean of each hour, MiB | Peak, MiB | Planned | Limits missed |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| C# | 221.1 million | 469 ms | 70.8, 72.3, 74.8, 75.7 | 144 | 176 | none |
+| Blood, 64 workers | 58.2 million | 58 ms | 17.1, 17.9, 18.5, 18.5 | 50 | 74 | none |
+| Native Rattle, 64 workers | 165.9 million | 38 ms | 61.3, 64.7, 64.9, 65.0 | 99.4 | 65.7 | peak |
+
+- **Blood levels off** with one pool, at half of what it held before.
+- **Native Rattle levels off too, but high.** Each worker keeps about 1 MiB of small freed blocks. It went 1.7% over even the [98 MiB that we tell people to allow](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need) for 64 workers.
+
+**Nobody needs 64 workers.** The soak gave each lane a worker, from when a silent client held one. Now it [holds none](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection), and we ship 8. The same traffic in short periods of 15 seconds on one 4-core machine:
+
+| | Workers | Replies per period | CPU per reply | p99, small GET | Quiet, MiB | Peak, MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native Rattle | 64 | 133,000 | 201 µs | 6.5 ms | 47, still rising | 77.7 |
+| | 8 | 134,000 | 193 µs | 10.0 ms | 7.3 | 38.2 |
+| Blood | 64 | 71,000 | 494 µs | 10.0 ms | 16.7 | 42.8 |
+| | 8 | 120,000 | 205 µs | 9.7 ms | 7.5 | 31.4 |
+
+Rattle's rows are means of ten periods and Blood's of the last three of eight. Fewer workers cost Rattle some delay when 16 uploads of 4 MiB arrive at once. `hour.py` now uses the shipped number, and the documented 1 MiB per worker as Rattle's plan. `--workers 64` repeats the old runs. The [ten-minute soak](run.py) and the experiments built on it keep 64.
+
+### Why does Blood grow?
+
+**It is not a leak. glibc keeps freed memory in separate pools for the threads, and `MALLOC_ARENA_MAX=1` stops the growth.** After every 8 seconds of traffic we waited until the server was quiet and [counted](pools/) what it had allocated and not freed. Resident MiB, with 64 workers and up to three servers at once on one 4-core machine:
+
+| Traffic | First quiet moment | 11th | Last | Periods |
+| --- | ---: | ---: | ---: | ---: |
+| Small and large requests from 20 clients | 17.2 | 18.1 | 19.3 | 70 |
+| Clients that disconnect | 19.1 | 20.0 | 20.3 | 70 |
+| Slow uploads | 10.3 | 11.2 | 12.2 | 70 |
+| Clients that stop reading | 12.8 | 13.8 | 13.9 | 70 |
+| Bursts of large uploads | 14.5 | 16.3 | 16.3 | 70 |
+| All of it | 22.5 | 26.0 | 26.8 | 60 |
+| All of it, one pool | 14.1 | 16.0 | 16.1 | 60 |
+
+- **In use at rest:** 0.5 to 0.6 MiB in about 950 blocks, the same in the first period and in the 60th, while about 20 MiB were resident outside files and stacks.
+- **What it costs:** nothing that we could measure. The benchmark's five cases ran ten times each with and without the setting ([medians](pools/speed.txt)). CPU per reply was between 6% lower and 2% higher, and neither side won more than seven rounds of ten. At 1 MiB one pool served 9% less while we compiled on the same machine, and the same amount when we repeated it alone.
+
+**Set `MALLOC_ARENA_MAX=1` for a Blood server on glibc.** The library cannot set it for the host. With it, four hours [end level](#does-quiet-memory-level-off).
+
 ## What does a cold C# process do?
 
 It can keep one request waiting while it serves thousands of others. We ran this workload for six seconds on a fresh process, 15 times each, with server and clients on the same two CPUs of a shared machine.
@@ -115,7 +190,7 @@ The listeners changed after that run, so we repeated it. They now [close idle co
 | Peak RSS | 161 MiB | 57 MiB |
 | Quiet RSS, highest in the first and second half | 88.6, 89.3 MiB | 25.3, 25.8 MiB |
 
-Both kept every limit above. [Raw samples](results-ed39e85.csv). A Rattle compiler build used about two of the four CPUs throughout, so do not compare the counts with the first run. Every lane has its own worker here, so this run never needed to close an idle connection. The [idle slot test](../../tests/library/idle_slots.py) covers that.
+Both kept every limit above. [Raw samples](results-5829569.csv). A Rattle compiler build used about two of the four CPUs throughout, so do not compare the counts with the first run. Every lane has its own worker here, so this run never needed to close an idle connection. The [idle slot test](../../tests/library/idle_slots.py) covers that.
 
 ```sh
 source env.sh

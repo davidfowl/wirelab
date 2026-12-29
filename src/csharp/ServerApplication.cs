@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Http11;
@@ -102,8 +104,9 @@ internal sealed class BorrowedApplication(BorrowedRequestHandler handler, Endpoi
 internal sealed class StreamingApplication(StreamingRequestHandler handler, ServerOptions options) : HandlerApplication(options)
 {
     internal readonly StreamingRequestHandler Handler = handler;
+    readonly bool late = options.ContinueOnRead;
     public override (BodyHandling Handling, bool SendContinue) Prepare(in RequestHead head) =>
-        (BodyHandling.Pull, head.Continue);
+        (BodyHandling.Pull, head.Continue && !late);
 }
 
 sealed partial class Wire
@@ -111,6 +114,48 @@ sealed partial class Wire
     // HTTP/1.1 dispatch is sequential. A producer cannot start before its
     // handler finishes, so at most one application wait can outlive a request.
     internal Task? PendingApplication;
+
+    // ServerOptions.ContinueOnRead. The same message as Session sends, only later.
+    internal async ValueTask GrantAsync()
+    {
+        await Write("HTTP/1.1 100 Continue\r\n\r\n");
+        token.ThrowIfCancellationRequested();
+        await transport.FlushAsync(token);
+        token.ThrowIfCancellationRequested();
+    }
+
+    // For Proxy. RFC 9110 §15.2 gives an HTTP/1.0 client none.
+    internal async ValueTask InterimAsync(ReadOnlyMemory<byte> head, CancellationToken cancellation)
+    {
+        if (legacyPeer) return;
+        await transport.WriteAsync(head, cancellation);
+        await transport.FlushAsync(cancellation);
+    }
+
+    // For Proxy, which looks at the socket while the origin is slow.
+    internal Stream Peer => transport;
+
+    // Wait for bytes and take none, so that giving up leaves nothing behind.
+    // Another kind of stream has no such wait, and its next read is not cancelable.
+    internal async ValueTask WaitInputAsync(CancellationToken cancellation)
+    {
+        if (transport is not (NetworkStream or WatchedStream)) return;
+        while (true)
+        {
+            // Take the line end after a chunk. With only that here, the read would go on to
+            // wait for the next size, and a wait inside a read cannot be ended early.
+            if (afterChunk && payloadLeft == 0 && input.AsSpan(pos, end - pos).StartsWith("\r\n"u8))
+            {
+                pos += 2;
+                afterChunk = false;
+            }
+            if (pos != end) return;
+            _ = await transport.ReadAsync(Memory<byte>.Empty, cancellation);
+            if (!afterChunk || payloadLeft != 0) return;
+            try { await Fill(); }
+            catch (IOException) { return; } // The next read finds the same.
+        }
+    }
 
     // RFC 9112 §3.2.2. For an absolute-form target, ignore the received Host.
     // A handler that reads the field must not find a second authority (#134).

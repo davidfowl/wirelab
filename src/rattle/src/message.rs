@@ -9,7 +9,10 @@ mod reset_content {
 use crate::policy::{self, Length, Mode, Role};
 use std::io::BufRead;
 
+/// Content in memory, and the content of any request to a server.
 pub const MAX_BODY: usize = 16 * 1024 * 1024;
+/// The largest length the parsers read, 1 PiB. Only streams of a client go past MAX_BODY (#411).
+pub const MAX_STREAM: usize = 1 << 50;
 pub const MAX_FIELDS: usize = 100;
 pub(super) const CHUNK_OVERHEAD: usize = 1024 * 1024;
 
@@ -48,6 +51,24 @@ pub fn line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize) -> Opti
 
 enum Line { Eof, Empty, Content }
 
+// How many bytes at the start of a line's rest are surely text, found eight at a
+// time. The line table takes every byte from 32 on but DEL. It decides on the
+// others, and on the last few bytes of a block.
+fn text(bytes: &[u8]) -> usize {
+    const ONES: u64 = u64::MAX / 255;
+    const HIGH: u64 = ONES << 7;
+    let mut at = 0;
+    while let Some(&eight) = bytes[at..].first_chunk::<8>() {
+        let word = u64::from_le_bytes(eight);
+        let del = word ^ (ONES * 0x7f);
+        // A borrow can only reach bytes above the first one found.
+        let stop = ((word.wrapping_sub(ONES * 32) & !word) | (del.wrapping_sub(ONES) & !del)) & HIGH;
+        if stop != 0 { return at + stop.trailing_zeros() as usize / 8; }
+        at += 8;
+    }
+    at
+}
+
 // A contiguous field can be processed before consume invalidates the input.
 // Split fields and callers of line() still own the bytes in out.
 fn scan_line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize,
@@ -66,7 +87,14 @@ fn scan_line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>, limit: usize,
         let mut data = 0;
         let room = cap - out.len();
         let mut complete = false;
-        for &b in block {
+        while used < block.len() {
+            if !after_cr {
+                let plain = text(&block[used..]).min(room - data);
+                used += plain;
+                data += plain;
+                if used == block.len() { break; }
+            }
+            let b = block[used];
             used += 1;
             match crate::line_table::step(b, after_cr) {
                 1 if data < room => data += 1,
@@ -151,9 +179,24 @@ fn one_credential(value: &[u8]) -> bool {
     state == 0 && !quoted
 }
 
-pub fn token(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&c)
-}
+pub fn token(c: u8) -> bool { NAME[c as usize] != 0 }
+
+/// RFC 9110 §5.6.2. The lowercase form of each byte that a name may hold, and 0 for the rest.
+static NAME: [u8; 256] = {
+    let mut table = [0; 256];
+    let mut c = 0;
+    while c < 256 {
+        let b = c as u8;
+        table[c] = match b {
+            b'A'..=b'Z' => b + 32,
+            b'a'..=b'z' | b'0'..=b'9' | b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+'
+                | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~' => b,
+            _ => 0,
+        };
+        c += 1;
+    }
+    table
+};
 
 pub fn trim(mut s: &[u8]) -> &[u8] {
     while !s.is_empty() && (s[0] == 32 || s[0] == 9) {
@@ -173,7 +216,7 @@ pub fn number(s: &[u8], base: usize) -> Option<usize> {
     for &c in s {
         let d = (c as char).to_digit(base as u32)? as usize;
         n = n * base + d;
-        if n > MAX_BODY {
+        if n > MAX_STREAM {
             return None;
         }
     }
@@ -324,28 +367,31 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
             *over = true;
             return None;
         }
-        let colon = raw.iter().position(|&c| c == b':')?;
-        if colon == 0 || !raw[..colon].iter().all(|&c| token(c)) {
-            return None;
-        }
-        count += 1;
+        // One pass finds the colon, checks the name and writes it in lowercase.
         // Never modify the receive window. Reuse one name buffer per
         // section and allocate extra space only for an unusually long name.
-        let name = if colon <= short.len() {
-            short[..colon].copy_from_slice(&raw[..colon]);
-            &mut short[..colon]
-        } else {
-            long.clear();
-            long.extend_from_slice(&raw[..colon]);
-            &mut long[..]
-        };
-        name.make_ascii_lowercase();
-        let key = std::str::from_utf8(name).ok()?;
-        let value = trim(&raw[colon + 1..]);
-        if value.iter().any(|&c| (c < 32 && c != 9) || c == 127) {
-            return None;
+        let mut colon = 0;
+        long.clear();
+        loop {
+            let c = *raw.get(colon)?;
+            if c == b':' { break; }
+            let lower = NAME[c as usize];
+            if lower == 0 { return None; }
+            if colon < short.len() {
+                short[colon] = lower;
+            } else {
+                if long.is_empty() { long.extend_from_slice(&short); }
+                long.push(lower);
+            }
+            colon += 1;
         }
-        see(&key, value)?;
+        if colon == 0 { return None; }
+        count += 1;
+        let name = if colon <= short.len() { &short[..colon] } else { &long[..] };
+        let key = std::str::from_utf8(name).ok()?;
+        // The line table has refused control bytes already.
+        let value = trim(&raw[colon + 1..]);
+        see(key, value)?;
         // Keep protocol inputs until the server checks nominations and
         // CONNECT's raw Host. Selection never changes validation or dispatch.
         let retain = match selected {
@@ -450,11 +496,11 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
     let last = parts.next()?;
     let mut status = 0;
     let mut role = Role::Request;
-    // Go, nginx and Kestrel serve HTTP/1.0, and so do load testers and
-    // health checks. Responses we read keep the version table's rule.
-    let legacy = response_to.is_none() && last == b"HTTP/1.0";
+    // Go, nginx and Kestrel serve HTTP/1.0, and so do load testers and health checks.
+    // Apache and Tinyproxy still answer CONNECT with it (comparison/forward_proxies).
+    let legacy = if response_to.is_none() { last } else { first.as_bytes() } == b"HTTP/1.0";
     if let Some(method) = response_to {
-        if version_error(first.as_bytes()) != 0 || second.len() != 3
+        if (!legacy && version_error(first.as_bytes()) != 0) || second.len() != 3
             || !last.iter().all(|&c| c == 9 || (c >= 32 && c != 127)) {
             return None;
         }
@@ -462,6 +508,8 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
         if !(100..=599).contains(&status) {
             return None;
         }
+        // RFC 9110 §15.2. HTTP/1.0 has no interim reply and no switch.
+        if legacy && status < 200 { return None; }
         // RFC 9110 §15.3.6 forbids content on 205. RFC 9112 §6.3 still
         // requires ordinary framing for GET. Grouping 205 with 204 passes a
         // zero-length check but leaves the last chunk unread (evidence/RESET.md).
@@ -528,7 +576,7 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
                     digits = &digits[1..];
                 }
                 // No body this long can be served, whatever follows.
-                if response_to.is_none() && number(digits, 10).is_none() {
+                if response_to.is_none() && number(digits, 10).is_none_or(|n| n > MAX_BODY) {
                     *refusal = "413 Content Too Large";
                     return None;
                 }
@@ -609,7 +657,7 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
     }
     // Keep arbitrarily large syntactically valid metadata distinct from
     // malformed input. Size is never used for allocation when over limit.
-    let size = canonical.map(|ds| number(&ds, 10).unwrap_or(MAX_BODY + 1));
+    let size = canonical.map(|ds| number(&ds, 10).unwrap_or(MAX_STREAM + 1));
     let length = if size.is_some() {
         Length::Valid
     } else {
@@ -648,11 +696,12 @@ pub(super) fn read_head_capturing<'a, R: BufRead>(
         status,
         mode,
         size: size.unwrap_or(0),
-        close: close || mode == Mode::Eof || legacy,
+        // RFC 9112 §9.3. We do not offer HTTP/1.0 keep-alive. A tunnel has no next request.
+        close: close || mode == Mode::Eof || (legacy && !matches!(role, Role::Handoff)),
         legacy,
         expect: expectations.state == 1,
         refused_expectation: expectations.state == 2,
-        too_large: mode == Mode::Fixed && size.unwrap_or(0) > MAX_BODY,
+        too_large: mode == Mode::Fixed && size.unwrap_or(0) > if response_to.is_none() { MAX_BODY } else { MAX_STREAM },
         unsupported: unsupported && matches!(mode, Mode::Eof | Mode::Chunks),
         misdirected: response_to.is_none() && crate::target::misdirected(second),
         willing: preferences.willing,
@@ -684,7 +733,7 @@ pub(super) struct Chunks {
     raw: Vec<u8>,
     overhead: usize,
     remaining: usize,
-    after_data: bool,
+    pub(super) after_data: bool,
     pub(super) too_large: bool,
     // A server refuses every chunk extension. RFC 9112 §7.1.1 says to
     // ignore those it does not know, and no client we know sends one.
@@ -694,12 +743,19 @@ pub(super) struct Chunks {
     pub(super) plain: bool,
     // The trailer section was past its size or line limit.
     pub(super) over_fields: bool,
+    endless: bool,
 }
+
+// A client that asked for more than 16 MiB may see any number of chunks. Like
+// Go, let each pay for its own framing: 16 bytes and twice its content. What is
+// left over is never more than 1 MiB.
+pub(super) fn earn(overhead: usize, count: usize) -> usize { CHUNK_OVERHEAD.min(overhead + 16 + 2 * count) }
 
 impl Chunks {
     pub(super) fn new(limit: usize) -> Self {
         Self { raw: Vec::new(), overhead: CHUNK_OVERHEAD, remaining: limit,
-               after_data: false, too_large: false, plain: false, over_fields: false }
+               after_data: false, too_large: false, plain: false, over_fields: false,
+               endless: limit > MAX_BODY }
     }
 
     pub(super) fn next<R: BufRead>(&mut self, reader: &mut R) -> Option<usize> {
@@ -717,6 +773,7 @@ impl Chunks {
             return None;
         }
         self.remaining -= count;
+        if self.endless { self.overhead = earn(self.overhead, count); }
         self.after_data = true;
         Some(count)
     }
@@ -780,12 +837,12 @@ fn pump_as<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limi
 
 // RFC 9110 §15.3.6. A 205 still needs its HTTP framing, but the
 // destination may never see even a prefix of forbidden content.
-pub(super) fn response_limit(status: usize) -> usize {
-    if reset_content::publish(status, 1) == 0 { 0 } else { MAX_BODY }
+pub(super) fn response_limit(status: usize, limit: usize) -> usize {
+    if reset_content::publish(status, 1) == 0 { 0 } else { limit }
 }
 
-pub fn download<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W) -> Option<Trailers> {
-    pump_bounded(r, h, out, response_limit(h.status))
+pub fn download<R: BufRead, W: std::io::Write>(r: &mut R, h: &Head, out: &mut W, limit: usize) -> Option<Trailers> {
+    pump_bounded(r, h, out, response_limit(h.status, limit))
 }
 
 pub fn read_body<R: BufRead>(r: &mut R, h: &Head) -> Option<Vec<u8>> {

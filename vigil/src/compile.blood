@@ -99,7 +99,7 @@ fn expand(names: Names, mut proc: Proc, name: str, args: Vec<Expr>, p: P) -> () 
     assigned(r.body, mut own)
     for v in own {
         if names.pools.contains(v) || names.chans.contains(v) || names.maps.contains(v) || names.globals.contains(v) || names.fixed.contains(v) {
-            fail p.bad("routine $name uses $v as a variable, and $v is already a declared name")
+            fail p.bad("routine $name uses $v as a variable, and $v is already a declared name: a routine's variables are its own, so change shared state in the proc that calls it")
         }
     }
     own.push("outer")
@@ -126,21 +126,29 @@ fn block(names: Names, mut proc: Proc, nodes: Vec<Node>, mut loops: Vec<u64>) ->
         let p = P.of(n)
         let head = p.ident()?
         if head == "if" {
-            let cond = p.expr()?
-            p.end()?
-            let otherwise = new_label(mut proc)
-            proc.code.push(Ins.Jf { cond: move cond, to: otherwise })
-            block(names, mut proc, n.kids, mut loops)?
-            if i + 1 < nodes.len() && nodes[i + 1].toks[0].kind == Tk.Id && nodes[i + 1].toks[0].text == "else" {
-                let after = new_label(mut proc)
+            let after = new_label(mut proc)
+            loop {
+                let cond = p.expr()?
+                p.end()?
+                let otherwise = new_label(mut proc)
+                proc.code.push(Ins.Jf { cond: move cond, to: otherwise })
+                block(names, mut proc, nodes[i].kids, mut loops)?
+                if i + 1 >= nodes.len() || !P.of(nodes[i + 1]).at("else") {
+                    place(mut proc, otherwise)
+                    break
+                }
                 proc.code.push(Ins.Jmp(after))
                 place(mut proc, otherwise)
-                block(names, mut proc, nodes[i + 1].kids, mut loops)?
-                place(mut proc, after)
                 i = i + 1
-            } else {
-                place(mut proc, otherwise)
+                p = P.of(nodes[i])
+                p.need("else")?
+                if !p.eat("if") {
+                    p.end()?
+                    block(names, mut proc, nodes[i].kids, mut loops)?
+                    break
+                }
             }
+            place(mut proc, after)
         } else if head == "loop" || head == "while" {
             let top = new_label(mut proc)
             let after = new_label(mut proc)
@@ -565,14 +573,26 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
             let h = proc_head(n)?
             fresh(names.procs, h.name, "proc", p)?
             names.procs.push(h.name.clone())
-        } else if head == "deadline" || head == "fair" || head == "leads" || head == "always" || head == "finally" || head == "order" {
+        } else if head == "deadline" || head == "fair" || head == "leads" || head == "always" || head == "finally" || head == "sometimes" || head == "order" || head == "never" {
             let name = p.ident()?
             fresh(prop_names, name, "the property", p)?
             prop_names.push(name.clone())
             p.need(":")?
             let prop = Prop { kind: head.clone(), name, line: n.line, a: "", a_args: .None, b: "", limit: Expr.Lit(Val.Int(0)), e: Expr.Lit(Val.Bool(true)) }
-            if head == "always" || head == "finally" {
+            if head == "always" || head == "finally" || head == "sometimes" {
                 prop.e = p.expr()?
+            } else if head == "never" {
+                // Where a mark must not appear: after another, before it, or between two.
+                prop.a = p.ident()?
+                if p.eat("after") { prop.scope = "after" }
+                else if p.eat("before") { prop.scope = "before" }
+                else if p.eat("between") { prop.scope = "between" }
+                else { fail p.bad("`never MARK` goes on with `after MARK`, `before MARK` or `between MARK and MARK`") }
+                prop.b = p.ident()?
+                if prop.scope == "between" {
+                    p.need("and")?
+                    prop.c = p.ident()?
+                }
             } else {
                 p.need("from")?
                 prop.a = p.ident()?
@@ -674,9 +694,10 @@ fn lint(prog: Program) -> () fails { Bad } {
         }
     }
     for pr in prog.props {
-        if pr.kind == "deadline" || pr.kind == "fair" || pr.kind == "leads" || pr.kind == "order" {
+        if pr.kind == "deadline" || pr.kind == "fair" || pr.kind == "leads" || pr.kind == "order" || pr.kind == "never" {
             if !marks.contains(pr.a) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.a}, which no proc records") }
             if !marks.contains(pr.b) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.b}, which no proc records") }
+            if pr.c != "" && !marks.contains(pr.c) { errors.push("line ${pr.line}: ${pr.name} refers to mark ${pr.c}, which no proc records") }
         }
     }
     for v in prog.vectors {

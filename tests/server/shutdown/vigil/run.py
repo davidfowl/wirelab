@@ -4,7 +4,7 @@ Usage, from the repository root (for rattle,
 after `bazel build :shutdown_marks` in src/rattle):
     python3 tests/server/shutdown/vigil/run.py OUT.trace c17|blood|csharp|rattle [runs]
 
-The schedule is vigil/models/shutdown.vigil at a hundred times its scale: a
+The recorded scenarios in vigil/models/shutdown.vigil share a
 1,000 ms grace, stop at 300 ms, one request that can finish, one that cannot
 and one that comes late. Each run is followed by a control whose handler
 ignores cancellation, which must miss the stop budget.
@@ -16,6 +16,9 @@ GRACE_MS = 1000
 STOP_AT = 0.300
 CLIENTS = [(1, 0.100, 600), (2, 0.200, 3000), (3, 0.500, 50)]  # id, when, work in ms
 PATIENCE = 5.0  # the scenario's patience
+# Choose from the host contract before seeing any marks.
+SCENARIO = {"c17": 2, "blood": 5, "rattle": 3, "csharp": 4}
+OBSERVES = "  observes asked, started, answered, told, cut, stop_began, stopped"
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -94,9 +97,11 @@ def trial(exe, control):
     host.stdin.write("stop\n")
     host.stdin.flush()
     lines = host.stdout.read().split("\n")
-    host.wait()
+    code = host.wait()
     for t in threads:
         t.join()
+    if code:
+        raise subprocess.CalledProcessError(code, args)
     result = None
     for line in lines:
         if line.startswith("result"):
@@ -111,9 +116,10 @@ def trial(exe, control):
 def record(out, server, runs):
     with tempfile.TemporaryDirectory() as directory:
         exe = BUILD[server](directory)
+        notice = "watch_cut" if server == "blood" else "cut"
         text = ["-- Marks of vigil/models/shutdown.vigil recorded from %s by" % TITLE[server],
                 "-- tests/server/shutdown/vigil/run.py. Times are ns on CLOCK_MONOTONIC.",
-                "-- Server marks: started, cut, stop_began, stopped. Client marks: asked,",
+                f"-- Server marks: started, {notice}, stop_began, stopped. Client marks: asked,",
                 "-- answered (a 200), told (any other reply, or the connection closed or refused).",
                 "-- The control's handler ignores cancellation for 3,000 ms."]
         for n in range(1, runs + 1):
@@ -122,9 +128,10 @@ def record(out, server, runs):
                 kind = "control, handler ignores cancellation" if control else "stop"
                 text.append("")
                 text.append('trace "%s %d, the listener returned %s"' % (kind, n, result))
-                text.append("  from scenario 2 seed 0")
+                text.append(f"  from scenario {SCENARIO[server]} seed 0")
+                text.append(OBSERVES.replace("cut", notice))
                 if control:
-                    text.append("  expect violates gone_in_time")
+                    text.append("  expect violates gone_in_time, conformance")
                 for name, ident, at in marks:
                     text.append("  %s%s %d" % (name, "" if ident is None else "(%d)" % ident, at))
         open(out, "w").write("\n".join(text) + "\n")

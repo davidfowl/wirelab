@@ -152,8 +152,9 @@ if (args is ["stream-length" or "body-storage", var streamLibrary])
     var decision = type.GetMethod(storage ? "CanMaterialize" : "Debit", BindingFlags.Static | BindingFlags.NonPublic)!;
     var decisionBody = decision.GetMethodBody()!;
     if (decision.IsGenericMethod || decisionBody.ExceptionHandlingClauses.Count != 0 || decisionBody.LocalVariables.Count != 0 ||
-        !decision.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(int)}) ||
-        decision.ReturnType != (storage ? typeof(bool) : typeof(int)))
+        !decision.GetParameters().Select(p => p.ParameterType).SequenceEqual(
+            storage ? new[] {typeof(int), typeof(int)} : [typeof(long), typeof(long)]) ||
+        decision.ReturnType != (storage ? typeof(bool) : typeof(long)))
         throw new InvalidDataException("Unexpected buffer decision method");
     Console.WriteLine(Convert.ToHexString(decisionBody.GetILAsByteArray()!));
     return;
@@ -164,7 +165,7 @@ if (args is ["outbound" or "trailers" or "body-write", var libraryPath]) {
     var plan = type.GetMethod("PlanResponse", BindingFlags.Static | BindingFlags.NonPublic)!;
     var planBody = plan.GetMethodBody()!;
     if (plan.IsGenericMethod || planBody.ExceptionHandlingClauses.Count != 0 || planBody.LocalVariables.Count != 0 ||
-        !plan.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(int), typeof(bool)}) ||
+        !plan.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(long), typeof(bool)}) ||
         plan.ReturnType != type.GetNestedType("BodyPlan", BindingFlags.NonPublic) ||
         Enum.GetUnderlyingType(plan.ReturnType) != typeof(byte) ||
         !Enum.GetNames(plan.ReturnType).SequenceEqual(new[] {"Reject", "NoLength", "LengthOnly", "Content"}) ||
@@ -372,10 +373,10 @@ if (reading) {
 } else if (chunk) {
     method = wire.GetMethod("Chunk", BindingFlags.NonPublic | BindingFlags.Static)!;
     var reader = method.GetMethodBody()!;
-    if (method.IsGenericMethod || method.ReturnType != typeof(int) || !BitConverter.IsLittleEndian ||
+    if (method.IsGenericMethod || method.ReturnType != typeof(long) || !BitConverter.IsLittleEndian ||
         !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(ReadOnlySpan<byte>) }) ||
         reader.ExceptionHandlingClauses.Count != 0 || reader.LocalVariables.Any(v => v.IsPinned) ||
-        !reader.LocalVariables.Select(v => v.LocalType).SequenceEqual(new[] { typeof(uint), typeof(int), typeof(int) }))
+        !reader.LocalVariables.Select(v => v.LocalType).SequenceEqual(new[] { typeof(ulong), typeof(int), typeof(int) }))
         throw new InvalidDataException("Unexpected chunk parser metadata");
     // Resolve the actual members, including the unsigned parser overload.
     // A matching method name in a different assembly is insufficient.
@@ -387,7 +388,7 @@ if (reading) {
         [typeof(char).GetMethod("IsAsciiHexDigit", [typeof(char)])!] = "hexDigit",
         [typeof(InvalidDataException).GetConstructor(Type.EmptyTypes)!] = "invalid",
         [typeof(System.Buffers.Text.Utf8Parser).GetMethod("TryParse",
-            [span, typeof(uint).MakeByRefType(), typeof(int).MakeByRefType(), typeof(char)])!] = "tryParse",
+            [span, typeof(ulong).MakeByRefType(), typeof(int).MakeByRefType(), typeof(char)])!] = "tryParse",
         [asm.GetType("Wire+Rejection", true)!.GetConstructor([typeof(int)])!] = "rejection",
         [asm.GetType("ExtClassTable", true)!.GetMethod("Step")!] = "classifyByte",
         [asm.GetType("ExtensionTable", true)!.GetMethod("Step")!] = "advance",

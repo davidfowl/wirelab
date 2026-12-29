@@ -443,3 +443,39 @@ test "echo transfers the input only for an unambiguous buffered reply" {
     assert req.body.len() == 0 && std.bytes.eq(res.body.view_of(), b"copy once")
     assert !take_echo(mut req, mut res, false)
 }
+
+// What bounded_line() did with one byte at a time: the index of the first
+// byte it stopped at, and what the table or the limit said about it.
+priv fn stepped(bytes: [u8], cap: u64) -> u64 {
+    let i: u64 = 0
+    while i < bytes.len && i < cap && line_step(bytes[i], false) == 1 { i += 1 }
+    i
+}
+
+test "eight bytes at once follow the line table" {
+    for length in 0..26 {
+        for at in 0..length {
+            for octet in 0..256 {
+                let line = std.bytes.Bytes.new()
+                for i in 0..length { line.push_byte(if i == at { octet.to_u8() } else { 255 - (i % 3).to_u8() * 64 }) }
+                for cap in 0..28 {
+                    let expected = stepped(line.view_of(), cap)
+                    let found = text_end(line.view_of(), 0, cap)
+                    // It may stop early, and the table then takes one byte. It
+                    // may not pass a byte that the table or the limit stops.
+                    assert found <= expected
+                    assert expected - found < 8
+                }
+            }
+        }
+    }
+}
+
+test "a field name takes RFC 9110's token characters and no others" {
+    for octet in 0..256 {
+        let b = octet.to_u8()
+        let listed = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+            || std.bytes.find_byte_opt(b"!#$%&'*+-.^_`|~", b) is .Some(_)
+        assert token(b) == listed
+    }
+}

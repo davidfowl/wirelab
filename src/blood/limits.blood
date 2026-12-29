@@ -8,7 +8,10 @@ priv const MAX_INTERIM: u64 = 16
 priv const MAX_FIELDS: u64 = 100
 priv const MAX_LINE_BYTES: u64 = 8192
 priv const MAX_SECTION_BYTES: u64 = 65536
+// Content in memory, and the content of any request to a server.
 priv const MAX_BODY_BYTES: u64 = 16777216
+// The largest length the parsers read, 1 PiB. Only streams of a client go past MAX_BODY_BYTES (#411).
+priv const MAX_STREAM_BYTES: u64 = 1125899906842624
 // The runtime keeps freed blocks up to 32 MiB in the heap of the thread that
 // used them. A larger block is mapped and goes back when it is dropped. Only
 // the pages we write take memory. See spec/CONNECTIONS.md.

@@ -1,0 +1,117 @@
+-- A client pool streams a reply to its caller, who can be slow, fail or stop.
+-- Who holds the connection's place, and when may another request have it?
+--
+-- The call keeps the place until the caller took the last byte. Then the
+-- connection may serve the next request. After a failure it closes first.
+
+tick 100ms
+
+policy places   = 1             -- 8 by default (ClientPoolOptions)
+policy exchange = 2s            -- what the tests allow. The default is 30 s
+policy patience = 5s            -- how long a call waits for a place
+policy parts    = 3             -- what a reply holds after its head
+policy pause    = 300ms         -- how long the caller takes for one part
+policy caller   = "slow"        -- or "fails", at its first part
+
+pool place = places
+chan wire[]                     -- one for each connection
+var open = 0
+var number = 0                  -- the connection used last
+var unread = 0                  -- what is left on it of an earlier reply
+var mixed = 0
+
+mutant frees_at_head "give the place back once the head of the reply is known"
+mutant keeps_rest    "keep the connection after a failure, with the rest of its reply"
+mutant no_limit      "the deadline does not count the caller's own time"
+
+proc Call(id)
+  wait a_place
+    owner pool
+    holds nothing
+    on take place
+    within patience
+      mark told(id, "full")
+      done
+  mark began(id)
+  started = now
+  -- The first request on a connection opens it.
+  if open == 0
+    open = 1
+    number = number + 1
+  mine = number
+  if unread > 0
+    mixed = mixed + 1
+  unread = unread + parts
+  spawn Peer(mine)
+  result = "all"
+  for i in 0..parts             -- the head, then the content
+    if result == "all"
+      wait the_next_part
+        owner peer
+        holds place
+        on recv wire[mine] as _
+          if i == 0
+            if broken frees_at_head
+              give place
+          else
+            unread = unread - 1
+        within exchange since started
+          result = "late"
+    if result == "all" and i > 0
+      if id == 1 and caller == "fails"
+        result = "failed"
+      else if id == 1
+        sleep pause "while the caller takes one part"
+        if now - started >= exchange and not broken no_limit
+          result = "late"
+  if result != "all" and not broken keeps_rest
+    -- Close, and what the peer still sends goes nowhere.
+    open = 0
+    unread = 0
+  mark told(id, result)
+  if not broken frees_at_head
+    give place
+
+proc Peer(mine) daemon
+  send wire[mine] <- "head"
+  for i in 1..parts
+    send wire[mine] <- "part"
+
+finally  nothing_left_over:   mixed == 0
+deadline ends_in_time:        from began(1) to told within exchange + pause
+finally  told_once:           count(told) == 2
+finally  all_places_back:     free(place) == places
+
+scenario "a slow caller"
+  spawn Call(1)
+  spawn Call(2)
+  expect holds
+
+scenario "a caller that fails"
+  let caller = "fails"
+  spawn Call(1)
+  spawn Call(2)
+  expect holds
+
+scenario "a caller slower than the exchange may last"
+  let pause = 1500ms
+  spawn Call(1)
+  spawn Call(2)
+  expect holds
+
+scenario "the place is free before the content is read" with frees_at_head
+  spawn Call(1)
+  spawn Call(2)
+  expect violates holds
+
+scenario "the next request finds the rest of a reply" with keeps_rest
+  let caller = "fails"
+  spawn Call(1)
+  spawn Call(2)
+  expect violates nothing_left_over
+
+scenario "a slow caller keeps the place for as long as it likes" with no_limit
+  let pause = 1500ms
+  spawn Call(1)
+  spawn Call(2)
+  expect violates ends_in_time

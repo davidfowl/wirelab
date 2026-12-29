@@ -31,17 +31,20 @@ class Scale(unittest.TestCase):
 
 class Replay(unittest.TestCase):
     def test_coverage(self):
-        from bench.scale.c17 import SERVERS, summarize
+        from bench.scale.c17 import CASES, SERVERS, summarize
 
         rows = [dict(case=case, trial=trial, server=server, body_bytes=size, connections=count,
                      requests=requests, rps=trial, cpu_us_per_request=1, p99_us=1, end_kib=1)
-                for case, (size, count, _, requests) in run.CASES.items()
+                for case in CASES for size, count, _, requests in [run.CASES[case]]
                 for trial in (3, 1, 2) for server in SERVERS]
         self.assertEqual(summarize(rows, 3)[0][2], 2)
         partial = [row for row in rows if row["server"] != "Rattle"]
         with self.assertRaisesRegex(ValueError, "missing"):
             summarize(partial, 3)
-        self.assertEqual(len(summarize(partial, 3, SERVERS[:-1])), 5 * len(run.CASES))
+        self.assertEqual(len(summarize(partial, 3, SERVERS[:-1])), 5 * len(CASES))
+        # A later recording has more cases. Asking for all of them must notice a gap.
+        with self.assertRaisesRegex(ValueError, "missing 18 samples including .'browser'"):
+            summarize(rows, 3, cases=run.CASES)
         for change in (rows[1], dict(rows[0], requests=1), dict(rows[0], p99_us="nan")):
             with self.assertRaises(ValueError):
                 summarize([change, *rows[1:]], 3)
@@ -58,7 +61,8 @@ class Replay(unittest.TestCase):
         summarize(rows("sendmsg"), 5, NAMES, CASES)
         for name, servers in [
             ("partial", SERVERS[:-1]), ("reuse", SERVERS[:-1]),
-            ("date", ("C17", *run.NGINX)), ("pools", (*run.C_POOLS, *run.NGINX)),
+            # Recorded before "nginx copy" joined run.NGINX.
+            ("date", ("C17", "nginx", "nginx x4")), ("pools", (*run.C_POOLS, "nginx", "nginx x4")),
         ]:
             with self.subTest(name=name):
                 summarize(rows(name), 3, servers)

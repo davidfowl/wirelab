@@ -80,7 +80,7 @@ Field(buffer, "storage", typeof(byte[]), "storage");
 var error = Code(Method(wire, "WriteError", typeof(ValueTask), typeof(int)));
 var begin = Code(Method(buffer, "StartError", typeof(void), typeof(int), typeof(int)));
 var start = Code(Method(buffer, "Start", typeof(void), typeof(int), typeof(bool)), typeof(int));
-var number = Code(Method(buffer, "Number", typeof(void), typeof(int), typeof(char)), typeof(int));
+var number = Code(Method(buffer, "Number", typeof(void), typeof(long), typeof(char)), typeof(int));
 var append = Code(Method(buffer, "Append", typeof(void), typeof(ReadOnlySpan<byte>)));
 var written = Code(Method(buffer, "get_Written", typeof(ReadOnlyMemory<byte>)));
 var send = Code(Method(wire, "WriteBytes", typeof(ValueTask), typeof(ReadOnlyMemory<byte>)));
@@ -92,21 +92,21 @@ Code(Method(buffer, "set_Count", typeof(void), typeof(int)));
 
 Literal(error, 23, "fields");
 Literal(start, 1, "protocol");
-Literal(start, 36, "date");
-Literal(start, 50, "ok");
-Literal(start, 125, "newline");
-Literal(start, 138, "close");
+Literal(start, 37, "date");
+Literal(start, 51, "ok");
+Literal(start, 126, "newline");
+Literal(start, 139, "close");
 External(error, 30, "spanCtor",
     typeof(ReadOnlySpan<byte>).GetConstructor([typeof(void).MakePointerType(), typeof(int)])!);
 External(begin, 15, "pool", typeof(ArrayPool<byte>).GetProperty("Shared")!.GetMethod!);
 External(begin, 21, "rent", typeof(ArrayPool<byte>).GetMethod("Rent", [typeof(int)])!);
-External(start, 67, "utcNow", typeof(DateTime).GetProperty("UtcNow")!.GetMethod!);
-External(start, 84, "standard", typeof(StandardFormat).GetMethod("op_Implicit", [typeof(char)])!);
-External(start, 101, "invalidData", typeof(InvalidDataException).GetConstructor(Type.EmptyTypes)!);
+External(start, 68, "utcNow", typeof(DateTime).GetProperty("UtcNow")!.GetMethod!);
+External(start, 85, "standard", typeof(StandardFormat).GetMethod("op_Implicit", [typeof(char)])!);
+External(start, 102, "invalidData", typeof(InvalidDataException).GetConstructor(Type.EmptyTypes)!);
 MethodInfo Format(Type type) => typeof(Utf8Formatter).GetMethod("TryFormat",
     [type, typeof(Span<byte>), typeof(int).MakeByRefType(), typeof(StandardFormat)])!;
-External(start, 89, "formatDate", Format(typeof(DateTime)));
-External(number, 17, "formatInt", Format(typeof(int)));
+External(start, 90, "formatDate", Format(typeof(DateTime)));
+External(number, 17, "formatInt", Format(typeof(long)));
 External(append, 5, "size", typeof(ReadOnlySpan<byte>).GetProperty("Length")!.GetMethod!);
 External(append, 15, "copy", typeof(ReadOnlySpan<byte>).GetMethod("CopyTo", [typeof(Span<byte>)])!);
 var asMemory = typeof(MemoryExtensions).GetMethods().Single(m => m.Name == "AsMemory" &&

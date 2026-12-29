@@ -23,6 +23,8 @@ These experiments answer different questions. Use the [seven-server comparison](
 
 [Memory per connection](connection_ceiling) fills every protocol limit on many connections at once and compares C# with Blood.
 
+[What TLS would cost](tls) compares rustls, OpenSSL and .NET for [our proposal](../spec/TLS.md).
+
 [Ten minutes of mixed traffic](soak) checks that a server gives back its memory, sockets, threads and body budget.
 
 [Swapping versions under load](rollout) replaces a running server with another build and back, and accounts for every reply.

@@ -8,6 +8,9 @@ This is a starter suite. It checks 71 behaviors across eleven network profiles. 
 
 ## Start a new server
 
+If you unpacked the kit, open this [reading list on GitHub](https://github.com/davidfowl/wirelab/tree/main/conformance#start-a-new-server)
+for the design notes and examples outside the archive.
+
 Read these first, in this order. The first four are rules. The others show
 what goes wrong when clients are slow or many. Skip the evidence and the
 history until you need them.
@@ -19,9 +22,14 @@ history until you need them.
 5. [Who waits for a quiet connection](../spec/CONNECTIONS.md), with [slow.vigil](../vigil/models/slow.vigil) and [ninth.vigil](../vigil/models/ninth.vigil).
 6. [Take the whole charge for an upload at once](../vigil/models/credit.vigil). Uploads that each hold a part wait for one another.
 
-Then run the `server` and `storage` profiles below. Load-test on your own:
-in [our trial with two new servers](https://github.com/davidfowl/wirelab/tree/main/comparison/next_server)
-both passed these profiles at once, and their own load tests found the
+Run `server` and `storage` first. Once your server can stop, run
+[`shutdown`](#graceful-shutdown-adapter) and the
+[listener check](#check-listener-reporting-in-a-new-implementation).
+The first observes what clients receive. The second checks what operators
+would see when a handler fails or shutdown times out.
+
+Keep a separate load test. In [our trial with two new servers](https://github.com/davidfowl/wirelab/tree/main/comparison/next_server)
+both passed `server` and `storage` on their first try. Their own load tests found the
 mistakes that were left.
 
 ## 1. Choose a profile
@@ -134,6 +142,51 @@ The initial C run covered 374 network schedules, 48 upload schedules
 and 3,486 handoffs. The client entries remain untested by design. Report
 them separately from server failures. The portable results do not cover
 the [public regression and socket checks](../src/c/tests/listener_checks.py).
+
+### Check listener reporting in a new implementation
+
+After [graceful shutdown](#graceful-shutdown-adapter), check whether your
+host can tell a failed request from a failed listener. This optional test
+works from the extracted kit with Python 3.10+. Use a trusted program.
+The [driver](../tests/library/outcomes.py) launches it on loopback once
+per row and returns nonzero on a mismatch. The second command needs
+a separate [Vigil](https://github.com/davidfowl/wirelab/tree/main/vigil) build.
+
+```sh
+python tests/library/outcomes.py --adapter ./my-server --outcomes > listener.trace
+vigil judge spec/vigil/native_listeners.vigil listener.trace --unit ms
+```
+
+The runner appends ten arguments after the fixed command. They are port,
+workers, grace, delayed-handler interval, head, body, write and handoff
+timeouts, buffered body bytes and the literal `listener`. All times are in
+milliseconds. Use one worker and bind to `127.0.0.1`. Write one flushed
+line per event on stdout. Send diagnostics to stderr. Exit zero after the
+last report, including the expected bind failure.
+
+| Driver action | What the adapter must do |
+| --- | --- |
+| Port already occupied | Print `unbound`, then `listener 0 0 1`. No exchange started. |
+| GET /invalid, then GET /ok | Have the handler return an invalid response. Report `ApplicationFailed`. Serve `200` with body `ok` on the second connection and report `Completed`. |
+| GET /hold | Print `entered` at handler entry and wait for cancellation. Grace expires at 300 ms. Report `Cancelled` and close without a reply. |
+
+On successful startup print `ready`. Print exchange outcomes as they
+happen. On `stop` from stdin, request graceful shutdown. After all exchanges
+end, print `stopped Drained` or `stopped TimedOut`. Print one
+`total NAME COUNT` line per entry in the driver's `OUTCOMES` tuple, including
+zero counts. Finish with `listener D T F`, the actual counts of drains,
+timeouts and failures. Read those from the host's instrumentation, independently
+of the shutdown return value. The [scenario](../spec/vigil/native_listeners.vigil)
+checks the recorded results. Its ticks represent observation order only.
+Passing these three cases leaves races between concurrent stops untested.
+
+For a working example, see the [C# adapter](https://github.com/davidfowl/wirelab/blob/main/tests/library/csharp/ListenerOutcomes.cs).
+It reads counters while the server runs. The driver waits for one request
+report before starting the next, so a counter increase identifies the
+outcome. This technique cannot recover ordering with several requests in
+flight. To check the integration, make a disposable build that counts one
+expired listener twice. The same driver should reject `listener 0 2 0`
+even if the server correctly returns `TimedOut` and closes the connection.
 
 ### Graceful shutdown adapter
 
@@ -935,7 +988,7 @@ For output pressure, replace the grant condition in [PressureAdapter.lean](Press
 3. State the invariant over inputs beyond those examples. Write down what is assumed about the caller, transport, time, intermediaries and ownership. Weaken one requirement, then break one implementation decision separately. Record what escapes each check.
 4. Save the revision, artifact hashes, profile, command, JSON results, proof assumptions and uncovered paths. A skipped profile is an open obligation. Repeat the same observations against a second independent implementation.
 
-Use `python conformance/check.py --export kit.zip` to create a deterministic source archive including the runner, vectors, observer controls, Lean sources and TLA+ models. It excludes compilers, the TLC jar and server binaries.
+Use `python conformance/check.py --export kit.zip` to create a deterministic source archive including the runner, vectors, observer controls, Lean sources, TLA+ models and the listener reporting scenario. It excludes compilers, the TLC jar and server binaries.
 
 ## 5. Check the kit away from the checkout
 

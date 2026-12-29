@@ -130,3 +130,23 @@ ok   the same clients on 4 places
 A seed fixes every arrival, choice, delivery delay, scheduler lag and order of execution. The same seed gives the same run on any machine, and `run --seed` prints it as a timeline. Twenty seeds of the three scenarios take about four seconds.
 
 The third scenario lets clients think for up to 250 ms against a 200 ms idle timeout. In every seed some request crosses the server's close on the wire and is never answered. That is the keep-alive race in [RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5).
+
+### A failing seed is a long story. Is there a short one?
+
+A sampled run is whatever its seed made it: 200 clients and hundreds of choices, most of them beside the point. `run --shrink` looks for a simpler run that fails the same way. It first leaves out processes the scenario starts, by halves and then singly, for as long as the same property still breaks. Then it takes the first alternative at as many choices as it can, keeping a change only when the run still fails and is shorter.
+
+```
+$ bin/vigil run models/workload.vigil --scenario 1 --seed 3 --broken keep_worker --shrink
+200 clients, 32 places, 8 workers · the simplest run found that breaks holds
+   seed 3: 200 processes started, 323 events, 501 choices
+   this run: 1 started, 38 events, 32 choices; 36 runs were tried
+   started: Client(200)
+   ...
+   ✗ holds: Conn(200) reaches wait request (line 61) holding place, worker; the wait says place
+   replay: vigil run models/workload.vigil --scenario 1 --only 200 --broken keep_worker --picks 0,811,0,0,3,9,21,...
+```
+
+One client is enough to show a worker that is never given back. The last line replays that run exactly: `--only` names which of the scenario's processes to start, and `--picks` the choices to make.
+
+It is a search with a budget, not a proof of the smallest. It keeps a smaller scenario when the same property breaks, which is not always for the same reason, so read the run it prints. An explored scenario needs none of this: its counterexample is already a shortest one.
+

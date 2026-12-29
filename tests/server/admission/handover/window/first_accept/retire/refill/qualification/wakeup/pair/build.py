@@ -20,7 +20,9 @@ priv fn confirm_after(first: u64, floor: u64) -> u64 {
 
 
 def paired(source):
-    if sha256(source.encode()).hexdigest() != "5be96ae563665e71aa72a51ff6a52248d7935fdafc9b3d20c7ebcd2414fce252":
+    if sha256(source.encode()).hexdigest() not in (
+            "5be96ae563665e71aa72a51ff6a52248d7935fdafc9b3d20c7ebcd2414fce252",
+            "1144a964952b0746e18e5e45ed046d90faeab6b8e743712c75b138ced8ce2c21"):  # After #396.
         raise ValueError("different wake watcher")
     source = change(source, "    noticed: bool = false,", """    noticed: bool = false,
     first_scan: u64 = 0,

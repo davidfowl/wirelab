@@ -108,7 +108,7 @@ priv fn supervise(control: wire.Shutdown, app: App, direct: bool) -> bool needs 
 
 priv fn run<H: ?Discard + wire.Handler + std.Shareable>(fd: u32, options: wire.ServerOptions, handler: H,
     control: wire.Shutdown, app: App, direct: bool, invalid: bool) -> bool
-    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.sys.Stdio } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.sys.Stdio } {
     let ok = false
     scope {
         let server = fork {

@@ -5,9 +5,15 @@ pub use endpoints::{BorrowedRequest, EndpointBody, Endpoints};
 use endpoints::{Capture, Matched};
 pub(crate) mod connection;
 pub(crate) mod async_pool;
-pub use async_pool::{AsyncClientPool, ClientExchange, ClientReply};
+pub(crate) mod connect;
+pub use async_pool::{AsyncClientHosts, AsyncClientPool, ClientExchange, ClientReply, ClientResume, ClientStreams};
+pub(crate) mod client_hosts;
+pub use client_hosts::{ClientHosts, Connector};
 pub(crate) mod client_pool;
-pub use client_pool::{ClientPool, ClientPoolError, ClientPoolOptions};
+pub use connect::{public_address, ClientConnect, ClientConnectOptions};
+pub use client_pool::{ClientFault, ClientPool, ClientPoolError, ClientPoolOptions, PendingReply};
+pub(crate) mod proxy;
+pub use proxy::{Proxy, ProxyOptions};
 pub(crate) mod duplex;
 pub(crate) mod request_body;
 pub use request_body::RequestBody;
@@ -21,6 +27,8 @@ pub use phase::TimedRead;
 pub(crate) mod codings;
 pub(crate) mod date;
 pub(crate) mod expectations;
+pub(crate) mod file;
+use file::FilePart;
 pub(crate) mod extension_table;
 pub(crate) mod extensions;
 pub(crate) mod guard;
@@ -29,7 +37,7 @@ pub(crate) mod literal_table;
 pub(crate) mod message;
 pub use message::HeaderSelection;
 pub(crate) mod outcomes;
-pub use outcomes::{ExchangeObserver, ExchangeOutcome, ServerMetrics};
+pub use outcomes::{ExchangeObserver, ExchangeOutcome, ListenerOutcome, ServerMetrics};
 pub(crate) mod phase;
 pub(crate) mod room;
 pub(crate) mod shutdown;
@@ -55,6 +63,7 @@ pub(crate) use lines as line_table;
 #[cfg(not(feature = "contracts"))]
 pub(crate) mod line_table;
 
+use std::fs::File;
 use std::io::{self, BufReader, IoSlice, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -241,6 +250,7 @@ type Producer = Box<dyn FnOnce(&mut ResponseBody<'_>) -> io::Result<()> + Send>;
 enum Content {
     Stream(Option<usize>, Producer),
     Pieces(Pieces),
+    File(FilePart),
     Receive(Receiver),
     Duplex(DuplexProducer),
     StaticText(&'static str),
@@ -348,6 +358,8 @@ impl Reply {
     }
 
     fn size(&self) -> usize { self.parts().iter().map(|part| part.len()).sum() }
+
+    fn file_waits(&self) -> bool { matches!(&self.response.stream, Some(Content::File(part)) if part.left > 0) }
 }
 
 impl Output<'_> {
@@ -359,7 +371,8 @@ impl Output<'_> {
         slot.handles(total);
         let mut patience = if resumed { 0 } else { phase::PROMPT_NANOS };
         loop {
-            if reply.sent == total {
+            let from_file = reply.sent == total && reply.file_waits();
+            if reply.sent == total && !from_file {
                 if !reply.turn()? { break; }
                 total = reply.size();
             }
@@ -372,12 +385,18 @@ impl Output<'_> {
                 self.socket.write_timeout(wait)?;
                 *armed = nanos;
             }
-            let count = {
+            let count = if from_file && let Some(Content::File(part)) = &mut reply.response.stream {
+                let count = part.send(self.socket);
+                reply.failed = part.broken;
+                count
+            } else {
                 let [first, body, end] = reply.parts();
                 let mut parts = [IoSlice::new(first), IoSlice::new(body), IoSlice::new(end)];
                 let mut pending = &mut parts[..];
                 IoSlice::advance_slices(&mut pending, reply.sent);
                 match pending {
+                    // The other two parts are empty until the file is gone.
+                    [head, ..] if reply.file_waits() => file::send_head(self.socket, head),
                     [one] => self.socket.write(one),
                     more => self.socket.write_vectored(more),
                 }
@@ -392,9 +411,10 @@ impl Output<'_> {
             };
             // Even a late success must preclude reuse.
             let now = self.budget.wait()?;
-            reply.sent += count;
+            if !from_file { reply.sent += count; }
+            let unsent = if from_file { reply.file_waits() } else { reply.sent < total };
             patience = patience.saturating_sub(left.saturating_sub(now).as_nanos() as u64);
-            if reply.sent < total && count < phase::BODY_RATE_BYTES as usize && (patience == 0 || slot.alone()) {
+            if unsent && count < phase::BODY_RATE_BYTES as usize && (patience == 0 || slot.alone()) {
                 if slot.holds(total) {
                     slot.part(&self.budget);
                     return Ok(false);
@@ -586,6 +606,7 @@ impl Response {
     // Replace the parts that the client has by the next piece and its framing.
     // Returns false if there is none. The first call adds to the head.
     fn turn(&mut self, envelope: &mut Envelope) -> io::Result<bool> {
+        if let Some(Content::File(part)) = &mut self.stream { return part.turn(envelope); }
         let Some(Content::Pieces(pieces)) = &mut self.stream else { return Ok(false); };
         if pieces.done || !envelope.send_body { return Ok(false); }
         // RFC 9112 §7.1. Only the end of the whole reply may hold the zero chunk.
@@ -628,7 +649,10 @@ impl Response {
             output = writer.output;
         } else {
             loop {
-                output.write_parts(&envelope.head, self.payload(), &envelope.end).map_err(|_| output.failure())?;
+                match &mut self.stream {
+                    Some(Content::File(part)) if part.left > 0 => output.send_file(&envelope.head, part)?,
+                    _ => output.write_parts(&envelope.head, self.payload(), &envelope.end).map_err(|_| output.failure())?,
+                }
                 if !self.turn(&mut envelope).map_err(|_| ExchangeOutcome::ApplicationFailed)? { break; }
             }
         }
@@ -666,6 +690,20 @@ impl Response {
                   next: impl FnMut(&mut Vec<u8>) -> io::Result<bool> + Send + 'static) -> Self {
         let mut response = Self::new(status, Vec::new());
         response.stream = Some(Content::Pieces(Pieces { next: Box::new(next), left: length, end: None, done: false }));
+        response
+    }
+
+    /// Reply with `length` bytes of an open file from `offset` (#417). Pass a
+    /// `File`, or an `Arc<File>` to share one between replies. On Linux the
+    /// kernel sends the bytes and the server never reads them. A slow client
+    /// holds no worker. A file that is too short gives a 500. If it shrinks
+    /// later, the reply ends short and the connection closes.
+    ///
+    /// The file closes with the reply. Never open a path from the request
+    /// without checking that it stays in your folder.
+    pub fn file(status: usize, file: impl Into<Arc<File>>, offset: u64, length: usize) -> Self {
+        let mut response = Self::new(status, Vec::new());
+        response.stream = Some(Content::File(FilePart::new(file.into(), offset, length)));
         response
     }
 
@@ -821,6 +859,7 @@ impl Response {
         let length = match &self.stream {
             Some(Content::Stream(length, _)) => *length,
             Some(Content::Pieces(pieces)) => pieces.left,
+            Some(Content::File(part)) => Some(part.left),
             Some(Content::Duplex(_) | Content::Receive(_)) => None,
             _ => Some(self.payload().len()),
         };
@@ -933,7 +972,7 @@ impl RequestBodyBudget {
 }
 
 pub struct ServerOptions {
-    /// Optional concurrent reports, one per request that started. No idle events.
+    /// Optional reports for finished exchanges and listeners. No idle events.
     pub observer: Option<Arc<dyn ExchangeObserver>>,
     /// Requests served at once, each on its own thread. A connection keeps
     /// its worker for 100 ms after a reply, and only while another is free.
@@ -972,6 +1011,9 @@ pub struct ServerOptions {
     /// counts as one, and so does a hint dropped for HTTP/1.0. A handler
     /// that asks for more gets a closing 500.
     pub max_interim: usize,
+    /// Send 100 Continue when a streaming handler first reads the body, and not
+    /// before it runs. A handler that answers without a read leaves it unsent.
+    pub continue_on_read: bool,
     /// Exact CONNECT authority with port. None disables tunneling.
     pub tunnel_authority: Option<String>,
     /// One supported protocol name and optional version.
@@ -1003,6 +1045,7 @@ impl Default for ServerOptions {
             body_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(30),
             max_interim: MAX_INTERIM,
+            continue_on_read: false,
             tunnel_authority: None,
             upgrade_protocol: None,
             upgrade_methods: vec!["GET".to_owned()],
@@ -1086,6 +1129,10 @@ pub struct Server {
 
 impl Server {
     pub fn bind(address: &str, options: ServerOptions) -> io::Result<Self> {
+        outcomes::startup(options.observer.clone(), Self::bind_listener(address, options))
+    }
+
+    fn bind_listener(address: &str, options: ServerOptions) -> io::Result<Self> {
         let protocol = ServerProtocol::new(options)?;
         let listener = TcpListener::bind(address)?;
         shutdown::lengthen_queue(&listener);
@@ -1130,6 +1177,11 @@ impl Server {
 
     // The calling thread is the keeper of the room (room.rs).
     fn listen(&self, serve: &(impl Fn(Visit<'_>) -> (Option<()>, Option<room::Link>) + Sync)) -> io::Result<()> {
+        // The ordinary listener has no stop signal. Only a failed setup returns.
+        outcomes::startup(self.protocol.options.observer.clone(), self.run_listener(serve))
+    }
+
+    fn run_listener(&self, serve: &(impl Fn(Visit<'_>) -> (Option<()>, Option<room::Link>) + Sync)) -> io::Result<()> {
         self.listener.set_nonblocking(true)?;
         let room = Room::new(self.rules(), false)?;
         let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
@@ -1461,7 +1513,9 @@ impl ServerProtocol {
                 exchange.outcome = ExchangeOutcome::Overloaded;
                 return self.reject(reader.get_mut(), "503 Service Unavailable");
             };
-            if upload.is_none() && h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
+            let expects = upload.is_none() && h.expect && (h.mode == policy::Mode::Chunks || h.size > 0);
+            let later = expects && !buffer && self.options.continue_on_read;
+            if expects && !later {
                 // RFC 9110 §10.1.1. The peer may be waiting for the grant
                 // before sending a body. See spec/HANDOFF.md and #66.
                 let mut grant = Output::new(reader.get_mut(), self.options.write_timeout);
@@ -1502,6 +1556,8 @@ impl ServerProtocol {
             let payload = Phase::new(reader, self.options.body_timeout);
             let mut trailers = Vec::new();
             let mut input = RequestBody::new(payload, cursor);
+            if !buffer && !h.legacy { input = input.informed(self.options.write_timeout); }
+            if later { input = input.waiting(self.options.write_timeout, self.options.body_timeout); }
             let mut partial = partial;
             if buffer && !input.is_complete() {
                 let (payload, mut cursor) = input.parts();
@@ -1541,6 +1597,8 @@ impl ServerProtocol {
                 }, &mut input, matched, &field)?,
             };
             drop(field);
+            // These take the rest of the body, so a client that waits must send it.
+            if later && response.needs_upload() { let _ = input.granted(); }
             // RFC 9112 §9.3, CVE-2022-22720. A failed drain overrides a
             // handler response. Normal early return must announce closure.
             if let Some(status) = input.failure() {

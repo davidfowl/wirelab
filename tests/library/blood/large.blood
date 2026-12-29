@@ -1,0 +1,67 @@
+namespace checks
+
+// One exchange with more content than fits in memory, for tests/library/client_large.py.
+
+priv fn large_part(order: str, left: std.sync.Atomic<u64>, mut data: std.bytes.Bytes, room: u64) {
+    let rest = left.load(.SeqCst)
+    let n = if rest < room { rest } else { room }
+    if order == "bytes" && n > 1 { n = 1 }
+    data.resize(n, 120)
+    left.store(rest - n, .SeqCst)
+}
+
+priv fn large_count(count: std.sync.Atomic<u64>, n: u64) -> bool { count.store(count.load(.SeqCst) + n, .SeqCst); true }
+
+priv fn large_once(port: u16, order: str, size: u64, options: wire.ClientOptions, count: std.sync.Atomic<u64>) -> u16 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    let peer = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    let client = wire.ClientConnection.new(move peer, "127.0.0.1:$port", options)
+    defer { wire.ClientConnection.close(move client) ?? () }
+    let req = large_request(order, size)
+    let left = std.sync.Atomic.new(size)
+    if order == "kept" {
+        let .Some(reply) = client.send(req)? else { return 0 }
+        count.store(reply.body.len(), .SeqCst)
+        return reply.status
+    }
+    let reply = if order == "up" || order == "chunks" || order == "bytes" {
+        client.upload(req, if order == "up" { .Some(size) } else { .None }, |mut data: std.bytes.Bytes, room: u64| -> bool { large_part(order, left, mut data, room); true }, |data: [u8]| -> bool { large_count(count, data.len) })?
+    } else { client.download(req, |data: [u8]| -> bool { large_count(count, data.len) })? }
+    let .Some(done) = move reply else { return 0 }
+    done.status
+}
+
+priv fn large_request(order: str, size: u64) -> wire.ClientRequest {
+    let req = wire.ClientRequest { method: if order == "down" || order == "kept" { "GET" } else { "POST" }, target: "/" }
+    if order == "body" { req.body.resize(size, 120) }
+    move req
+}
+
+priv fn large_async(port: u16, order: str, size: u64, options: wire.ClientOptions, count: std.sync.Atomic<u64>) -> u16 needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    let pool = wire.AsyncClientPool.new(std.sys.SocketAddr.localhost(port), "127.0.0.1:$port", 2000, wire.ClientPoolOptions { client: options })?
+    defer { pool.release() }
+    let left = std.sync.Atomic.new(size)
+    let status = std.sync.Atomic.new<u64>(0)
+    let upload: Option<wire.Stream> = if order == "up" { .Some(wire.Stream { length: .Some(size) }) } else if order == "chunks" || order == "bytes" { .Some(wire.Stream {}) } else { .None }
+    if pool.start_streaming(0, large_request(order, size), upload, order != "kept") is .Started {} else { return 0 }
+    let _ = try pool.run_streaming(
+        |_tag: u64, mut data: std.bytes.Bytes, room: u64| -> wire.ClientFlow { large_part(order, left, mut data, room); .More },
+        |_tag: u64, data: [u8]| -> wire.ClientFlow { count.store(count.load(.SeqCst) + data.len, .SeqCst); .More },
+        |_tag: u64, move result: wire.ClientPoolResult| {
+            pool.close()
+            if (move result) is .Reply { response } {
+                status.store(response.status.to_u64(), .SeqCst)
+                if order == "kept" { count.store(response.body.len(), .SeqCst) }
+            }
+        })
+    status.load(.SeqCst).to_u16()
+}
+
+priv fn large_probe(is_async: bool, port: u16, order: str, size: u64, options: wire.ClientOptions) needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let count = std.sync.Atomic.new<u64>(0)
+    let status = if is_async { large_async(port, order, size, options, count) ?? 0 } else { large_once(port, order, size, options, count) ?? 0 }
+    let total = count.load(.SeqCst)
+    std.sys.Stdio.write_out(if status == 0 { "failed $total\n" } else { "$status $total\n" })?
+    // The test looks at our memory first.
+    let input = std.io.StdinLineReader.new(std.io.Options.default())
+    let _ = input.next_line() ?? .None
+}

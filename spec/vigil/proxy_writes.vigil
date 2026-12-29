@@ -1,0 +1,114 @@
+-- A proxy writes to its client from two sides. The upload sends 100 Continue once
+-- the origin allows the content, or when our wait for that is over. The reply sends
+-- the interim replies of the origin, then its final head. The client may stop
+-- reading in the middle of any of them.
+--
+-- Each message goes out whole before the next begins. Nothing follows half a
+-- message, and no 100 follows the final head.
+
+tick 100ms
+
+policy limit    = 1s            -- for one write. 30 s by default (ServerOptions)
+policy patience = 500ms         -- for the origin's 100. 1 s by default (ClientOptions)
+policy hints    = 2             -- at most 16
+policy stops    = 0             -- the message in whose middle the client stops reading, or 0
+
+pool pen = 1                    -- who may write to the client
+var allowed  = false            -- the origin sent its 100
+var messages = 0
+var half     = false            -- the last message is not whole
+var mixed    = 0                -- messages that began after or inside half of another
+var final    = false            -- the final head is out
+var late     = 0                -- a 100 after it
+
+mutant no_pen      "each side writes as soon as it has something"
+mutant goes_on     "answer after a write that failed"
+mutant grants_late "the upload does not look whether the reply has begun"
+
+proc Side(upload)
+  for i in 1..(if upload then 1 else hints + 1)
+    what = if upload then "100" else if i <= hints then "103" else "final"
+    if what == "100"
+      wait content_is_wanted
+        owner origin
+        holds nothing
+        on when allowed
+        within patience
+    if what == "103"
+      choose pause in {0ms, 200ms, 400ms}
+      sleep pause "the origin thinks"
+
+    if not broken no_pen
+      wait the_pen
+        owner other_side
+        holds nothing
+        on take pen
+        forever "the other side's write has a limit"
+    -- Both questions are asked with the pen in hand.
+    if (not half or broken goes_on or broken no_pen) and (what != "100" or not final or broken grants_late)
+      if half
+        mixed = mixed + 1
+      if what == "100" and final
+        late = late + 1
+      half = true
+      messages = messages + 1
+      number = messages
+      sleep 100ms "the first half is on its way"
+      whole = true
+      wait the_client_reads
+        owner client
+        holds pen
+        on when number != stops
+        within limit
+          whole = false
+      if whole
+        half = false
+        if what == "final"
+          final = true
+    if not broken no_pen
+      give pen
+    if what == "103"
+      allowed = true
+
+always  whole_messages: mixed == 0
+always  no_late_grant:  late == 0
+
+scenario "the origin allows the content between two interim replies"
+  spawn Side(true)
+  spawn Side(false)
+  expect holds
+
+scenario "our wait ends as an interim reply arrives"
+  let patience = 200ms
+  spawn Side(true)
+  spawn Side(false)
+  expect holds
+
+scenario "a client that stops in its first message"
+  let stops = 1
+  spawn Side(true)
+  spawn Side(false)
+  expect holds
+
+scenario "a client that stops in its second message"
+  let stops = 2
+  spawn Side(true)
+  spawn Side(false)
+  expect holds
+
+scenario "a 100 lands inside an interim reply" with no_pen
+  spawn Side(true)
+  spawn Side(false)
+  expect violates holds, whole_messages
+
+scenario "a status follows half an interim reply" with goes_on
+  let stops = 2
+  spawn Side(true)
+  spawn Side(false)
+  expect violates whole_messages
+
+scenario "the origin answers without the content, and our wait ends" with grants_late
+  let hints = 0
+  spawn Side(true)
+  spawn Side(false)
+  expect violates no_late_grant

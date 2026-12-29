@@ -18,6 +18,124 @@ sequenceDiagram
     Note over S,A: Count /next calls independently of socket output
 ```
 
+## May a handler outlive its connection?
+
+**Yes, if the host says who still owns its work.** This is a local
+lifecycle contract. HTTP/1.1 cannot tell a client whether a callback
+returned. A closed socket gives the client no assurance that retrying
+an operation with side effects is safe.
+
+On expiry, revoke the unfinished exchange's right to send a reply.
+The handler may still need to unwind. Retain its data and charge any
+outstanding leases until their owners finish, even across a restart
+([upload credit](#may-the-replacement-spend-a-stopped-handlers-upload-budget)).
+An application requiring all callbacks to finish before disposing shared
+state needs a joining listener or its own completion barrier.
+
+Choose both lifecycle policies **before** recording a stop. They are independent
+of the grace period and the deadline for reporting the listener result.
+
+| [Scenario](../vigil/models/shutdown.vigil) | `independent_close` | `join_handlers` | What the application can rely on |
+| --- | --- | --- | --- |
+| 2 · C17 and 5 · Blood | false | true | The cancelled handler returns before this close path tells the client. |
+| 3 · Native Rattle | true | true | The listener can interrupt the socket first. It waits for the handler before returning. |
+| 4 · C# asynchronous handler | true | false | The listener can return while the cancelled callback is still unwinding. |
+
+`cut` records the application side noticing cancellation. `told` records
+the client observing a refusal, a close or a non-200 reply in this test.
+`stopped` records listener return. Only the model marks the cancelled
+handler's actual return as `returned`.
+
+Blood uses `watch_expiry` for a separate polling task. Its `watch_cut`
+can come **after EOF**. The [listener](../src/blood/shutdown.blood)
+signals expiry and cancels the task scope. Cancellation can wake the
+handler before the watcher polls. The [test host](../tests/server/shutdown/vigil/blood/host.blood)
+now checks the handler's own acknowledgement at listener return. The
+watcher's timestamp alone cannot establish that fact.
+
+One C# recording ends with `told(2) → stopped → cut(2)`. The same order
+would violate a joining listener's contract. The [replay checks](vigil/check.py)
+try both contracts against the same bytes. The `skip_join` mutant also
+tests the smaller interval between noticing cancellation and returning.
+Neither the model nor the recordings establish a bound on arbitrary
+application cleanup. A synchronous callback can still block shutdown.
+
+## Did the listener fail or did a request fail?
+
+A handler throws. The client receives 500. The operator stops the server
+and it drains. That gives one `ExchangeOutcome.ApplicationFailed` and one
+`ListenerOutcome.Drained`. Conversely, binding an occupied port fails
+before there is a request to count.
+
+Our [C# rule](../src/csharp/ServerMetrics.cs) for [#10](https://github.com/davidfowl/wirelab/issues/10)
+counts the result of the outer listener task once, after cleanup. During
+[handover](../src/csharp/Server.cs) the inner drain can finish before
+the host timer is disposed. If disposal then fails, only the listener
+failure counts. A stop already requested at handover entry returns
+`Drained` without starting workers. These are local operational decisions.
+
+The [public API check](../tests/library/csharp/ListenerStopChecks.cs)
+shares one set of counters across seven invocations. Two bind failures,
+one immediate stop, three drains and one disposal failure produce seven
+listener results. Only three requests ran. Counting the inner drain as
+well failed the handover check in a temporary build.
+
+```sh
+dotnet build tests/library/csharp -c Release
+dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll listener-stop > listener.trace
+vigil/bin/vigil check spec/vigil/listener_outcomes.vigil
+vigil/bin/vigil judge spec/vigil/listener_outcomes.vigil listener.trace --unit ms
+```
+
+The [Vigil scenario](vigil/listener_outcomes.vigil) checks the order and
+values of seven [recorded observations](vigil/traces/listener_outcomes.trace)
+from a single driver. Each mark lists drains, immediate cancellations,
+listener failures and handler failures. Ticks indicate order only. Changing
+the failure category, counting a nested stop or publishing a drain before
+cleanup breaks the check. Separately the [restart test](../tests/library/csharp/GenerationCreditChecks.cs)
+checks one listener timeout per wave of eight cancelled handlers across
+16 waves, then a clean drain. These checks leave simultaneous counter
+reads and arbitrary cancellation races open.
+
+### Which results agree across the native listeners?
+
+[Blood](../src/blood/README.md#did-the-listener-finish) and
+[native Rattle](../src/rattle/README.md#did-the-listener-finish)
+let the host observe a listener result independently of request outcomes.
+One terminal callback follows a failed startup or a completed graceful
+serve. A successful bind alone has no result. Reader and writer failures
+remain exchange outcomes. A process killed before it returns cannot
+deliver the callback.
+
+The [C# adapter](../tests/library/csharp/ListenerOutcomes.cs) reads public
+counters and the graceful listener task separately. It can attribute each
+change to a request because the driver waits for its report before sending
+the next request. At expiry it also waits for the handler to observe
+cancellation. The listener task can finish before the handler resumes.
+
+| [Driver action](../tests/library/outcomes.py) | Request observation | Listener result |
+| --- | --- | --- |
+| Keep the port occupied through startup | No request | One failure |
+| Return an invalid response, serve a second GET, stop | One application failure and one completion | One drain |
+| Hold a handler across a 300 ms grace period | One cancellation and EOF | One timeout |
+
+Each row starts a fresh process. The adapters compare the counters with
+the public result. The driver checks the request reports and their totals
+and records the three listener counts followed by the relevant request
+count (none, application failures or cancellations). The [Vigil scenario](vigil/native_listeners.vigil)
+checks the three observations in order. Its ticks order the driver.
+It cannot establish clock accuracy or the order of callbacks inside
+a worker. The ordinary listener APIs differ. Blood has a `Stopped`
+result and Rattle's ordinary serving loop has no stop signal.
+
+After building the three [library adapters](../tests/library/README.md) and Vigil, run
+
+```sh
+python -u -m tests.library.outcomes --listener-trace ".NET 11" Blood "Native Rattle" > native.trace
+vigil/bin/vigil check spec/vigil/native_listeners.vigil
+vigil/bin/vigil judge spec/vigil/native_listeners.vigil native.trace --unit ms
+```
+
 ## When is a listener ready?
 
 Suppose a server binds its port, starts one worker and fails to start the second. The kernel can already complete a TCP handshake. A client might still wait forever for an HTTP response if the first worker is blocked in `accept` and its owner waits for it to exit. RFC 9112 does not define worker creation. Our local rule for a fallible worker pool is **start all the workers before any can accept**.
@@ -525,4 +643,8 @@ python conformance/check.py --shutdown-adapter conformance/ShutdownAdapter.lean 
 
 The admission control requires the pipelined successor to arrive in the same read. A missing witness fails the experiment. A compiler failure, unrelated error or extra response also fails it. To bring another server, implement the [portable control protocol](../conformance#graceful-shutdown-adapter) and count handler invocations before doing any application work.
 
-[shutdown.vigil](../vigil/models/shutdown.vigil) states what each client is owed when a server stops, with three ways of getting it wrong. [Five recorded stops each of the C17, Blood and C# servers](../tests/server/shutdown/vigil/README.md) meet it, and five controls of each miss its budget. Rattle has not been held to it. [clocks.vigil](../vigil/models/clocks.vigil) states the reader's deadline on each clock, and its three deadlines give the recorded verdict on the [27 reader-clock trials](../tests/server/shutdown/reader_clock/README.md).
+The [shutdown policies](#may-a-handler-outlive-its-connection) admit all
+[20 recorded stops](../tests/server/shutdown/vigil/README.md). All 20
+noncooperative controls miss the listener deadline and fail replay.
+
+[clocks.vigil](../vigil/models/clocks.vigil) states the reader's deadline on each clock, and its three deadlines give the recorded verdict on the [27 reader-clock trials](../tests/server/shutdown/reader_clock/README.md).

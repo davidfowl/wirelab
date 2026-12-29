@@ -5,12 +5,19 @@ import sys
 
 from ..build import ROOT, combined, function, probe
 
-ORIGINAL = "155806d0a226e58bfaf8a4cb797259a54443274e1f40d4310eda55fe0164b246"
-CANDIDATE = "4d0ecac7408bc17997f4f3e6519ef6de103ac70317885fb9c9f21f3b591d29c2"
+# The whole candidate for each watcher it can start from. The runs used the first.
+CANDIDATES = {
+    "155806d0a226e58bfaf8a4cb797259a54443274e1f40d4310eda55fe0164b246":
+        "4d0ecac7408bc17997f4f3e6519ef6de103ac70317885fb9c9f21f3b591d29c2",
+    # After #396, which counts waiting replies again under the room lock.
+    "fa2165c420e7fbacb3a3f94f0bde4dfa4be1202adfbee317a14a404289f8a2bf":
+        "0438d1af3a27211eeafc9b24080df2a6b917c1086ebb6b057eb831e6296161ee",
+}
 
 
 def watcher(original):
-    if sha256(original.encode()).hexdigest() != ORIGINAL:
+    expected = CANDIDATES.get(sha256(original.encode()).hexdigest())
+    if expected is None:
         raise ValueError("different initial watcher")
     source = combined(original)
     change = probe.change
@@ -25,7 +32,7 @@ priv fn protected_wait(since: u64, moved: u64, now: u64) -> bool {
 }""")
     guard = "    if CROWD_INTERVAL_NS <= GRACE_NS { return finished + CROWD_INTERVAL_NS }"
     source = change(source, guard, "    // A shorter configured interval must never underflow the delay.\n" + guard)
-    if sha256(source.encode()).hexdigest() != CANDIDATE:
+    if sha256(source.encode()).hexdigest() != expected:
         raise ValueError("different generated watcher")
     return source
 

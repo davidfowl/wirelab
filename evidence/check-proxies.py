@@ -31,8 +31,8 @@ LENGTH = {
                 "        size: if first == \"GET\" { 0 } else { size.unwrap_or(0) },\n")],
 }
 ENDINGS = {
-    "C#": [("Server.cs", "        if (pos == end) await Fill();\n        return Math.Min(payloadLeft",
-            "        if (pos == end) try { await Fill(); } catch (EndOfStreamException) { payloadEnd = []; return 0; }\n        return Math.Min(payloadLeft"),
+    "C#": [("Server.cs", "        if (pos == end) await Fill();\n        return (int)Math.Min(payloadLeft",
+            "        if (pos == end) try { await Fill(); } catch (EndOfStreamException) { payloadEnd = []; return 0; }\n        return (int)Math.Min(payloadLeft"),
            ("HttpResponseBody.cs", "            // The head has already reached the transport. Never write a new status.\n",
             "            return;\n#pragma warning disable CS0162\n")],
     "Blood": [("idle.blood", ".Some(.End) => return .Some(400)", ".Some(.End) => return .Some(0)"),
@@ -96,18 +96,19 @@ def caught(rows, name, result, case):
     print(f"caught: {name}, {case}, behind {', '.join(proxies)}: {where[0]['detail']}", flush=True)
 
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--nginx", default=shutil.which("nginx"))
-args = parser.parse_args()
-with tempfile.TemporaryDirectory() as tmp:
-    tools = run.prepare(args.nginx, Path(tmp))
-    with ThreadPoolExecutor(2) as pool:
-        length, endings = pool.map(altered, (Path(tmp) / "length", Path(tmp) / "endings"), (LENGTH, ENDINGS))
-    rows = run.run_all(length, tools)
-    for name in length:
-        caught(rows, name, "SMUGGLED", "GET with a length")
-    rows = interrupt.run_all(endings, tools, together=8, only_endings=True)
-    for name in length:
-        caught(rows, name, "BROKEN", "client leaves an upload")
-        caught(rows, name, "BROKEN", "handler fails, chunked")
-sys.exit("\n".join(missed) or 0)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--nginx", default=shutil.which("nginx"))
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        tools = run.prepare(args.nginx, Path(tmp))
+        with ThreadPoolExecutor(2) as pool:
+            length, endings = pool.map(altered, (Path(tmp) / "length", Path(tmp) / "endings"), (LENGTH, ENDINGS))
+        rows = run.run_all(length, tools)
+        for name in length:
+            caught(rows, name, "SMUGGLED", "GET with a length")
+        rows = interrupt.run_all(endings, tools, together=8, only_endings=True)
+        for name in length:
+            caught(rows, name, "BROKEN", "client leaves an upload")
+            caught(rows, name, "BROKEN", "handler fails, chunked")
+    sys.exit("\n".join(missed) or 0)

@@ -57,24 +57,25 @@ sealed partial class Wire
         if (output.Count - start > Limits.SectionBytes) throw new InvalidDataException("Trailers too large");
     }
 
-    async Task WriteSourceAsync(ClientUpload upload, int limit, bool expect,
+    async Task WriteSourceAsync(ClientUpload upload, long limit, bool expect,
         CancellationTokenSource exchange, CancellationToken cancellation)
     {
         bool chunked = upload.Length == null;
-        int remaining = upload.Length ?? limit;
+        long remaining = upload.Length ?? limit;
         const int block = Limits.ReadBufferBytes;
         // Reserve room for eight hex digits and CRLF. Right-align the
         // size in the gap so the payload stays in place for a single write.
         const int prefix = 8 + 2;
         const int capacity = block - prefix - 2;
         int overhead = Limits.ChunkOverhead - "0\r\n\r\n"u8.Length;
+        bool sending = false; // Everything else that can fail here is the caller's.
         var storage = ArrayPool<byte>.Shared.Rent(block);
         try
         {
             while (true)
             {
                 cancellation.ThrowIfCancellationRequested();
-                int window = SourceWindow(chunked, remaining, chunked ? capacity : block);
+                int window = SourceWindow(chunked, (int)Math.Min(remaining, block), chunked ? capacity : block);
                 if (window == 0) break;
                 var data = storage.AsMemory(chunked ? prefix : 0, window);
                 int count = await upload.Source.ReadAsync(data, cancellation);
@@ -92,6 +93,7 @@ sealed partial class Wire
                         throw new InvalidDataException("No trailers") : null;
                     cancellation.ThrowIfCancellationRequested();
                     StageLastChunk(trailers);
+                    sending = true;
                     await transport.WriteAsync(output.Written, cancellation);
                     break;
                 }
@@ -103,11 +105,16 @@ sealed partial class Wire
                     frame = FrameChunk(storage, count);
                     overhead -= frame.Length - count;
                     if (overhead < 0) throw new InvalidDataException("Chunk overhead limit exceeded");
+                    // A larger limit has room for any number of chunks, as when we read.
+                    if (limit > Limits.BodyBytes) overhead = Math.Min(Limits.ChunkOverhead, overhead + 16 + 2 * count);
                 }
+                sending = true;
                 await transport.WriteAsync(frame, cancellation);
                 remaining -= count;
                 if (chunked || remaining != 0) await transport.FlushAsync(cancellation);
+                sending = false;
             }
+            sending = true;
             await transport.FlushAsync(cancellation);
         }
         catch
@@ -115,7 +122,11 @@ sealed partial class Wire
             // A peer may wait forever for the missing suffix. Interrupt its
             // pending response read. A refusal already cancelled just this
             // writer and must still be allowed to deliver its response body.
-            if (!cancellation.IsCancellationRequested) exchange.Cancel();
+            if (!cancellation.IsCancellationRequested)
+            {
+                if (!sending) CallerFailed = true;
+                exchange.Cancel();
+            }
             throw;
         }
         finally

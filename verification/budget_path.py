@@ -17,14 +17,14 @@ def extract(assembly,path):
         or u.rows[pc+7]['targets']!=[pc+52] or u.rows[pc+35]['name']!='call'):
         raise ValueError("Unexpected loop or send target")
     def field(desc): return u.field(desc+r'5__\d+')
-    result='System.ValueTuple`4[System.Int32,Mode,System.Int32,System.Boolean]'
+    result='System.ValueTuple`4[System.Int32,Mode,System.Int64,System.Boolean]'
     values=dict(body=list(g.raw),bound=[g.raw[2]],lookup=g.operand(g.find(lookup),lookup),
         start=u.fragment(initial-2,initial+5),advance=u.fragment(advance-11,test),
         test=u.fragment(test,test+8),branch=list(u.raw[test+8:test+9]),
         release=u.fragment(pc-37,pc+52),step=u.operand(pc,step),send=u.operand(pc+35,send),
         counter=field('Int32 <i>'),sent=field('Boolean <sent>'),
         status=u.operand(pc-36,result+'::Int32 Item1'),
-        mode=u.operand(pc-28,result+'::Mode Item2'),size=u.operand(pc-21,result+'::Int32 Item3'),
+        mode=u.operand(pc-28,result+'::Mode Item2'),size=u.operand(pc-21,result+'::Int64 Item3'),
         writer=field('System.Threading.Tasks.Task <writer>'),source=u.field('System.IO.Stream source'),
         buf=field(r'Byte\[\] <buf>'),first=field('Int32 <first>'),trace=u.field('Boolean trace'))
     with path.open('w') as f:

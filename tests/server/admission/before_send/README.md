@@ -25,8 +25,8 @@ Each block uses the ordinary server with the same process meter. Run plain and o
 
 | Server revision | Incumbent replies | Waiter replies | Waiter range (ms) | Peeks | Longest peek (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [c5cd175](results/c5cd175.jsonl) | 41,984 | 8 | 1,000.609–1,035.900 | 20,480 | 55.636 |
-| [62a6b57](results/62a6b57.jsonl) | 41,984 | 8 | 997.770–1,047.823 | 20,480 | 16.304 |
+| [c5cd175](results/a40e526.jsonl) | 41,984 | 8 | 1,000.609–1,035.900 | 20,480 | 55.636 |
+| [62a6b57](results/c02c0ac.jsonl) | 41,984 | 8 | 997.770–1,047.823 | 20,480 | 16.304 |
 
 All peeks would have blocked. On c5cd175 the longest observation fell inside a 91.808 ms pause. This window includes scheduling. The observer can perturb timing. Client process CPU includes the driver, while server counters include the runtime and meter. Aggregate worker wait cannot attribute a delay to a specific socket. These samples do not explain the six historical failures or close [#4](https://github.com/davidfowl/wirelab/issues/4).
 
@@ -47,4 +47,4 @@ The syscall occurs somewhere inside the observation window. A long window can in
 
 ## Repeat after the field-name change
 
-The [8ef1c4a repeat](results/8ef1c4a.jsonl) completed all 41,984 incumbent replies and eight waiter replies (974.241–1,094.197 ms). All 20,480 reads would have blocked. The independent idle-slot suite also passed, including a maximum measured client pause of 263.08 ms in its busy case. A compiler bootstrap shared this host. This repeat cannot attribute a performance change to the field reader or supersede the three earlier misses.
+The [8ef1c4a repeat](results/7331e8a.jsonl) completed all 41,984 incumbent replies and eight waiter replies (974.241–1,094.197 ms). All 20,480 reads would have blocked. The independent idle-slot suite also passed, including a maximum measured client pause of 263.08 ms in its busy case. A compiler bootstrap shared this host. This repeat cannot attribute a performance change to the field reader or supersede the three earlier misses.

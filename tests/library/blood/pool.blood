@@ -11,8 +11,11 @@ impl wire.ClientOrigin for Local {
 }
 
 // Says that a connection is closing, and keeps it open until the test lets it.
+// Also says which address is dialed, and remembers which one answered.
 // Everything else goes to the network unchanged.
-priv layer HeldNet(release: std.sync.Shared<std.sync.WaitFlag>): std.sys.Net needs { std.sys.Net, std.sys.Stdio } {
+priv struct Dialed { all: Vec<(i32, str)> = [], last: str = "", hosts: Vec<(str, str)> = [], port: u16 = 0 }
+
+priv layer HeldNet(release: std.sync.Shared<std.sync.WaitFlag>, dialed: std.sync.Shared<std.sync.Mutex<Dialed>>): std.sys.Net needs { std.sys.Net, std.sys.Stdio } {
     fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
         if !(release.with { flag => flag.wait_cancel(.Some(0)) }) {
             std.sys.Stdio.write_out("closing\n") ?? ()
@@ -25,8 +28,32 @@ priv layer HeldNet(release: std.sync.Shared<std.sync.WaitFlag>): std.sys.Net nee
     fn accept(fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept(fd)? }
     fn accept_nonblocking(fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept_nonblocking(fd)? }
     fn connect(addr: std.sys.SocketAddr, timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.connect(addr, timeout)? }
-    fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } { std.sys.Net.connect_start(addr)? }
-    fn connect_finish(fd: std.os.Fd) fails { std.sys.IoError } { std.sys.Net.connect_finish(fd)? }
+    fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } {
+        let text = match addr { .V4 { ip, .. } => ip.text(), .V6 { ip, .. } => ip.text() }
+        // For hosts.blood. All hosts are one port here.
+        let port = std.sync.Shared.with_mutex(dialed, { mut s => s.port })
+        if port != 0 {
+            let host = std.sync.Shared.with_mutex(dialed, { mut s =>
+                for it in s.hosts { if it.1 == text { return it.0.clone() } }
+                text.clone()
+            })
+            let at = match addr { .V4 { port, .. } => port, .V6 { port, .. } => port }
+            std.sys.Stdio.write_out("open $host $at\n") ?? ()
+            return move std.sys.Net.connect_start(std.sys.SocketAddr.localhost(if host == "closed.test" { 1 } else { port }))?
+        }
+        std.sys.Stdio.write_out("try $text\n") ?? ()
+        let peer = match move std.sys.Net.connect_start(addr)? { .Connected { fd } => move fd, .InProgress { fd } => move fd }
+        let raw = peer.borrow().raw_fd()
+        std.sync.Shared.with_mutex(dialed, { mut s => s.all.push((raw, text)) })
+        .InProgress { fd: move peer }
+    }
+    fn connect_finish(fd: std.os.Fd) fails { std.sys.IoError } {
+        std.sys.Net.connect_finish(fd)?
+        let raw = fd.borrow().raw_fd()
+        std.sync.Shared.with_mutex(dialed, { mut s =>
+            for i in 0..s.all.len() { if s.all[i].0 == raw { s.last = s.all[i].1.clone() } }
+        })
+    }
     fn set_nonblocking(fd: std.os.Fd, on: bool) fails { std.sys.IoError } { std.sys.Net.set_nonblocking(fd, on)? }
     fn local_port(fd: std.os.Fd) -> u16 fails { std.sys.IoError } { std.sys.Net.local_port(fd)? }
     fn send(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } { std.sys.Net.send(fd, bytes)? }
@@ -44,20 +71,97 @@ priv layer HeldNet(release: std.sync.Shared<std.sync.WaitFlag>): std.sys.Net nee
 
 priv struct PoolCommand { post: bool, path: str }
 
+priv fn pool_size(path: str) -> u64 {
+    let text = std.bytes.Bytes.new()
+    text.push_str(path)
+    let n: u64 = 0
+    let digits = false
+    for b in text.view_of() {
+        if digits { n = n * 10 + b.to_u64() - 48 }
+        if b == 45 { digits = true }
+    }
+    if digits { n } else { 100000 }
+}
+
+priv fn pool_fill(taken: std.sync.Atomic<u64>, size: u64, bad: bool, mut data: std.bytes.Bytes, room: u64) -> bool {
+    let from = taken.load(.Acquire)
+    if bad && from >= 1000 { return false }
+    let count = if room < size - from { room } else { size - from }
+    for i in from..from + count { data.push_byte((i % 251).to_u8()) }
+    taken.store(from + count, .Release)
+    true
+}
+
 priv fn pool_send(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<PoolCommand>)
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let next = commands.recv() catch { std.sync.ChannelClosed {} => return }
     let path = next.path.clone()
-    let req = wire.ClientRequest { method: if next.post { "POST" } else { "GET" }, target: path.clone() }
-    if next.post { req.body.push_str("ok") }
-    let line = match move pool.send(req) {
-        .Reply { response } => { let status = response.status; "$path $status\n" },
-        .Full => "$path full\n",
-        .Closed => "$path refused\n",
-        _ if std.tasks.scope_cancelled() => "$path cancelled\n",
-        _ => "$path failed\n",
+    // The path can name the request, for tests/library/client_interrupt.py.
+    let big = path.starts_with("/big")
+    let wait = path.starts_with("/expect")
+    let req = wire.ClientRequest { method: if next.post && path.starts_with("/put") { "PUT" } else if next.post || big || wait { "POST" } else { "GET" }, target: path.clone(), expect_continue: wait }
+    if next.post || wait { req.body.push_str("ok") }
+    if big { req.body.resize(4194304, 0) }
+    // Counting bytes: a source of as many as the path says after a dash, or a
+    // destination that checks them. The bad ones fail after 1,000.
+    let down = path.starts_with("/down") || path.starts_with("/badsink")
+    let up = path.starts_with("/up") || path.starts_with("/badsource")
+    let bad = path.starts_with("/bad")
+    let size = pool_size(path)
+    let at: u64 = 0
+    let same = true
+    if up { req.method = if path.starts_with("/upput") { "PUT" } else { "POST" } }
+    let result = if down {
+        pool.download(req, |data: [u8]| -> bool {
+            for b in data { same = same && b.to_u64() == at % 251; at += 1 }
+            !bad || at < 1000
+        })
+    } else if up {
+        // The source runs on a task of its own.
+        let taken = std.sync.Atomic.new(0u64)
+        if path.starts_with("/uptrail") {
+            pool.transfer(req, .Some(wire.Stream {}), |mut data: std.bytes.Bytes, room: u64| -> bool { pool_fill(taken, size, bad, mut data, room) }, ["X-Count"], |mut fields: Vec<wire.Field>| -> bool {
+                let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+                field.name.push_str("X-Count")
+                field.value.push_str("$size")
+                fields.push(move field)
+                true
+            }, |_status: u16, _fields: Vec<wire.Field>| -> bool { true }, |_data: [u8]| -> bool { true })
+        } else {
+            pool.upload(req, if path.starts_with("/upfixed") { .Some(size) } else { .None }, |mut data: std.bytes.Bytes, room: u64| -> bool { pool_fill(taken, size, bad, mut data, room) }, |_data: [u8]| -> bool { true })
+        }
+    } else { pool.send(req) }
+    let line = match move result {
+        .Reply { response } => {
+            let status = response.status
+            if down && !same { "$path $status changed\n" } else if down { "$path $status $at\n" } else { "$path $status\n" }
+        },
+        other => {
+            let said = verdict(other)
+            "$path $said\n"
+        },
     }
     std.sys.Stdio.write_out(line) ?? ()
+}
+
+// What a failed request says. The word failed stands for "may have been sent".
+priv fn verdict(result: view wire.ClientPoolResult) -> str {
+    let reason = match result {
+        .Full => "full",
+        .Closed => "refused",
+        .Cancelled => "cancelled",
+        .Invalid => "invalid",
+        .Unopened { .. } => "unopened",
+        .Failed { fault, .. } => match fault {
+            .TimedOut => "timedout",
+            .Cancelled => "cancelled",
+            .Ended => "ended",
+            .BadReply => "badreply",
+            .Local => "local",
+        },
+        .Reply { .. } => "reply",
+    }
+    if result.may_have_been_sent() { "failed $reason" } else { reason }
 }
 
 // Send, and cancel after half a second.
@@ -79,7 +183,9 @@ priv fn pool_close(pool: view wire.ClientPool<Local>) needs { std.sys.Net, std.s
 priv fn held_pool_probe(port: u16, options: wire.ClientPoolOptions) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let release = std.sync.Shared.new(std.sync.WaitFlag.new())
     defer { std.sync.Shared.release(move release) }
-    provide { HeldNet(release) } { pool_probe(port, options, release)? }
+    let dialed = std.sync.Shared.new_mutex<Dialed>(Dialed {})
+    defer { std.sync.Shared.release_mutex(move dialed) }
+    provide { HeldNet(release, dialed) } { pool_probe(port, options, release)? }
 }
 
 priv fn pool_probe(port: u16, options: wire.ClientPoolOptions, release: std.sync.Shared<std.sync.WaitFlag>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {

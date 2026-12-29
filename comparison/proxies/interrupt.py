@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 
-from comparison.proxies.run import (ATTACKS, HOST, PROXIES, SERVERS, checksum, chunks, exchange, prepare, running)
+from comparison.proxies.run import (ATTACKS, HOST, OURS, PROXIES, SERVERS, checksum, chunks, exchange, prepare, running)
 
 CLIENTS, SECONDS = 16, 6
 IDLE_MS, IDLE_TRIALS = 300, 60
@@ -190,9 +190,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--nginx", default=shutil.which("nginx"))
     parser.add_argument("--csv", default="interrupted.csv")
+    parser.add_argument("--ours", action="store_true", help="only the proxies of this repository")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        rows = run_all(SERVERS, prepare(args.nginx, Path(tmp)))
+        rows = run_all(SERVERS, {}, tuple(OURS)) if args.ours else run_all(SERVERS, prepare(args.nginx, Path(tmp)))
     with open(args.csv, "w", newline="") as file:
         writer = csv.DictWriter(file, rows[0], lineterminator="\n")
         writer.writeheader()

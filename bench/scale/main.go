@@ -1,5 +1,5 @@
 // Keep many connections open and send GETs over them from a fixed number of senders.
-// Usage: scale <port> <path> <size> <connections> <senders> <warmup> <requests>
+// Usage: scale <port> <path> <size> <connections> <senders> <warmup> <requests> [header lines]
 // After the warmup it prints "ready", waits for a line on stdin, then measures.
 package main
 
@@ -118,7 +118,7 @@ func main() {
 	for i := range want {
 		want[i] = byte(i)
 	}
-	request := []byte("GET " + os.Args[2] + " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n")
+	request := []byte("GET " + os.Args[2] + " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n" + strings.Join(os.Args[8:], "") + "\r\n")
 	idle := make(chan *conn, connections)
 	for range connections {
 		idle <- dial(port)

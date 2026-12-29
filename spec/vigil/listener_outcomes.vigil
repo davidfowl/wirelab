@@ -1,0 +1,56 @@
+-- #10. One shared C# ServerMetrics. In order, each observation reports
+-- drained, cancelled and failed listeners, then failed handlers.
+-- Ticks order driver observations. No elapsed time is inferred.
+tick 1ms
+mutant conflate "charge a handler exception to its listener"
+mutant inner "publish the nested graceful stop during handover"
+mutant early "report a drain before the outer timer has been disposed"
+
+proc Host()
+  faults = 2
+  mark occupied(0, 0, faults, 0)
+  sleep 1ms
+  mark immediate(0, 1, faults, 0)
+  sleep 1ms
+  drains = 1
+  mark graceful(drains, 1, faults, 0)
+  sleep 1ms
+  if broken conflate
+    faults = faults + 1
+  mark handler(drains, 1, faults, 1)
+  sleep 1ms
+  drains = drains + (if broken inner then 2 else 1)
+  mark handover(drains, 1, faults, 1)
+  sleep 1ms
+  drains = drains + 1
+  mark preempted(drains, 1, faults, 1)
+  sleep 1ms
+  if broken early
+    drains = drains + 1
+  else
+    faults = faults + 1
+  mark cleanup(drains, 1, faults, 1)
+
+always order: count(occupied) >= count(immediate) and count(immediate) >= count(graceful) and count(graceful) >= count(handler) and count(handler) >= count(handover) and count(handover) >= count(preempted) and count(preempted) >= count(cleanup)
+finally once: count(occupied) == 1 and count(cleanup) == 1
+finally startup: seen(occupied, 0, 0, 2, 0)
+finally stop: seen(immediate, 0, 1, 2, 0) and seen(graceful, 1, 1, 2, 0)
+finally separate: seen(handler, 1, 1, 2, 1)
+finally outer: seen(handover, 2, 1, 2, 1) and seen(preempted, 3, 1, 2, 1)
+finally disposed: seen(cleanup, 3, 1, 3, 1)
+
+scenario "seven listener calls and a failed handler"
+  spawn Host()
+  expect holds
+
+scenario "handler failure leaks into host counters" with conflate
+  spawn Host()
+  expect violates separate, outer, disposed
+
+scenario "handover counted twice" with inner
+  spawn Host()
+  expect violates outer, disposed
+
+scenario "the timer fails after the inner drain" with early
+  spawn Host()
+  expect violates disposed

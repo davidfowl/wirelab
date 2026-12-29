@@ -1,0 +1,409 @@
+namespace wire
+
+// Connecting by host name. See spec/CLIENT-CONNECT.md.
+
+// One answer cannot make us try addresses without end.
+priv const MAX_ADDRESSES: u64 = 16
+
+/// The addresses that begin with the first bits of this one.
+@derive(Copy, Eq)
+pub struct ClientNetwork { pub address: std.sys.IpAddr, pub bits: u64 }
+
+/// Which addresses a client may connect to. Checked for each address just before
+/// a connection to it starts, after the lookup. An IPv4 address inside IPv6
+/// counts as IPv4.
+pub enum ClientAddresses {
+    Any,
+    /// See public_address. A server that connects to names from outside wants this.
+    Public,
+    Only { networks: Vec<ClientNetwork> },
+}
+
+pub struct ClientConnectOptions {
+    /// One limit for the lookup and all attempts together.
+    pub limit_ms: u64 = 10000,
+    /// How long one address may be tried alone. After that the next is tried
+    /// beside it (RFC 8305).
+    pub attempt_delay_ms: u64 = 250,
+    pub allow: ClientAddresses = .Any,
+}
+
+/// Opens connections to one host name or IP address. Each looks the name up
+/// again and tries its addresses in turn, both families alternately.
+pub struct ClientConnect {
+    priv host: str,
+    priv port: u16,
+    priv options: ClientConnectOptions,
+    // One address that needs no lookup and no rule.
+    priv fixed: Option<std.sys.SocketAddr>,
+    priv names: std.sync.Mutex<NameState>,
+}
+
+// A lookup cannot be stopped. One task runs them all, so a resolver that hangs
+// holds one thread, and those who wait for it keep their own limit.
+priv struct NameState {
+    // A lookup is wanted or runs.
+    asked: bool = false,
+    closed: bool = false,
+    // Finished lookups.
+    round: u64 = 0,
+    // None after a failure.
+    found: Option<Vec<std.sys.IpAddr>> = .None,
+    wanted: std.sync.Shared<std.sync.WaitFlag>,
+    // Set when the current round ends.
+    ended: std.sync.Shared<std.sync.WaitFlag>,
+}
+
+/// Fails with EINVAL if an option is out of range.
+pub fn ClientConnect.new(host: str, port: u16, options: ClientConnectOptions) -> ClientConnect fails { std.sys.IoError } {
+    if !valid_target(host, port, options) { fail std.sys.io_of(std.os.EINVAL, "") }
+    new_target(host, port, .None, options)
+}
+
+priv fn new_target(host: str, port: u16, fixed: Option<std.sys.SocketAddr>, options: ClientConnectOptions) -> ClientConnect {
+    let names = NameState { wanted: std.sync.Shared.new(std.sync.WaitFlag.new()), ended: std.sync.Shared.new(std.sync.WaitFlag.new()) }
+    ClientConnect { host: host.clone(), port, options: options.clone(), fixed, names: std.sync.Mutex.new(move names) }
+}
+
+priv fn valid_target(host: str, port: u16, options: ClientConnectOptions) -> bool {
+    if host.len == 0 || port == 0 { return false }
+    if options.allow is .Only { networks } {
+        for it in networks { if it.bits > (if it.address is .V4(_) { 32 } else { 128 }) { return false } }
+    }
+    options.limit_ms != 0 && options.limit_ms <= MAX_TIMEOUT_MS && options.attempt_delay_ms != 0 && options.attempt_delay_ms <= MAX_TIMEOUT_MS
+}
+
+/// Call this when no task uses it any more. A pool does it for its own.
+pub fn ClientConnect.release(move target: ClientConnect) {
+    let ClientConnect { names, .. } = move target
+    let NameState { wanted, ended, .. } = std.sync.Mutex.into_inner(move names)
+    std.sync.Shared.release(move wanted)
+    std.sync.Shared.release(move ended)
+}
+
+/// End lookups, once one that runs has ended.
+pub fn ClientConnect.close(target: view ClientConnect) {
+    target.names.with { mut s =>
+        s.closed = true
+        s.wanted.with { flag => flag.notify_all() }
+    }
+}
+
+/// Look up the name whenever a connection asks, until close or until this task
+/// is cancelled. Run it in one task of its own. Without it every connection to a
+/// name ends with ETIMEDOUT. A lookup cannot be stopped, so this can return only
+/// once the system's resolver gives up.
+pub fn ClientConnect.lookups(target: view ClientConnect) needs { std.sys.Dns } {
+    serve_lookups(target, || -> () {})
+}
+
+// Calls told after each answer.
+priv fn serve_lookups(target: view ClientConnect, told: () -> ()) needs { std.sys.Dns } {
+    while true {
+        let wanted = target.names.with { s => s.wanted.share() }
+        let some = wanted.with { flag => flag.wait_cancel(.None) }
+        std.sync.Shared.release(move wanted)
+        let over = target.names.with { s => s.closed }
+        if !some || over { return }
+        let old = target.names.with { mut s => std.mem.replace(mut s.wanted, std.sync.Shared.new(std.sync.WaitFlag.new())) }
+        std.sync.Shared.release(move old)
+        let found: Option<Vec<std.sys.IpAddr>> = .None
+        if (try std.sys.Dns.resolve(target.host)) is .Ok(texts) {
+            let all: Vec<std.sys.IpAddr> = []
+            for text in texts { if (try std.sys.IpAddr.parse(text)) is .Ok(address) { all.push(address) } }
+            found = .Some(move all)
+        }
+        let ended = target.names.with { mut s =>
+            s.asked = false
+            s.round += 1
+            s.found = std.mem.replace<Option<Vec<std.sys.IpAddr>>>(mut found, .None)
+            std.mem.replace(mut s.ended, std.sync.Shared.new(std.sync.WaitFlag.new()))
+        }
+        ended.with { flag => flag.notify_all() }
+        std.sync.Shared.release(move ended)
+        told()
+    }
+}
+
+// ---- One connection on its way ----
+
+priv struct OpeningSocket { number: u64, peer: std.os.Fd, ready: bool }
+
+priv struct Opening {
+    deadline: u64,
+    // The lookup to wait for, or NEVER.
+    round: u64 = NEVER,
+    addresses: Vec<std.sys.SocketAddr> = [],
+    next: u64 = 0,
+    // When the next address gets its chance.
+    turn: u64,
+    sockets: Vec<OpeningSocket>,
+    error: Option<std.sys.IoError> = .None,
+    // Its sockets have the tokens token + number, with number up to MAX_ADDRESSES.
+    token: u64,
+}
+
+priv enum OpeningStep { Wait, Open { peer: std.os.Fd }, Failed { error: std.sys.IoError } }
+
+priv fn start_opening(target: ClientConnect, now: u64, token: u64) -> Opening {
+    let opening = Opening { deadline: now + target.options.limit_ms * 1000000, turn: now, sockets: Vec.new_linear<OpeningSocket>(), token }
+    if target.fixed is .Some(address) { opening.addresses.push(address) }
+    else if (try std.sys.IpAddr.parse(target.host)) is .Ok(address) { opening.addresses.push(at_port(plain_address(address), target.port)) }
+    else {
+        // Join the lookup that runs, or ask for one.
+        opening.round = target.names.with { mut s =>
+            if !s.asked { s.asked = true; s.wanted.with { flag => flag.notify_all() } }
+            s.round
+        }
+    }
+    move opening
+}
+
+// One for a host of AsyncClientHosts. Its loop gets the answer.
+priv fn named_opening(core: view AsyncCore, to: Option<HostName>, now: u64, token: u64) -> Opening {
+    let opening = Opening { deadline: now + core.connect.limit_ms * 1000000, turn: now, sockets: Vec.new_linear<OpeningSocket>(), token }
+    if to is .Some(at) {
+        if (try std.sys.IpAddr.parse(at.host)) is .Ok(address) { opening.addresses.push(at_port(plain_address(address), at.port)) }
+        else {
+            opening.round = 0
+            ask_name(core.names, at.host)
+        }
+    }
+    move opening
+}
+
+// When to go on although there is no news.
+priv fn opening_wake(opening: Opening) -> u64 {
+    if opening.next < opening.addresses.len() && opening.turn < opening.deadline { opening.turn } else { opening.deadline }
+}
+
+priv fn opening_event(mut opening: Opening, token: u64) {
+    for i in 0..opening.sockets.len_linear() {
+        if opening.token + opening.sockets.view_linear()[i].number == token { opening.sockets[i].ready = true }
+    }
+}
+
+// Go on without waiting. The socket it returns does not block, and is still in poll.
+priv fn step_opening(target: ClientConnect, mut opening: Opening, mut poll: std.sys.Poller, now: u64) -> OpeningStep needs { std.sys.Net, std.sys.Poll } {
+    if now >= opening.deadline { return .Failed { error: std.sys.io_of(std.os.ETIMEDOUT, "") } }
+    if opening.round != NEVER {
+        let round = opening.round
+        let (over, found) = target.names.with { s => if s.round == round { (false, Option<Vec<std.sys.IpAddr>>.None) } else { (true, s.found.clone()) } }
+        if !over { return .Wait }
+        opening_answer(mut opening, found ?? [], target.port, now)
+    }
+    step_attempts(target.options, target.fixed is .None, mut opening, mut poll, now)
+}
+
+// The lookup has ended. Without an address there is nothing to try.
+priv fn opening_answer(mut opening: Opening, found: Vec<std.sys.IpAddr>, port: u16, now: u64) {
+    opening.round = NEVER
+    opening.turn = now
+    opening.addresses = order_addresses(found, port)
+    if opening.addresses.len() == 0 { opening.error = .Some(std.sys.io_of(std.os.ENOENT, "")) }
+}
+
+// The same once the addresses are known, or while a lookup made elsewhere runs.
+priv fn step_attempts(options: ClientConnectOptions, checked: bool, mut opening: Opening, mut poll: std.sys.Poller, now: u64) -> OpeningStep needs { std.sys.Net, std.sys.Poll } {
+    if now >= opening.deadline { return .Failed { error: std.sys.io_of(std.os.ETIMEDOUT, "") } }
+    if opening.round != NEVER { return .Wait }
+    while true {
+        let i: u64 = 0
+        while i < opening.sockets.len_linear() {
+            if !opening.sockets.view_linear()[i].ready { i += 1; continue }
+            let .Some(OpeningSocket { peer, .. }) = opening.sockets.try_remove(i) else { break }
+            match (try std.sys.Net.connect_finish(peer)) {
+                .Ok(_) => return .Open { peer: move peer },
+                .Err(error) => {
+                    // The first failure is the one to report.
+                    if opening.error is .None { opening.error = .Some(error) }
+                    std.sys.Poll.deregister_fd(mut poll, peer.borrow()) ?? ()
+                    std.sys.Net.close(move peer) ?? ()
+                    // Do not let the next address wait for the delay.
+                    opening.turn = now
+                },
+            }
+        }
+        // Start one if nothing runs, or the last one had its time alone.
+        if opening.next < opening.addresses.len() && (opening.sockets.len_linear() == 0 || now >= opening.turn) {
+            let address = opening.addresses[opening.next]
+            opening.next += 1
+            // The answer is for this very address, so a name cannot change under it.
+            if checked && !address_allowed(options.allow, address) { continue }
+            match move (try dial_opening(mut poll, address, opening.token + opening.next)) {
+                .Ok(peer) => {
+                    opening.sockets.push_linear(OpeningSocket { number: opening.next, peer: move peer, ready: false })
+                    opening.turn = now + options.attempt_delay_ms * 1000000
+                },
+                .Err(error) => if opening.error is .None { opening.error = .Some(error) },
+            }
+            continue
+        }
+        if opening.sockets.len_linear() != 0 { return .Wait }
+        return .Failed { error: opening.error.clone() ?? std.sys.io_of(std.os.EACCES, "") }
+    }
+    .Wait
+}
+
+// Start to connect. The socket becomes writable when that has ended.
+priv fn dial_opening(mut poll: std.sys.Poller, address: std.sys.SocketAddr, token: u64) -> std.os.Fd needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let peer = match move std.sys.Net.connect_start(address)? {
+        .Connected { fd } => move fd,
+        .InProgress { fd } => move fd,
+    }
+    let added = try std.sys.Poll.register_fd(mut poll, peer.borrow(), std.sys.Token { raw: token }, std.sys.Interest.of(.Writable))
+    if added is .Err(error) {
+        std.sys.Net.close(move peer) ?? ()
+        fail error
+    }
+    move peer
+}
+
+priv fn drop_opening(move opening: Opening, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    let Opening { sockets, .. } = move opening
+    sockets.drain_with { move it =>
+        let OpeningSocket { peer, .. } = move it
+        std.sys.Poll.deregister_fd(mut poll, peer.borrow()) ?? ()
+        std.sys.Net.close(move peer) ?? ()
+    }
+}
+
+/// Open one connection and wait for it. EACCES means that no address was
+/// allowed, and ETIMEDOUT that the limit ran out. Nothing was sent. Needs a task
+/// in lookups, unless the host is an IP address.
+pub fn ClientConnect.open(target: view ClientConnect) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    open_found(target, .None)?
+}
+
+// With the answer of a lookup made elsewhere, and the time when it all has to end.
+priv fn open_found(target: view ClientConnect, found: Option<(Vec<std.sys.IpAddr>, u64)>) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    let opening = match found {
+        .Some((all, until)) => Opening { deadline: until, turn: std.sys.Clock.now(), sockets: Vec.new_linear<OpeningSocket>(), token: 0, addresses: order_addresses(all, target.port) },
+        .None => start_opening(target, std.sys.Clock.now(), 0),
+    }
+    let result = try wait_opening(target, mut opening, mut poll)
+    drop_opening(move opening, mut poll)
+    std.sys.Poll.close(mut poll) ?? ()
+    match move result {
+        .Ok(peer) => {
+            if (try std.sys.Net.set_nonblocking(peer, false)) is .Err(error) {
+                std.sys.Net.close(move peer) ?? ()
+                fail error
+            }
+            move peer
+        },
+        .Err(error) => fail error,
+    }
+}
+
+priv fn wait_opening(target: view ClientConnect, mut opening: Opening, mut poll: std.sys.Poller) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let events: Vec<std.sys.PollEvent> = []
+    while !std.tasks.scope_cancelled() {
+        let (round, ended) = target.names.with { s => (s.round, s.ended.share()) }
+        defer { std.sync.Shared.release(move ended) }
+        match move step_opening(target, mut opening, mut poll, std.sys.Clock.now()) {
+            .Open { peer } => {
+                std.sys.Poll.deregister_fd(mut poll, peer.borrow()) ?? ()
+                return move peer
+            },
+            .Failed { error } => fail error,
+            .Wait => {},
+        }
+        let now = std.sys.Clock.now()
+        let until = opening_wake(opening)
+        let wait = if until > now { until - now } else { 0 }
+        if opening.round != NEVER {
+            // The flag is older than the look at the answer, so none is missed.
+            if opening.round == round { let _ = ended.with { flag => flag.wait_cancel(.Some(wait)) } }
+            continue
+        }
+        let _ = std.sys.Poll.wait(mut poll, mut events, .Some(wait))?
+        for event in events { opening_event(mut opening, event.token.raw) }
+    }
+    fail std.sys.io_of(std.os.EINTR, "")
+}
+
+// ---- Addresses ----
+
+priv fn plain_address(address: std.sys.IpAddr) -> std.sys.IpAddr {
+    match address {
+        .V6(ip) => if ip.hi == 0 && ip.lo >> 32 == 0xffff { .V4(std.sys.Ipv4Addr.from_bits((ip.lo & 0xffff_ffff).to_u32())) } else { address },
+        .V4(_) => address,
+    }
+}
+
+priv fn at_port(address: std.sys.IpAddr, port: u16) -> std.sys.SocketAddr {
+    match address {
+        .V4(ip) => .V4 { ip, port },
+        .V6(ip) => .V6 { ip, port },
+    }
+}
+
+// RFC 8305 §4. Keep the resolver's order, and alternate the families from the
+// first one on.
+priv fn order_addresses(found: Vec<std.sys.IpAddr>, port: u16) -> Vec<std.sys.SocketAddr> {
+    let queues: Vec<Vec<std.sys.IpAddr>> = [[], []]
+    let first: Option<std.sys.IpFamily> = .None
+    for raw in found {
+        let address = plain_address(raw)
+        if first is .None { first = .Some(address.family()) }
+        let queue: u64 = if first == .Some(address.family()) { 0 } else { 1 }
+        if !queues[queue].contains(address) { queues[queue].push(address) }
+    }
+    let result: Vec<std.sys.SocketAddr> = []
+    let most = if queues[0].len() > queues[1].len() { queues[0].len() } else { queues[1].len() }
+    for i in 0..most {
+        for queue in 0u64..2 {
+            if i < queues[queue].len() && result.len() < MAX_ADDRESSES { result.push(at_port(queues[queue][i], port)) }
+        }
+    }
+    result
+}
+
+priv fn address_allowed(rule: ClientAddresses, at: std.sys.SocketAddr) -> bool {
+    let address: std.sys.IpAddr = match at { .V4 { ip, .. } => .V4(ip), .V6 { ip, .. } => .V6(ip) }
+    match rule {
+        .Any => true,
+        .Public => public_address(address),
+        .Only { networks } => {
+            for it in networks { if in_network(address, it) { return true } }
+            false
+        },
+    }
+}
+
+priv fn in_network(address: std.sys.IpAddr, network: ClientNetwork) -> bool {
+    if address.family() != network.address.family() { return false }
+    let (a_hi, a_lo) = address_words(address)
+    let (b_hi, b_lo) = address_words(network.address)
+    let n = network.bits
+    if n <= 64 { return n == 0 || (a_hi ^ b_hi) >> (64 - n) == 0 }
+    a_hi == b_hi && (a_lo ^ b_lo) >> (128 - n) == 0
+}
+
+// The address at the top of 128 bits.
+priv fn address_words(address: std.sys.IpAddr) -> (u64, u64) {
+    match address {
+        .V4(ip) => (ip.bits().to_u64() << 32, 0),
+        .V6(ip) => (ip.hi, ip.lo),
+    }
+}
+
+/// Whether an address belongs to the public internet. False for loopback,
+/// private, link-local, shared, documentation, multicast and reserved addresses,
+/// and for IPv6 ranges that carry an IPv4 address.
+pub fn public_address(address: std.sys.IpAddr) -> bool {
+    match plain_address(address) {
+        .V4(ip) => {
+            let octets = ip.octets()
+            let (a, b, c) = (octets[0], octets[1], octets[2])
+            !(a == 0 || a == 10 || a == 127 || a >= 224 || (a == 100 && b & 0xc0 == 64) || (a == 169 && b == 254)
+                || (a == 172 && b & 0xf0 == 16) || (a == 192 && (b == 168 || (b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99)))
+                || (a == 198 && (b & 0xfe == 18 || (b == 51 && c == 100))) || (a == 203 && b == 0 && c == 113))
+        },
+        // Only 2000::/3 is given out. Inside it, leave out 2001::/23,
+        // 2001:db8::/32, 2002::/16 and 3fff::/20.
+        .V6(ip) => ip.hi >> 61 == 1 && ip.hi >> 41 != 0x2001_0000 >> 9 && ip.hi >> 32 != 0x2001_0db8 && ip.hi >> 48 != 0x2002 && ip.hi >> 44 != 0x3fff0,
+    }
+}

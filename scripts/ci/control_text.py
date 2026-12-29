@@ -5,7 +5,7 @@ fail. When that text is rewritten, the control stops or edits code that no longe
 Running them all takes hours. This needs no build: for each script that replaces text,
 take the strings it quotes that occurred once in a source file it names, and require
 that they still occur once there. It looks at the scripts that verify.sh runs and at the
-modules beside them in evidence/. Recorded experiments keep the text of their own revision.
+modules beside them in evidence/, also if another module makes their edits. Recorded experiments keep the text of their own revision.
 
 It cannot see text put together while a script runs, or a control whose text stayed
 while the rule moved somewhere else. Only running the control shows that."""
@@ -63,9 +63,9 @@ def quoted(script):
 
 
 def names(script, path):
-    """A script names a file by its name, or a model by its stem."""
+    """A script names a file by its name or its kind, as in "*.rs", or a model by its stem."""
     path = PurePosixPath(path)
-    return path.name in script or re.search(rf"\b{re.escape(path.stem)}\b", script) is not None and path.suffix in (".lean", ".tla")
+    return path.name in script or path.parts[0] == "src" and f'"*{path.suffix}"' in script or re.search(rf"\b{re.escape(path.stem)}\b", script) is not None and path.suffix in (".lean", ".tla")
 
 
 def runs(plan, path):
@@ -78,7 +78,7 @@ def moved(scripts, before, after):
     """(script, source, text, times it occurs now) for each quoted text that no longer occurs once."""
     found = []
     for name, script in sorted(scripts.items()):
-        files = [path for path in before if names(script, path)] if ".replace(" in script else []
+        files = [path for path in before if names(script, path)] if re.search(r"\.replace\(|\baltered\(|\bbuilds\(", script) else []
         if not files:
             continue
         for text in sorted(quoted(script)):

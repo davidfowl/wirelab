@@ -2,5 +2,5 @@ Package {
     name: "example"
     ffi: Ffi { symbols: ["getpeername"] }
     entry: "example.main"
-    deps: [Dep { name: "wire", source: .Path { path: "../../src/blood" }, caps: [.Clock, .Net, .Stdio, .Scheduler] }]
+    deps: [Dep { name: "wire", source: .Path { path: "../../src/blood" }, caps: [.Clock, .Net, .Fs, .Stdio, .Scheduler] }]
 }

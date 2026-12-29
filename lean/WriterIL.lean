@@ -37,16 +37,16 @@ def invalid := [115] ++ invalidData ++ [122]
 def formats : Bool :=
   get_CountCode == [2,123] ++ used ++ [42] &&
   set_CountCode == [2,3,125] ++ used ++ [42] &&
-  NumberCode == [3,2,31,10] ++ call ReserveToken ++ [18,0,4] ++ call standard ++
+  NumberCode == [3,2,31,19] ++ call ReserveToken ++ [18,0,4] ++ call standard ++
     call formatInt ++ [45,6] ++ invalid ++ advance ++ [42] &&
   AppendCode == [15,1,2,15,1] ++ call size ++ call ReserveToken ++ call copy ++
     [2,2] ++ call get_CountToken ++ [15,1] ++ call size ++ [88] ++ call set_CountToken ++ [42]
 
--- Status uses D. Only 200 gets the OK phrase. The R-formatted Date must
+-- Status becomes an Int64 (conv.i8) and uses D. Only 200 gets the OK phrase. The R-formatted Date must
 -- have exactly 29 bytes before the count advances. The last branch is close.
 def envelope : Bool :=
   StartCode == [2] ++ literal protocolToken 9 ++ call AppendToken ++
-    [2,3,31,68] ++ call NumberToken ++ [2,3,32,200,0,0,0,46,14] ++
+    [2,3,106,31,68] ++ call NumberToken ++ [2,3,32,200,0,0,0,46,14] ++
     literal dateToken 9 ++ [43,12] ++ literal okToken 11 ++ call AppendToken ++
     call utcNow ++ [2,31,29] ++ call ReserveToken ++ [18,0,31,82] ++ call standard ++
     call formatDate ++ [44,5,6,31,29,46,6] ++ invalid ++ advance ++

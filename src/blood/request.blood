@@ -284,7 +284,7 @@ priv fn chunk_size(d: [u8]) -> Option<u64> {
             else if c >= 65 && c <= 70 { c-55 }
             else if c >= 97 && c <= 102 { c-87 }
             else { break }
-        if n <= MAX_BODY_BYTES { n = 16*n + digit.to_u64() }
+        if n <= MAX_STREAM_BYTES { n = 16*n + digit.to_u64() }
         i += 1
     }
     if i == 0 || !extensions_valid(d[i..d.len]) { return .None }

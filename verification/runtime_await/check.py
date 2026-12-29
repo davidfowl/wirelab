@@ -28,6 +28,8 @@ FORMS = {
     "InnerCountedValueTask": ("Inner.CountedValue(operand)", True, True, True),
     # ServerApplication.Reservation returns a grant when a task ends, however it ends.
     "Suppressed": ("operand.PlainTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing)", False, False, True),
+    # ServerMetrics.ObserveAsync counts how the listener task ended.
+    "ConfiguredTask": ("operand.Task.ConfigureAwait(false)", True, True, True),
     "Yield": ("Task.Yield()", False, True, False),
 }
 AWAIT, AFTER = "            STOREawait OPERAND;\n", '            log.Add("after");\n        }\n        catch (Exception error)'

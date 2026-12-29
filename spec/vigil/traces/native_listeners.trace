@@ -1,0 +1,24 @@
+-- Linux x86-64. Ticks order driver observations.
+-- tests/library/csharp/bin/Release/net11.0/Checks.dll SHA-256 67a9e76782c46d36c58b358c3ffc71b49af9efba551093bcd78dcb61eb399594
+-- tests/library/csharp/bin/Release/net11.0/Http11.dll SHA-256 99bd197e35f980c6b97388a297b30cccfbbbff3897c70ef73f0b7a98fe304db2
+-- tests/library/blood/checks SHA-256 e38a88fe028d952a219f0e9f103de0e7cc846f1fddfd848cf0c6a58fd98d6365
+-- src/rattle/bazel-bin/handler_checks SHA-256 84a82610180def7e3f723c44e9a95d668ddfc9d3fbba22c4e4367647ce3de594
+
+trace ".NET 11 listener results"
+  from scenario 1 seed 0
+  expect holds
+  bind_error(0, 0, 1, 0) 1
+  drain(1, 0, 0, 1) 2
+  expired(0, 1, 0, 1) 3
+trace "Blood listener results"
+  from scenario 1 seed 0
+  expect holds
+  bind_error(0, 0, 1, 0) 1
+  drain(1, 0, 0, 1) 2
+  expired(0, 1, 0, 1) 3
+trace "Native Rattle listener results"
+  from scenario 1 seed 0
+  expect holds
+  bind_error(0, 0, 1, 0) 1
+  drain(1, 0, 0, 1) 2
+  expired(0, 1, 0, 1) 3

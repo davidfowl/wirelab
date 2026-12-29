@@ -1,4 +1,5 @@
-// One handshake for tests/library/client_handshake.py. It reports what the caller sees.
+// One handshake for tests/library/client_handshake.py, and requests through a forward proxy
+// for comparison/forward_proxies. They report what the caller sees.
 use http11::{ClientConnection, ClientHandshake, ClientHandshakeResult, ClientOptions, ClientRequest, Fields};
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
@@ -43,6 +44,26 @@ pub fn run(args: &[String]) -> io::Result<()> {
             channel.read_exact(&mut answer)?;
             out.extend_from_slice(&answer);
         }
+    }
+    io::stdout().write_all(&out)
+}
+
+/// One request to each authority in turn, on one connection to the proxy.
+pub fn proxied(args: &[String]) -> io::Result<()> {
+    let [port, method, target, body, name, value, authorities @ ..] = args else { return Err(io::ErrorKind::InvalidInput.into()); };
+    let socket = TcpStream::connect(format!("127.0.0.1:{port}").as_str())?;
+    let mut client = ClientConnection::new(socket, "proxy.test", ClientOptions::default())?;
+    let mut out = Vec::new();
+    for authority in authorities {
+        let mut request = ClientRequest::new(method, target);
+        request.forward_authority = Some(authority);
+        request.body = body.as_bytes();
+        if !name.is_empty() { request.headers.push((name.clone(), value.clone().into_bytes())); }
+        let reply = client.send(&request)?;
+        out.extend_from_slice(format!("{} {}\n", reply.status, reply.body.len()).as_bytes());
+        print(&mut out, &reply.headers);
+        out.extend_from_slice(&reply.body);
+        if !client.can_send() { break; }
     }
     io::stdout().write_all(&out)
 }

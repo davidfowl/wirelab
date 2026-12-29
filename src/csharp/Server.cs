@@ -15,17 +15,45 @@ sealed partial class Wire
 {
     internal static async Task Listen(ServerOptions settings, Func<ServerApplication> createApplication, CancellationToken stop, Socket? borrowed = null)
     {
-        using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
-        owner?.Start(settings.Backlog);
-        var listener = borrowed ?? owner!.Server;
-        await RunSlots(listener, settings, createApplication, stop, stop, default);
-        stop.ThrowIfCancellationRequested();
+        try
+        {
+            using var owner = borrowed is null ? new TcpListener(settings.Address, settings.Port) : null;
+            owner?.Start(settings.Backlog);
+            var listener = borrowed ?? owner!.Server;
+            await RunSlots(listener, settings, createApplication, stop, stop, default);
+            stop.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException error) when (stop.IsCancellationRequested && error.CancellationToken == stop)
+        {
+            settings.Metrics?.Add(ListenerOutcome.Cancelled);
+            throw;
+        }
+        catch
+        {
+            settings.Metrics?.Add(ListenerOutcome.Failed);
+            throw;
+        }
+    }
+
+    internal static Task<ShutdownResult> ListenGracefully(ServerOptions settings,
+        Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed = null)
+    {
+        var listener = DrainListener(settings, createApplication, stopping, borrowed);
+        return settings.Metrics?.ObserveAsync(listener) ?? listener;
+    }
+
+    internal static Task<ShutdownResult> ListenWithHandover(ServerOptions settings,
+        Func<ServerApplication> createApplication, Socket listener, CancellationToken stopAccepting,
+        TimeSpan handoverTimeout, CancellationToken stopping)
+    {
+        var handover = HandOverListener(settings, createApplication, listener, stopAccepting, handoverTimeout, stopping);
+        return settings.Metrics?.ObserveAsync(handover) ?? handover;
     }
 
     // #274, spec/ACTIVATION.md. Relinquish the listen queue before closing
     // admission on accepted peers. The host can cut preparation short at
     // any point. Both paths converge on the same single grace deadline.
-    internal static async Task<ShutdownResult> ListenWithHandover(ServerOptions settings,
+    static async Task<ShutdownResult> HandOverListener(ServerOptions settings,
         Func<ServerApplication> createApplication, Socket listener, CancellationToken stopAccepting,
         TimeSpan handoverTimeout, CancellationToken stopping)
     {
@@ -53,7 +81,7 @@ sealed partial class Wire
                 throw;
             }
         });
-        return await ListenGracefully(settings, createApplication, shutdown.Token, listener, accepting.Token);
+        return await DrainListener(settings, createApplication, shutdown.Token, listener, accepting.Token);
     }
 
     // #4, #10, spec/SHUTDOWN.md. A timer wake is not proof that grace
@@ -137,8 +165,8 @@ sealed partial class Wire
         }
     }
 
-    internal static async Task<ShutdownResult> ListenGracefully(ServerOptions settings,
-        Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed = null,
+    static async Task<ShutdownResult> DrainListener(ServerOptions settings,
+        Func<ServerApplication> createApplication, CancellationToken stopping, Socket? borrowed,
         CancellationToken accepting = default)
     {
         if (stopping.IsCancellationRequested) return ShutdownResult.Drained;
@@ -448,11 +476,12 @@ sealed partial class Wire
 
     // RFC 9112 §§7.1–7.1.1. Parse only the hex prefix as a number.
     // The extension table consumes the remaining octets, including obs-text.
-    static int Chunk(ReadOnlySpan<byte> s)
+    // Each reader has its own smaller limit, which BeginPayload takes.
+    static long Chunk(ReadOnlySpan<byte> s)
     {
         if (s.IsEmpty || !char.IsAsciiHexDigit((char)s[0])) throw new InvalidDataException();
-        // With a leading hex digit, failure means the prefix overflowed uint.
-        if (!Utf8Parser.TryParse(s, out uint n, out int i, 'X') || n > Limit) throw new Rejection(413);
+        // With a leading hex digit, failure means the prefix overflowed ulong.
+        if (!Utf8Parser.TryParse(s, out ulong n, out int i, 'X') || n > Limits.StreamBytes) throw new Rejection(413);
 
         int state = 0;
         while (i < s.Length)
@@ -461,19 +490,20 @@ sealed partial class Wire
             if (state == 9) throw new InvalidDataException();
         }
         if (ExtensionTable.Step(state, 8) != 0) throw new InvalidDataException();
-        return (int)n;
+        return (long)n;
     }
 
     // One cursor serves the buffered, forwarding and application-read paths.
     // pos may already point into a pipelined successor when payloadLeft reaches zero.
     Mode payloadMode;
-    int payloadLeft, payloadBudget, chunkBudget;
+    long payloadLeft, payloadBudget;
+    int chunkBudget;
     bool afterChunk;
     // Set once this side has read a request head. A client never sets it.
     bool servingRequest;
     HttpField[]? payloadEnd;
 
-    void BeginPayload(Mode mode, int size)
+    void BeginPayload(Mode mode, long size)
     {
         if (mode is not (Mode.Empty or Mode.Fixed or Mode.Chunks or Mode.Eof))
             throw new InvalidDataException();
@@ -522,6 +552,11 @@ sealed partial class Wire
             }
             if (payloadLeft > payloadBudget) throw new Rejection(413);
             payloadBudget -= payloadLeft;
+            // A client that asked for more than 16 MiB may get any number of
+            // chunks. Like Go, let each pay for its own framing: 16 bytes and
+            // twice its content. What is left over is never more than 1 MiB.
+            if (clientBodyLimit > Limits.BodyBytes)
+                chunkBudget = (int)Math.Min(Limits.ChunkOverhead, chunkBudget + 16 + 2 * payloadLeft);
             afterChunk = true;
         }
         if (payloadMode == Mode.Eof && payloadLeft == 0)
@@ -541,7 +576,7 @@ sealed partial class Wire
             payloadBudget -= payloadLeft;
         }
         if (pos == end) await Fill();
-        return Math.Min(payloadLeft, end - pos);
+        return (int)Math.Min(payloadLeft, end - pos);
     }
 
     void AdvancePayload(int count)
@@ -552,7 +587,7 @@ sealed partial class Wire
         if (bodyTimer != null) EarnBodyTime(count);
     }
 
-    internal int? RequestLength => payloadMode == Mode.Chunks ? null : payloadLeft;
+    internal int? RequestLength => payloadMode == Mode.Chunks ? null : (int)payloadLeft;
 
     internal HttpField[]? RequestTrailers => payloadEnd;
 
@@ -636,7 +671,7 @@ sealed partial class Wire
         return 0;
     }
 
-    async Task<HttpField[]> Pump(Mode mode, int size, BodyBuffer? stage, Stream? destination = null)
+    async Task<HttpField[]> Pump(Mode mode, long size, BodyBuffer? stage, Stream? destination = null)
     {
         BeginPayload(mode, size);
         while (payloadEnd == null)
@@ -652,7 +687,7 @@ sealed partial class Wire
                 if (DownloadDestination == null) await destination.FlushAsync(token);
                 else downloaded += n;
             }
-            else if (stage != null) stage.Append(input.AsSpan(pos, n), mode == Mode.Fixed ? size : 0);
+            else if (stage != null) stage.Append(input.AsSpan(pos, n), mode == Mode.Fixed ? (int)size : 0);
             else throw new InvalidOperationException("Missing body destination");
             AdvancePayload(n);
         }
@@ -1030,7 +1065,7 @@ sealed partial class Wire
                 // Keep the grant and Continue in the same protected region.
                 // A nested using here creates a second resume switch before
                 // the write, obscuring the admission cut in lean/CallerIL.lean.
-                reservation = app.Reserve(this, mode == Mode.Chunks ? payloadBudget : Math.Max(0, length));
+                reservation = app.Reserve(this, mode == Mode.Chunks ? (int)payloadBudget : Math.Max(0, length));
                 bool buffer = handling == BodyHandling.Buffer;
                 bool hasPayload = mode == Mode.Chunks || length > 0;
                 bodyReceived = 0;
@@ -1114,6 +1149,7 @@ sealed partial class Wire
             finally
             {
                 fields.Clear();
+                CloseReplyFile();
                 reservation.Release(PendingApplication);
                 PendingApplication = null;
             }

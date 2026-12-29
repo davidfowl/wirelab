@@ -60,6 +60,9 @@ rattle_binary(
         "checks/async_pool.rs",
         "checks/body_budget.rs",
         "checks/client_pool.rs",
+        "checks/hosts.rs",
+        "checks/large.rs",
+        "checks/connect.rs",
         "checks/tasks.rs",
         "checks/duplex.rs",
         "checks/eof.rs",
@@ -68,6 +71,7 @@ rattle_binary(
         "checks/hints.rs",
         "checks/outcomes.rs",
         "checks/pipeline.rs",
+        "checks/proxy.rs",
         "checks/receive.rs",
         "checks/request_body.rs",
         "checks/server_handoff.rs",
@@ -131,6 +135,15 @@ rattle_binary(
     proved = True,
     root = "checks/activation.rs",
     srcs = ["checks/activation.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
+
+rattle_binary(
+    proofs = [],
+    name = "files",
+    proved = True,
+    root = "checks/files.rs",
+    srcs = ["checks/files.rs"],
     deps = ["@rattle//library/std", ":http11"],
 )
 

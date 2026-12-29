@@ -8,7 +8,7 @@ sealed partial class Wire
 {
     int switchStatus;
     // With a limit, read a refusal to its end. Without one, fail at its head.
-    internal int? RefusalLimit { get; init; }
+    internal long? RefusalLimit { get; init; }
 
     internal sealed class SwitchRefused(ClientResponse response) : Exception
     {
@@ -89,7 +89,8 @@ sealed partial class Wire
             if (RefusalLimit != null && status >= 200 && !(connect && status < 300))
             {
                 clientBodyLimit = RefusalLimit;
-                var (_, mode, size, _) = await Head(false, start);
+                firstLine = start;
+                var (_, mode, size, _) = await Head(false);
                 throw new SwitchRefused(await CompleteClientReplyAsync(status, mode, size));
             }
             var negotiation = new Negotiation();

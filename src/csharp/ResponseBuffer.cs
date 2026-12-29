@@ -50,7 +50,7 @@ sealed partial class Wire
 
         public void Generate(HttpResponse response)
         {
-            int size = response.ContentLength!.Value;
+            int size = (int)response.ContentLength!.Value;
             if (response.Fill(Reserve(size)) != size) throw new InvalidDataException();
             Count += size;
         }
@@ -87,14 +87,17 @@ sealed partial class Wire
             // Generated chunks still need contiguous space for the payload.
             const int MaxSizeLineBytes = 8 + 2; // hexadecimal Int32 and CRLF
             if (borrowed) storage ??= ArrayPool<byte>.Shared.Rent(MaxSizeLineBytes);
-            Number(length, 'x');
+            // Number would reserve room for an Int64, and so double that buffer.
+            if (!Utf8Formatter.TryFormat(length, Reserve(MaxSizeLineBytes), out int written, 'x'))
+                throw new InvalidDataException();
+            Count += written;
             Append("\r\n"u8);
         }
 
-        public void Number(int value, char format = 'D')
+        public void Number(long value, char format = 'D')
         {
-            // Nonnegative Int32 needs at most ten decimal or eight hex digits.
-            if (!Utf8Formatter.TryFormat(value, Reserve(10), out int written, format))
+            // A nonnegative Int64 has at most nineteen decimal digits.
+            if (!Utf8Formatter.TryFormat(value, Reserve(19), out int written, format))
                 throw new InvalidDataException();
             Count += written;
         }

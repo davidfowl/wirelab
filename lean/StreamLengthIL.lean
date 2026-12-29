@@ -4,14 +4,14 @@ import StreamDebitBytes
 namespace StreamLengthIL
 open StreamLength
 
--- Whole static method, two nonnegative Int32 arguments. At 0: ldarg.1,
+-- Whole static method, two nonnegative Int64 arguments. At 0: ldarg.1,
 -- ldarg.0, bgt.s 8. Fall through to ldarg.0, ldarg.1, sub, ret.
--- The branch target returns -1, represented as none. For the control,
+-- The branch target returns -1 (ldc.i4.m1, conv.i8), represented as none. For the control,
 -- bge.s also takes that branch on equality. Reject all other shapes.
 def decode (code : List Nat) : Option Bool := do
   let op ← code[2]?
   guard (op = 0x30 ∨ op = 0x2f)
-  guard (code == [3, 2, op, 4, 2, 3, 0x59, 0x2a, 0x15, 0x2a])
+  guard (code == [3, 2, op, 4, 2, 3, 0x59, 0x2a, 0x15, 0x6a, 0x2a])
   return op == 0x30
 
 def compiled : Debit := fun left n => do

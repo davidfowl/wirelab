@@ -1,0 +1,112 @@
+-- A handler opens a file and replies with it. Who closes it, and when?
+--
+-- The server does, once, after the last byte or at the write deadline. A
+-- handler that missed its own deadline can still open a file afterwards.
+-- Nobody waits for that reply, so whoever finishes the handler closes it.
+
+tick 100ms
+
+policy handler = 500ms          -- 30 s by default (ServerOptions.HandlerTimeout)
+policy write   = 1s             -- 30 s by default (ServerOptions.WriteTimeout)
+policy opens   = 100ms          -- when the handler opens its file
+policy client  = "reads"        -- or "stops", in the middle of the reply
+
+chan reply
+chan taken
+var open = 0
+var unsafe = 0                  -- a send from a file that is closed
+
+mutant forgets_late "drop the reply of a handler that was too late"
+mutant forgets_slow "leave the file open when the client is too slow"
+mutant closes_early "close the file when the send starts"
+
+proc Handler()
+  sleep opens "while the handler works"
+  open = open + 1
+  mark opened
+  send reply <- "file"
+
+proc Close()
+  open = open - 1
+  mark closed
+
+proc Late()
+  wait the_late_reply
+    owner application
+    holds nothing
+    on recv reply as _
+      if not broken forgets_late
+        spawn Close()
+    forever "the application's own time, and it can only be asked to stop"
+
+proc Serve()
+  mark began
+  spawn Handler()
+  result = "none"
+  wait the_reply
+    owner application
+    holds nothing
+    on recv reply as _
+      result = "file"
+    within handler
+      spawn Late()
+  if result == "file"
+    if broken closes_early
+      open = open - 1
+      mark closed
+    spawn Peer()
+    result = "sent"
+    wait the_client
+      owner peer
+      holds nothing
+      on recv taken as _
+        if open == 0
+          unsafe = 1
+      within write
+        result = "slow"
+    if not broken closes_early and not (result == "slow" and broken forgets_slow)
+      spawn Close()
+  mark over
+
+proc Peer() daemon
+  if client == "reads"
+    sleep 200ms "while the client reads"
+    send taken <- "all"
+
+finally  every_file_closed: open == 0
+finally  closed_once:       count(closed) == count(opened)
+finally  sent_while_open:   unsafe == 0
+deadline ends_in_time:      from began to over within handler + write
+
+scenario "a client that reads"
+  spawn Serve()
+  expect holds
+
+scenario "a client that stops reading"
+  let client = "stops"
+  spawn Serve()
+  expect holds
+
+scenario "a handler that opens its file too late"
+  let opens = 900ms
+  spawn Serve()
+  expect holds
+
+scenario "a handler that is done at its deadline"
+  let opens = 500ms
+  spawn Serve()
+  expect holds
+
+scenario "a late file that nobody closes" with forgets_late
+  let opens = 900ms
+  spawn Serve()
+  expect violates every_file_closed, closed_once
+
+scenario "a slow client that keeps the file" with forgets_slow
+  let client = "stops"
+  spawn Serve()
+  expect violates every_file_closed, closed_once
+
+scenario "a file closed under its own reply" with closes_early
+  spawn Serve()
+  expect violates sent_while_open

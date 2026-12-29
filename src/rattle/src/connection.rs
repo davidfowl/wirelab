@@ -6,6 +6,7 @@ use crate::policy::Mode;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use crate::ClientUpload;
+use crate::source::{Orders, Unsent};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,13 @@ pub struct ClientOptions {
     /// The original HTTP connection is still consumed.
     pub allow_connect_close: bool,
     pub max_pipeline_requests: usize,
+    /// The most content to send in one request. The default is 16 MiB. Raise it, to
+    /// at most 1 PiB, for an upload. A body in memory stays at 16 MiB or less.
     pub max_request_body_bytes: usize,
+    /// The most decoded content to take in one reply. The default is 16 MiB. Raise it,
+    /// to at most 1 PiB, for a reply that goes to a sink. A reply in memory stays at
+    /// 16 MiB or less. `read_timeout` covers the whole reply, so a long one needs more.
+    pub max_response_body_bytes: usize,
 }
 
 impl Default for ClientOptions {
@@ -32,6 +39,7 @@ impl Default for ClientOptions {
             allow_connect_close: false,
             max_pipeline_requests: 16,
             max_request_body_bytes: message::MAX_BODY,
+            max_response_body_bytes: message::MAX_BODY,
         }
     }
 }
@@ -56,12 +64,41 @@ impl Sink<'_> {
 struct Delivery<'a> {
     stopped: &'a AtomicBool,
     sink: Sink<'a>,
+    limit: usize,
     count: usize,
     error: Option<io::Error>,
     interim: Option<Interim<'a>>,
+    // Stop at a final head that has content, and leave that on the connection.
+    defer: bool,
+    held: Option<(message::Head, phase::Budget)>,
+    // Wakes a source that waits for its own peer.
+    wake: Option<&'a dyn Fn()>,
+    // Set at a final head that leaves the upload unfinished, if the caller takes the rest.
+    paused: Option<&'a AtomicBool>,
+}
+
+impl<'a> Delivery<'a> {
+    fn new(stopped: &'a AtomicBool, sink: Sink<'a>, limit: usize, interim: Option<Interim<'a>>) -> Self {
+        // A reply kept in memory never gets the larger limit of a stream.
+        let limit = if matches!(sink, Sink::Memory(_)) { limit.min(message::MAX_BODY) } else { limit };
+        Self { stopped, sink, limit, count: 0, error: None, interim, defer: false, held: None, wake: None, paused: None }
+    }
 }
 
 impl Delivery<'_> {
+    // Nobody wants the rest of the upload.
+    fn halt(&self) {
+        self.stopped.store(true, Ordering::Release);
+        if let Some(wake) = self.wake { wake(); }
+    }
+
+    // The reply can go out beside the rest of the upload.
+    fn pause(&self) {
+        let Some(paused) = self.paused else { return; };
+        paused.store(true, Ordering::Release);
+        if let Some(wake) = self.wake { wake(); }
+    }
+
     // Keep the caller's own error, as for the sink.
     fn report(&mut self, status: usize, fields: Fields) -> Option<()> {
         let Some(interim) = self.interim else { return Some(()); };
@@ -141,7 +178,7 @@ impl<'a> ClientRequest<'a> {
         let path = self.target;
         if method.is_empty() || !method.bytes().all(message::token) || method == "CONNECT"
             || method.len() > message::LINE_WIRE || path.len() > message::LINE_WIRE
-            || length.unwrap_or(0) > limit
+            || length.unwrap_or(0) > limit || self.body.len() > message::MAX_BODY
             || (content && matches!(method, "HEAD" | "GET" | "TRACE" | "DELETE" | "OPTIONS"))
         { return None; }
         if path != "*" && !target::origin(path) { return None; }
@@ -296,23 +333,39 @@ fn write_joined<T: ClientTransport>(socket: &mut T, head: &mut Vec<u8>, body: &[
 pub(super) fn valid(authority: &str, options: &ClientOptions) -> bool {
     !(authority.len() > message::LINE_WIRE - 8 || target::authority(authority, false).is_none()
         || options.read_timeout.is_zero() || options.read_timeout.as_nanos() > u64::MAX as u128
-        || options.max_request_body_bytes > message::MAX_BODY
+        || options.max_request_body_bytes > message::MAX_STREAM
+        || options.max_response_body_bytes > message::MAX_STREAM
         || options.write_timeout.is_zero() || options.write_timeout.as_nanos() > u64::MAX as u128
         || options.continue_timeout.is_zero())
+}
+
+// A reply whose head the caller has and whose content is still to come.
+struct Rest<T> {
+    reader: BufReader<T>,
+    head: message::Head,
+    budget: phase::Budget,
+    close: bool,
+    // The upload has not ended.
+    owed: bool,
 }
 
 pub struct ClientConnection<T = TcpStream> {
     reader: Option<BufReader<T>>,
     authority: String,
-    options: ClientOptions,
+    pub(crate) options: ClientOptions,
     used: bool,
+    rest: Option<Rest<T>>,
+    // Its reply is over and its upload is not. Only `sent` makes it ready again.
+    parked: Option<BufReader<T>>,
+    // The last failure came from the caller's source, sink or callback.
+    pub(crate) local: bool,
 }
 
 impl<T: ClientTransport> ClientConnection<T> {
     pub fn new(socket: T, authority: &str, options: ClientOptions) -> io::Result<Self> {
         if !valid(authority, &options) { return Err(io::ErrorKind::InvalidInput.into()); }
         socket.configure(options.write_timeout)?;
-        Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options, used: false })
+        Ok(Self { reader: Some(BufReader::new(socket)), authority: authority.to_owned(), options, used: false, rest: None, parked: None, local: false })
     }
 
     // RFC 9112 §9.2. No request is outstanding here, so nothing the peer has
@@ -410,7 +463,7 @@ impl<T: ClientTransport> ClientConnection<T> {
             if options.read_timeout.is_zero() { return Err(io::ErrorKind::TimedOut.into()); }
             let mut body = Vec::new();
             let stop = AtomicBool::new(false);
-            let mut out = Delivery { stopped: &stop, sink: Sink::Memory(&mut body), count: 0, error: None, interim: request.interim };
+            let mut out = Delivery::new(&stop, Sink::Memory(&mut body), options.max_response_body_bytes, request.interim);
             // RFC 9112 §9.2. The oldest method owns all interim heads
             // and its entire final, including the trailer terminator.
             let read = read_response(&mut reader, request.method, &options, false, &mut out);
@@ -449,15 +502,70 @@ impl<T: ClientTransport> ClientConnection<T> {
     fn transfer(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>,
                 mut sink: Sink<'_>) -> io::Result<ClientDownload> {
         let stop = AtomicBool::new(false);
-        let mut delivery = Delivery { stopped: &stop, sink: sink.borrow(), count: 0, error: None, interim: request.interim };
-        let result = self.deliver(request, upload, &mut delivery);
+        let delivery = Delivery::new(&stop, sink.borrow(), self.options.max_response_body_bytes, request.interim);
+        self.settle(request, upload, delivery, &mut None)
+    }
+
+    /// Send a request and return at the head of its final reply. Content that is left
+    /// stays here for `finish`, which has to come before another request. An upload has
+    /// ended by then, or has been stopped because the reply is an error. `wake` is called
+    /// when it is stopped, for a source that waits for something else.
+    /// With `partial`, a reply with content does not wait for the upload. If that returns
+    /// the rest of it, send that, then call `sent`. The connection is not ready before.
+    pub(crate) fn open(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, wake: &dyn Fn(), partial: bool)
+        -> io::Result<(ClientDownload, Option<Unsent<T::Writer>>)> {
+        let stop = AtomicBool::new(false);
+        let pause = AtomicBool::new(false);
+        let mut nowhere = io::sink();
+        let mut delivery = Delivery::new(&stop, Sink::Stream(&mut nowhere), self.options.max_response_body_bytes, request.interim);
+        delivery.defer = true;
+        delivery.wake = Some(wake);
+        if partial { delivery.paused = Some(&pause); }
+        let mut unsent = None;
+        let reply = self.settle(request, upload, delivery, &mut unsent)?;
+        Ok((reply, unsent))
+    }
+
+    /// The length of the content that is left. None inside if only its end will tell.
+    pub(crate) fn left(&self) -> Option<Option<usize>> {
+        self.rest.as_ref().map(|rest| if rest.head.mode == Mode::Fixed { Some(rest.head.size) } else { None })
+    }
+
+    /// Read what `open` left. The time limit of the exchange goes on.
+    pub(crate) fn finish(&mut self, sink: &mut dyn Write) -> io::Result<usize> {
+        let mut rest = self.rest.take().ok_or(io::ErrorKind::NotConnected)?;
+        let stop = AtomicBool::new(false);
+        let mut out = Delivery::new(&stop, Sink::Stream(sink), self.options.max_response_body_bytes, None);
+        let mut phase = phase::Phase::new(&mut rest.reader, Duration::ZERO);
+        phase.budget = rest.budget;
+        let done = finish(&mut phase, rest.head, &mut out).ok_or_else(|| read_failure(&phase));
+        self.local = out.error.is_some();
+        // Wake an upload that waits for the peer.
+        if done.is_err() && rest.owed { let _ = rest.reader.get_ref().shutdown_write(); }
+        if let Some(error) = out.error { return Err(error); }
+        let done = done?;
+        if outbound::client_reuse(rest.close, rest.reader.buffer().len()) == 1 {
+            // RFC 9112 §9.3. Another request would go into the middle of an upload.
+            if rest.owed { self.parked = Some(rest.reader); } else { self.reader = Some(rest.reader); }
+        }
+        Ok(done.bytes_written)
+    }
+
+    /// The upload that `open` left has ended as well.
+    pub(crate) fn sent(&mut self) { self.reader = self.parked.take(); }
+
+    fn settle(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, mut delivery: Delivery<'_>, unsent: &mut Option<Unsent<T::Writer>>) -> io::Result<ClientDownload> {
+        let source = AtomicBool::new(false);
+        let result = self.deliver(request, upload, &mut delivery, &source, unsent);
+        // The peer did nothing wrong if the caller's source, sink or callback failed.
+        self.local = delivery.error.is_some() || source.load(Ordering::Acquire);
         match delivery.error {
             Some(error) => Err(error),
             None => result,
         }
     }
 
-    fn deliver(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, out: &mut Delivery<'_>) -> io::Result<ClientDownload> {
+    fn deliver(&mut self, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>, out: &mut Delivery<'_>, failed: &AtomicBool, unsent: &mut Option<Unsent<T::Writer>>) -> io::Result<ClientDownload> {
         let mut head = Vec::new();
         request.encode_into(&mut head, &self.authority, upload.as_ref(), self.options.max_request_body_bytes)
             .ok_or(io::ErrorKind::InvalidInput)?;
@@ -471,17 +579,18 @@ impl<T: ClientTransport> ClientConnection<T> {
             0
         };
         let mut options = self.options;
-        if request.expect_continue {
-            if let Some(response) = wait_for_continue(&mut reader, request.method, &mut options, out)? {
-                // The declared request body was never sent. Always retire.
-                return Ok(response);
-            }
-        }
-        let (response, close) = match upload {
-            Some(source) if source.length != Some(0) =>
-                stream_exchange(&mut reader, request, source, &options, out)?,
+        let early = if request.expect_continue { wait_for_continue(&mut reader, request.method, &mut options, out)? } else { None };
+        let (response, close) = match (early, upload) {
+            // The declared request body was never sent. Always retire.
+            (Some(response), _) => (response, true),
+            (None, Some(source)) if source.length != Some(0) =>
+                stream_exchange(&mut reader, request, source, &options, out, failed, unsent)?,
             _ => exchange(&mut reader, request, offset, &options, out)?,
         };
+        if let Some((head, budget)) = out.held.take() {
+            self.rest = Some(Rest { reader, head, budget, close: close || request.close, owed: unsent.is_some() });
+            return Ok(response);
+        }
         // RFC 9112 §9.2. With no outstanding successor, read-ahead has
         // no owner. Never assign it to a request that has yet to be sent.
         // RFC 9112 §9.6. After a request that said close nothing may follow.
@@ -539,23 +648,25 @@ fn wait_for_continue<T: ClientTransport>(reader: &mut BufReader<T>, method: &str
 // A borrowed source may block before its first byte. Keep reading
 // concurrently and join it even if parsing fails or the sink stops.
 fn stream_exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientRequest<'_>,
-    upload: ClientUpload<'_>, options: &ClientOptions, out: &mut Delivery<'_>) -> io::Result<(ClientDownload, bool)> {
+    upload: ClientUpload<'_>, options: &ClientOptions, out: &mut Delivery<'_>, failed: &AtomicBool, unsent: &mut Option<Unsent<T::Writer>>) -> io::Result<(ClientDownload, bool)> {
     let mut writer = reader.get_ref().upload_writer()?;
     let stop = out.stopped;
-    let expect = request.expect_continue;
+    let orders = Orders { stopped: stop, paused: out.paused };
+    // A proxy learns only from the end that content in chunks is empty.
+    let expect = request.expect_continue && out.paused.is_none();
     std::thread::scope(|scope| {
         let sending = std::thread::Builder::new().spawn_scoped(scope, move || {
-            let sent = upload.send(&mut writer, options.max_request_body_bytes, expect, stop);
+            let sent = upload.send(&mut writer, options.max_request_body_bytes, expect, orders, failed);
             if sent.is_err() && !stop.load(Ordering::Acquire) { T::abort_upload(&writer); }
-            sent
-        })?;
+            sent.map(|rest| rest.map(|progress| Unsent { writer, progress }))
+        }).map_err(|_| io::ErrorKind::Other)?;
         let reply = read_response(reader, request.method, options, true, out);
         if reply.is_err() {
-            stop.store(true, Ordering::Release);
+            out.halt();
             let _ = reader.get_ref().shutdown_write();
         }
         let sent = sending.join().map_err(|_| io::ErrorKind::Other)?;
-        if !stop.load(Ordering::Acquire) { sent?; }
+        if !stop.load(Ordering::Acquire) { *unsent = sent?; }
         reply
     })
 }
@@ -577,7 +688,7 @@ fn exchange<T: ClientTransport>(reader: &mut BufReader<T>, request: &ClientReque
     std::thread::scope(|scope| {
         let sending = std::thread::Builder::new().spawn_scoped(scope, move || {
             writer.write_all(&body[offset..])
-        })?;
+        }).map_err(|_| io::ErrorKind::Other)?;
         let reply = read_response(reader, request.method, options, true, out);
         if reply.is_err() { let _ = reader.get_ref().shutdown_write(); }
         // A borrowed upload cannot outlive send, even on a parser failure.
@@ -601,7 +712,8 @@ fn read_response<T: ClientTransport>(reader: &mut BufReader<T>, method: &str, op
 // error kind when the parser stops because its next read failed.
 pub(super) fn read_failure<T>(phase: &phase::Phase<'_, T>) -> io::Error {
     if phase.timed_out { return io::ErrorKind::TimedOut.into(); }
-    phase.read_error.unwrap_or(io::ErrorKind::InvalidData).into()
+    let refused = if phase.ended { io::ErrorKind::UnexpectedEof } else { io::ErrorKind::InvalidData };
+    phase.read_error.unwrap_or(refused).into()
 }
 
 fn next_head<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, line: &mut Vec<u8>, method: &str) -> Option<message::Head> {
@@ -647,13 +759,23 @@ fn read_long<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, size: usize, 
 
 fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, mut h: message::Head,
                               out: &mut Delivery<'_>) -> Option<ClientDownload> {
+    // A reply that cannot be read to its end fails here, before anyone has its head.
+    if out.defer && !(h.mode == Mode::Empty || h.mode == Mode::Fixed && (h.size == 0 || h.size > message::response_limit(h.status, out.limit)))
+        && !h.unsupported && !h.too_large && message::response_limit(h.status, out.limit) != 0 {
+        let headers = std::mem::take(&mut h.fields);
+        let status = h.status;
+        out.held = Some((h, reader.budget.clone()));
+        out.pause();
+        return Some(ClientDownload { status, headers, bytes_written: 0, trailers: Vec::new() });
+    }
     if let Sink::Memory(body) = &mut out.sink
-        && h.mode == Mode::Fixed && h.size > 2 * LAST && h.size <= message::response_limit(h.status) {
+        && h.mode == Mode::Fixed && h.size > 2 * LAST && h.size <= message::response_limit(h.status, out.limit) {
         let left = read_long(reader, h.size, body)?;
         out.count = h.size - left;
         h.size = left;
     }
-    let trailers = message::download(reader, &h, out)?;
+    let limit = out.limit;
+    let trailers = message::download(reader, &h, out, limit)?;
     Some(ClientDownload { status: h.status, headers: h.fields, bytes_written: out.count, trailers })
 }
 
@@ -661,7 +783,7 @@ fn finish<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, mut h: message::
 pub(super) fn keep_reply<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, h: message::Head) -> Option<Response> {
     let mut body = Vec::new();
     let stop = AtomicBool::new(false);
-    let mut out = Delivery { stopped: &stop, sink: Sink::Memory(&mut body), count: 0, error: None, interim: None };
+    let mut out = Delivery::new(&stop, Sink::Memory(&mut body), message::MAX_BODY, None);
     let reply = finish(reader, h, &mut out)?;
     Some(Response { status: reply.status, headers: reply.headers, body, trailers: reply.trailers,
                     stream: None, switch: None, hints: None })
@@ -685,7 +807,7 @@ fn receive<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, method: &str, m
         // the error body. This profile retires every concurrent 4xx/5xx.
         let refused = outbound::stop_upload(h.status, writing) == 1;
         if refused {
-            out.stopped.store(true, Ordering::Release);
+            out.halt();
             let _ = reader.transport().shutdown_write();
         }
         let close = h.close || refused;

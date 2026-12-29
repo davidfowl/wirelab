@@ -9,13 +9,46 @@ using Http11;
 sealed partial class Wire
 {
     internal Stream? DownloadDestination { get; init; }
-    int? clientBodyLimit;
-    int downloaded;
+    // The caller's source, destination or callback failed, and not because time ran out.
+    internal bool CallerFailed { get; private set; }
+    long? clientBodyLimit;
+
+    // Always false, so the exception goes on as it was.
+    bool NoteCaller()
+    {
+        if (!token.IsCancellationRequested) CallerFailed = true;
+        return false;
+    }
+
+    // Tells a failed destination from a failed transport.
+    sealed class Destination(Stream inner, Wire wire) : Stream
+    {
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellation = default)
+        {
+            try { await inner.WriteAsync(bytes, cancellation); }
+            catch (Exception) when (wire.NoteCaller()) { throw; }
+        }
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    long downloaded;
+    Action<ClientHead>? headObserver;
+    bool uploading;
 
     internal static bool ClientAuthority(string authority) =>
         authority.Length <= Limits.LineBytes - "Host: ".Length && Host(authority);
 
-    internal void PrepareRequest(string authority, ClientRequest request, int requestLimit)
+    internal void PrepareRequest(string authority, ClientRequest request, long requestLimit)
     {
         var method = request.Method;
         var path = request.Target;
@@ -38,8 +71,8 @@ sealed partial class Wire
              ReferenceEquals(upload.Source, transport) || ReferenceEquals(upload.Source, DownloadDestination)))
             throw new ArgumentException("Expected a separate readable upload source and an empty Body", nameof(request));
         bool chunked = request.Upload is { Length: null };
-        int length = request.Upload?.Length ?? request.Body.Length;
-        if (length < 0 || length > requestLimit ||
+        long length = request.Upload?.Length ?? request.Body.Length;
+        if (length < 0 || length > requestLimit || request.Body.Length > Limits.BodyBytes ||
             (chunked || length > 0) && method is "GET" or "HEAD" or "TRACE" or "DELETE" or "OPTIONS")
             throw new InvalidDataException("Unsupported request body");
         if (request.ExpectContinue && !chunked && length == 0)
@@ -133,12 +166,17 @@ sealed partial class Wire
         if (input.Length == 0) input = late!.Take();
     }
 
+    // Some byte came back, so the peer has read at least a part of the request.
+    internal bool Heard { get; private set; }
+
     // Each of these internal operations has one awaiter.
     internal async ValueTask<(ClientResponse Response, bool Reusable)> ExchangeAsync(
         ClientRequest request, ClientOptions options, CancellationTokenSource exchange)
     {
         int remaining = options.MaxInterim;
-        clientBodyLimit = options.MaxResponseBodyBytes;
+        // A reply kept in memory never gets the larger limit of a stream.
+        clientBodyLimit = DownloadDestination == null
+            ? Math.Min(options.MaxResponseBodyBytes, Limits.BodyBytes) : options.MaxResponseBodyBytes;
         // A short body leaves with its head in one write. It then runs beside
         // the reader like any other body, so an early refusal is still seen.
         bool joined = request.Upload == null && !request.ExpectContinue &&
@@ -152,6 +190,7 @@ sealed partial class Wire
         }
         responseFields = [];
         observer = request.OnInterim;
+        headObserver = request.OnHead;
         if (request.ExpectContinue)
         {
             await transport.FlushAsync(token);
@@ -160,6 +199,7 @@ sealed partial class Wire
             wait.CancelAfter(options.ContinueTimeout);
             while (await AwaitResponseStartAsync(wait.Token))
             {
+                Heard = true;
                 var (status, mode, size, _) = await Head(false);
                 var action = OnContinueHead(status, remaining);
                 if (action == ContinueAction.Reject) throw new InvalidDataException("Invalid interim response");
@@ -187,8 +227,9 @@ sealed partial class Wire
         // producer can depend on the remote endpoint seeing that head.
         if (request.Upload != null && !request.ExpectContinue) await transport.FlushAsync(token);
         var writer = request.Upload is { } source
-            ? WriteSourceAsync(source, options.MaxRequestBodyBytes, request.ExpectContinue, exchange, upload.Token)
+            ? WriteSourceAsync(source, options.MaxRequestBodyBytes, request.ExpectContinue && !request.Forwarded, exchange, upload.Token)
             : WriteClientBodyAsync(joined ? output.Written : request.Body, upload.Token);
+        uploading = !writer.IsCompleted;
         if (writer.IsCompleted)
         {
             await writer;
@@ -229,12 +270,14 @@ sealed partial class Wire
         // Wait here and not inside the parser. Every nested call that waits
         // keeps an object, and most of a slow request is this wait (#331).
         if (pos == end) await Fill();
+        Heard = true;
         var (status, mode, size, close) = await ReadFinalHeadAsync(method, remaining);
         // RFC 9112 §9.5. Stop at the error head. The peer may wait for
         // FIN before sending content. A general Stream has no half-close.
         if (StopUpload(status, upload != null))
         {
             close = true;
+            uploading = false;
             upload!.Cancel();
             ShutdownSend();
         }
@@ -247,11 +290,12 @@ sealed partial class Wire
     {
         var fields = responseFields!;
         responseFields = [];
-        await observer!(new(status, fields), token);
+        try { await observer!(new(status, fields), token); }
+        catch (Exception) when (NoteCaller()) { throw; }
         token.ThrowIfCancellationRequested();
     }
 
-    async ValueTask<(int status, Mode mode, int size, bool close)> ReadFinalHeadAsync(string method, int remaining)
+    async ValueTask<(int status, Mode mode, long size, bool close)> ReadFinalHeadAsync(string method, int remaining)
     {
         while (true)
         {
@@ -297,7 +341,7 @@ sealed partial class Wire
             if (pos == end)
             {
                 var room = stage.Window(size);
-                int window = DirectWindow(payloadLeft, room.Length);
+                int window = DirectWindow((int)payloadLeft, room.Length);
                 if (window != 0)
                 {
                     token.ThrowIfCancellationRequested();
@@ -316,14 +360,19 @@ sealed partial class Wire
         return payloadEnd;
     }
 
-    async Task<ClientResponse> CompleteClientReplyAsync(int status, Mode mode, int size)
+    async Task<ClientResponse> CompleteClientReplyAsync(int status, Mode mode, long size)
     {
         // RFC 9110 §15.3.6. A streaming 205 cannot retract content after
         // the first write. Still parse the last chunk and trailers (§6.5).
         if (DownloadDestination != null && !MayPublish(status, 1)) clientBodyLimit = 0;
+        // Refuse a length that is too large before anyone has the head.
+        if (mode == Mode.Fixed && size > clientBodyLimit) throw new Rejection(413);
+        headObserver?.Invoke(new(status, responseFields!, mode is Mode.Fixed or Mode.Empty ? size : null,
+            mode != Mode.Empty && !(mode == Mode.Fixed && size == 0), uploading));
         using var stage = DownloadDestination == null ? new BodyBuffer() : null;
-        var trailers = stage != null && mode == Mode.Fixed && size > Limits.ReadBufferBytes
-            ? await PumpFixedAsync(size, stage) : await Pump(mode, size, stage, DownloadDestination);
+        var trailers = stage != null && mode == Mode.Fixed && size is > Limits.ReadBufferBytes and <= Limits.BodyBytes
+            ? await PumpFixedAsync((int)size, stage) : await Pump(mode, size, stage,
+                DownloadDestination == null ? null : new Destination(DownloadDestination, this));
         token.ThrowIfCancellationRequested();
         if (!MayPublish(status, stage?.Length ?? downloaded)) throw new InvalidDataException("Content on 205");
         return new ClientResponse(status, responseFields!, stage?.Retain() ?? default,

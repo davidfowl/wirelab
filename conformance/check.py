@@ -27,6 +27,7 @@ def export(path):
               ("README.md", "UpgradeOracle.lean", "UpgradeAdapter.lean", "UpgradeControl.lean", "upgrade_fields.py", "server_handoff.py", "ServerHandoffAdapter.lean", "ServerHandoffStatus.lean", "handoff.py", "HandoffAdapter.lean", "HandoffStatus.lean", "framing.py", "download.py", "source.py", "request_body.py", "pipeline.py", "pipeline_write.py", "pipeline_pressure.py", "writer_pressure.py", "switch_failure.py", "echo_relay.py", "tunnel.py", "forward.py", "close_policy.py", "CloseStatus.lean", "pipeline_handoff.py", "window.py", "Adapter.lean", "ClientAdapter.lean", "ReuseAdapter.lean", "UploadAdapter.lean",
                "ContinueAdapter.lean", "PressureAdapter.lean", "ShutdownAdapter.lean",
                "project.json", "cases.json", "run.py", "continue_pipeline.py", "test_continue_pipeline.py", "suite.py", "shutdown.py", "check.py", "test_runner.py")]
+    files += ["tests/library/outcomes.py", "spec/vigil/native_listeners.vigil"]
     with zipfile.ZipFile(path, "x") as bundle:
         for name in sorted(files):
             bundle.writestr(zipfile.ZipInfo(name), (ROOT / name).read_bytes())

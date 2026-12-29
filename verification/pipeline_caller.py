@@ -9,7 +9,7 @@ def cil_caller(assembly):
     body = Body(assembly, "PipelineAsync")
     call = "Wire::Byte PipelineAction(Boolean, Boolean, Boolean)"
     token = "Wire::System.Threading.CancellationToken <token>P"
-    reply = "System.ValueTuple`4[System.Int32,Mode,System.Int32,System.Boolean]"
+    reply = "System.ValueTuple`4[System.Int32,Mode,System.Int64,System.Boolean]"
     # The close flag waits on the evaluation stack while the reply is read
     # and delivered. Match every instruction from its load to the call, so
     # that nothing between them can replace the first argument.
@@ -19,8 +19,8 @@ def cil_caller(assembly):
             ldarg this
             ldloc System.Int32 status
             ldloc Mode mode
-            ldloc System.Int32 size
-            call Wire::{TASK}`1[Http11.ClientResponse] CompleteClientReplyAsync(Int32, Mode, Int32)
+            ldloc System.Int64 size
+            call Wire::{TASK}`1[Http11.ClientResponse] CompleteClientReplyAsync(Int32, Mode, Int64)
             await {TASK}`1[Http11.ClientResponse]
             stloc Http11.ClientResponse response
             ldarg

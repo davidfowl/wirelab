@@ -862,23 +862,39 @@ fn stamp(mut w: World, kind: str, obj: str, n: i64) {
 
 // A generator of our own, so that a seed means the same schedule everywhere.
 // When `on` is false nothing is sampled: every alternative becomes a successor.
-@derive(Copy)
-pub struct Rng { on: bool, state: u64 }
+// `picks` are the choices made so far, in order. A scripted generator makes the
+// choices it is given, and the first alternative once they run out.
+pub struct Rng { on: bool, state: u64, picks: Vec<u64> = [], scripted: bool = false, script: Vec<u64> = [] }
 
 pub fn Rng.off() -> Rng { Rng { on: false, state: 0 } }
 
 pub fn Rng.seeded(seed: u64) -> Rng {
     let r = Rng { on: true, state: seed * 2654435761 + 88172645463325252 }
     let _ = r.below(2)
+    // That draw stirs the generator. It is not a choice of the run.
+    r.picks.clear()
     r
 }
 
 @overflow(wrap)
 pub fn Rng.below(mut r: Rng, n: u64) -> u64 {
+    if r.scripted {
+        let at = r.picks.len()
+        let v = if at < r.script.len() { r.script[at] % n } else { 0 }
+        r.picks.push(v)
+        return v
+    }
     r.state = r.state ^ (r.state << 13)
     r.state = r.state ^ (r.state >> 7)
     r.state = r.state ^ (r.state << 17)
-    (r.state >> 11) % n
+    let v = (r.state >> 11) % n
+    if r.on { r.picks.push(v) }
+    v
+}
+
+// The same choices again, or a variation of them.
+pub fn Rng.replaying(picks: Vec<u64>) -> Rng {
+    Rng { on: true, state: 0, scripted: true, script: picks.clone() }
 }
 
 // ── one process step: run until it blocks, forking at every choice ──

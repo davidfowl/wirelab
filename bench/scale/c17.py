@@ -5,8 +5,11 @@ import math
 from pathlib import Path
 from statistics import median
 
-from bench.scale.run import CASES, C_POOLS, NGINX
+from bench.scale import run
+from bench.scale.run import COPY, C_POOLS, NGINX
 
+# The cases of the kept recordings. "browser" joined run.CASES later.
+CASES = ("3 B", "64 KiB", "1 MiB", "100 open", "1000 open")
 SERVERS = ("C17", "nginx", "nginx x4", "C#", "Blood", "Rattle")
 METRICS = ("rps", "cpu_us_per_request", "p99_us", "end_kib")
 
@@ -22,7 +25,7 @@ def summarize(rows, trials, servers=SERVERS, cases=CASES):
         if key not in expected:
             raise ValueError(f"duplicate or unexpected sample {key}")
         expected.remove(key)
-        size, count, _, requests = CASES[case]
+        size, count, _, requests = run.CASES[case]
         if (int(row["body_bytes"]), int(row["connections"]), int(row["requests"])) != (size, count, requests):
             raise ValueError(f"wrong workload {key}")
         values = tuple(float(row[name]) for name in METRICS)
@@ -46,9 +49,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     engines = SERVERS[:-1] if args.without_rattle else SERVERS
     if args.worker_comparison:
-        engines = (*C_POOLS, *NGINX)
+        engines = (*C_POOLS, *(name for name in NGINX if name != COPY))
     with args.csv.open(newline="") as source:
-        results = summarize(csv.DictReader(source), args.trials, engines)
+        rows = list(csv.DictReader(source))
+    cases = run.CASES if any(row["case"] == "browser" for row in rows) else CASES
+    results = summarize(rows, args.trials, engines, cases)
     if args.without_rattle:
         print("Partial comparison without native Rattle")
     print("case | server | GET/s | CPU µs/GET | p99 µs | end PSS KiB")

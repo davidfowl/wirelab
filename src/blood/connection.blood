@@ -6,7 +6,14 @@ pub struct ClientOptions {
     pub continue_timeout_ms: u64 = 1000,
     pub max_interim: u64 = 16,
     pub max_pipeline_requests: u64 = 16,
+    // The most content to send in one request. The default is 16 MiB. Raise it, to
+    // at most 1 PiB, for an upload. A body in memory stays at 16 MiB or less.
     pub max_request_body_bytes: u64 = MAX_BODY_BYTES,
+    // The most decoded content to take in one reply. The default is 16 MiB. Raise
+    // it, to at most 1 PiB, for a reply that is streamed. A reply in memory stays at
+    // 16 MiB or less. exchange_timeout_ms covers the whole exchange, so a long
+    // transfer needs more of it too.
+    pub max_response_body_bytes: u64 = MAX_BODY_BYTES,
     // Only for a successful CONNECT through a known proxy (spec/CONNECT.md).
     pub allow_connect_close: bool = false,
 }
@@ -33,7 +40,15 @@ pub struct ClientConnection {
     options: ClientOptions,
     ready: bool,
     used: bool,
+    // Who ended the last exchange, if its error does not say so.
+    fault: Option<ClientFault> = .None,
     closed: bool = false,
+    // The caller wants the final head before the content.
+    heads: bool = false,
+    // Whether the last exchange got a byte back.
+    heard: bool = false,
+    // The end of the time that a pool has left for the next one.
+    until: u64 = NEVER,
 }
 
 pub fn ClientConnection.new(move peer: std.os.Fd, authority: str, options: ClientOptions) -> ClientConnection {
@@ -106,7 +121,7 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
         size = body.length ?? 0
         chunked = body.length is .None
     }
-    if limit > MAX_BODY_BYTES || size > limit || method == "CONNECT" { return false }
+    if limit > MAX_STREAM_BYTES || size > limit || req.body.len() > MAX_BODY_BYTES || method == "CONNECT" { return false }
     if (chunked || size != 0) && (method == "GET" || method == "HEAD" || method == "TRACE" || method == "DELETE" || method == "OPTIONS") { return false }
     if req.expect_continue && !chunked && size == 0 { return false }
     let sized = source is .Some(_) || size > 0 || method == "POST" || method == "PUT" || method == "PATCH"
@@ -155,12 +170,24 @@ priv fn client_head(mut tx: std.bytes.Bytes, authority: [u8], req: ClientRequest
 priv struct ClientRead {
     rx: std.bytes.Bytes = std.bytes.Bytes.new(),
     remaining: u64,
+    heard: bool = false,
     wait_until: u64 = 0,
     release: bool = false,
     ready: bool = false,
     closing: bool = false,
     // The caller wants the interim replies.
     observe: bool = false,
+    // It also wants the head of the final reply, before its content.
+    heads: bool = false,
+    fault: Option<ClientFault> = .None,
+    // The most content of the reply.
+    limit: u64 = MAX_BODY_BYTES,
+}
+
+// A reply kept in memory never gets the larger limit of a stream.
+priv fn reply_limit(options: ClientOptions, streaming: bool) -> u64 {
+    let most = options.max_response_body_bytes
+    if streaming || most < MAX_BODY_BYTES { most } else { MAX_BODY_BYTES }
 }
 
 /// Send a request and see each interim reply, such as 103 Early Hints, as it
@@ -231,12 +258,14 @@ priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Op
     let pause = client.options.continue_timeout_ms
     if pause == 0 || pause > MAX_TIMEOUT_MS { return .None }
     let tx = std.bytes.Bytes.new()
-    if !client_open(mut client) || ms == 0 || ms > MAX_TIMEOUT_MS || !client_head(mut tx, client.authority.view_of(), req, source, names, client.options.max_request_body_bytes) { return .None }
+    if !client_open(mut client) || ms == 0 || ms > MAX_TIMEOUT_MS || client.options.max_response_body_bytes > MAX_STREAM_BYTES || !client_head(mut tx, client.authority.view_of(), req, source, names, client.options.max_request_body_bytes) { return .None }
     client.ready = false
     client.used = true
-    let until = deadline(ms)
+    let limit = deadline(ms)
+    let until = if limit < client.until { limit } else { client.until }
     std.sys.Net.set_nonblocking(client.peer, true)?
-    let state = ClientRead { remaining: client.options.max_interim, observe }
+    let state = ClientRead { remaining: client.options.max_interim, observe, heads: client.heads, limit: reply_limit(client.options, streaming) }
+    defer { client.fault = state.fault; client.heard = state.heard }
     let sent: u64 = 0
     if req.expect_continue {
         transmit(client.peer, tx, until)?
@@ -250,7 +279,8 @@ priv fn client_send(mut client: ClientConnection, req: ClientRequest, source: Op
         sent = transmit_head(client.peer, tx.view_of(), req.body, until)?
     }
     if source is .Some(body) && !(body.length is .Some(0)) {
-        let result = source_exchange(client.peer, until, client.options.max_request_body_bytes, req.expect_continue, body.length, mut state, read, names, finish, interim, write)?
+        // A proxy learns only from the end that content in chunks is empty.
+        let result = source_exchange(client.peer, until, client.options.max_request_body_bytes, req.expect_continue && !client.heads, body.length, mut state, read, names, finish, interim, write)?
         if result is .Some(_) { client.ready = state.ready && !req.close }
         return move result
     }
@@ -339,6 +369,18 @@ priv fn read_long(peer: std.os.Fd, mut rx: std.bytes.Bytes, size: u64, mut body:
     .Some(size - body.len())
 }
 
+// Whether content was refused because the peer ended the connection. A line that
+// is not all here stays in rx, and so does a bad octet. A peer that breaks the
+// framing in its very last bytes and then ends counts as one that ended.
+priv fn reply_cut(peer: std.os.Fd, rx: std.bytes.Bytes) -> bool needs { std.sys.Net } {
+    if !unfinished_line(rx.view_of()) { return false }
+    let more = std.bytes.Bytes.new()
+    match (try std.sys.Net.recv_upto(peer, mut more, 1)) {
+        .Ok(n) => n == 0,
+        .Err(_) => false,
+    }
+}
+
 priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut state: ClientRead, streaming: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool, stop: Option<view std.sync.WaitFlag>) -> Option<Response> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let waiting = state.wait_until != 0
     loop {
@@ -348,9 +390,18 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
             state.release = true
             return .None
         }
+        // The first byte apart, so that a pool knows whether the peer said anything.
+        if state.rx.len() == 0 && receive_bounded(peer, mut state.rx, until, IO_BLOCK_BYTES)? == 0 {
+            state.fault = .Some(.Ended)
+            return .None
+        }
+        state.heard = true
         let msg = Incoming { capture: if state.observe { .Interim } else { .Message }, trailers: std.bytes.Bytes.new(), host: std.bytes.Bytes.new() }
         let status = response_head(peer, mut state.rx, mut msg, head, until)?
-        if status == 0 { return .None }
+        if status == 0 {
+            if msg.ready { state.fault = .Some(.Ended) }
+            return .None
+        }
         if waiting {
             match continue_action(status, state.remaining) {
                 .Reject => return .None,
@@ -365,6 +416,7 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
             state.remaining -= 1
             if state.observe && !interim(status.to_u16(), std.mem.replace<Vec<Field>>(mut msg.request.headers, [])) {
                 state.release = false
+                state.fault = .Some(.Local)
                 return .None
             }
             if waiting && state.release { return .None }
@@ -375,15 +427,29 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
         let refused = stop_upload(status, writing)
         if refused && stop is .Some(flag) { flag.notify_all() }
         if waiting || refused { std.sys.Net.shutdown_write(peer) ?? () }
-        let body = std.bytes.Bytes.new()
         // RFC 9110 §15.3.6. Apply the content prohibition before
         // delivery while retaining the normal 205 framing and trailers.
-        if streaming && !may_publish(status, 1) { msg.max_body = 0 }
+        msg.max_body = if streaming && !may_publish(status, 1) { 0 } else { state.limit }
+        // Refuse a length that is too large before anyone has the head.
+        if msg.length > msg.max_body { return .None }
+        if state.heads && !interim(status.to_u16(), msg.request.headers) {
+            state.fault = .Some(.Local)
+            return .None
+        }
+        let body = std.bytes.Bytes.new()
         if !streaming && !msg.chunked && !msg.until_close && msg.length > 2 * LAST_READ_BYTES && msg.length <= msg.max_body {
-            let .Some(left) = read_long(peer, mut state.rx, msg.length, mut body, until)? else { return .None }
+            let .Some(left) = read_long(peer, mut state.rx, msg.length, mut body, until)? else { state.fault = .Some(.Ended); return .None }
             msg.length = left
         }
-        if body_to(peer, mut state.rx, mut msg, mut body, until, streaming, write)? != 0 || !may_publish(status, body.len()) { return .None }
+        let refusal = std.sync.Atomic.new(false)
+        let end = body_to(peer, mut state.rx, mut msg, mut body, until, streaming, |data: [u8]| -> bool {
+            let taken = write(data)
+            if !taken { refusal.store(true, .SeqCst) }
+            taken
+        })?
+        if refusal.load(.SeqCst) { state.fault = .Some(.Local) }
+        else if end == 400 && reply_cut(peer, state.rx) { state.fault = .Some(.Ended) }
+        if end != 0 || !may_publish(status, body.len()) { return .None }
         state.closing = msg.close
         state.ready = client_reuse(waiting || refused || msg.close, state.rx.len())
         // RFC 9110 §6.5.1. Keep trailers separate.

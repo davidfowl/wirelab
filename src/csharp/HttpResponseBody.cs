@@ -52,6 +52,13 @@ internal readonly struct ResponseDeadline
         Check();
     }
 
+    internal async ValueTask WriteBeforeFileAsync(WatchedStream destination, ReadOnlyMemory<byte> head)
+    {
+        Check();
+        await destination.WriteBeforeFileAsync(head, Token);
+        Check();
+    }
+
     internal async ValueTask WriteAsync(WatchedStream destination, ReadOnlyMemory<byte> head, ReadOnlyMemory<byte> body)
     {
         Check();
@@ -68,12 +75,12 @@ public sealed class HttpResponseBody
     readonly bool chunked;
     Stream? transport;
     HttpRequestBody? upload;
-    int? remaining;
+    long? remaining;
     Wire.ResponseBuffer buffer;
     bool busy, failed, broken;
     TaskCompletionSource? pending;
 
-    internal HttpResponseBody(Stream transport, ResponseDeadline deadline, int? length, bool chunked)
+    internal HttpResponseBody(Stream transport, ResponseDeadline deadline, long? length, bool chunked)
     {
         this.transport = transport;
         this.deadline = deadline;
@@ -104,7 +111,7 @@ public sealed class HttpResponseBody
 
     // RFC 9112 §§6.3 and 8. Only debit a segment that fits completely.
     // The transport result gates the update. See lean/StreamLength.lean.
-    static int Debit(int remaining, int length) => length > remaining ? -1 : remaining - length;
+    static long Debit(long remaining, long length) => length > remaining ? -1 : remaining - length;
 
     // #215. Only the transport gets the linked token. Keep the original
     // deadline token for elapsed-time exceptions, even with a delayed timer
@@ -129,14 +136,14 @@ public sealed class HttpResponseBody
         bool flush = false, CancellationToken cancellationToken = default)
     {
         Stream destination;
-        int? next;
+        long? next;
         lock (gate)
         {
             destination = transport ?? throw new ObjectDisposedException(nameof(HttpResponseBody));
             // #58. A read failure retires permission for new operations.
             // A write already admitted in the other direction can still finish.
             if (upload?.Failed == true) throw new IOException("Request body read failed");
-            next = remaining is int left ? Debit(left, length) : null;
+            next = remaining is long left ? Debit(left, length) : null;
             if (busy || failed || next < 0)
             {
                 failed = true;

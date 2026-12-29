@@ -387,6 +387,22 @@ A handler in Blood or Rattle can write a reply in a callback, but that callback 
 
 A [Vigil model](../vigil/models/pieces.vigil) states the rule. With one worker and two slow clients a newcomer waits 0 ms. If the handler writes the reply itself, the newcomer waits 1.5 s, until the slow client is done. The model must also fail when a handler is asked for every piece at once, or when each piece gets its own deadline. It is not checked against a build. The tests above are.
 
+### Can a handler reply with a file?
+
+Yes ([#417](https://github.com/davidfowl/wirelab/issues/417)). The handler names an open file, an offset and a length. That is `HttpResponse.File(handle, offset, length)` in C# and `Response::file(status, file, offset, length)` in Rattle. A Blood handler is pure and cannot open anything, so it sets `res.file` to a path and the server opens it. C17 has no such reply.
+
+- **On Linux the kernel sends it** with [`sendfile`](https://man7.org/linux/man-pages/man2/sendfile.2.html). The bytes never enter the process. For a connection that the host accepted itself, or if the kernel refuses, the server copies blocks of 64 KiB.
+- **The head goes out with the file.** C# and Rattle send it with `MSG_MORE`, so the kernel can put both in one packet and the client wakes up once. This cut CPU per reply by 7% to 20% for files of 1 to 64 KiB [on one machine](../bench/scale/README.md#what-does-one-packet-for-head-and-file-save) and changed nothing at 1 MiB. Blood's network layer, which tests can replace, has no such call. Blood reads a file of up to 8 KiB and sends it in the same write as the head, for 13% to 20% less CPU. A larger file follows the head in a second call.
+- **The server closes the file once,** after the last byte, HEAD, a failure or a client that left. In C# that includes a handler that missed its deadline and returns a file nobody waits for. In Blood the compiler refuses code that forgets one. C# with `leaveOpen` and Rattle with an `Arc<File>` can share one file between replies, because each reply has its own place in it.
+- **The length is checked before the head.** A file that is too short gives a 500, and so does a folder. If it shrinks later, the reply ends short and the connection closes. The gap is never filled.
+- **A file can be of any size.** So can a stream with a stated length. In C# only content that sits in memory is limited to 2 GiB ([#430](https://github.com/davidfowl/wirelab/issues/430)).
+- **One write deadline** covers the head and the file. A client that stops reading holds no worker, and its reply counts for a few bytes in the limit above.
+- **We never turn a target into a file name.** That is the application's job, and so is refusing one that leaves its folder. In Blood a path with no file gives a 404 without the fields of the reply.
+
+If the file changes while it is sent, the client can get old and new bytes in one reply, as with nginx. Replace files by renaming a new one over them.
+
+[Tests](../tests/server/file_replies/checks.py) compare every byte for nine parts of an 8 MiB file, stop reading 40 replies, reset 30, cut the file during a reply and count open files after each case. A file of more than 4 GiB arrives whole while the server grows by less than 16 MiB. They run once with `sendfile` and once copying, and `strace` shows that the server reads none of the file in the first. [Altered builds](../evidence/check-file-replies.py) break these rules in all three languages, and the tests catch each one. A [Vigil scenario](vigil/file_reply.vigil) states who closes the file.
+
 ### What if a handler reads its upload as it arrives?
 
 A streaming handler reads the upload itself and keeps its worker while the client is slow. It can now ask for the rest **in pieces** instead ([#356](https://github.com/davidfowl/wirelab/issues/356)). The server calls it with what has arrived. Between two calls the connection waits without a worker, like an upload that the server collects.
@@ -926,6 +942,8 @@ These are measurements at the limits, not proofs. They leave out kernel socket b
 ### How much memory does a server need?
 
 **Blood.** Allow the empty process, 512 KiB per worker and the body budget.
+
+**Native Rattle.** Allow the empty process, 1 MiB per worker and the body budget. With the defaults of 8 workers and a 128 MiB budget, that is about 138 MiB. Rattle needs more per worker than Blood because each one keeps [0.7 MB of small blocks after ten minutes](../bench/soak/rattle/worker_recovery/ceiling/README.md#what-did-ten-minutes-of-mixed-traffic-show) for reuse, and [about 1 MiB after four hours](../bench/soak/README.md#does-quiet-memory-level-off). With 64 workers and a 32 MiB budget the rule gives 98 MiB. The highest peak in ten minutes of mixed traffic was 77.3 MiB, and 77.6 MiB in four [two-minute runs](https://github.com/davidfowl/wirelab/issues/4#issuecomment-8166143116). In four hours it was 99.4 MiB, 1.7% over. Keep the default of 8 workers: the same traffic then peaked at 38 MiB, inside the rule's 41, and gave as many replies. The ten-minute [mixed soak](../bench/soak) uses 64 workers and still holds Rattle to Blood's 512 KiB, which Rattle misses. This rule comes from measurements, not a proof.
 
 **C#.** Set `DOTNET_GCHeapHardLimit` to 512 KiB per connection plus twice the body budget, and allow 80 MiB of process memory on top. The budget counts twice because the server collects a chunked body in blocks and then copies them into one array. With the defaults of 128 connections and a 128 MiB budget, that is a 320 MiB heap limit and 400 MiB for the process. .NET reads the setting as hexadecimal, so this one is `0x14000000`.
 

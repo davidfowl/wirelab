@@ -2,6 +2,7 @@
 //! Port, then how long a connection may wait for its next request in ms.
 //! Records each request the handler gets. GET /log returns and clears it.
 //! "own" says that the request lacks the field every proxy here adds.
+//! Our own proxies add an address that no client has.
 use http11::{Request, Response, Server, ServerOptions};
 use std::io;
 use std::sync::Mutex;
@@ -17,7 +18,8 @@ fn handle(request: Request, log: &Mutex<Vec<u8>>) -> Response {
     let mut line = format!("{} {} {} {sum} ", request.method, request.target, request.body.len()).into_bytes();
     let note = request.trailers.iter().find(|(name, _)| name.eq_ignore_ascii_case("x-note"));
     line.extend_from_slice(note.map_or(b"-", |(_, value)| value.as_slice()));
-    let marks = request.headers.iter().filter(|(name, _)| name.eq_ignore_ascii_case("x-proxied")).count();
+    let marks = request.headers.iter().filter(|(name, value)| name.eq_ignore_ascii_case("x-proxied")
+        || name.eq_ignore_ascii_case("x-forwarded-for") && value.as_slice() == b"192.0.2.7").count();
     log.extend_from_slice(&line);
     log.extend_from_slice(if marks == 1 { b" proxied\n" } else { b" own\n" });
     drop(log);

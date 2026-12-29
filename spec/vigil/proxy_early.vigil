@@ -1,0 +1,134 @@
+-- The origin answers with a success while the client still sends its request. Our
+-- proxy passes the reply on beside the rest of the upload.
+--
+-- The upload reads the request's content, and the server wants that back when the
+-- handler returns. So the upload stops waiting for the client, gives the content up
+-- between two pieces, and goes on once the server has lent it out again. The reply
+-- begins at once, however slow the client is. The connection to the origin carries
+-- no other request before both directions have ended. If one of them fails, both
+-- end, and the client never sees a whole reply.
+
+tick 100ms
+
+policy limit = 3s            -- for both directions together. 30 s by default (ServerOptions)
+policy piece = 1s            -- the client's time for one piece of the request
+policy fails = 0             -- 1 the client stops in the middle, 2 the origin does, 3 the client is too slow
+
+pool content = 1             -- who may read the request
+var wanted = false           -- the server wants the content back
+var sent   = false           -- the origin has the whole request
+var failed = false
+var free   = false           -- the connection to the origin takes another request
+var mixed  = 0               -- requests that began inside another
+var untrue = 0               -- replies that ended well although one side failed
+
+mutant sits        "wait for the client's next piece before giving the content up"
+mutant too_soon    "free the connection as soon as the reply is whole"
+mutant looks_whole "end the reply well although one side failed"
+
+deadline prompt: from head to begun within 200ms
+
+proc Upload()
+  left = 3
+  while left > 0 and not failed
+    wait the_content
+      owner server
+      holds nothing
+      on take content
+      forever "the server lends it out again, or the exchange ends"
+    wait the_next_piece
+      owner client
+      holds content
+      on when failed or wanted and not broken sits
+      within if fails == 3 and left == 1 then limit * 2 else piece
+        left = left - 1
+        if fails == 1 and left == 1
+          failed = true
+    give content
+  if not failed
+    sent = true
+
+proc Reply()
+  choose time in {500ms, 1500ms, 2500ms}
+  sleep time "the origin thinks"
+  mark head
+  wanted = true
+  wait the_content
+    owner upload
+    holds nothing
+    on take content
+    forever "a wait for the client can be interrupted"
+  wanted = false
+  mark begun
+  give content
+  sleep 200ms "the origin's reply"
+  if fails == 2
+    failed = true
+  if broken too_soon
+    free = true
+  wait the_other_side
+    owner upload
+    holds nothing
+    on when sent or failed
+    within limit
+      failed = true
+  if failed and broken looks_whole
+    untrue = untrue + 1
+  if not failed
+    free = true
+
+proc Next() daemon
+  wait the_connection
+    owner pool
+    holds nothing
+    on when free
+    forever "it opens another once this one has failed"
+  if not sent
+    mixed = mixed + 1
+
+always  one_at_a_time: mixed == 0
+always  honest:        untrue == 0
+
+scenario "a reply beside a slow upload"
+  spawn Upload()
+  spawn Reply()
+  spawn Next()
+  expect holds
+
+scenario "the client stops in the middle"
+  let fails = 1
+  spawn Upload()
+  spawn Reply()
+  spawn Next()
+  expect holds
+
+scenario "the origin stops in the middle"
+  let fails = 2
+  spawn Upload()
+  spawn Reply()
+  spawn Next()
+  expect holds
+
+scenario "the client takes too long"
+  let fails = 3
+  spawn Upload()
+  spawn Reply()
+  spawn Next()
+  expect holds
+
+scenario "the reply waits for the client's next piece" with sits
+  spawn Upload()
+  spawn Reply()
+  expect violates prompt
+
+scenario "another request goes into the middle of this one" with too_soon
+  spawn Upload()
+  spawn Reply()
+  spawn Next()
+  expect violates one_at_a_time
+
+scenario "half a reply looks whole" with looks_whole
+  let fails = 2
+  spawn Upload()
+  spawn Reply()
+  expect violates honest

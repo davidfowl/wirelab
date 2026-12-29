@@ -43,7 +43,7 @@ BODIES = {
     "return capacity early": (
         "    reservation.keep();\n", "", bodies.budget),
     "ask for the body again": (
-        "if upload.is_none() && h.expect", "if h.expect", bodies.expected),
+        "let expects = upload.is_none() && h.expect", "let expects = h.expect", bodies.expected),
 }
 REPLIES = {
     "keep the worker": (
@@ -62,7 +62,7 @@ REPLIES = {
     "make room for the replies of others again": (
         "        let mut inside = self.inside.lock().unwrap();\n        while self.unsent.load(ORDER) > self.rules.unsent as u64 {\n",
         "        let mut excess = self.unsent.load(ORDER).saturating_sub(self.rules.unsent as u64);\n"
-        "        std::thread::sleep(Duration::from_millis(20));\n"
+        "        std::thread::sleep(Duration::from_millis(100));\n"
         "        let mut inside = self.inside.lock().unwrap();\n        while excess != 0 {\n            excess = excess.saturating_sub(6 << 20);\n", replies.crowd),
     "never give the memory back": (
         "self.room.unsent.fetch_sub(upload.unsent as u64, ORDER);", "", replies.many),
@@ -126,7 +126,7 @@ BLOOD_BODIES = {
     "return capacity early": (
         "defer { if held && !parted {", "defer { if held {", bodies.budget),
     "ask for the body again": (
-        "if continued && !again {", "if continued {", bodies.expected),
+        "if continued && !again && !forwarding {", "if continued && !forwarding {", bodies.expected),
 }
 # These run the test program that reports how each exchange ends.
 BLOOD_REPORTS = {
@@ -169,7 +169,7 @@ RATTLE_PIECES = {
 }
 BLOOD_PIECES = {
     "keep the worker": (
-        "mut rest, until, listener, index", "mut rest, until, .None, index"),
+        "req.request, mut rest, until, listener, index", "req.request, mut rest, until, .None, index"),
     "end the reply with the first piece": (
         "if flow.done { rest.tail.push_bytes", "if flow.done || flow.made == size { rest.tail.push_bytes"),
     "send a piece again": (

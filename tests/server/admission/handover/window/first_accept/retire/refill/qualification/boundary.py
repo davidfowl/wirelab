@@ -5,11 +5,11 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from ...boundary import inputs, lean, MS
-from .production import CANDIDATE, function, probe, ROOT, watcher
+from .production import CANDIDATES, function, probe, ROOT, watcher
 
 
 def check(source):
-    if sha256(source.encode()).hexdigest() != CANDIDATE:
+    if sha256(source.encode()).hexdigest() not in CANDIDATES.values():
         source = watcher(source)
     rule = function(source, "protected_wait")
     cases = list(dict.fromkeys(sample for sample in inputs() if sample[1] == 2))

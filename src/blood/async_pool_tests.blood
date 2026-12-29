@@ -24,7 +24,7 @@ priv fn blocking(bytes: [u8]) -> Option<str> needs { std.sys.Net, std.sys.Poll, 
 priv fn pieces(bytes: [u8], step: u64, ends: bool) -> Option<str> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let peer: std.os.Fd = std.os.from_raw(-1)
     defer { let _ = std.os.into_raw(move peer) }
-    let reply = new_reply(16)
+    let reply = new_reply(16, MAX_BODY_BYTES)
     let at: u64 = 0
     while reply.stage != .Done && at < bytes.len {
         let next = if at + step < bytes.len { at + step } else { bytes.len }
@@ -108,6 +108,8 @@ test "cancelling the task that runs the pool ends every request" {
 
 priv fn count_cancelled(pool: view AsyncClientPool, ended: std.sync.Atomic<u64>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let _ = try pool.run(|tag: u64, move result: ClientPoolResult| {
-        if (tag == 1 || tag == 2) && result is .Cancelled { let _ = ended.fetch_add(1, .SeqCst) }
+        // The first may have reached the peer already. The other has not.
+        let given_up = result is .Cancelled || (tag == 1 && result is .Failed { fault, .. } && fault == .Cancelled)
+        if (tag == 1 || tag == 2) && given_up { let _ = ended.fetch_add(1, .SeqCst) }
     })
 }

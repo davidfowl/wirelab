@@ -245,6 +245,10 @@ Run `python -m tests.library.interim` to check that a caller sees [each interim 
 
 Run `python -m tests.library.client_pool` for the [connection pool](../../spec/CLIENT-POOL.md): reuse, the maximum, waiting, stale connections, a request that must not be sent twice and 1,000 waiting requests on a few threads.
 
+Run `python -m tests.library.client_hosts` for [one client that serves many hosts](../../spec/CLIENT-HOSTS.md): which spellings are one host, both limits, who goes first and what stays behind. `python evidence/check-client-hosts.py` alters each of the five clients in 11 to 14 ways and requires the test to notice.
+
+Run `python -m tests.library.client_large` to send and receive [more than 4 GiB](../../spec/CLIENT-POOL.md#how-large-may-it-be) through each client in little memory, and to check where its limits end. `python evidence/check-client-large.py` alters each client in nine or ten ways and requires the test to notice.
+
 Run `python -m tests.library.client_shared` for the rules that bind any sender or recipient: bare CR and LF, control bytes, numbers past every integer, trailers, versions, and fields from the caller that would break the head. `python -m tests.library.client_handshake` checks [a caller's own fields on an Upgrade or CONNECT](../../examples/client#adding-fields-to-a-handshake) and the refusal it gets back. `python -m tests.library.client_hold` keeps the client process alive and waits for the library to close a connection it will not use again, after a send and after a pipeline.
 
 Run `python -m tests.library.rfc9112` to send the requirements of RFC 9112 and RFC 9110 that no other test held to the public examples. [Which test holds each requirement of the RFC?](../../evidence/RFC9112.md) lists every one. All three servers must give the same answer, and seven rules, such as the form of the status line and the date, are checked on every reply. Requirements the servers do not meet are in `GAPS` with their issues. The test requires today's answer for those, so a fix must move the row. Add `--record` to print the answers without judging them. `python evidence/check-rfc9112.py` checks the list against the tests.

@@ -4,7 +4,7 @@ For a [client application](../../../examples/client#c-on-net-11), pass an alread
 
 When a response or failure retires the connection, await the operation and check `client.RetirementError` for a separate cleanup failure. A failed automatic close preserves the response or original exception. The client cannot send again. An explicit `DisposeAsync` that starts the close reports its own error directly. [Ownership and cancellation](../../../spec/RETIREMENT.md).
 
-Use [ClientPool](../ClientPool.cs) to send several requests to one origin at once. Give it a function that opens a `NetworkStream` with `ownsSocket: true`. Without that, closing the stream leaves the socket open. It bounds, reuses and retires the connections, and sends each request at most once. Connections over any other stream are closed after one response, because the client cannot see what arrived on them while idle.
+Use [ClientPool](../ClientPool.cs) to send several requests to one origin at once. `ClientConnect.To(host, port)` gives it a function that [connects by host name](../../../spec/CLIENT-CONNECT.md). Or write one that opens a `NetworkStream` with `ownsSocket: true`. Without that, closing the stream leaves the socket open. It bounds, reuses and retires the connections, and sends each request at most once. Connections over any other stream are closed after one response, because the client cannot see what arrived on them while idle.
 
 Use [PipelineAsync](../ClientPipeline.cs) to send a bounded batch of bodyless GET, HEAD or OPTIONS requests. The connection awaits one callback per complete final response. [Example and ownership rules](../../../examples/client#pipeline-a-batch).
 
@@ -95,6 +95,10 @@ The streaming handler and its reads share the shorter of BodyTimeout and Handler
 If the host cancels while a request-body read is pending, the server waits for the transport to release its buffer. It [checks cancellation again](../../../spec/TEARDOWN.md#what-if-a-cancelled-read-returns-bytes) before dispatching a buffered request or returning newly read bytes or trailers. The server also [checks elapsed time](../../../spec/TEARDOWN.md#can-the-last-byte-be-too-late-before-the-timer-fires) before publishing a successful result. Equality with the deadline counts as expiry, even if the timer callback is pending. A cancelled pull cannot be retried. Previously delivered bytes remain visible. Cancellation [after the final read check](../../../spec/READ-PUBLICATION.md) can leave a successful count even when the server suppresses the reply. A transport that never returns can delay shutdown.
 
 [Why an early return closes](../../../spec/REQUEST-END.md) · [Compare allocation and CPU](../../../bench/csharp#reading-a-request-body)
+
+## Forwarding a request to another server
+
+`Proxy` sends a request to the origin of a `ClientPool` and returns the reply, with both bodies streamed. It removes what must not travel, writes its own fields last, and turns a failure into a status without detail. Set `ContinueOnRead`, so that the origin decides whether a client may send its body. [The rules, an example and what is missing](../../../spec/PROXY.md).
 
 ## Stopping a listener
 
@@ -195,6 +199,8 @@ var metrics = new ServerMetrics();
 var options = new ServerOptions { Metrics = metrics };
 // Later, from any thread.
 long refused = metrics[ExchangeOutcome.Overloaded];
+long failedStartsOrStops = metrics.ListenerCount(ListenerOutcome.Failed);
+long expiredDrains = metrics.ListenerCount(ListenerOutcome.TimedOut);
 ```
 
 | Outcome | What happened |
@@ -208,6 +214,16 @@ long refused = metrics[ExchangeOutcome.Overloaded];
 | `Cancelled` | The host stopped the exchange. |
 
 Each exchange counts once, for its first cause. An exchange starts when the server reads its first byte, so idle connections never count. An `IOException` from application code counts against the application unless a transport operation had already failed. Peers waiting for a free connection slot are in the kernel backlog and are not counted as overload. A graceful stop that ends as `Drained` can still have failed exchanges in these counts.
+
+[Each listener task](../../../spec/SHUTDOWN.md#did-the-listener-fail-or-did-a-request-fail)
+adds one result after cleanup. Graceful calls report `Drained` or `TimedOut`.
+An immediate stop reports `Cancelled` and still throws the original cancellation.
+An error escaping the listener, including a bind or cleanup failure, reports
+`Failed`. A handover counts once. Synchronous validation before a task is
+returned and calls to `ServeConnectionAsync` add no listener result.
+Read the counters after awaiting the listener for its final totals. Shared
+counters accumulate across restarts and individual reads can observe different
+instants while other listeners are running.
 
 For an ordinary exception from a committed non-duplex producer, CONNECT
 or Upgrade callback, the server [samples the cause before cleanup](../../../tests/server/late_throws).

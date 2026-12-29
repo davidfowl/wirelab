@@ -32,6 +32,8 @@ Alongside the others. [Lean](../../lean) and [Rattle's contracts](../../evidence
 | When can a Blood generation publish readiness and take the first GET? | [Blood listener startup](../../src/blood/shutdown.blood) | [blood_start.vigil](blood_start.vigil) | Model only. Two workers and the guard must arrive before the startup cutoff. A pre-start stop or expiry leaves the queued GET with the host. |
 | Which request survives when the listener fills up? | [CONNECTIONS.md](../CONNECTIONS.md), [first_accept](../../tests/server/admission/handover/window/first_accept/README.md) | [ninth.vigil](../../vigil/models/ninth.vigil), [slow.vigil](../../vigil/models/slow.vigil), [workload.vigil](../../vigil/models/workload.vigil) | Compared with two traced Blood runs |
 | Can one arrival close two idle connections? Can an owner return after a handover? | [CONNECTIONS.md](../CONNECTIONS.md) | [refill.vigil](refill.vigil), [return_window.vigil](return_window.vigil) | Yes, [12 counts and 16 client timelines from native Blood builds](../../bench/blood/current_refill). |
+| Did the listener fail or did a request fail? | [Shutdown reporting](../SHUTDOWN.md#did-the-listener-fail-or-did-a-request-fail) | [listener_outcomes.vigil](listener_outcomes.vigil) | [Seven C# listener calls](traces/listener_outcomes.trace) include a failed handler and a timer disposal failure after drain. |
+| Can a listener drain after a handler failure? | [Native listener reporting](../SHUTDOWN.md#which-results-agree-across-the-native-listeners) | [native_listeners.vigil](native_listeners.vigil) | [C#, Blood and native Rattle](traces/native_listeners.trace) each report three results across bind failure, drain and grace expiry. |
 | Can a replacement spend a stopped handler’s upload credit? | [SHUTDOWN.md](../SHUTDOWN.md#may-the-replacement-spend-a-stopped-handlers-upload-budget) | [generation_credit.vigil](generation_credit.vigil) | [16 C# restarts](traces/generation_credit.trace) check cancellation, EOF, refusal, health and refunds. [Repeat the run](../../tests/library/README.md#upload-credit-across-restarts). |
 | How much body may a listener admit, and does the memory come back? | [CONNECTIONS.md](../CONNECTIONS.md#how-much-body-data-may-a-listener-admit) | [credit.vigil](../../vigil/models/credit.vigil), [body_credit.vigil](body_credit.vigil) | [128 C# upload waves](../../bench/deployment/footprint/credit/) check debits, 503 while held, health and full credit return. [Eight restarts](../../bench/deployment/footprint/credit/idle/) check the pause and resumed budget with [upload_idle.vigil](upload_idle.vigil). Process memory and weak references are separate measurements. |
 | May another upload use the credit while a final write is pending? | [C# shared budget](../../tests/library/csharp/BodyBudgetChecks.cs) | [response_credit.vigil](response_credit.vigil) | [C# completion and cancellation](../../bench/deployment/footprint/idle/session/after_fields/vigil) on stock, a split loop and an early-release control. |
@@ -66,9 +68,48 @@ Alongside the others. [Lean](../../lean) and [Rattle's contracts](../../evidence
 | Is a remembered socket timeout the real one? | [CONNECTIONS.md](../CONNECTIONS.md#who-waits-for-a-quiet-connection) | [timeouts.vigil](timeouts.vigil) | No |
 | When does the memory of large messages go back? | [CONNECTIONS.md](../CONNECTIONS.md#does-returning-the-charge-return-the-memory) | [large_blocks.vigil](large_blocks.vigil) | No |
 | Is the last worker available again? | [WORKER-RECOVERY.md](../WORKER-RECOVERY.md) | [crash.vigil](../../vigil/models/crash.vigil), [restart.vigil](../../vigil/models/restart.vigil) | No |
+| When may a client say that a failed request was not sent? | [CLIENT-POOL.md](../CLIENT-POOL.md#is-it-safe-to-send-again) | [client_failure.vigil](client_failure.vigil) | No. [A test](../../tests/library/client_interrupt.py) compares the answer with what the peer received, in all five clients. |
+| When may a client pool send a request a second time? | [CLIENT-POOL.md](../CLIENT-POOL.md#can-the-pool-send-it-again) | [client_again.vigil](client_again.vigil) | [Eight exchanges](traces/client_again.trace) of each of the five pools, with what the peer received. [The recorder](../../tests/library/client_again.py) also judges a fresh run. |
+| When does an interrupted request give its pool place back? | [CLIENT-POOL.md](../CLIENT-POOL.md#what-if-a-request-is-interrupted) | [client_places.vigil](client_places.vigil) | No. [A test](../../tests/library/client_interrupt.py) interrupts all five clients at every byte of a reply. |
+| Who holds the pool place while a caller takes a stream? | [CLIENT-POOL.md](../CLIENT-POOL.md#how-does-it-stream) | [client_streams.vigil](client_streams.vigil) | No. [A test](../../tests/library/client_pool.py) streams through all five pools. |
+| What if a caller takes the head of a reply and never its content? | [CLIENT-POOL.md](../CLIENT-POOL.md#how-does-it-stream) | [client_reply.vigil](client_reply.vigil) | No. It is about C#. [A test](../../tests/library/client_pool.py) forgets a reply and gives one up. |
+| Who gets the next connection when many hosts share a limit? | [CLIENT-HOSTS.md](../CLIENT-HOSTS.md#who-goes-first) | [client_hosts.vigil](client_hosts.vigil) | No. [A test](../../tests/library/client_hosts.py) plays every host for all three clients. |
+| Who writes to the client while a proxy streams both ways? | [PROXY.md](../PROXY.md#what-if-both-sides-write-at-once) | [proxy_writes.vigil](proxy_writes.vigil) | No. [A test](../../tests/library/proxy.py) sends interim replies during an upload through all three, and stops reading in the middle of one. |
+| What if the origin answers a proxy before the request has ended? | [PROXY.md](../PROXY.md#what-if-the-origin-answers-before-the-request-has-ended) | [proxy_early.vigil](proxy_early.vigil) | No. [A test](../../tests/library/proxy.py) streams both ways through all three, cuts each side, and asks for the connection in between. |
+| When does a proxy give the origin's place back if its client leaves? | [PROXY.md](../PROXY.md#what-if-one-side-leaves-or-is-slow) | [proxy_leaves.vigil](proxy_leaves.vigil) | No. [A test](../../tests/library/proxy.py) closes, resets and half-closes the client of all three, before and during the reply and in the queue. |
+| May a parser take its next line without a look at the clock? | [TEARDOWN.md](../TEARDOWN.md#can-the-correct-remaining-time-give-the-wrong-answer) | [at_hand.vigil](at_hand.vigil) | No. [A test](../../evidence/check-rattle-startup.py) of the Rattle reader catches three altered ones. |
+| Who closes the file that a reply is made from? | [CONNECTIONS.md](../CONNECTIONS.md#can-a-handler-reply-with-a-file) | [file_reply.vigil](file_reply.vigil) | No. [A test](../../tests/server/file_replies/checks.py) counts the open files of all three servers. |
+| Can a caller that resumes a stream be missed? | [CLIENT-POOL.md](../CLIENT-POOL.md#how-does-it-stream) | [client_resume.vigil](client_resume.vigil) | No. The same test pauses and resumes both async pools. |
+| Does one limit hold while a client tries several addresses, and is the one it dials the one it checked? | [CLIENT-CONNECT.md](../CLIENT-CONNECT.md) | [client_connect.vigil](client_connect.vigil) | No. [A test](../../tests/library/client_connect.py) runs the same cases on all three libraries and their pools. |
 | When can a client send again? | [CLIENT-EOF.md](../CLIENT-EOF.md), [CLIENT-POOL.md](../CLIENT-POOL.md) | [retry.vigil](../../vigil/models/retry.vigil) | No |
 
 The scenarios were written from [the 27 December report](../../docs/reports/2026-12-27/README.md), not derived from those pages line by line. The connection scenarios (`ninth`, `slow`, `credit`, `workload`) now carry the limits of [CONNECTIONS.md](../CONNECTIONS.md), or say why a number differs. The others still have round numbers in places. Bringing those into line, and recording marks from a build so that the last column says yes, is the work that makes this evidence about WireLab's servers and not only about the design.
+
+## Are our recordings runs of their scenarios?
+
+`vigil judge` can [replay a recording](../../vigil/docs/builds.md#is-a-recording-a-run-of-the-model-at-all): is there a run of the scenario that gives exactly these marks in this order? That asks more than the properties do. [check.py](check.py) holds the answers below.
+
+| Scenario | Real runs that are runs of the scenario | Controls refused |
+| --- | --- | --- |
+| [reuse](../../vigil/models/reuse.vigil) | 25 of 25: C#, Blood, C17, Rattle and the control server's passing schedules | 3 of 3, each at the mark that betrays it |
+| [framing](../../vigil/models/framing.vigil) | 448 of 448: every cut of C#, Blood, Rattle and C17 | 4 of 4 swapped replies |
+| [shutdown](../../vigil/models/shutdown.vigil) | 5 of 5 each for C17, Blood, native Rattle and C# under their declared policies. | 20 of 20 missed the deadline and lacked the required cancellation mark |
+
+For framing this settles what the marks could not: `every_byte_accounted_for` and `each_request_seen_whole` hold on each matching run. Reuse has no property that the marks leave unanswered.
+
+**A client can see EOF before the handler notices cancellation.**
+[Shutdown policies](../SHUTDOWN.md#may-a-handler-outlive-its-connection)
+separate who closes the socket from whether listener return waits for
+the handler. The trace files declare the observed marks and the scenario.
+The old Blood watcher mark now has its own name, `watch_cut`. No handler
+notice was inferred from it. All timings and event orders are unchanged.
+No timestamp tolerance is used.
+
+The original order remains a control. It admits only three Rattle stops
+and no C# stops. Letting stamps be up to 1 ms late in a separate experiment
+admits the other two Rattle stops, but still no C# stops. That 1 ms is
+hypothetical. Even after allowing independent socket closure, a requirement
+to join handlers still rules out all five C# stops. See [#419](https://github.com/davidfowl/wirelab/issues/419).
 
 ## What do the recorded runs look like?
 
@@ -77,6 +118,7 @@ A second trace holds a server we wrote to a whole scenario. [A host for the C17 
 ```
 trace "stop 1, wl_serve returned 1"
   from scenario 2 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 2620786932441
   started(1) 2620787399040
   ...
@@ -84,16 +126,20 @@ trace "stop 1, wl_serve returned 1"
 
 ```
 $ ../../vigil/bin/vigil judge ../../vigil/models/shutdown.vigil traces/shutdown_c17.trace --unit ns
-ok   stop 1, wl_serve returned 1: no violations observed (3 of 4 properties judged)
+ok   stop 1, wl_serve returned 1: every property holds
      gone_in_time, at most 2s
        model: 1 waits; median 1s, p90 1s, p99 1s, longest 1s
        trace: 1 waits; median 1050.6ms, p90 1050.6ms, p99 1050.6ms, longest 1050.6ms
-     not judged, reads the model's own state: workers_return
-ok   control, handler ignores cancellation 1, wl_serve returned 1: violates gone_in_time (as recorded) (3 of 4 properties judged)
+     a run of the scenario: 1 of its runs gives exactly these 11 marks
+       holds on it: workers_return, joined
+ok   control, handler ignores cancellation 1, wl_serve returned 1: violates conformance, gone_in_time (as recorded) (4 of 6 properties judged)
 ```
 
-The first line shows how much the trace can establish. Here three properties use recorded marks. Only the model can inspect the worker pool. A trace with no observable property reports `no properties judged`. The `ok` prefix says the observed violations matched the expectation.
-
-In all five stops the request in hand got its 200, the one that could not finish was cut at the end of the grace period and its client told, the late client was refused, and nobody was left waiting. The listener reported 1,050 ms after stop with a 1,000 ms grace, each time. That is inside the 1,000 ms allowance of [SHUTDOWN.md](../SHUTDOWN.md) and outside the model's own figure of exactly the grace period, which is why the allowance is now a named policy. [The same host exists for Blood and C#](../../tests/server/shutdown/vigil/README.md), and their stops meet the scenario too, returning 1 to 8 ms after the grace period. Two things are not shown: that no worker was left behind, which is the pool property `judge` cannot ask, and that nothing started after stop under schedules other than this one.
+The recording directly checks four properties. `workers_return` and
+`joined` hold on matching model runs. The recorder cannot see the pool
+or the exact moment a callback returns. The `ok` prefix on the control
+means it failed for both expected reasons. It missed the two-second
+budget and lacked the required cancellation mark. See the
+[host measurements](../../tests/server/shutdown/vigil/README.md).
 
 A third holds servers to a scenario that is about bytes. [This driver](../../tests/framing/marks/README.md) sends the two requests of [framing.vigil](../../vigil/models/framing.vigil) to our C#, Blood, Rattle and C17 servers, cut at each of the 112 places. `judge` asks for the order of the replies, both of them, and an empty buffer. The two properties that read the model's variables are not judged. The driver covers what they and the client's `assert` say by comparing the method, target and body that each handler saw.

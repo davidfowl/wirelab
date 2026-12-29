@@ -102,7 +102,8 @@ if __name__=="__main__":
             scripted(listener,cmd,"upgrade",SWITCH.replace(b"1.1",b"1.2")+UPGRADE,True,1)
             scripted(listener,cmd,"connect",b"HTTP/1.9 200 OK\r\n",True,1)
             scripted(listener,cmd,"upgrade",SWITCH.replace(b"1.1",b"2.0")+UPGRADE,False)
-            scripted(listener,cmd,"connect",b"HTTP/1.0 200 OK\r\n",False)
+            scripted(listener,cmd,"connect",b"HTTP/1.0 200 OK\r\n",True,1)
+            scripted(listener,cmd,"upgrade",SWITCH.replace(b"1.1",b"1.0")+UPGRADE,False)
             for bad in [SWITCH,SWITCH+b"Upgrade: fixture/1\r\n",SWITCH+UPGRADE.replace(b"fixture/1",b"fixture/2"),
                         SWITCH+UPGRADE+b"Upgrade: fixture/1\r\n",SWITCH+UPGRADE+b"Content-Length: 0\r\n",
                         b"HTTP/1.1 200 OK\r\n"]:

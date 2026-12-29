@@ -1,0 +1,84 @@
+namespace files
+
+/// files PORT FILE [copy|long]. Replies with parts of one file (#417).
+priv struct App { path: str }
+
+// /what/offset/length
+priv fn answer(app: App, req: wire.Request, mut res: wire.Response) {
+    let text = req.path.to_str_ascii() ?? ""
+    let part = text.split("/")
+    let what = if part.len() > 1 { part[1] } else { "" }
+    let offset = if part.len() > 2 { std.num.parse_u64(part[2]) ?? 0 } else { 0 }
+    let length = if part.len() > 3 { std.num.parse_u64(part[3]) ?? 0 } else { 0 }
+    if what == "health" { res.text = "up"; return }
+    let file = wire.FileReply { path: app.path.clone(), offset, length: .Some(length) }
+    if what == "rest" { file.length = .None }
+    if what == "status" { res.status = length.to_u16(); file.length = .Some(0) }
+    if what == "unsendable" { res.status = 304 }
+    if what == "unusable" { file.path = "/" }
+    if what == "missing" {
+        file.path = "/nowhere/at/all"
+        add(mut res.headers, "X-Stale", "yes")
+    }
+    if what == "trailers" { add(mut res.trailers, "X-Note", "end") }
+    if what == "field" { add(mut res.headers, "Content-Length", "1") }
+    res.file = .Some(move file)
+}
+
+priv fn add(mut fields: Vec<wire.Field>, name: str, value: str) {
+    let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
+    field.name.push_str(name)
+    field.value.push_str(value)
+    fields.push(move field)
+}
+
+impl wire.Handler for App {
+    fn handle(app: App, req: wire.Request, mut res: wire.Response) {
+        if std.bytes.starts_with(req.path.view_of(), b"/hints/") { res.early_hints("</a>; rel=preload") }
+        else { answer(app, req, mut res) }
+    }
+
+    fn after_hints(app: App, req: wire.Request, _sent: u64, mut res: wire.Response) -> bool {
+        answer(app, req, mut res)
+        true
+    }
+}
+
+// A network whose kernel cannot send files. The rest is unchanged.
+priv layer CopyingNet: std.sys.Net needs { std.sys.Net } {
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } { std.sys.Net.close(move fd)? }
+    fn try_sendfile_os(_fd: std.os.Fd, _file: std.sys.NativeFileFd, _offset: u64, _len: u64) -> Option<u64> fails { std.sys.IoError } { .None }
+    fn socket(family: std.sys.IpFamily, kind: std.sys.SockKind) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.socket(family, kind)? }
+    fn listen(addr: std.sys.SocketAddr, options: std.sys.ListenOptions) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.listen(addr, options)? }
+    fn accept(fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept(fd)? }
+    fn accept_nonblocking(fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept_nonblocking(fd)? }
+    fn connect(addr: std.sys.SocketAddr, timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.connect(addr, timeout)? }
+    fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } { std.sys.Net.connect_start(addr)? }
+    fn connect_finish(fd: std.os.Fd) fails { std.sys.IoError } { std.sys.Net.connect_finish(fd)? }
+    fn set_nonblocking(fd: std.os.Fd, on: bool) fails { std.sys.IoError } { std.sys.Net.set_nonblocking(fd, on)? }
+    fn local_port(fd: std.os.Fd) -> u16 fails { std.sys.IoError } { std.sys.Net.local_port(fd)? }
+    fn send(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } { std.sys.Net.send(fd, bytes)? }
+    fn send_from(fd: std.os.Fd, tx: std.bytes.Bytes, from: u64) -> u64 fails { std.sys.IoError } { std.sys.Net.send_from(fd, tx, from)? }
+    fn send_vectored2(fd: std.os.Fd, a: [u8], b: [u8]) -> u64 fails { std.sys.IoError } { std.sys.Net.send_vectored2(fd, a, b)? }
+    fn native_fd(fd: std.os.Fd) -> Option<std.sys.NativeSocketFd> { std.sys.Net.native_fd(fd) }
+    fn recv_upto(fd: std.os.Fd, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { std.sys.IoError } { std.sys.Net.recv_upto(fd, mut into, limit)? }
+    fn readable(fd: std.os.Fd) -> u64 fails { std.sys.IoError } { std.sys.Net.readable(fd)? }
+    fn shutdown_write(fd: std.os.Fd) fails { std.sys.IoError } { std.sys.Net.shutdown_write(fd)? }
+    fn bind(fd: std.os.Fd, addr: std.sys.SocketAddr) fails { std.sys.IoError } { std.sys.Net.bind(fd, addr)? }
+    fn send_to(fd: std.os.Fd, addr: std.sys.SocketAddr, bytes: [u8]) -> u64 fails { std.sys.IoError } { std.sys.Net.send_to(fd, addr, bytes)? }
+    fn recv_from(fd: std.os.Fd, mut into: std.bytes.Bytes, limit: u64) -> std.sys.DatagramInfo fails { std.sys.IoError } { std.sys.Net.recv_from(fd, mut into, limit)? }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() < 2 { return 2 }
+        // One deadline covers a whole reply, and "long" sends more than 4 GiB.
+        let is_long = args.len() > 2 && args[2] == "long"
+        let options = wire.ServerOptions { port: std.num.parse_u16(args[0]) ?? 0, connections: 64, write_timeout_ms: if is_long { 60000 } else { 1000 } }
+        let app = App { path: args[1].clone() }
+        if args.len() > 2 && !is_long { provide { CopyingNet } { wire.listen(options, app)? } }
+        else { wire.listen(options, app)? }
+    }
+    0
+}

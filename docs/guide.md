@@ -5,8 +5,8 @@
 [Fast server and admission checks](https://github.com/davidfowl/wirelab/actions/workflows/fast-checks.yml)
 runs five kinds of checks in **one five-minute Linux job**. A timeout is
 a failed check. The [workflow](../.github/workflows/fast-checks.yml)
-skips Markdown-only pushes and feature branches. A manual run on main
-selects the whole fast set. No scheduled jobs, traffic benchmarks or
+skips Markdown-only pushes and feature branches. [Documentation links](#documentation-links)
+run separately. A manual run on main selects the whole fast set. No scheduled jobs, traffic benchmarks or
 compiler bootstraps are part of this workflow.
 
 1. [Server checks](../scripts/ci/server.sh) build the public example and
@@ -30,12 +30,12 @@ compiler bootstraps are part of this workflow.
    the tool, checked on its own. The second is our scenarios and recorded runs. They build the tool with Blood 0.0.19 and run
    its tests. Every scenario is then run against the outcome it states:
    small ones under every schedule, and those marked `sample` under a
-   fixed set of seeds. The clock deadlines are judged against
-   [27 recorded .NET trials](../tests/server/shutdown/reader_clock/README.md),
-   and the shutdown scenario against
-   [recorded stops of the C17, Blood and C# servers](../tests/server/shutdown/vigil/README.md).
-   A scenario that must fail and passes is a failure. These scenarios are
-   models. Apart from those two they are not checked against any build.
+   fixed set of seeds. The job fails if a deliberately broken variant passes.
+   Vigil also checks [27 .NET clock trials](../tests/server/shutdown/reader_clock/README.md).
+   The [20 stops and 20 controls](../tests/server/shutdown/vigil/README.md)
+   cover C17, Blood, C# and native Rattle. The [scenario inventory](../spec/vigil/README.md#are-our-recordings-runs-of-their-scenarios)
+   lists 448 framing recordings and 25 reuse recordings. Its [evidence table](../spec/vigil/)
+   distinguishes checks against builds from model-only results.
 4. [Soak recorder tests](../bench/soak/dashboard/) run every time. They
    fail when the soak workload changed without
    [a review](../bench/soak/dashboard/record.py), before the recorder
@@ -70,6 +70,26 @@ python3 -B -m scripts.ci.admission tlc
 scripts/ci/vigil.sh
 ```
 
+## Documentation links
+
+[Documentation links](../.github/workflows/docs.yml) checks every tracked
+Markdown file on each push to `main`, including pushes that only move or
+delete a link target. Run the same checks from the repository root with
+Python 3.12. Stage new files first so Git knows about them.
+
+```sh
+python3 -m venv ../scratch/docs
+../scratch/docs/bin/python -m pip install --require-hashes -r scripts/docs/requirements.txt
+../scratch/docs/bin/python -m unittest scripts.docs.test_links
+../scratch/docs/bin/python -m scripts.docs.links
+```
+
+The [checker](../scripts/docs/links.py) reports the source file, line and
+destination for broken local links and images. It checks Markdown headings,
+explicit anchors, directory README anchors and line ranges such as `#L2-L5`.
+It skips external URLs and files inside submodules. A line range can still
+point to the wrong code after an edit. Review the cited text when moving it.
+
 ## Controls every night
 
 [Checks of the checks](https://github.com/davidfowl/wirelab/actions/workflows/controls.yml)
@@ -95,6 +115,33 @@ python3 -B -m scripts.ci.controls --list --part 1/4
 python3 -B -m scripts.ci.controls --build --part 1/4
 python3 -B -m scripts.ci.controls --build --rest --part 1/2
 ```
+
+## Benchmarks in CI
+
+[Benchmark](https://github.com/davidfowl/wirelab/actions/workflows/benchmark.yml)
+is started by hand on `main` and asks for one of four runs.
+
+- **compare** measures [every server](../bench/scale/) on three hosted machines,
+  five warm rounds and three just after launch on each. The run page then
+  gives [the medians and the leads](../bench/scale/summary.py).
+- **sendfile** measures only 64 KiB and 1 MiB on six machines, with nginx once more
+  with `sendfile` off, to see what avoiding that copy is worth on each processor.
+  It also measures C#, Blood and Rattle [replying from a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file).
+- **profile** [compares native Rattle with a rustc build](../bench/scale/profile.py)
+  using 3-byte and 1 MiB replies on the same machine.
+- **soak** runs [mixed traffic](../bench/soak/hour.py) against one process for one,
+  four or five hours, for C#, Blood, Rattle, [Kestrel and Go](../bench/soak/peers/), and prints the highest quiet memory in each quarter.
+
+Hosted machines are shared and differ from each other. Do not compare their
+requests per second with another run. Compare each server with nginx in the
+same round on the same machine. The summary calls a server ahead only when
+every round on every machine shows it. Each machine also records its processor
+and how much CPU time its host took away.
+
+`compare`, `sendfile` and `soak` use native Rattle. One job installs the
+[published compiler](#reuse-the-rattle-compiler), checks the proofs, compares each
+program with its verdict and hands the same files to every machine. Earlier runs
+used rustc, and their results say so.
 
 ## Run the C17 server
 
@@ -288,10 +335,10 @@ instances before running the harness.
   The SocketsHttpHandler client requests exactly 1.1. [Blood](../comparison/blood-http/main.blood)
   uses the locked Blood http package over cleartext loopback. The package includes
   other protocols, but these endpoints do not enable them.
-- [Rattle](../src/rattle/src/fixture_server.rs) uses the .rs dialect for sockets and .rt libraries for [five decisions](../evidence/NATIVE.md).
+- [Rattle](../src/rattle/src/fixture_server.rs) uses the `.rs` dialect for sockets and [nine checked `.rt` component libraries](../evidence/NATIVE.md).
   [Message parsing](../src/rattle/src/message.rs) and [chunk extensions](../src/rattle/src/extensions.rs)
   operate on bytes. Eight workers accept connections. The streaming route
-  forwards bounded blocks. Other routes buffer bodies. Some errors close without an HTTP error response.
+  forwards bounded blocks. Other routes buffer the payload only when needed and discard it otherwise. Some errors close without an HTTP error response.
 - [Lean authority](../lean/Authority.lean) proves occurrence counting, routing precedence
   and properties of a separate origin key. [The target parsers](../spec/TARGETS.md)
   validate a subset of URI syntax. [Lean checks the C# selector](../lean/AuthorityIL.lean)
@@ -372,15 +419,24 @@ and [handoff checks](../src/c/README.md#upgrade-and-connect).
 [The streaming contract](../spec/STREAMING.md) covers delivery, failure and reuse.
 POST /stream returns a chunked response while the request is still arriving.
 The C#, Blood and Rattle demo listeners handle both streamed and buffered routes on a single connection.
-Run `python -m tests.streaming.stream_checks` after building with all manual listeners stopped.
+Stop any manual listeners first. From the repository root, build the fixtures
+and select native Rattle for both the streaming and handoff checks.
+
+```sh
+source env.sh
+./demo.sh --build
+export RATTLE_EXE=src/rattle/bazel-bin/wire
+python -m tests.direct_checks
+python -m tests.streaming.handoff_checks
+```
 
 ## Other tests
 
 The C#, Blood and Rattle client and server fixtures support a private fixture/1 upgrade on
 `/handoff` and CONNECT to the listener's own localhost authority.
 [Handoff rules and proof boundaries](../spec/HANDOFF.md) describe the policy.
-Run `python -m tests.streaming.handoff_checks` with the listeners stopped. After the switch the fixtures echo opaque bytes
-locally. They never forward traffic or resume parsing HTTP.
+The [handoff checks](../tests/streaming/handoff_checks.py) above exercise a local echo.
+After the switch these fixtures echo opaque bytes and never resume parsing HTTP.
 [scripts/blood-tests.sh](../scripts/blood-tests.sh) extracts the exact locked Blood dependency
 from the local package cache and runs upstream HTTP/1.1 tests, including
 two upgrade detach tests. These exercise the library separately from

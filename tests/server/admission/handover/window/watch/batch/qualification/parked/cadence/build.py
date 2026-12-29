@@ -32,8 +32,19 @@ STAY = Watcher(
     "25e9ce495ed21cd00906a3e0c648caa96e5c28bef9c7c1786a2328804682a87f",
 )
 
+# After #396, which counts waiting replies again under the room lock.
+RECOUNT = Watcher(
+    "fa2165c420e7fbacb3a3f94f0bde4dfa4be1202adfbee317a14a404289f8a2bf",
+    "d475578ae19741387dd0ccc7ce0633aaba4212f7d54a9e084077c0aba144b11f",
+    "7cb22cfa65ecd9fd728c876972dc8ca8893e5538f9b7410229bd66999257fd0b",
+    "38e800bcc252aafc59d54a0953514e68d448d5798eb76604aab1e247c9975597",
+    "31db90bb9ad021312bd0a7fed72abfd0902049e01c86b50ff05fda9225a85015",
+)
+
 
 def pins(source):
+    if "held: std.sync.Atomic<u64>) -> Option<Guest>" in source:
+        return RECOUNT
     return STAY if "priv fn gather_strays(" in source else RECORDED
 
 

@@ -57,6 +57,9 @@ public sealed record ServerOptions
     public RequestBodyBudget? BodyBudget { get; init; }
     /// <summary>Maximum informational heads per request, including any 100 Continue.</summary>
     public int MaxInterim { get; init; } = Limits.Interim;
+    /// <summary>Send 100 Continue when a streaming handler first reads the body, and not before the
+    /// handler starts. It can then refuse a request that the client has not sent. Use it with Proxy.</summary>
+    public bool ContinueOnRead { get; init; }
     public int MaxRequests { get; init; } = Limits.Requests;
 
     /// <summary>Source of elapsed time and timers for every deadline. Tests
@@ -64,7 +67,7 @@ public sealed record ServerOptions
     /// system clock.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
-    /// <summary>Counts how exchanges end. Null records nothing.</summary>
+    /// <summary>Counts how exchanges and listener invocations end. Null records nothing.</summary>
     public ServerMetrics? Metrics { get; init; }
 
     /// <summary>Called when a listener connection ends on an error that is
@@ -120,7 +123,10 @@ internal static class Limits
     internal const int ReadBufferBytes = 8 * 1024;
     internal const int LineBytes = 8 * 1024;
     internal const int ChunkOverhead = 1024 * 1024;
+    // Content in memory, and the content of any request to a server.
     internal const int BodyBytes = 16 * 1024 * 1024;
+    // The largest length the parsers read, 1 PiB. Only streams of a client go past BodyBytes (#411).
+    internal const long StreamBytes = 1L << 50;
     // Content bytes that earn a request body one more second (#101).
     internal const int BodyRateBytes = 64 * 1024;
 }

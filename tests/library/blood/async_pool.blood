@@ -2,23 +2,59 @@ namespace checks
 
 // The pool without waiting threads, driven like pool_probe.
 
-priv struct AsyncCall { path: str, echo: bool }
+// A path that begins with /late waits until the test says go.
+priv struct AsyncCall { path: str, echo: bool, at: u64 = 0, same: bool = true, held: bool = false }
+
+priv fn give(calls: std.sync.Mutex<Vec<AsyncCall>>, tag: u64, mut data: std.bytes.Bytes, room: u64) -> wire.ClientFlow {
+    calls.with { mut all =>
+        let path = all[tag].path.clone()
+        let from = all[tag].at
+        let size = pool_size(path)
+        if path.starts_with("/bad") && from >= 1000 { return .Stop }
+        // A held source gives a part with its first answer, and nothing after that.
+        if all[tag].held && from != 0 { return .Later }
+        let most = if all[tag].held && room > 1000 { 1000 } else { room }
+        let count = if most < size - from { most } else { size - from }
+        for i in from..from + count { data.push_byte((i % 251).to_u8()) }
+        all[tag].at = from + count
+        if all[tag].held { .Later } else { .More }
+    }
+}
+
+priv fn take(calls: std.sync.Mutex<Vec<AsyncCall>>, tag: u64, data: [u8]) -> wire.ClientFlow {
+    calls.with { mut all =>
+        // The content of an upload's reply does not matter here.
+        if all[tag].path.starts_with("/up") { return .More }
+        let at = all[tag].at
+        let same = all[tag].same
+        for b in data { same = same && b.to_u64() == at % 251; at += 1 }
+        all[tag].at = at
+        all[tag].same = same
+        if all[tag].path.starts_with("/bad") && at >= 1000 { .Stop } else if all[tag].held { .Later } else { .More }
+    }
+}
 
 priv fn report(calls: std.sync.Mutex<Vec<AsyncCall>>, tag: u64, move result: wire.ClientPoolResult) needs { std.sys.Stdio } {
-    let call = calls.with { mut all => AsyncCall { path: all[tag].path.clone(), echo: all[tag].echo } }
+    let call = calls.with { mut all => AsyncCall { path: all[tag].path.clone(), echo: all[tag].echo, at: all[tag].at, same: all[tag].same } }
     let path = call.path
     let line = match move result {
         .Reply { response } => {
             let status = response.status
-            if call.echo && status == 200 && !std.bytes.eq(response.body.view_of(), pattern().view_of()) { "$path changed\n" } else { "$path $status\n" }
+            if call.echo && status == 200 && !std.bytes.eq(response.body.view_of(), pattern().view_of()) { "$path changed\n" }
+            else if downloads(path) { let at = call.at; if call.same { "$path $status $at\n" } else { "$path $status changed\n" } }
+            else { "$path $status\n" }
         },
-        .Full => "$path full\n",
-        .Closed => "$path refused\n",
-        .Cancelled => "$path cancelled\n",
-        _ => "$path failed\n",
+        other => {
+            let said = verdict(other)
+            "$path $said\n"
+        },
     }
     std.sys.Stdio.write_out(line) ?? ()
 }
+
+priv fn downloads(path: str) -> bool { path.starts_with("/down") || path.starts_with("/latedown") || path.starts_with("/badsink") }
+
+priv fn uploads(path: str) -> bool { path.starts_with("/up") || path.starts_with("/lateup") || path.starts_with("/badsource") }
 
 priv fn pattern() -> std.bytes.Bytes {
     let body = std.bytes.Bytes.new()
@@ -34,7 +70,10 @@ priv fn say_closed(asked: std.sync.Atomic<bool>) needs { std.sys.Stdio } {
 }
 
 priv fn serve_async(pool: view wire.AsyncClientPool, calls: view std.sync.Mutex<Vec<AsyncCall>>, asked: std.sync.Atomic<bool>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
-    let _ = try pool.run(|tag: u64, move result: wire.ClientPoolResult| { report(calls, tag, move result) })
+    let _ = try pool.run_streaming(
+        |tag: u64, mut data: std.bytes.Bytes, room: u64| -> wire.ClientFlow { give(calls, tag, mut data, room) },
+        |tag: u64, data: [u8]| -> wire.ClientFlow { take(calls, tag, data) },
+        |tag: u64, move result: wire.ClientPoolResult| { report(calls, tag, move result) })
     say_closed(asked)
 }
 
@@ -49,22 +88,39 @@ priv fn async_pool_probe(port: u16, options: wire.ClientPoolOptions) needs { std
         let serving = fork { serve_async(pool, calls, asked) }
         while (input.next_line() ?? .None) is .Some(line) {
             if line == "close" { asked.store(true, .SeqCst); pool.close(); continue }
+            // nudge resumes a caller that still has to wait.
+            let nudge = line.starts_with("nudge ")
+            if nudge || line.starts_with("go ") {
+                let path = line.replace(if nudge { "nudge " } else { "go " }, "")
+                let tag = calls.with { mut all =>
+                    let found: u64 = 0
+                    for i in 0..all.len() { if all[i].path == path { found = i } }
+                    all[found].held = nudge
+                    found
+                }
+                pool.resume(tag)
+                continue
+            }
             let echo = line.starts_with("echo ")
             let post = line.starts_with("post ")
             let drop = line.starts_with("drop ")
             if !echo && !post && !drop && !line.starts_with("send ") { continue }
             let path = line.replace(if echo { "echo " } else if post { "post " } else if drop { "drop " } else { "send " }, "")
             let tag = calls.with { mut all =>
-                all.push(AsyncCall { path: path.clone(), echo })
+                all.push(AsyncCall { path: path.clone(), echo, held: path.starts_with("/late") })
                 all.len() - 1
             }
-            let req = wire.ClientRequest { method: if post || echo { "POST" } else { "GET" }, target: path.clone() }
+            let big = path.starts_with("/big") // For tests/library/client_interrupt.py.
+            let req = wire.ClientRequest { method: if path.starts_with("/put") || path.starts_with("/upput") { "PUT" } else if post || echo || big || uploads(path) { "POST" } else { "GET" }, target: path.clone() }
             if post { req.body.push_str("ok") }
             if echo { req.body = pattern() }
-            match pool.start(tag, req) {
+            if big { req.body.resize(4194304, 0) }
+            let upload: Option<wire.Stream> = if uploads(path) { .Some(wire.Stream { length: if path.starts_with("/upfixed") { .Some(pool_size(path)) } else { .None } }) } else { .None }
+            let started = if uploads(path) || downloads(path) { pool.start_streaming(tag, req, upload, downloads(path)) } else { pool.start(tag, req) }
+            match started {
                 .Started => {},
                 .Closed => { std.sys.Stdio.write_out("$path refused\n") ?? () },
-                .Invalid => { std.sys.Stdio.write_out("$path failed\n") ?? () },
+                .Invalid => { std.sys.Stdio.write_out("$path invalid\n") ?? () },
             }
             // The test decides when to give up.
             if drop {

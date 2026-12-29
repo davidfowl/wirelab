@@ -80,7 +80,11 @@ def check_premises(source: str) -> None:
 
 # The 100 guard is outside the 103 loop. Require the reviewed write
 # immediately under it, so an unrelated condition cannot stand in for it.
-GRANT = r"""            if upload.is_none() && h.expect && (h.mode == policy::Mode::Chunks || h.size > 0) {
+# With continue_on_read the body's reader writes it instead, once at most, so
+# counting it here is still right.
+GRANT = r"""            let expects = upload.is_none() && h.expect && (h.mode == policy::Mode::Chunks || h.size > 0);
+            let later = expects && !buffer && self.options.continue_on_read;
+            if expects && !later {
                 // RFC 9110 §10.1.1. The peer may be waiting for the grant
                 // before sending a body. See spec/HANDOFF.md and #66.
                 let mut grant = Output::new(reader.get_mut(), self.options.write_timeout);

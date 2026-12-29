@@ -21,8 +21,19 @@ pub enum ExchangeOutcome {
     HandoffTimeout,
 }
 
-/// Counts of finished exchanges, without request content. Keep one in the
-/// application and call record from Handler.ended.
+/// The result of a listener call, independent of the exchanges it served.
+@derive(Copy, std.Eq)
+pub enum ListenerOutcome {
+    Drained,
+    TimedOut,
+    /// An ordinary listener returned without a graceful stop protocol.
+    Stopped,
+    /// The call failed with an I/O error, including during startup.
+    Failed,
+}
+
+/// Counts without request content. Forward Handler.ended and
+/// Handler.listener_ended to record and record_listener respectively.
 pub struct ServerMetrics {
     priv completed: std.sync.Atomic<u64>,
     priv rejected: std.sync.Atomic<u64>,
@@ -34,6 +45,10 @@ pub struct ServerMetrics {
     priv body: std.sync.Atomic<u64>,
     priv response: std.sync.Atomic<u64>,
     priv handoff: std.sync.Atomic<u64>,
+    priv drained: std.sync.Atomic<u64>,
+    priv expired: std.sync.Atomic<u64>,
+    priv stopped: std.sync.Atomic<u64>,
+    priv failed: std.sync.Atomic<u64>,
 }
 
 pub fn ServerMetrics.new() -> ServerMetrics {
@@ -48,6 +63,28 @@ pub fn ServerMetrics.new() -> ServerMetrics {
         body: std.sync.Atomic.new<u64>(0),
         response: std.sync.Atomic.new<u64>(0),
         handoff: std.sync.Atomic.new<u64>(0),
+        drained: std.sync.Atomic.new<u64>(0),
+        expired: std.sync.Atomic.new<u64>(0),
+        stopped: std.sync.Atomic.new<u64>(0),
+        failed: std.sync.Atomic.new<u64>(0),
+    }
+}
+
+pub fn ServerMetrics.record_listener(metrics: ServerMetrics, outcome: ListenerOutcome) {
+    let _ = match outcome {
+        .Drained => metrics.drained.fetch_add(1, .Relaxed),
+        .TimedOut => metrics.expired.fetch_add(1, .Relaxed),
+        .Stopped => metrics.stopped.fetch_add(1, .Relaxed),
+        .Failed => metrics.failed.fetch_add(1, .Relaxed),
+    }
+}
+
+pub fn ServerMetrics.listener_count(metrics: ServerMetrics, outcome: ListenerOutcome) -> u64 {
+    match outcome {
+        .Drained => metrics.drained.load(.Relaxed),
+        .TimedOut => metrics.expired.load(.Relaxed),
+        .Stopped => metrics.stopped.load(.Relaxed),
+        .Failed => metrics.failed.load(.Relaxed),
     }
 }
 

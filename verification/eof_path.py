@@ -7,7 +7,7 @@ from verification import body as reader
 
 INSPECT = reader.INSPECT
 WRITE = 'Wire::System.Threading.Tasks.ValueTask WriteError(Int32)'
-PUMP = 'Wire::System.Threading.Tasks.Task`1[Http11.HttpField[]] Pump(Mode, Int32, BodyBuffer, System.IO.Stream)'
+PUMP = 'Wire::System.Threading.Tasks.Task`1[Http11.HttpField[]] Pump(Mode, Int64, BodyBuffer, System.IO.Stream)'
 COMMITTED = 'System.Boolean committed'
 EOF = 'System.IO.EndOfStreamException'
 INVALID = 'System.IO.InvalidDataException'

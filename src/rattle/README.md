@@ -10,7 +10,7 @@ The [client API](src/connection.rs) takes a connected TCP stream and accepts a s
 
 [ClientConnection::download](../../examples/client#download-into-a-destination) writes decoded content into a borrowed `Write` destination. The call is synchronous. Check the final status before publishing the output. A failure can leave a prefix.
 
-Two [connection pools](../../spec/CLIENT-POOL.md) sit on top of the client. [`ClientPool`](src/client_pool.rs) blocks the calling thread and is cheapest for a few callers. [`AsyncClientPool`](src/async_pool.rs) returns a future, and one thread serves every request. Use it when many requests wait at the same time.
+Two [connection pools](../../spec/CLIENT-POOL.md) sit on top of the client. [`ClientPool`](src/client_pool.rs) blocks the calling thread and is cheapest for a few callers. [`AsyncClientPool`](src/async_pool.rs) returns a future, and one thread serves every request. Use it when many requests wait at the same time. [`ClientConnect`](src/connect.rs) opens connections [by host name](../../spec/CLIENT-CONNECT.md).
 
 Start with the [standalone handler](examples). The [http11 library](src/lib.rs) exposes `Server`, `ServerOptions`, `Request` and `Response`. Pass your address to `Server::bind` and your handler to `Server::serve`. If your application already accepts connections, call `serve_connection` on an accepted TCP stream.
 
@@ -184,6 +184,8 @@ Implement `TimedRead`, `Write` and `ServerTransport`. Honor the latest read or w
 
 The default `ServerTransport::flush_with_timeout` applies the remaining write timeout and calls `flush`. Direct [TCP flush](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/third_party/rust/std/src/net/tcp.rt#L233-L235) returns immediately, so its override skips an extra [socket option call](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/third_party/rust/std/src/net/socket/options.rt#L120-L122). The [test transport](checks/server_handoff.rs) observes the explicit switch flush, limits each read and records the exact position when the callback starts. The [portable server checks](../../conformance#transfer-a-server-connection) run without binding a listener.
 
+If it is a plain TCP socket, return its descriptor from `direct`. Then the kernel can send files to it. Otherwise the server copies them.
+
 ## Client transports
 
 `ClientConnection<T>` owns one duplex byte stream. The default type is `TcpStream`. Existing TCP applications keep using `ClientConnection::new(socket, authority, options)`. The [controlled reader](checks/window.rs) supplies its own stream so a test can choose exactly which bytes the parser sees on each refill.
@@ -198,6 +200,12 @@ A transport implements `Read`, `Write`, [TimedRead](src/phase.rs) and [ClientTra
 For streaming sources, the TCP writer uses `abort_upload` to wake a pending reader on source failure. Custom transports should provide an equivalent wakeup or bound their read wait. The default hook does nothing.
 
 The test transport covers GET, HEAD, CONNECT and Upgrade. It rejects uploads. The TCP implementation uses the [duplex tests](../../conformance#uploads-with-simultaneous-responses) to exercise partial uploads, refusal and half-close.
+
+## Forwarding a request to another server
+
+`Proxy` sends a request to the origin of a `ClientPool` and returns the reply, with both bodies streamed. It removes what must not travel, writes its own fields last, and turns a failure into a status without detail. Set `continue_on_read`, so that the origin decides whether a client may send its body. [The rules, an example and what is missing](../../spec/PROXY.md).
+
+`ClientPool::open` is what it is built on: it returns when the head of the reply is here, and `PendingReply::copy_to` reads the content later. The connection stays taken until then, or until you drop the reply.
 
 ## Writing a response
 
@@ -242,6 +250,18 @@ fn reply() -> http11::Response {
 Pass `None` for an unknown length. The [writer](src/lib.rs) borrows each slice for the duration of the call. The callback may move owned state into the response. It runs once on the connection's blocking worker, after header validation and commitment. It cannot retain the writer. HEAD skips the callback. An unknown length omits framing fields on HEAD. Use the constructors when creating a response because the producer is a private field.
 
 Each nonempty write produces a chunk when the length is unknown or optional trailers are negotiated. The writer formats the size on the stack and offers it with the borrowed payload and CRLF in a [single vector](../../bench/rattle). A supplied length remains binding in both cases. Empty writes do nothing. If any write fails, propagate the error. A later success cannot undo that failure. The library owns the terminal chunk, trailer section and permission to process another request. See the [test handler](checks/handler.rs) and [proof boundaries](../../spec/OUTBOUND.md#can-a-failed-writer-recover).
+
+## Replying with a file
+
+```rust
+fn page(path: &str) -> std::io::Result<http11::Response> {
+    let file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len() as usize;
+    Ok(http11::Response::file(200, file, 0, size))
+}
+```
+
+On Linux the kernel sends the file without a copy, and a slow client holds no worker. Pass an `Arc<File>` to share one. Never use a path from the request without checking that it stays in your folder. See [the rules](../../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file).
 
 ## Making a reply in pieces
 
@@ -397,10 +417,10 @@ Add optional response metadata to `Response.trailers` in order. The writer valid
 ## Counting how exchanges end
 
 Share one `ServerMetrics` across listeners, or implement `ExchangeObserver`
-to send the same ten outcomes to an existing metrics system.
+to send exchange and listener outcomes to an existing metrics system.
 
 ```rust
-use http11::{ExchangeObserver, ExchangeOutcome, Server, ServerMetrics, ServerOptions};
+use http11::{ExchangeObserver, ExchangeOutcome, ListenerOutcome, Server, ServerMetrics, ServerOptions};
 use std::sync::Arc;
 
 let metrics = Arc::new(ServerMetrics::new());
@@ -410,6 +430,8 @@ let server = Server::bind("127.0.0.1:8080", options)?;
 // Serve with the handler of your choice. After workers join:
 let completed = metrics.count(ExchangeOutcome::Completed);
 let overloaded = metrics.count(ExchangeOutcome::Overloaded);
+let expired = metrics.listener_count(ListenerOutcome::TimedOut);
+let failed = metrics.listener_count(ListenerOutcome::Failed);
 ```
 
 The listener and custom transport paths use the same [exchange loop](src/lib.rs).
@@ -435,11 +457,31 @@ and an invalid one counts as `ApplicationFailed`. Both receive a 500 and
 neither invokes the new owner. See the [paired tests](../../tests/library/README.md#how-did-each-exchange-end).
 
 Completion describes local work. It cannot establish that the peer read the
-response. [The observer](src/outcomes.rs) receives only the outcome and runs
-on the worker. Return promptly and do not panic. Counts are independent
+response. The [exchange callback](src/outcomes.rs) runs on the worker.
+Return promptly and do not panic. Counts are independent
 relaxed atomics, so a snapshot across all buckets is consistent only after
 the workers finish. With the default `observer: None` there is no event
 callback or shared counter update.
+
+### Did the listener finish?
+
+A failed handler can still be followed by a clean drain. The separate
+`listener_ended` callback runs on the calling thread. It defaults to
+doing nothing. A custom observer can call `ServerMetrics::record_listener`
+to retain the counts.
+
+- `Drained` and `TimedOut` match the [graceful result](src/shutdown.rs).
+  The server joins its workers and drops its listener before reporting.
+- `Failed` means a bind, graceful setup, listener adoption or serving call
+  returned an error. A successful setup has no outcome yet. The ordinary
+  serving loop has no stop signal and reports only a failure to start.
+  It borrows the bound server, so its caller still owns that socket.
+- Serving one socket or custom transport produces exchange reports only.
+  Dropping an unused server and process termination produce no report.
+
+The [outcome adapter](checks/outcomes.rs) checks one listener result
+after each stop or bind conflict independently of all request counts.
+See [the shutdown rules](../../spec/SHUTDOWN.md).
 
 ## Stopping the listener on Linux
 

@@ -1,0 +1,6 @@
+Model name:                              AMD EPYC 7763 64-Core Processor
+4
+rustc 1.100.1 (20ddd0171 2026-11-25)
+f1bed81e4fa67c987c441799116c86501d0c7194
+steal, total ticks before: 0 1499027
+steal, total ticks after: 0 3227613

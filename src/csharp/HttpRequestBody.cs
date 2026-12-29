@@ -17,6 +17,10 @@ public sealed class HttpRequestBody
     volatile ReadFailure? failure;
     internal bool Failed => failure != null;
     TaskCompletionSource? pending;
+    // An interim reply may be cut short. Nothing can follow it.
+    bool cut;
+    // The client still waits for 100 Continue.
+    internal bool Grant { get; set; }
 
     internal HttpRequestBody(Wire wire)
     {
@@ -69,6 +73,7 @@ public sealed class HttpRequestBody
 
         try
         {
+            await GrantAsync(wire);
             int n = await wire.ReadRequestAsync(destination, discard);
             trailers = wire.RequestTrailers;
             return n;
@@ -97,6 +102,37 @@ public sealed class HttpRequestBody
         }
     }
 
+    internal ValueTask GrantAsync(Wire wire)
+    {
+        if (!Grant) return default;
+        Grant = false;
+        return wire.GrantAsync();
+    }
+
+    // For Proxy, which never writes twice at a time.
+    internal ValueTask GrantAsync() => owner is { } wire && !IsComplete ? GrantAsync(wire) : default;
+
+    // For Proxy. Wait until the next read has something to look at.
+    internal async ValueTask WaitAsync(CancellationToken cancellation)
+    {
+        if (owner is { } wire && !IsComplete) await wire.WaitInputAsync(cancellation);
+    }
+
+    // For Proxy, until the handler returns.
+    internal Stream? Peer => owner?.Peer;
+
+    // For Proxy. Nobody is left to answer, so the server sends nothing.
+    internal void Cut() => cut = true;
+
+    // For Proxy. A whole interim head, before the handler returns.
+    internal async ValueTask InterimAsync(ReadOnlyMemory<byte> head, CancellationToken cancellation)
+    {
+        if (owner is not { } wire) return;
+        cut = true;
+        await wire.InterimAsync(head, cancellation);
+        cut = false;
+    }
+
     internal async ValueTask EndAsync(Wire wire, CancellationTokenSource lifetime, bool writing = false)
     {
         Task? join = null;
@@ -109,11 +145,11 @@ public sealed class HttpRequestBody
                 join = pending.Task;
             }
         }
-        if (join != null || writing)
+        if (join != null || writing || cut)
         {
             // Never return the pooled input to another connection while
             // an abandoned read can still write into it.
-            if (!lifetime.IsCancellationRequested) wire.Settle(ExchangeOutcome.ApplicationFailed);
+            if (!lifetime.IsCancellationRequested) wire.Settle(cut ? ExchangeOutcome.TransportFailed : ExchangeOutcome.ApplicationFailed);
             try { lifetime.Cancel(); }
             finally { if (join != null) await join; }
         }

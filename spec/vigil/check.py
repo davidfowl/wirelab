@@ -6,6 +6,7 @@ These were tests inside Vigil's own test file. They are evidence about
 WireLab's servers, so they live here and use the tool as anyone would."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,9 +43,8 @@ def shutdown():
     for server in ["c17", "blood", "csharp", "rattle"]:
         ok, text = judge(CORE / "models/shutdown.vigil", HERE / f"traces/shutdown_{server}.trace")
         assert ok, text
-        assert count(text, "no violations observed (3 of 4 properties judged)") == 5, server
-        assert count(text, "violates gone_in_time (as recorded) (3 of 4 properties judged)") == 5, server
-        assert "every property holds" not in text
+        assert count(text, "every property holds") == 5, server
+        assert count(text, "violates conformance, gone_in_time (as recorded) (4 of 6 properties judged)") == 5, server
 
 
 def reuse():
@@ -58,6 +58,83 @@ def reuse():
     # A reply that repeats another request's target is refused.
     ok, text = judge_text(model, 'trace "wrong"\n  from scenario 2 seed 0\n  reply(1, 1) 0\n  mismatched(1, 2) 10\n  reply(1, 3) 20\n')
     assert not ok and "no_reply_to_another_request" in text
+
+
+def observing(path, names, stamped=""):
+    """The text of a trace file, with each trace saying which marks its recorder could see,
+    and optionally how closely its stamps follow what they record."""
+    lines = r"\1\n  observes " + names + (r"\n  stamped within " + stamped if stamped else "")
+    return re.sub(r"(?m)^(  from scenario \d+ seed \d+)$", lines, path.read_text())
+
+
+def runs_of_the_scenario(model, text):
+    """For each trace: its title, whether it is a run of its scenario, and why not."""
+    _, out = judge_text(model, text)
+    found = []
+    for block in re.split(r"(?m)^(?=ok  |FAIL)", out)[1:]:
+        title = block.split(":", 1)[0][5:]
+        why = re.search(r"conformance: 1 times; first: (.*)", block)
+        found.append((title, "a run of the scenario" in block, why.group(1) if why else ""))
+    return found
+
+
+def replay():
+    """Is each recording a run of its scenario at all"""
+    # Reuse says what it observes in the file itself. Every real run is one of
+    # the scenario's, and each control is refused at the mark that betrays it.
+    ok, text = judge(CORE / "models/reuse.vigil", HERE / "traces/reuse.trace")
+    assert ok and count(text, "a run of the scenario") == 21, text
+    assert "After 1 of 3 marks the recording has mismatched(1, 2). The model can only give reply(1, 2)" in text
+    assert "After 2 of 3 marks the recording has unanswered(1, 3). The model can only give reply(1, 3)" in text
+    found = runs_of_the_scenario(CORE / "models/reuse.vigil", observing(HERE / "traces/reuse_rattle.trace", "reply, mismatched, unanswered"))
+    assert [is_run for _, is_run, _ in found] == [True] * 4
+
+    # Framing: every cut of every server, and none of the swapped controls.
+    sees = "sent, handled, answered, left_over, rejected, unanswered"
+    for name, cuts, controls in [("framing", 336, 3), ("framing_c17", 112, 1)]:
+        found = runs_of_the_scenario(CORE / "models/framing.vigil", observing(HERE / f"traces/{name}.trace", sees))
+        assert sum(is_run for title, is_run, _ in found if "control" not in title) == cuts, name
+        assert sum("control" in title and not is_run for title, is_run, _ in found) == controls, name
+        assert len(found) == cuts + controls
+
+    # #419. Each host declares its contract before replay. A joining
+    # listener cannot report stopped before a cancelled handler notices.
+    model = CORE / "models/shutdown.vigil"
+    for server, scenario in {"c17": 2, "blood": 5, "rattle": 3, "csharp": 4}.items():
+        trace = (HERE / f"traces/shutdown_{server}.trace").read_text()
+        header = f"  from scenario {scenario} seed 0"
+        assert trace.count(header) == 10 and "stamped within" not in trace, server
+        found = runs_of_the_scenario(model, trace)
+        assert len(found) == 10, server
+        assert [ok for title, ok, _ in found if title.startswith("stop")] == [True] * 5, server
+        assert [ok for title, ok, _ in found if title.startswith("control")] == [False] * 5, server
+
+        if server == "blood":
+            # A late poll can follow EOF. It cannot replace a handler notice.
+            late = re.sub(r"  watch_cut\(2\) (\d+)\n  told\(2\) (\d+)", r"  told(2) \1\n  watch_cut(2) \2", trace)
+            assert late != trace and judge_text(model, late)[0]
+            ok, why = judge_text(model, late.replace("watch_cut", "cut"))
+            assert not ok and "has told(2). The model can only give cut(2)" in why, why
+
+        # Keep the original stricter rule as a control. No change to clocks.
+        if server in ("rattle", "csharp"):
+            strict = trace.replace(header, "  from scenario 2 seed 0")
+            matched = runs_of_the_scenario(model, strict)
+            expected = 3 if server == "rattle" else 0
+            assert len(matched) == 10 and sum(ok for _, ok, _ in matched) == expected, server
+            for title, ok, why in matched:
+                if title.startswith("stop") and not ok:
+                    assert "has told(2). The model can only give cut(2)" in why, (server, why)
+            # The old sensitivity experiment allowed a hypothetical 1 ms stamp delay.
+            fuzzy = strict.replace("  observes ", "  stamped within 1ms\n  observes ")
+            delayed = runs_of_the_scenario(model, fuzzy)
+            assert len(delayed) == 10 and sum(ok for _, ok, _ in delayed) == (5 if server == "rattle" else 0)
+            assert not any(ok for title, ok, _ in delayed if title.startswith("control")), server
+        if server == "csharp":
+            joining = trace.replace(header, "  from scenario 3 seed 0")
+            rejected = runs_of_the_scenario(model, joining)
+            assert len(rejected) == 10 and all(not ok for _, ok, _ in rejected)
+            assert all("has stopped. The model can only give cut(2)" in why for _, _, why in rejected)
 
 
 def response_credit():
@@ -244,6 +321,41 @@ def body_credit():
         late["marks"].append(late["marks"].pop(10))
         ok, text = judge_text(model, render([late]))
         assert not ok and "violates order" in text, text
+
+
+def native_listeners():
+    """All three adapters separate listener totals from request failures."""
+    model = HERE / "native_listeners.vigil"
+    trace = (HERE / "traces/native_listeners.trace").read_text()
+    languages = (".NET 11", "Blood", "Native Rattle")
+    for language in languages:
+        assert trace.count(f'trace "{language} listener results"') == 1
+    ok, text = judge_text(model, trace, "ms")
+    assert ok and count(text, "every property holds") == len(languages), text
+    for old, new, rule in [
+        ("bind_error(0, 0, 1, 0)", "bind_error(0, 0, 0, 0)", "startup"),
+        ("drain(1, 0, 0, 1)", "drain(1, 0, 1, 1)", "separate"),
+        ("expired(0, 1, 0, 1)", "expired(0, 2, 0, 1)", "joined"),
+    ]:
+        assert trace.count(old) == len(languages), old
+        ok, text = judge_text(model, trace.replace(old, new), "ms")
+        assert not ok and count(text, f"violates {rule}") == len(languages), text
+
+
+def listener_outcomes():
+    """A failed handler can drain and a completed drain can still fail cleanup."""
+    model = HERE / "listener_outcomes.vigil"
+    trace = (HERE / "traces/listener_outcomes.trace").read_text()
+    ok, text = judge_text(model, trace, "ms")
+    assert ok and "every property holds" in text, text
+    for old, new, rule in [
+        ("handler(1, 1, 2, 1)", "handler(1, 1, 3, 1)", "separate"),
+        ("handover(2, 1, 2, 1)", "handover(3, 1, 2, 1)", "outer"),
+        ("cleanup(3, 1, 3, 1)", "cleanup(4, 1, 2, 1)", "disposed"),
+    ]:
+        assert trace.count(old) == 1, old
+        ok, text = judge_text(model, trace.replace(old, new), "ms")
+        assert not ok and f"violates {rule}" in text, text
 
 
 def generation_credit():
@@ -568,8 +680,23 @@ def pacing():
     assert not ok and "violates fixed\n" in text
 
 
+def client_again():
+    """Five client pools send a request again only when the model allows it."""
+    trace = HERE / "traces/client_again.trace"
+    ok, text = judge(HERE / "client_again.vigil", trace, "ms")
+    assert ok and count(text, "every property holds") == 40, text
+    recorded = trace.read_text()
+    # A second send of a request with an effect, and an answer that hides the first.
+    for old, new, rule in ((r"(from scenario 3 seed 0(?:\n.*){3}\n)", r"\1  sent(2) 5\n", "violates permitted"),
+                           (r"(from scenario 7 seed 0(?:\n.*){3}\n  told)\(1\)", r"\1(0)", "violates honest")):
+        altered, times = re.subn(old, new, recorded, count=1)
+        ok, text = judge_text(HERE / "client_again.vigil", altered, "ms")
+        assert times == 1 and not ok and rule in text, text
+
+
 if __name__ == "__main__":
-    for check in [shutdown, reuse, response_credit, idle_retry, idle_race, drain_window, park, body_credit, generation_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, writer_reuse, occupancy_memory, pacing]:
+    for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
+                  native_listeners, generation_credit, upload_idle,
+                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, writer_reuse, occupancy_memory, pacing, client_again]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

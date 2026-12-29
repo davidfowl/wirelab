@@ -134,6 +134,7 @@ python -m unittest tests.server.admission.short_chunks.test_run
 python -u -m tests.server.admission.short_chunks.model
 lean lean/IdlePoll.lean
 bash evidence/check-handoff.sh
+python -B evidence/check-proxy.py
 bash evidence/check-reframe.sh
 bash evidence/check-metadata.sh
 lean -c lean/Frame.c lean/Frame.lean
@@ -172,7 +173,7 @@ echo "48 C# policy outputs agree with Lean"
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
   # The checks below also read the compiler and the proofs. With a disk cache Bazel leaves those out unless asked.
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build --remote_download_outputs=all :wire :hello :store :handler_checks :client_example :activation :duplex_progress :soak :framing_marks :shutdown_marks)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build --remote_download_outputs=all :wire :hello :store :handler_checks :client_example :activation :duplex_progress :soak :framing_marks :shutdown_marks :files)
   cmp src/rattle/bazel-bin/activation.verdict src/rattle/bazel-bin/activation
   cmp src/rattle/bazel-bin/framing_marks.verdict src/rattle/bazel-bin/framing_marks
   cmp src/rattle/bazel-bin/shutdown_marks.verdict src/rattle/bazel-bin/shutdown_marks
@@ -243,12 +244,32 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.client_shared
   python -u -m tests.library.client_hold
   python -u -m tests.library.client_pool
+  python -u -m tests.library.client_again
+  python -u -m tests.library.client_connect
+  python -u -m tests.library.client_interrupt
+  python -u -m tests.library.client_hosts
+  python -u -m tests.library.proxy
   python -u evidence/check-client-rules.py
   python -u evidence/check-client-pool.py
+  python -u evidence/check-client-hosts.py
+  python -u evidence/check-proxy-client.py
+  dotnet build comparison/proxies/csharp -c Release
+  python -u evidence/check-our-proxies.py
+  python -u evidence/check-client-connect.py
+  python -u evidence/check-client-interrupt.py
+  # #417. A reply made from a file.
+  dotnet build tests/server/file_replies/csharp -c Release
+  (cd tests/server/file_replies/blood && blood check && blood lint && blood build -o files)
+  for server in "C#" Blood Rattle; do
+    python tools/netns.py python -B -u -m tests.server.file_replies.checks "$server"
+  done
+  python -u evidence/check-file-replies.py
   python -u -m tests.library.client_reuse
   python -u -m tests.library.client_close
   python -u -m tests.library.client_framing
   python -u -m tests.library.client_long
+  python -u -m tests.library.client_large
+  python -u evidence/check-client-large.py
   python -u -m tests.library.client_handshake
   python -u -m tests.library.upload_trailers
   python -u evidence/check-upload-trailers.py

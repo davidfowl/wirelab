@@ -1,7 +1,11 @@
 mod pipeline;
+mod proxy;
 mod request_body;
 mod async_pool;
 mod client_pool;
+mod hosts;
+mod large;
+mod connect;
 mod tasks;
 mod body_budget;
 mod source;
@@ -195,6 +199,7 @@ fn main() -> std::io::Result<()> {
     }
     if port == "--switch-failure" { return handoff::retirement(); }
     if port == "--handshake" { return handshake::run(&args.collect::<Vec<_>>()); }
+    if port == "--proxied" { return handshake::proxied(&args.collect::<Vec<_>>()); }
     if port == "--handoff" {
         return match args.next() {
             Some(kind) => handoff::echo(&kind, &args.next().unwrap()),
@@ -204,10 +209,17 @@ fn main() -> std::io::Result<()> {
     if port == "--pipeline-pressure" { return pipeline::pressure(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--reuse" { return pipeline::reuse(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--hold" { return pipeline::hold(&args.next().unwrap(), &args.next().unwrap(), &args.next().unwrap()); }
+    if port == "--large" { return large::run(false, args.collect()); }
     if port == "--async" {
-        args.next();
+        let kind = args.next();
+        if kind.as_deref() == Some("--large") { return large::run(true, args.collect()); }
+        if kind.as_deref() == Some("--connect") { return connect::run(true, args.collect()); }
+        if kind.as_deref() == Some("--hosts") { return hosts::run_async(args.collect()); }
         return async_pool::run(&args.next().unwrap(), args.collect());
     }
+    if port == "--connect" { return connect::run(false, args.collect()); }
+    if port == "--proxy" { return proxy::run(args.collect()); }
+    if port == "--hosts" { return hosts::run(args.collect()); }
     if port == "--pool" { return client_pool::run(&args.next().unwrap(), args.collect()); }
     if port == "--fields" { return pipeline::fields(&args.next().unwrap()); }
     if port == "--close" { return pipeline::close(&args.next().unwrap(), &args.next().unwrap()); }

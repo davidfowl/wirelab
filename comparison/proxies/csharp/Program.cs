@@ -3,6 +3,7 @@ using Http11;
 
 // Port, then how long a connection may wait for its next request in ms. Records each request the handler gets. GET /log returns and clears it.
 // "own" says that the request lacks the field every proxy here adds.
+// Our own proxies add an address that no client has.
 var log = new StringBuilder();
 var options = new ServerOptions {
     Port = int.Parse(args[0]), MaxConnections = 64, MaxBodyBytes = 1 << 20,
@@ -21,7 +22,7 @@ await HttpServer.ListenAsync(options, async (request, token) =>
     uint sum = 0;
     foreach (byte b in request.Body.Span) sum = sum * 31 + b;
     string note = request.Trailers.FirstOrDefault(field => field.Name == "x-note").Value ?? "-";
-    int marks = request.Headers.Count(field => field.Name == "x-proxied");
+    int marks = request.Headers.Count(field => field.Name == "x-proxied" || field is { Name: "x-forwarded-for", Value: "192.0.2.7" });
     string line = $"{request.Method} {request.Target} {request.Body.Length} {sum} {note}";
     lock (log) log.Append(line).Append(marks == 1 ? " proxied\n" : " own\n");
     if (request.Path == "/none") return new HttpResponse(204);

@@ -54,7 +54,7 @@ def check_client(listener,cmd):
                 want+=f'{n} 0\n'.encode()
             s.sendall(wire)
             result(p,want)
-    bad=[v+b' 200 ' for v in MALFORMED+[b'HTTP/1.0',b'HTTP/2.0']]
+    bad=[v+b' 200 ' for v in MALFORMED+[b'HTTP/0.9',b'HTTP/2.0']]
     bad+=[b'HTTP/1.1 '+x for x in (b'000 ',b'099 ',b'600 ',b'999 ',b'20 ',b'2000 ',b'200',b'2a0 ',b'+20 ',b'200\t')]
     for line in bad: response_bad(listener,cmd,line+b'\r\nContent-Length: 0\r\n\r\n')
 

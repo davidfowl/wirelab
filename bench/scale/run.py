@@ -23,7 +23,23 @@ CASES = {
     "1 MiB": (1_048_576, 4, 500, 2_000),
     "100 open": (3, 100, 20_000, 40_000),
     "1000 open": (3, 1_000, 20_000, 40_000),
+    "browser": (3, 4, 20_000, 40_000),
 }
+# The other cases send only Host. This one sends what a browser does, so reading the head counts.
+HEADERS = {"browser": "".join(line + "\r\n" for line in (
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Cache-Control: max-age=0",
+    "Sec-Fetch-Dest: document",
+    "Sec-Fetch-Mode: navigate",
+    "Sec-Fetch-Site: same-origin",
+    "Sec-Fetch-User: ?1",
+    "Upgrade-Insecure-Requests: 1",
+    "Referer: https://www.example.com/catalogue/page/2?sort=price&order=asc",
+    "Cookie: session=0123456789abcdef0123456789abcdef; theme=dark; consent=yes",
+))}
 SENDERS = 4
 PATH = "/stored-body"
 # C# holds one slot per open connection. A few spare slots cover a connection that is still closing.
@@ -32,7 +48,11 @@ SPARE = 24
 OLD_BLOOD_MOST = 190 - SPARE
 # The C listener uses eight workers by default. Request smaller pools explicitly.
 C_POOLS = {"C17": None, "C17 x1": 1, "C17 x4": 4}
-NGINX = {"nginx": 1, "nginx x4": 4}
+NGINX = {"nginx": 1, "nginx x4": 4, "nginx copy": 1}
+# One nginx that copies files through user space. Measured only when asked for by name.
+COPY = "nginx copy"
+# The stores replying from a file (#417), C# compiled ahead of time. Also only by name.
+FILES = {"C# file": "C# AOT", "Blood file": "Blood", "Rattle file": "Rattle"}
 # The .NET stores once more, compiled ahead of time.
 AOT = {"C# AOT": "comparison/boundary/csharp", "Kestrel AOT": "comparison/boundary/kestrel"}
 
@@ -74,6 +94,8 @@ def command(engine, cmd, work, connections):
     if engine in C_POOLS:
         base = [*cmd, str(pool(connections)["connections"])]
         return [*base, str(C_POOLS[engine])] if C_POOLS[engine] else base
+    if engine in FILES:
+        return [*command(FILES[engine], cmd, work, connections), str(work / "content")]
     if engine in ("Blood", "Rattle"):
         # Quiet connections need no worker (#270), so it keeps its default of 8.
         limits = pool(connections)
@@ -86,7 +108,7 @@ def command(engine, cmd, work, connections):
         text = config.read_text()
         assert text.count("events {}") == text.count("access_log off;") == 1
         text = (text.replace("events {}", "events { worker_connections 4096; }")
-                .replace("access_log off;", "access_log off;\n    sendfile on;"))
+                .replace("access_log off;", "access_log off;\n    sendfile " + ("off;" if engine == COPY else "on;")))
         if NGINX[engine] > 1:
             assert text.count("master_process off;") == 1
             text = text.replace("master_process off;", f"user root;\nworker_processes {NGINX[engine]};")
@@ -122,10 +144,19 @@ def processes(pid):
         return result
 
 
-def measure(engine, cmd, load, size, connections, warmup, requests):
-    port = PORTS["nginx" if engine in NGINX else engine.removesuffix(" AOT")]
+def content(size):
+    return (bytes(range(256)) * (size // 256 + 1))[:size]
+
+
+def port_of(engine):
+    return PORTS["nginx" if engine in NGINX else FILES.get(engine, engine).removesuffix(" AOT")]
+
+
+def measure(engine, cmd, load, size, connections, warmup, requests, headers=""):
+    port = port_of(engine)
     with server(cmd, port) as proc:
-        store(port, (bytes(range(256)) * (size // 256 + 1))[:size])
+        if engine not in FILES:
+            store(port, content(size))
         pids = processes(proc.pid)
         assert len(pids) == (1 if NGINX.get(engine, 1) == 1 else 1 + NGINX[engine]), pids
         clocks = [process_clock(pid) for pid in pids]
@@ -134,7 +165,7 @@ def measure(engine, cmd, load, size, connections, warmup, requests):
             return sum(memory(pid, "smaps_rollup", "Pss") for pid in pids)
 
         idle = held_kib()
-        with subprocess.Popen([load, *map(str, (port, PATH, size, connections, SENDERS, warmup, requests))],
+        with subprocess.Popen([load, *map(str, (port, PATH, size, connections, SENDERS, warmup, requests, headers))],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as client:
             assert client.stdout.readline() == "ready\n", engine
             begin = sum(clock() for clock in clocks)
@@ -174,11 +205,13 @@ def main():
         load = str(Path(build) / "load")
         subprocess.run(["go", "build", "-o", load, "bench/scale/main.go"], check=True)
         native = {name: publish(name, Path(build)) for name in AOT if args.aot and name in (args.server or AOT)}
+        if "C# file" in (args.server or ()) and "C# AOT" not in native:
+            native["C# AOT"] = publish("C# AOT", Path(build))
         for trial in range(1, args.trials + 1):
             for case in args.case or CASES:
                 size, connections, warmup, requests = CASES[case]
                 warmup = args.warmup or warmup
-                engines = [*NGINX, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle", *native]
+                engines = [*(name for name in NGINX if name != COPY or COPY in (args.server or ())), "Go", "Node", "Kestrel", "C#", "Blood", "Rattle", *native, *(name for name in FILES if name in (args.server or ()))]
                 if args.c17:
                     engines.extend(name for name in C_POOLS if name == "C17" or name in (args.server or ()))
                 engines = [name for name in engines if name in (args.server or engines)]
@@ -189,13 +222,15 @@ def main():
                         work = Path(folder)
                         if engine in C_POOLS:
                             base = [str(args.c17.resolve()), "--scale", str(PORTS[engine])]
-                        elif engine in native:
-                            base = [native[engine], str(PORTS[engine.removesuffix(" AOT")])]
+                        elif FILES.get(engine, engine) in native:
+                            base = [native[FILES.get(engine, engine)], str(port_of(engine))]
                         else:
-                            base = programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else engine]
+                            base = programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else FILES.get(engine, engine)]
+                        if engine in FILES:
+                            (work / "content").write_bytes(content(size))
                         cmd = command(engine, base, work, connections)
                         row = dict(case=case, trial=trial, server=engine, body_bytes=size, connections=connections,
-                                   **measure(engine, cmd, load, size, connections, warmup, requests))
+                                   **measure(engine, cmd, load, size, connections, warmup, requests, HEADERS.get(case, "")))
                     if writer is None:
                         writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")
                         writer.writeheader()

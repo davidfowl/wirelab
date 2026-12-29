@@ -1,0 +1,7 @@
+place,reply bytes,latency us,server CPU us
+cleartext,150,31.8,15.7
+inside,150,35.2,18.3
+beside,150,67.2,52.8
+cleartext,65536,41.2,22.3
+inside,65536,69.9,40.7
+beside,65536,131.2,107.6

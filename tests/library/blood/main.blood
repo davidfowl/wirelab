@@ -258,23 +258,62 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             }
             return budget_probe(std.num.parse_u64(args[1]) ?? 0, ports.view_of())
         }
-        // --async --pool PORT MAX IDLE_MS WAIT_MS
-        if args.len() == 6 && args[0] == "--async" && args[1] == "--pool" {
+        // [--async] --connect HOST PORT LIMIT_MS DELAY_MS RULE
+        let is_async = args.len() == 7 && args[0] == "--async"
+        let at: u64 = if is_async { 1 } else { 0 }
+        if args.len() == at + 6 && args[at] == "--connect" {
+            let rest: Vec<str> = []
+            for i in args.len() - 5..args.len() { rest.push(args[i].clone()) }
+            connect_probe(is_async, rest)?
+            return 0
+        }
+        // [--async] --large PORT ORDER SIZE REQUEST_LIMIT RESPONSE_LIMIT
+        if args.len() == at + 6 && args[at] == "--large" {
+            let .Some(port) = wire.port_number(args[at + 1]) else { return 2 }
+            large_probe(is_async, port, args[at + 2], std.num.parse_u64(args[at + 3]) ?? 0, wire.ClientOptions {
+                exchange_timeout_ms: 100000,
+                max_request_body_bytes: std.num.parse_u64(args[at + 4]) ?? 0, max_response_body_bytes: std.num.parse_u64(args[at + 5]) ?? 0,
+            })?
+            return 0
+        }
+        // [--async] --hosts PORT MOST EACH WAIT_MS IDLE_MS [CONNECT_LIMIT_MS]
+        let threadless = args.len() > 1 && args[0] == "--async" && args[1] == "--hosts"
+        let first: u64 = if threadless { 1 } else { 0 }
+        if (args.len() == first + 6 || args.len() == first + 7) && args[first] == "--hosts" {
+            let .Some(port) = wire.port_number(args[first + 1]) else { return 2 }
+            hosts_probe(threadless, port, wire.ClientHostsOptions {
+                max_connections: std.num.parse_u64(args[first + 2]) ?? 0,
+                each: wire.ClientPoolOptions {
+                    max_connections: std.num.parse_u64(args[first + 3]) ?? 0, wait_timeout_ms: std.num.parse_u64(args[first + 4]) ?? 0, idle_timeout_ms: std.num.parse_u64(args[first + 5]) ?? 0,
+                },
+                connect: wire.ClientConnectOptions { limit_ms: if args.len() == first + 7 { std.num.parse_u64(args[first + 6]) ?? 0 } else { 10000 } },
+            })?
+            return 0
+        }
+        if args.len() == 5 && args[0] == "--proxy" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            proxy_probe(port, std.num.parse_u64(args[2]) ?? 0, std.num.parse_u64(args[3]) ?? 0, std.num.parse_u64(args[4]) ?? 0)?
+            return 0
+        }
+        // --async --pool PORT MAX IDLE_MS WAIT_MS [again]
+        if (args.len() == 6 || (args.len() == 7 && args[6] == "again")) && args[0] == "--async" && args[1] == "--pool" {
             let .Some(port) = wire.port_number(args[2]) else { return 2 }
             async_pool_probe(port, wire.ClientPoolOptions {
+                send_idempotent_again: args.len() == 7,
                 max_connections: std.num.parse_u64(args[3]) ?? 0, idle_timeout_ms: std.num.parse_u64(args[4]) ?? 0,
                 wait_timeout_ms: std.num.parse_u64(args[5]) ?? 0, client: wire.ClientOptions { exchange_timeout_ms: 2000 },
             })?
             return 0
         }
-        // --pool PORT MAX IDLE_MS WAIT_MS [held]
-        if (args.len() == 5 || (args.len() == 6 && args[5] == "held")) && args[0] == "--pool" {
+        // --pool PORT MAX IDLE_MS WAIT_MS [held|again]
+        if (args.len() == 5 || (args.len() == 6 && (args[5] == "held" || args[5] == "again"))) && args[0] == "--pool" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }
             let options = wire.ClientPoolOptions {
+                send_idempotent_again: args.len() == 6 && args[5] == "again",
                 max_connections: std.num.parse_u64(args[2]) ?? 0, idle_timeout_ms: std.num.parse_u64(args[3]) ?? 0,
                 wait_timeout_ms: std.num.parse_u64(args[4]) ?? 0, client: wire.ClientOptions { exchange_timeout_ms: 2000 },
             }
-            if args.len() == 6 { held_pool_probe(port, options)? }
+            if args.len() == 6 && args[5] == "held" { held_pool_probe(port, options)? }
             else {
                 let unused = std.sync.Shared.new(std.sync.WaitFlag.new())
                 defer { std.sync.Shared.release(move unused) }
@@ -368,6 +407,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             return 0
         }
         if args.len() >= 6 && args[0] == "--handshake" { return handshake_probe(args)? }
+        if args.len() >= 8 && args[0] == "--proxied" { return proxied_probe(args)? }
         if args.len() == 1 && args[0] == "--handoff" { check_preflight()?; window_probe(true, false)?; return 0 }
         if (args.len() == 3 || args.len() == 4) && args[0] == "--handoff" {
             let .Some(port) = wire.port_number(args[2]) else { return 2 }
@@ -385,14 +425,14 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             return 0
         }
         // --outcomes PORT WORKERS GRACE LATE HEADER BODY WRITE HANDOFF, in milliseconds, then MEMORY
-        if args.len() == 10 && args[0] == "--outcomes" {
+        if (args.len() == 10 || (args.len() == 11 && args[10] == "listener")) && args[0] == "--outcomes" {
             let n = args.map { a => std.num.parse_u64(a) ?? 0 }
             let options = wire.ServerOptions {
                 port: n[1].to_u16(), workers: n[2].to_u16(), max_body_bytes: 4, max_buffered_body_bytes: n[9],
                 upgrade_protocol: .Some("fixture/1"), tunnel_authority: .Some("a:1"),
                 header_timeout_ms: n[5], body_timeout_ms: n[6], write_timeout_ms: n[7], handoff_timeout_ms: n[8],
             }
-            return outcome_probe(options, n[3], n[4])
+            return outcome_probe(options, n[3], n[4], args.len() == 11)
         }
         if (args.len() == 3 || args.len() == 4) && args[0] == "--shutdown" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }

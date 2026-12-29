@@ -24,6 +24,8 @@ pub struct Response {
     pub stream: Option<Stream> = .None,
     /// Content from Handler.next_piece. Not beside any other content.
     pub pieces: Option<Pieces> = .None,
+    /// Send part of a file. Not beside any other content.
+    pub file: Option<FileReply> = .None,
     /// Take the rest of the upload with Handler.receive_piece. Only from
     /// handle_stream, and not beside any content.
     pub receive: Option<Receive> = .None,
@@ -507,6 +509,19 @@ pub trait Handler {
     fn handle_stream(_app: Self, _req: Request, mut res: Response, _length: Option<u64>,
         _read: (mut std.bytes.Bytes, BodyRead) -> BodyStep) { res.status = 500 }
 
+    /// Send this request to the origin of the pool that the listener was given,
+    /// see listen_forwarding, and its reply to the client. Both bodies are
+    /// streamed. The server asks before it reserves a body, sends 100 Continue
+    /// or calls another callback. A client that waits for 100 Continue gets it
+    /// when the origin allows the content. Add fields such as X-Forwarded-For
+    /// or one of ProxyOptions.own. You vouch for them. Any other field gives a
+    /// 500, because a client could send it.
+    fn forward(_app: Self, _req: Request, mut _fields: Vec<Field>) -> bool { false }
+
+    /// Why a forwarded request got no reply from the origin. The client only
+    /// learns a status. Called on the worker that served it. Return promptly.
+    fn forward_failed(_app: Self, _req: Request, _result: view ClientPoolResult) {}
+
     /// Take the next piece of an upload after handle_stream has set
     /// res.receive. The server calls this with what has arrived, about 64 KiB
     /// at most. Return false to go on, or set res and return true to reply.
@@ -550,6 +565,10 @@ pub trait Handler {
     /// Called once when an exchange ends, on the worker that served it.
     /// Return promptly. See ServerMetrics.
     fn ended(_app: Self, _outcome: ExchangeOutcome) {}
+
+    /// Once per listener call after cleanup, including a failed bind.
+    /// Serving an individual connection never calls this. Return promptly.
+    fn listener_ended(_app: Self, _outcome: ListenerOutcome) {}
 }
 
 // A transport or host flush can finish late even when it started on time.
@@ -596,7 +615,7 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
     index: u64, mut visit: Visit,
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
-    flush: () -> bool) needs { std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    flush: () -> bool) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, Relay } fails { std.sys.IoError } {
     let exchange = Exchange {}
     let result = provide { ApplicationHead } {
         try serve_exchanges(peer, options, app, budget, control, listener, index, mut visit, pair, flush, mut exchange)
@@ -622,7 +641,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool, mut exchange: Exchange)
-    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, SessionHead } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, SessionHead, Relay } fails { std.sys.IoError } {
     // The start of a head that came earlier, if any.
     let rx = std.mem.replace<std.bytes.Bytes>(mut visit.head, std.bytes.Bytes.new())
     let tx = std.bytes.Bytes.new()
@@ -724,7 +743,9 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         if status == 0 { status = admit_endpoint(chosen, mut req, again) }
         let admitted = status == 0
         defer { if admitted && !parted { release_endpoint(chosen) } }
-        let pull = if chosen is .Some(key) && key.matched is .Some(plan) {
+        let added: Vec<Field> = []
+        let forwarding = status == 0 && !again && !req.connect && Handler.forward(app, req.request, mut added)
+        let pull = if forwarding { true } else if chosen is .Some(key) && key.matched is .Some(plan) {
             plan.streaming
         } else { status == 0 && Handler.stream_request(app, req.request) }
         let charge = if pull { 0 } else if req.chunked { req.max_body } else { req.length }
@@ -759,6 +780,28 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             if rest.close { return }
             continue
         }
+        if has_file(unsent) && listener is .Some(full) {
+            begin_phase(mut exchange, .ResponseTimeout, visit.until)
+            let .Some(more) = move unsent else { return }
+            let rest = move more
+            let .Some(file) = visit.file else { return }
+            match send_file(peer, file, mut rest, exchange.until, .Some(full), index, pending_limit)? {
+                .Slow => {
+                    let sent = rest.sent
+                    wait_to_send(mut visit, exchange.until, move rest, sent)
+                    keep_request(mut visit, mut head, taken, rx)
+                    exchange.active = false
+                    parted = true
+                    return
+                },
+                .Broken => { settle(app, mut exchange, failure(exchange)); return },
+                .Sent => close_file(mut visit),
+            }
+            finish_write(exchange.until, flush)?
+            settle(app, mut exchange, .Completed)
+            if rest.close { return }
+            continue
+        }
         if unsent is .Some(rest) && listener is .Some(full) {
             // Only the reply is left. The parser found the same request again.
             begin_phase(mut exchange, .ResponseTimeout, visit.until)
@@ -779,7 +822,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             continue
         }
         if status == 0 {
-            if continued && !again {
+            if continued && !again && !forwarding {
                 begin_phase(mut exchange, .ResponseTimeout, fixed ?? deadline(options.write_timeout_ms))
                 send_continue(peer, mut tx, exchange.until)?
                 finish_write(exchange.until, flush)?
@@ -834,7 +877,26 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             // RFC 9112 §9.3.2. Complete application effects before the next
             // dispatch. Ordering replies alone can hide a stale GET (spec/PIPELINING.md).
             let prepared = prepared_reply(chosen)
-            let shared: Option<std.sync.Shared<std.bytes.Bytes>> = if pull {
+            let shared: Option<std.sync.Shared<std.bytes.Bytes>> = if forwarding {
+                let turn = RelayTurn { options, control, listener, index, began, served: i + 1 >= FAIR_REQUESTS, waits: continued }
+                match move Relay.relay(peer, mut rx, req, added, mut cursor, mut tx, mut exchange, turn) {
+                    .Sent(close) => {
+                        finish_write(exchange.until, flush)?
+                        settle(app, mut exchange, .Completed)
+                        if close { return }
+                        continue
+                    },
+                    .Broken => { settle(app, mut exchange, failure(exchange)); return },
+                    .Refused(code) => { status = code },
+                    .Answer(reply) => { res = move reply },
+                    .Failed { status: code, result } => {
+                        Handler.forward_failed(app, req.request, result)
+                        res.status = code
+                    },
+                }
+                req.close = request_close(req.close, cursor.complete)
+                .None
+            } else if pull {
                 if receiving is .None {
                     status = handle_input(peer, mut rx, mut req, app, chosen, mut res, mut cursor, mut exchange)?
                     if status == 0 { receiving = begin_receive(mut res, mut cursor, exchange.until) }
@@ -882,6 +944,13 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 }
             }
             if status == 0 && res.echo_body && !take_echo(mut req.request, mut res, pull) { status = 500 }
+            let part: Option<FilePart> = .None
+            if status == 0 && res.file is .Some(_) {
+                part = open_file(mut res, mut visit)
+                if shared is .Some(_) || part is .None { status = 500 }
+                // No such file. The reply is a 404 without content.
+                if visit.file is .None { part = .None }
+            }
             let flow = begin_pieces(mut res)
             if flow is .Some(_) {
                 if res.stream is .Some(_) || res.duplex_mode || res.handoff is .Some(_) { status = 500 }
@@ -936,6 +1005,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 if encoded is .SeparateBody && res.text.len != 0 { res.body.push_str(res.text) }
                 let left = false
                 visit.large = false
+                if !(encoded is .Streaming) { close_file(mut visit) }
                 match encoded {
                     .Invalid => { status = 500 },
                     .Buffered => {
@@ -951,7 +1021,18 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                     },
                     .Streaming => {
                         let .Some(stream) = res.stream else { return }
-                        if flow is .Some(_) {
+                        if part is .Some(whole) {
+                            let rest = frame_file(mut tx, mut tail, whole, req.close)
+                            visit.large = whole.left >= LARGE_REPLY_BYTES
+                            let .Some(file) = visit.file else { return }
+                            let end = send_file(peer, file, mut rest, until, listener, index, pending_limit)?
+                            if end == .Broken { settle(app, mut exchange, failure(exchange)); return }
+                            if end == .Slow {
+                                let sent = rest.sent
+                                wait_to_send(mut visit, until, move rest, sent)
+                                left = true
+                            } else { close_file(mut visit) }
+                        } else if flow is .Some(_) {
                             let .Some(begun) = move flow else { return }
                             let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
                             let rest = Unsent { first: move first, sent: 0, close: req.close, size: 0, flow: .Some(move begun) }
@@ -1020,6 +1101,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             }
         }
         if status != 0 {
+            close_file(mut visit)
             settle(app, mut exchange, refusal(exchange, status))
             reply_start(mut tx, status, true)
             if status == 505 {

@@ -2517,7 +2517,7 @@ The CVE screens left seven rows with no test. We sent [29 requests that almost p
 
 The seventh was a difference. Rattle answered 400 to a chunk size above 16 MiB and the others answered 413. All three closed the connection, so nothing could be smuggled. Our rule is that the three servers agree, and [Rattle now reports the size as too large](../src/rattle/src/extensions.rs).
 
-The decision is about empty lines. The RFC says a server should ignore at least one before a request line, and nginx skips any number. All three of ours refuse them. We [kept that and wrote down the cost](../spec/FRAMING.md#why-refuse-an-empty-line-before-a-request). Our first altered build for it hung on a different request, so we replaced it with one that skips exactly one line.
+The decision is about empty lines. The RFC says a server should ignore at least one before a request line, and nginx skips any number. At the time, all three of ours refused them. We kept that rule and wrote down the cost. Our first altered build for it hung on a different request, so we replaced it with one that skips exactly one line. The replay in [entry 236](#236--when-the-references-disagree-with-each-other) explains why we later [adopted that behavior](../spec/FRAMING.md#why-skip-exactly-one-empty-line-before-a-request).
 
 ## 229 · A timer left over from the last phase
 
@@ -11388,3 +11388,564 @@ CPU 0. SHA-256 began `ac59ba0d5717133a` and `20a84609b53e8b5c`
 respectively for current and candidate. Vigil caught stale confirmation
 and extra delay in the candidate model. It assumes immediate service.
 The complete integration suite remains outstanding.
+
+## 840 · How many reads pay for preparing a task reply?
+
+Counting replacements changed the answer to [#399](https://github.com/davidfowl/wirelab/issues/399).
+In the [native board runs](../bench/representations/board/), preparing
+both C# replies and indexing headers added 352 allocated bytes per
+request with no reads. One read still cost 65 extra bytes. Two saved
+38 and eight saved 165. Sharing the Rattle vector saved eight 1 KiB
+copies at eight reads and added one allocation per edit. Blood retained
+its streaming handler and served as a reference.
+
+Neither candidate earned a default change. At eight reads, CPU rose
+29.6% in C# and 12.3% in Rattle. Reversing the order reduced those
+increases to 4.8% and 6.6%, within control variation. Rattle throughput
+still fell 10.3% on the repeat. One sequential client cannot establish
+performance with many concurrent readers.
+
+## 841 · Would a company proxy have let us out?
+
+Two of three would not. Our clients had passed tens of thousands of
+CONNECT schedules, and nginx had opened tunnels for them. Then we put
+[Squid, Apache and Tinyproxy](../comparison/forward_proxies) in front.
+Apache and Tinyproxy say yes in HTTP/1.0, and we refused that version.
+[It was a written choice](../spec/START-LINES.md#http10-replies), copied
+from the servers, which had already dropped it.
+
+The test had its own mistake. Its recorder turned a reset into a clean
+close, so a reply that was cut short looked complete. Running the client
+once without the recorder showed it. The client had been right.
+
+The hosted run caught something else. Two earlier changes of ours, the
+handshake fields and the count of waiting replies, had broken a proof
+and a recorded source hash. We had run the checks we thought they
+touched, and missed `verification/prove.sh`. It now also checks the new
+place where Blood can refuse a 205 with content.
+
+## 842 · Which leads came back?
+
+A new [run of all servers](../bench/scale/README.md#all-servers-at-2b71bc0e-with-separate-reply-limits-and-a-cheaper-date) followed a day of
+changes to C#, Blood and Rattle. We compared it with the run before and
+asked only one thing of each lead: did every round of both show it?
+
+C# still answers small replies on less CPU than nginx, and Rattle and
+Blood still serve far more at 64 KiB. Other leads did not come back. C# was
+ahead with 1,000 clients last time and is level now, as it was before that.
+Blood lost one round of five on small replies.
+
+One line in our architecture document was too strong. It put Rattle and
+Blood ahead of every server on CPU at 1 MiB. Node is level with both.
+
+## 843 · Three slow machines or one quiet one?
+
+Our full benchmark took an hour of a machine we also build on. It now runs
+[in CI](guide.md#benchmarks-in-ci) instead. Hosted machines are shared and no
+two are alike, so their raw numbers say little.
+
+We use that. Three machines each measure every server, and only ratios to nginx
+within one round count. A lead has to hold in every round on all three. One
+quiet machine could never show that a lead survives a change of hardware.
+
+Rattle is built with rustc there, because its native compiler has no download.
+Those numbers say nothing about the native build.
+
+## 844 · What if we hang up on our own clients?
+
+Our clients had tests for a cut body here and a timeout there. Nothing walked
+through a whole exchange. [A new test](../tests/library/client_interrupt.py)
+stops four replies after every byte, an upload at five points and the wait for
+`100 Continue`. Then the peer goes silent, ends or resets, or the caller gives
+up. It found no defect in the five clients of our three libraries.
+
+It found two in itself. A C# client that ignored a cancelled call passed at
+first, because its own deadline ended the call soon enough for us. A pool that
+kept a dropped connection for two seconds passed too. The test now wants both
+within a second and a half, and [29 altered clients](../evidence/check-client-interrupt.py)
+fail it.
+
+[The scenario](../spec/vigil/client_places.vigil) for the pool's places found
+a third mistake, in Vigil. After `else if` it skipped the condition and always
+ran the body. No scenario of ours had used it, so no result changes. It works
+now, and anything else after `else` is an error.
+
+A hosted run of our checks also stopped on a new `await` in the C# server that
+[the await test](../verification/runtime_await/README.md) had never seen. It has
+a probe now.
+
+## 845 · What did other machines say?
+
+The [first benchmark in CI](../bench/scale/README.md#all-servers-on-three-hosted-machines-at-ef9522b3) ran on two AMD machines
+and an Intel one. For small replies Blood and C# beat nginx in every round on
+all three. At 1 MiB the machine decided. Our servers used no more CPU than nginx
+on AMD and at least 58% more on Intel. From one machine we had called that
+a lead.
+
+An [hour of mixed traffic](../bench/soak/README.md#does-quiet-memory-level-off) answered the memory question for C#: it levels
+off. Rattle, built with rustc, held 250 MiB. We feared a leak. It was the C
+library, which keeps a separate pool for many threads. With one pool it held
+12 MiB, and served more. The native build has its own allocator and still
+needs its hour.
+
+The summary failed on its own file name, `cold.csv`. The test had used made-up
+names. It now takes them from the workflow.
+
+## 846 · What if the caller is the slow one?
+
+Our pools took whole requests and whole replies. A large download needed a
+connection of its own, outside the maximum. Now [all five pools stream](../spec/CLIENT-POOL.md#how-does-it-stream)
+an upload, a reply or both ([#401](https://github.com/davidfowl/wirelab/issues/401)).
+A 16 MiB stream adds less than one MiB of memory.
+
+The two pools with one loop were the hard part, because a slow caller there
+would hold up every other request. Such a caller can now say "later" and resume.
+The client then stops reading, and the peer waits too.
+[A scenario](../spec/vigil/client_resume.vigil) covers the resume that comes at
+the same moment.
+
+The shared test found one mistake in the new Rattle code. It passed content on
+only when more arrived. The first version of the test let six altered pools
+through, among them a late cancel, a lost length and a whole reply in memory. It
+fails all of them now.
+
+## 847 · Who shares this connection?
+
+Our client was built for one caller. Inside a proxy, users who do not trust
+each other share its connections, and one leftover byte reaches the wrong
+person. The owner put [a secure proxy client](https://github.com/davidfowl/wirelab/issues/412)
+in scope. Our RFC matrix already listed the rules that bind a proxy, more than
+40 of them, all marked out of scope. They are the starting list now.
+
+## 848 · Why was nginx cheaper on one processor?
+
+On an Intel machine nginx needed far less CPU than our servers for 1 MiB. We
+guessed at `sendfile`, which hands a file to the kernel without a copy. One local
+round said the opposite. [Six machines and 60 rounds](../bench/scale/README.md#what-is-sendfile-worth-to-nginx) said yes, every time.
+
+Our servers beat an nginx that has to copy. What they lack is a way for
+a handler to reply with a file at all. That is the next change, and not a faster write.
+
+## 849 · Who closes the file?
+
+A C# handler can now [reply with a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file)
+([#417](https://github.com/davidfowl/wirelab/issues/417)). Sending it took one
+system call. Closing it exactly once took the thought, because a handler that
+missed its deadline can still open a file for a reply nobody waits for.
+[A scenario](../spec/vigil/file_reply.vigil) states who closes it then, and
+[twelve altered builds](../evidence/check-file-replies.py) fail the test.
+
+The test first blamed the server for reading the file itself. Those reads were
+.NET loading its own libraries. Now it looks only at the file it sent.
+
+## 850 · Where does this name point now?
+
+Our clients took an address or left opening to the caller. They now
+[connect by host name](../spec/CLIENT-CONNECT.md). One limit covers the lookup
+and every attempt, and a silent address costs a quarter of a second instead of
+the whole limit.
+
+A name's owner decides where it points and can change it at any time. Checking
+the name and then connecting to it are two lookups, and the second can lead into
+our own network. So the rule sees the address that is dialed, after the lookup.
+A rule that allows only public addresses comes with the library.
+
+The altered clients improved the test. Five of them passed at first:
+a head start that was missing on loopback, a delay that stayed after a refusal, a
+limit that grew with each address, an order that only looked wrong and a place
+in the pool that a failed connection never gave back. And one
+was caught for the wrong reason. The C# compiler had made a program from it that
+the runtime refused to run, so nothing had been tested.
+
+## 851 · Did it leave?
+
+A failed payment is worse when nobody knows if it was made. Our pools never
+send a request twice, but their errors did not say whether it was sent once. They
+now give [one of two answers](../spec/CLIENT-POOL.md#is-it-safe-to-send-again):
+nothing was sent, or it may have been.
+
+The test asks the peer. It interrupts each client hundreds of times, and in
+none of those cases may a client claim that nothing left. Three answers were
+wrong or vague before. Blood's async pool said the same for a cancelled request
+in the queue and one already with the peer. Rattle's async pool would have called
+a request unsent if its loop had died around it. And Rattle's blocking client
+took a connection that ended for a reply that broke the protocol.
+
+## 852 · What may a proxy pass on?
+
+Before anyone builds the proxy client, [PROXY.md](../spec/PROXY.md) decides all 43
+rules that the RFCs set for a proxy or tunnel. nginx, Go, Apache and Caddy were
+read at their pinned revisions, and 25 published advisories got the rule that
+prevents each. Three of them, in three products, are one mistake: write our
+fields, then remove what the client named.
+
+[Proxy.lean](../lean/Proxy.lean) states that and the other rules as functions,
+and eight altered rules fail. No code is proved, since there is none. One
+advisory, about a crash after an aborted request, has no rule yet and is left to
+the tests of failures.
+
+## 853 · Who says "go ahead"?
+
+C# can forward a request to another server now, by [the rules of the last
+entry](../spec/PROXY.md). The client got a call that returns the head of a reply
+before its body. 70 cases pass and 30 altered proxies each fail one.
+
+The proxy found two limits in our own server. It sent 100 Continue before the
+handler ran, so it told the client to go ahead before the origin had a say.
+`ContinueOnRead` leaves that to the first read. And a handler that was waiting for
+a slow sender could not answer at all without losing the connection. It now waits
+for the socket to have something, which it can give up.
+
+It drops a 103 and all trailers, which our server cannot send late. Blood and
+Rattle have no proxy yet.
+
+## 854 · Why did the same source cost three times as much?
+
+With its own compiler, Rattle needed three times the kernel time of its rustc
+build for a 1 MiB reply, on one AMD processor only. [The cause](../bench/scale/README.md#why-is-native-rattle-slow-on-one-processor)
+is where the two builds put the content in memory. Our benchmark's head is 81
+bytes. If the content starts 1 or 17 bytes before that in its page, this
+processor copies slowly. No other change to the program matters.
+
+We had written that the address does not matter. That test never got slow, so it
+could not tell. An experiment that rules something out must first show the
+problem it is about.
+
+## 855 · Which language finds the leak?
+
+Blood and Rattle [reply with a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file)
+now too. We put the open file beside the client's socket in Blood and asked the
+compiler. It named every place that would have dropped the file without closing
+it, before any test ran. In C# only counting open files shows that.
+
+A Blood handler may not touch the system at all, so it cannot open a file. It
+names one, and the server opens it.
+
+The native Rattle prover refused the change twice. A trait method that takes a
+file or lends out the socket is more than it can follow yet. Handing over the
+socket's number is not.
+
+## 856 · Is a recording a run of the scenario at all?
+
+`vigil judge` asked a recording the properties that read only marks. A
+build could meet each and still do what the scenario forbids, and a
+property that reads the model's state went unasked. A trace that says
+what its recorder `observes` is now
+[replayed](../vigil/docs/builds.md#is-a-recording-a-run-of-the-model-at-all):
+the scenario is searched for the runs that give exactly those marks in
+that order. A handler that starts after stop meets every judged
+property and is refused, with the mark the model could have given.
+
+All 448 recorded framing cuts and all 25 reuse runs are runs of their
+scenarios, and each of 7 controls is refused. Shutdown is not so tidy.
+The scenario reported `stopped` in the step that ended the work, which
+no recording shows. It was corrected. After that C17 and Blood match
+in 5 of 5 stops, Rattle in 3 and C# in none: those two close the
+connection themselves and the handler notices afterwards, in C# 2.1 to
+2.9 ms after the listener has returned. Every property still holds for
+all four. What the scenario should say is [#419](https://github.com/davidfowl/wirelab/issues/419).
+
+A matching run says the marks fit. It does not show the build's
+insides, and time is not compared. Four of five deliberate breaks of
+the search failed a test. The fifth, letting the explorer skip orders,
+changed nothing a test sees. #418.
+
+## 857 · Can a scenario pass because nothing happened?
+
+Yes. If no run reaches a wait's deadline, every property about that
+deadline holds. Vigil had no way to say that something must happen.
+[`sometimes`](../vigil/docs/language.md#what-can-a-property-say) fails
+unless some state of some run, in some scenario of the file, makes it
+true. A scenario run with a mutant is no witness. The idea is
+[Antithesis's](https://antithesis.com/docs/best_practices/sometimes_assertions/).
+
+It came from [comparing Vigil with its neighbours](../vigil/docs/comparisons.md#what-have-other-tools-taught-it),
+which also showed four rows of our own comparison table to be out of
+date. Four deliberate breaks of the search for a witness each failed a
+test. The other four lessons are open as #421 to #424. #420.
+
+## 858 · Where does a rule apply?
+
+"After stop, no handler starts" could not be said over marks. The
+shutdown scenario kept it as an assertion inside the model, which no
+recording can be asked, and entry 856 built a replay partly to reach
+it. A property now takes a scope:
+[`never started after stop_began`](../vigil/docs/language.md#what-can-a-property-say).
+The three scopes, after, before and between, are those of the
+specification patterns. A scope mark covers the marks whose arguments
+begin with its own.
+
+The shutdown scenario states its rule this way. `judge` refuses a
+recording that breaks it without a replay, and the mutant is caught by
+the property as well as the assertion. All forty recorded runs of the
+four servers meet it. Three deliberate breaks each failed a test.
+Monitors, of which these forms would be instances, are still open in
+#421.
+
+## 859 · Why did a small file cost more than sending it from memory?
+
+`sendfile` cannot send the head, so our servers sent it first and alone. The
+client woke up, found no content and slept again. Linux has a flag that says
+more follows, and with it both share a packet. [Files up to 64 KiB now cost 7%
+to 20% less CPU](../bench/scale/README.md#what-does-one-packet-for-head-and-file-save)
+in C# and Rattle. A preloaded library that adds the flag showed that in a few
+minutes, before we touched a server.
+
+The new test read the system calls and found the first Rattle version still
+sending the head the old way. Every byte had been right, so nothing else could
+have told us.
+
+## 860 · Which of two stamps came first?
+
+The replay of entry 856 took a recording as one order. Two Rattle stops
+were refused over marks 196 and 653 µs apart that two processes had
+stamped. A trace can now say
+[`stamped within 1ms`](../vigil/docs/builds.md#is-a-recording-a-run-of-the-model-at-all):
+a stamp is written up to that long after what it records, so entries
+nearer than that are tried in either order. With it all five Rattle
+stops are runs of the shutdown scenario. C# stays at none, since 3.7 ms
+is an order under any such figure. The 1 ms is round, not measured, and
+the pinned counts are the strict ones.
+
+A trace can also carry what its recorder saw of the state, as
+`saw free(worker) == 2`. The model's state must agree there. That rules
+runs in or out, so it settles a property the marks left open without a
+new mark. No host records such a line yet. Four deliberate breaks each
+failed a test. #422.
+
+## 861 · What is the short version of a failing seed?
+
+A sampled scenario that fails gave a seed and a timeline of hundreds
+of events. [`run --shrink`](../vigil/docs/observing.md#a-failing-seed-is-a-long-story-is-there-a-short-one)
+looks for a simpler run that breaks the same property. It leaves out
+processes the scenario starts, by halves and then singly, and then
+takes the first alternative wherever the run still fails and gets
+shorter. A worker that is never given back, first seen among 200
+clients after 323 events, is shown by one client in 38, in 36 runs. It
+is a search with a budget, and the smaller scenario can fail for
+another reason, so the run it prints has to be read.
+
+The first printed replay line did not replay. A seeded generator
+recorded its warm-up draw as a choice, and every choice after it was
+one place out. A test of replay found it before it was pushed.
+
+The reuse driver had the model's four schedules typed out again.
+`vigil scenarios` writes what each scenario is made of, and
+[the driver](../tests/framing/reuse/README.md) reads that. Runs
+generated for a driver to follow step by step are still open in #423.
+
+## 862 · What did our benchmark not send?
+
+Headers. Each request carried only `Host`, so a faster field parser in
+Rattle showed nothing. With [a browser's header lines](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd)
+it saves 3% to 4% of CPU, and CI now runs that case for every server.
+The first trial of it also misled us. It gave C# 44 µs per request
+because .NET was still compiling. Warmed up it takes about 15.
+
+## 863 · Who goes first in a proxy?
+
+C# and Rattle can hold a connection and hand the head of a reply to the caller.
+Blood's handlers have no access to the network, so there the
+[proxy](../spec/PROXY.md) works the other way round: the handler says yes, and
+the listener does the work. The client calls back with the head before it
+delivers content. All three pass the same 70 cases, and a test notices each of
+the 88 altered versions.
+
+Two of our own mistakes came out. An altered Rattle proxy passed once, because
+the origin refused before the upload had begun to wait. The test now waits for
+that. And a change of ours to the kind of an error had broken the native handoff
+test. No check on GitHub runs the native build, so only a later local run showed
+it.
+
+## 864 · What if the client stops in the middle of a hint?
+
+The [proxy](../spec/PROXY.md) now passes on a 103. That gives it two writers to
+one client: the upload sends 100 Continue, the reply sends the hints. They take
+turns, which was easy. The hard part was a client that stops reading. A write
+that runs out of time may have sent half a message, and our next status would
+have become part of it. Now the connection ends there.
+
+To test that, the buffers between the two have to be full before the hint
+comes. Linux takes no new bytes until about a third of a full buffer is read, so
+the test fills it, reads until it moves again and fills most of the gap.
+
+## 865 · Did the timer do the work of the rule?
+
+Our proxies now face [the hidden requests](../comparison/proxies/README.md#and-our-own-proxies)
+that other proxies faced before them, and 24 bad replies with a second reply
+inside. No user got somebody else's reply. But a new test missed a client that
+keeps a connection with bytes left on it. It waited up to ten seconds for the
+connection to close, and the pool closes an idle one after five. The timer did
+what the rule should have done. The test now waits a second and a half.
+
+## 866 · Who tells the proxy that nobody is waiting?
+
+Our proxies kept waiting for a silent origin after their client had gone. Now
+they [look once a second](../spec/PROXY.md#what-if-one-side-leaves-or-is-slow).
+Writing that rule as a scenario showed a second case that no test had: a client
+that gave up in the queue. Its request still went to the origin once a place was
+free. Blood and Rattle now look before they send it.
+
+A test that aborts 20 uploads found the third. When an upload failed, the C#
+server dropped the reply, and the exchange behind it lived on until its time
+limit. A failed connection now cancels the token that its handler was given.
+
+## 867 · What does a second try owe the first?
+
+A caller can now let a client pool [send a request again](../spec/CLIENT-POOL.md#can-the-pool-send-it-again)
+when a used connection ends without a word. When to do it took a table of six
+conditions. What the second try may do took more thought. It shares the time of
+the first and keeps its place in the pool. And if no new connection opens, the
+answer is still that the request may have been sent, although the last thing
+that happened sent nothing.
+
+A test marks what the peer receives, and the model judges those marks for all
+five pools.
+
+## 868 · What if the network layer lacks the call we want?
+
+Blood has no `MSG_MORE`, so the head of a file reply always left alone.
+For small files a copy does the same job: up to 8 KiB now goes out in
+one write with the head, for [13% to 20% less CPU](../bench/scale/README.md#what-does-one-packet-for-head-and-file-save).
+Two deliberate breaks of that write passed at first, because no test
+filled the socket with small replies. A new one does. It also led us to
+an older flaw: a test sometimes counted 41 open files instead of 40,
+because a client can finish reading just before the server closes the file.
+
+## 869 · Can the reply overtake the request?
+
+An origin may answer while its client is still sending. Blood's proxy passed the
+answer on at once, and the C# and Rattle proxies [held a success back](../spec/PROXY.md#what-if-the-origin-answers-before-the-request-has-ended)
+until the request had ended. Two peers that take turns would wait for each other
+until a time limit. Now the upload pauses between two pieces, the reply begins,
+and the upload goes on.
+
+The pause showed something older. After a whole chunk only its line end was here,
+and the reader took that and then waited for the next size, where nothing could
+interrupt it. So even a refusal waited for the client's next chunk. The first
+test of this had used a request with a length.
+
+The new danger is a reply that is over before its request. Rattle's pool would
+have lent that connection to the next request, into the middle of the first one.
+It now stays out of the pool until both directions have ended, and a test asks
+for it in between.
+
+## 870 · Who can tell a cut connection from a finished one?
+
+Before anyone writes TLS code we compared the libraries, and [a proposal](../spec/TLS.md)
+says which one each language should use. One question decided more than speed did.
+A reply without a length ends with its connection, and anybody on the path can
+end a connection. TLS has a closing message for that. We cut a connection below
+four interfaces. Three told us. .NET's `SslStream` reported the same end as after
+a proper goodbye.
+
+It can still be used, because our own stream sits below it and sees whether the
+network ended first. That is a rule for the C# client, with a test before it has
+any other.
+
+## 871 · Is the oldest request first in line?
+
+[One client now serves many hosts](../spec/CLIENT-HOSTS.md), with a limit for each
+and one for all. When the shared limit is reached, first come first served sounds
+fair. But a host with a thousand waiting requests came first a thousand times, and
+everybody else waited behind it. So a request now queues at its own host first, and
+only a few of each host stand in the common line.
+
+The scenario for this passed at once, with every mistake in it. Its deadline named
+a mark that never occurred, so it had measured nothing. A property that can't fail
+says as little as a test that can't.
+
+## 872 · Whose fault was it, the compiler's or ours?
+
+We had blamed the native Rattle compiler for much of its CPU. A profile of
+[requests with a browser's headers](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd)
+put the same function on top under both compilers: the one that finds the end
+of a line, one byte at a time. Eight at a time saves 9% to 12% of CPU per such
+request in Rattle, and 10% to 12% in Blood, which had the same loop. The
+proved table still decides every byte that is not plain text, and
+a test compares the two for every byte at every place.
+
+## 873 · What does a rule say when nobody it covers shows up?
+
+Nothing, and that looks the same as agreement. A deadline in the scenario for
+[one client and many hosts](../spec/vigil/client_hosts.vigil) began at `asked(9)`,
+while the model recorded `asked(9, "b")`. It held in every run, also with each
+mistake switched on, because it never measured a thing.
+
+Vigil now fails a property over marks that had nothing to compare in any
+scenario of its file, and names the mark it waited for. No other scenario had
+one. We know that only because we asked.
+
+## 874 · How often must you look at the clock?
+
+Rattle looked twice for every header line: how long may I wait, and did it come
+in time? Both questions are about a read. But a browser's thirteen lines arrive in one,
+and for the other twelve there was nothing to wait for. Without them
+[a request costs 8% to 11% less CPU](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd).
+
+Our first version changed the function that a proof follows through the
+compiled server, and would have cost the proof. The second asks one line earlier
+and leaves that function as it was.
+
+One old check disagreed, and it was right to. It breaks the reader on purpose, and
+expected the next line of framing to catch the mistake in 12 of 30 cases. Those extra looks at the clock had been a second guard that nobody had
+planned. Now one check stands alone, and [the test](../tests/library/rattle/README.md#why-the-altered-build-fails-30-cases) says so.
+
+## 875 · Why did we test with 64 workers?
+
+Because once a silent client held one. Then we changed that, and nobody told the
+soak. Native Rattle ran for four hours and failed it: 99 MiB at the peak, where
+66 were planned. Each of 64 workers kept about 1 MiB of small freed blocks.
+
+With the 8 workers that we ship, [the same traffic](../bench/soak/README.md#does-quiet-memory-level-off)
+gave as many replies and left 7 MiB. Blood answered 1.7 times as many for less
+than half the CPU. The test had been measuring a server that nobody should run.
+
+## 876 · Which compiler did we measure?
+
+The wrong one. Our profiler cannot run native Rattle, so it counted the build that
+rustc makes, and blamed 39% of a browser's request on storing its header lines.
+We wrote a compact store and that build got 16% cheaper. The build we ship
+[got 2.5% cheaper](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd), because its own allocator hardly minds small blocks.
+
+We did not keep the change. Ten minutes with a server that stores nothing, built by the
+right compiler, would have told us that before we touched thirty files.
+
+## 877 · When is a limit too small for what it guards?
+
+Our clients gave the framing of all chunks 1 MiB together, so that a peer can't send
+us a gigabyte of framing around nothing. That was plenty while content ended at 16 MiB.
+[Now a caller can ask for more](../spec/CLIENT-POOL.md#how-large-may-it-be), and the
+same limit would have ended an honest reply in small chunks after a while. Go lets
+each chunk pay for its own framing, and ours now do too.
+
+The old sizes were in a proof as well. The C# parser of a chunk's size was proven for
+32 bits. It reads 64 now, and the first thing to fail was the proof's own reader,
+because the compiled method no longer had the shape it expected. An altered client
+that kept only the low 32 bits of a length answered `200` with five bytes, where
+4 GiB and five were promised.
+
+## 878 · What did widening the clients leave behind?
+
+Once the clients could read more than 2 GiB, the C# server could not say how long
+such a reply is. Its proxy hid that by sending chunks. [A file or a stream can now
+have any length](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file) in C#, as it
+could in Blood and Rattle, and the proof of the count that each write is taken from
+reads 64 bits. No test had sent a file above 8 MiB from any of the three. One now
+sends more than 4 GiB, mostly holes, so it takes seconds and almost no disk.
+
+A size line for a chunk had doubled from 16 bytes to 32 as well. The method that
+writes numbers now makes room for 64 bits, and a chunk of the C# server borrowed it.
+The test that found this is from the change that made the line small in the first place.
+
+## 879 · Can one loop serve every host?
+
+A request that waited for one of many hosts held a thread in Blood and Rattle, because
+[the client for many hosts](../spec/CLIENT-HOSTS.md) was built on the pools that block.
+The pools with a loop had one host each. [The loop now serves many](../spec/CLIENT-HOSTS.md#how-do-they-differ),
+and a pool is the same loop with one host that never goes away.
+
+Hosts share more than connections. A lookup cannot be stopped, so a name that never
+gets an answer keeps a thread after its request gave up. With names from outside
+that adds up. Rattle limits those threads, and Blood drops a name that nobody waits
+for any more. Without that, two names that hung held up a third that had an answer.

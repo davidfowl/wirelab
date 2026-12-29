@@ -1,0 +1,95 @@
+-- A request head came in one packet. May the parser take its next line without
+-- a look at the clock?
+--
+-- Yes, if the read that brought it came back before the deadline. Those bytes
+-- wait for nothing, so only our own work can pass between two lines. A read can
+-- also come back late, because the system rounds a timeout up. Its bytes are in
+-- the same buffer and must stay refused, however often the parser asks.
+
+tick 50ms
+
+policy header = 1s              -- 10 s by default (ServerOptions.header_timeout)
+policy came   = 200ms           -- when the first read comes back
+policy work   = 50ms            -- what we need for one line, if others are busy
+policy lines  = 3
+policy later  = 0               -- lines that only a second read would bring
+
+chan wire
+var in_time = 0                 -- lines taken that arrived before the deadline
+var late    = 0                 -- lines taken that did not
+
+mutant reuses_late "take the bytes of a late read when asked again"
+mutant ignores_clock "read again after the deadline"
+
+proc Client()
+  sleep came "until the read comes back"
+  send wire <- "head"
+
+proc Parser()
+  mark began
+  expired = 0
+  buffer = 0
+  wait the_read
+    owner peer
+    holds nothing
+    on recv wire as _
+      buffer = lines
+    within header + 200ms       -- the timeout, rounded up by the system
+      expired = 1
+  if came >= header
+    expired = 1
+  -- The parser asks once for each line.
+  for line in 1..lines
+    if buffer > 0 and (expired == 0 or broken reuses_late)
+      if came < header
+        in_time = in_time + 1
+      else
+        late = late + 1
+      buffer = buffer - 1
+      sleep work "while we parse a line"
+  if later > 0 and expired == 0
+    -- Nothing is at hand now, so this is a read, and the clock decides.
+    if came + lines * work < header or broken ignores_clock
+      mark read_again
+  mark over
+
+finally nothing_late: late == 0
+finally whole_or_none: in_time == lines or in_time == 0
+finally clock_before_a_read: count(read_again) == 0 or came + lines * work < header
+
+scenario "a head in one packet"
+  spawn Client()
+  spawn Parser()
+  expect holds
+
+scenario "we are slow, and the deadline passes between two lines"
+  let work = 500ms
+  spawn Client()
+  spawn Parser()
+  expect holds
+
+scenario "we are slow, and more is needed after the deadline"
+  let work = 500ms
+  let later = 1
+  spawn Client()
+  spawn Parser()
+  expect holds
+
+scenario "the read comes back at the deadline"
+  let came = 1s
+  spawn Client()
+  spawn Parser()
+  expect holds
+
+scenario "a late read whose bytes are taken on the second try" with reuses_late
+  let came = 1100ms
+  spawn Client()
+  spawn Parser()
+  expect violates nothing_late
+
+scenario "a read after the deadline" with ignores_clock
+  let work = 500ms
+  let later = 1
+  spawn Client()
+  spawn Parser()
+  expect violates clock_before_a_read

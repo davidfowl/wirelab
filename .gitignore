@@ -24,9 +24,11 @@ src/blood/wire
 /tests/library/blood/checks
 /tests/server/hints/blood/hints
 /tests/server/upgrade/blood/upgrade
+/tests/server/file_replies/blood/files
 /examples/client/blood/client
 /bench/connection_ceiling/blood/ceiling
 /bench/soak/blood/soak
+/bench/soak/peers/go/soak
 /bench/soak/soak.csv
 /bench/rollout/blood/rollout
 /bench/rollout/rollout.csv
@@ -49,3 +51,4 @@ BenchmarkDotNet.Artifacts/
 /tests/framing/reuse/blood/reuse
 /tests/framing/reuse/c17/reuse
 /tests/framing/reuse/c17/libwirelab.a
+bench/soak/pools/count.so

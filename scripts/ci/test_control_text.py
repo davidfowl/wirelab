@@ -33,6 +33,19 @@ class ControlText(unittest.TestCase):
     def test_a_script_that_edits_nothing(self):
         self.assertEqual(self.check("if (old rule)", "", CONTROL.replace(".replace(", ".check(")), [])
 
+    def test_a_script_whose_edits_another_module_makes(self):
+        script = CONTROL.replace("text = text.replace(", "broken = pools.altered(\"csharp\", ")
+        self.assertEqual(self.check("if (old rule)", "", script)[0][3], 0)
+
+    def test_a_script_whose_edits_altered_builds_makes(self):
+        script = CONTROL.replace("text = text.replace(", "edits = builds(\"csharp\", ")
+        self.assertEqual(self.check("if (old rule)", "", script)[0][3], 0)
+
+    def test_a_script_that_names_a_kind_of_file(self):
+        script = 'alter(folder.glob("*.blood"), text.replace("if old && rule", ""))'
+        self.assertEqual(self.check("if old && rule", "", script, "src/blood/file.blood")[0][3], 0)
+        self.assertFalse(names(script, "src/csharp/Server.cs"))
+
     def test_docstrings_and_single_words_are_not_edits(self):
         self.assertEqual(quoted('"""A note about it."""\nx = "transferred"\ny = "a = b + c;"\n'), {"a = b + c;"})
 

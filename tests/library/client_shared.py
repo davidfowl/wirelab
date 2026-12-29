@@ -11,8 +11,10 @@ from tests.library.client_rules import NONE, OK, TIMEOUT, Exchange, failures, go
 from tests.library.clients import CLIENTS, STREAMING
 
 STATUS = b"HTTP/1.1 200 OK\r\n"
+OLD = b"HTTP/1.0 200 OK\r\n"
 SIZED = b"Content-Length: 2\r\n"
 CODED = b"Transfer-Encoding: chunked\r\n"
+LENGTHS = (31, 32, 33, 65, 34, 5, 33)
 TEST = b"X-Test: one\r\nX-Test: two\r\n"  # What the examples send in the mode that prints fields.
 
 
@@ -34,6 +36,9 @@ CASES = [
            b"x-a:\xe9\xff\x80\r\ncontent-length:2\r\n"),
     fields("white space around a reply's field value", STATUS + b"X-A: \t one two\t \r\nX-B:three\r\nX-C:\r\n" + SIZED + b"\r\nok",
            b"x-a:one two\r\nx-b:three\r\nx-c:\r\ncontent-length:2\r\n"),
+    # Rattle keeps the first 32 bytes of a name in a fixed buffer. A long name must not reach the next one.
+    fields("names of 31 to 65 bytes in both cases", STATUS + b"".join(b"%s: %d\r\n" % ((b"Ab-9" * 17)[:size], size) for size in LENGTHS) + SIZED + b"\r\nok",
+           b"".join(b"%s:%d\r\n" % ((b"ab-9" * 17)[:size], size) for size in LENGTHS) + b"content-length:2\r\n"),
     fields("a trailer with the name of a header", STATUS + b"X-A: head\r\n" + CODED + b"\r\n2\r\nok\r\n0\r\nX-A: tail\r\nX-New: 1\r\n\r\n",
            b"x-a:head\r\ntransfer-encoding:chunked\r\n", b"x-a:tail\r\nx-new:1\r\n"),
     *refused("bare LF in a reply", b"HTTP/1.1 200 OK\nContent-Length: 2\r\n\r\nok", STATUS + b"Content-Length: 2\n\r\nok",
@@ -44,6 +49,12 @@ CASES = [
                                                     for byte in (b"\0", b"\x01", b"\x1f", b"\x7f"))),
     *refused("white space before the first field of a reply", STATUS + b" X-A: one\r\n" + SIZED + b"\r\nok",
              STATUS + b"\t" + SIZED + b"\r\nok"),
+    *[good("a reply in HTTP/1.0", Exchange("GET", "/1", reply=OLD + rest + b"ok"), out=b"200 2\nok")
+      for rest in (SIZED + b"\r\n", b"Connection: keep-alive\r\n" + SIZED + b"\r\n")],
+    *refused("an interim reply in HTTP/1.0", b"HTTP/1.0 100 Continue\r\n\r\n" + OLD + SIZED + b"\r\nok",
+             b"HTTP/1.0 103 Early Hints\r\n\r\n" + OK, b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.0 100 \r\n\r\n" + OK),
+    *refused("a version close to HTTP/1.0", *(version + b" 200 OK\r\n" + SIZED + b"\r\nok" for version in
+                                              (b"HTTP/0.9", b"http/1.0", b"HTTP/1.00", b"HTTP/01.0", b"HTTP/1,0", b"HTTP/2.0"))),
     taken("a reply in HTTP/1.2 or 1.9", OK.replace(b"/1.1", b"/1.2"), OK.replace(b"/1.1", b"/1.9")),
     *refused("a reply in HTTP/1.0 with Transfer-Encoding", b"HTTP/1.0 200 OK\r\n" + CODED + b"\r\n2\r\nok\r\n0\r\n\r\n",
              b"HTTP/1.0 200 OK\r\n" + CODED + SIZED + b"\r\nok"),

@@ -8,31 +8,31 @@ set_option maxRecDepth 4096
 set_option maxHeartbeats 1500000
 
 -- Exact .NET 11 Release layout. Operands are resolved by method signature.
--- Local 0 is the UInt32 size, local 1 the consumed index, local 2 the DFA state.
+-- Local 0 is the UInt64 size, local 1 the consumed index, local 2 the DFA state.
 def body (formatByte endColumn : Nat) : List Nat :=
   -- IL_0000: reject empty input or a non-hex first octet before parsing.
   [15,0,40] ++ isEmpty ++ [45,16,15,0,22,40] ++ byteAt ++ [71,40] ++ hexDigit ++
   [45,6,115] ++ invalid ++ [122] ++
-  -- IL_001f: TryParse(s, &size, &index, format), unsigned size <= 0x1000000.
+  -- IL_001f: TryParse(s, &size, &index, format), unsigned size <= 0x4000000000000.
   -- Failure or an oversized result takes the same Rejection(413) branch.
   [2,18,0,18,1,31,formatByte,40] ++ tryParse ++
-  [44,8,6,32,0,0,0,1,54,11,32,157,1,0,0,115] ++ rejection ++ [122] ++
-  -- IL_0040: state := 0. Read the byte at the old index, then advance it.
+  [44,12,6,33,0,0,0,0,0,0,4,0,54,11,32,157,1,0,0,115] ++ rejection ++ [122] ++
+  -- IL_0044: state := 0. Read the byte at the old index, then advance it.
   [22,12,43,36,8,15,0,7,37,23,88,11,40] ++ byteAt ++
   [71,40] ++ classifyByte ++ [40] ++ advance ++
   [12,8,31,9,51,6,115] ++ invalid ++ [122] ++
-  -- IL_0068: loop while index < Length. End in column 8 or throw.
+  -- IL_006c: loop while index < Length. End in column 8 or throw.
   [7,15,0,40] ++ ChunkBytes.length ++ [50,210] ++
   [8,22+endColumn,40] ++ advance ++ [44,6,115] ++ invalid ++ [122,6,42]
 
 def formatByte := code[37]?.getD 0
-def column := code[115]?.getD 0 - 22
-def limit := (code[47]?.getD 0) + 256 * ((code[48]?.getD 0) +
-  256 * ((code[49]?.getD 0) + 256 * (code[50]?.getD 0)))
+def column := code[119]?.getD 0 - 22
+-- Eight bytes, the lowest first.
+def limit := ((code.drop 47).take 8).foldr (fun b n => b + 256 * n) 0
 
 theorem layout : code = body formatByte column := by rfl
 theorem hexFormat : formatByte = 'X'.toNat := by rfl
-theorem sizeLimit : limit = 16 * 1024 * 1024 := by rfl
+theorem sizeLimit : limit = 2^50 := by rfl
 theorem endSymbol : column = 8 := by rfl
 
 def run (k q : Nat) : List Nat → Bool
@@ -66,7 +66,7 @@ def chunk (parse : ChunkPrefix.Parser) (xs : List Nat) (n : Nat) : Prop :=
 
 theorem exactChunk (parse : ChunkPrefix.Parser) (h : ChunkPrefix.Contract parse)
     (xs : List Nat) (valid : ∀ b ∈ xs, b < 256) (n : Nat) :
-    chunk parse xs n ↔ ChunkPrefix.spec (16 * 1024 * 1024) xs n := by
+    chunk parse xs n ↔ ChunkPrefix.spec (2^50) xs n := by
   unfold chunk
   rw [and_iff_right (by decide), sizeLimit]
   exact ChunkPrefix.exactLine parse h _ (by decide) accepts exactCaller xs valid n

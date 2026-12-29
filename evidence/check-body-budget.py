@@ -18,7 +18,7 @@ def forget(call):
     if source.count(start) != 1:
         raise RuntimeError(f"ambiguous operation: {call}")
     block = source.split(start)[1].split("var operation = ", 1)[0]
-    wait = "response = await task.WaitAsync(token);"
+    wait = "await task.WaitAsync(token)"
     assignment = "PendingApplication = task;"
     if block.count(wait) != 1 or block.split(wait)[0].count(assignment) != 1:
         raise RuntimeError(f"missing or ambiguous task publication: {call}")

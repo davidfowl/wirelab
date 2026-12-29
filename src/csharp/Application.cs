@@ -44,6 +44,10 @@ sealed partial class Wire
         {
             var outcome = connection.StoppedOutcome(ex, cancellation.IsCancellationRequested);
             connection.Settle(outcome);
+            // A reply that will not be sent may still have work behind it, such as an exchange
+            // of Proxy with the origin. The token is all that can end it.
+            try { lifetime.Cancel(); }
+            catch (AggregateException) { } // The application's own callback failed.
             // #53, RFC 9112 §§8 and 9.6. A failed producer leaves an incomplete
             // response. End HTTP here so the listener can send FIN and discard
             // late input. A throw would skip that drain and can reset the peer.
@@ -69,6 +73,7 @@ sealed partial class Wire
         bool allowErrorResponse = true;
         bool hintBudgetStarted = false;
         ResponseDeadline deadline = default;
+        HttpResponse.FileBody? file = null;
         bool chunked;
         try
         {
@@ -85,35 +90,36 @@ sealed partial class Wire
                 phase = ExchangeOutcome.HandlerTimeout;
                 lifetime.CancelAfter(options.HandlerTimeout);
                 response = borrowed.Handler(new BorrowedRequest(head, headers, stage?.Written ?? data, endFields)).Response;
+                Keep(response);
             }
             else if (app is BufferedApplication buffered)
             {
                 phase = ExchangeOutcome.HandlerTimeout;
                 lifetime.CancelAfter(options.HandlerTimeout);
                 var operation = buffered.Handler(request!, token);
-                if (operation.IsCompletedSuccessfully) response = operation.Result;
+                if (operation.IsCompletedSuccessfully) response = Keep(operation.Result);
                 else
                 {
                     var task = operation.AsTask();
                     // WaitAsync can finish before the handler. Publish the
                     // original task before cancellation can win that race.
                     PendingApplication = task;
-                    response = await task.WaitAsync(token);
+                    response = Keep(await task.WaitAsync(token));
                     PendingApplication = null;
                 }
             }
             else
             {
-                var body = new HttpRequestBody(this);
+                var body = new HttpRequestBody(this) { Grant = options.ContinueOnRead && head.Continue };
                 try
                 {
                     var operation = ((StreamingApplication)app).Handler(request!, body, token);
-                    if (operation.IsCompletedSuccessfully) response = operation.Result;
+                    if (operation.IsCompletedSuccessfully) response = Keep(operation.Result);
                     else
                     {
                         var task = operation.AsTask();
                         PendingApplication = task;
-                        response = await task.WaitAsync(token);
+                        response = Keep(await task.WaitAsync(token));
                         PendingApplication = null;
                     }
                 }
@@ -125,6 +131,7 @@ sealed partial class Wire
 
                 if (response.DuplexWriter != null)
                 {
+                    await body.GrantAsync(this); // Before the final head.
                     // Only the original streaming handler may transfer the cursor.
                     // Never make an old reader valid again, even during its own request.
                     if (head.Method is "HEAD" or "CONNECT" || !response.Body.IsEmpty ||
@@ -171,12 +178,12 @@ sealed partial class Wire
                         allowErrorResponse = true;
                     }
                     var operation = response.AfterHints(token);
-                    if (operation.IsCompletedSuccessfully) response = operation.Result;
+                    if (operation.IsCompletedSuccessfully) response = Keep(operation.Result);
                     else
                     {
                         var task = operation.AsTask();
                         PendingApplication = task;
-                        response = await task.WaitAsync(token);
+                        response = Keep(await task.WaitAsync(token));
                         PendingApplication = null;
                     }
                     deadline.Check();
@@ -226,6 +233,14 @@ sealed partial class Wire
                 if (plan == BodyPlan.Content) streaming = response;
                 placement = BodyWrite.Omit;
             }
+            else if (response.FileContent is { } content)
+            {
+                // The length is a promise once the head is out. HEAD makes it too.
+                if (RandomAccess.GetLength(content.Handle) < content.Offset + response.ContentLength.GetValueOrDefault())
+                    throw new InvalidDataException("The file is shorter than the response");
+                placement = BodyWrite.Omit;
+                if (plan == BodyPlan.Content && response.ContentLength > 0) file = content;
+            }
             else if (response.GeneratesBody)
             {
                 // RFC 9112 §6.3. Generate after the validated head (and chunk
@@ -259,6 +274,7 @@ sealed partial class Wire
             await deadline.WriteAsync(both, output.Written[headStart..], data);
             placement = BodyWrite.Omit;
         }
+        else if (file != null && transport is WatchedStream before) await deadline.WriteBeforeFileAsync(before, output.Written[headStart..]);
         else await deadline.WriteAsync(transport, output.Written[headStart..]);
         if (streaming != null)
         {
@@ -267,11 +283,64 @@ sealed partial class Wire
             var body = new HttpResponseBody(transport, deadline, streaming.ContentLength, chunked);
             await body.ProduceAsync(streaming, this, lifetime);
         }
+        if (file != null) await SendFileAsync(file, kept!.ContentLength.GetValueOrDefault(), deadline);
         if (placement == BodyWrite.Separate) await deadline.WriteAsync(transport, data);
         if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);
         output.Reset();
         Settle(ExchangeOutcome.Completed);
         return !close;
+    }
+
+    // The response of the current exchange. Session closes its file afterwards.
+    HttpResponse? kept;
+
+    HttpResponse Keep(HttpResponse response) => kept = response;
+
+    void CloseReplyFile()
+    {
+        kept?.FileContent?.Close();
+        kept = null;
+        // A handler that missed its deadline can still open a file and return it.
+        if (PendingApplication is Task<HttpResponse> late)
+            _ = late.ContinueWith(static done => done.Result.FileContent?.Close(), CancellationToken.None,
+                TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    // #417. The kernel sends what it can. The rest is copied, which also
+    // names the error if the file or the connection has failed.
+    async ValueTask SendFileAsync(HttpResponse.FileBody file, long left, ResponseDeadline deadline)
+    {
+        long at = file.Offset;
+        if (transport is WatchedStream direct && !file.Handle.IsClosed)
+        {
+            int unsent = 0;
+            while (left != 0 && unsent == 0)
+            {
+                int part = (int)Math.Min(left, 1 << 30);
+                deadline.Check();
+                unsent = await direct.SendFileAsync(file.Handle, at, part, token);
+                deadline.Check();
+                at += part - unsent;
+                left -= part - unsent;
+            }
+            if (left == 0) return;
+        }
+        byte[] block = ArrayPool<byte>.Shared.Rent((int)Math.Min(left, 64 << 10));
+        try
+        {
+            while (left != 0)
+            {
+                int count;
+                try { count = await RandomAccess.ReadAsync(file.Handle, block.AsMemory(0, (int)Math.Min(left, block.Length)), at, token); }
+                catch (Exception error) when (error is not OperationCanceledException) { throw new ApplicationFailure("The file could not be read", error); }
+                // RFC 9112 §8. Never fill the gap. The peer sees an incomplete response.
+                if (count == 0) throw new ApplicationFailure("The file ended before the response");
+                await deadline.WriteAsync(transport, block.AsMemory(0, count));
+                at += count;
+                left -= count;
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(block); }
     }
 
     // RFC 9112 §§7.1, 8 and 9.3. After commitment an incomplete upload
@@ -345,7 +414,7 @@ sealed partial class Wire
 
     // RFC 9110 §§8.6, 9.3.2. HEAD can advertise a representation without
     // sending it. A persistent 205 needs explicit framing (RFC 9112 §6.3).
-    static BodyPlan PlanResponse(int status, int size, bool head)
+    static BodyPlan PlanResponse(int status, long size, bool head)
     {
         if (status < 200 || status > 599)
             return BodyPlan.Reject;
@@ -462,7 +531,7 @@ sealed partial class Wire
     // the body is sent directly from handler memory. Validate before writing.
     int SerializeEnvelope(HttpResponse response, bool close, BodyPlan plan, bool chunked, bool trailers)
     {
-        int size = response.ContentLength.GetValueOrDefault();
+        long size = response.ContentLength.GetValueOrDefault();
         bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
             || (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
         // RFC 9110 §7.8. A 426 must name the acceptable protocol, and a sender of

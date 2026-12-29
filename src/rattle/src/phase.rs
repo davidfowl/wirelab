@@ -65,6 +65,8 @@ pub struct Phase<'a, T = TcpStream> {
     // The framing parser returns Option. Preserve a transport failure
     // separately so a reset cannot become a syntactic rejection.
     pub(super) read_error: Option<io::ErrorKind>,
+    // The last read found the end of the stream.
+    pub(super) ended: bool,
 }
 
 impl<'a, T: TimedRead> Phase<'a, T> {
@@ -72,7 +74,7 @@ impl<'a, T: TimedRead> Phase<'a, T> {
 
     pub fn new(reader: &'a mut BufReader<T>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
-        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, patience: u64::MAX, ready: false, armed: 0, read_error: None }
+        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, patience: u64::MAX, ready: false, armed: 0, read_error: None, ended: false }
     }
 
     /// #101. Move the deadline of a body that has earned time. Call only
@@ -140,12 +142,21 @@ impl<T: TimedRead> BufRead for Phase<'_, T> {
     fn consume(&mut self, count: usize) { self.reader.consume(count); }
 
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        self.input(&mut |reader| reader.fill_buf().map(|data| data.len()))?;
+        if !self.at_hand() { self.input(&mut |reader| reader.fill_buf().map(|data| data.len()))?; }
         Ok(self.reader.buffer())
     }
 }
 
 impl<T: TimedRead> Phase<'_, T> {
+    /// Whether bytes are here that arrived in time. They wait for nothing, so
+    /// the parser takes them without another look at the clock. Bytes of a
+    /// read that came too late are in the buffer as well, and stay refused.
+    pub(super) fn at_hand(&mut self) -> bool {
+        let here = !self.expired && !self.reader.buffer().is_empty();
+        self.saw_byte |= here;
+        here
+    }
+
     /// One read under this phase's deadline. Returns the bytes at hand.
     pub(super) fn input(&mut self, read: Input<'_, T>) -> io::Result<usize> {
         // RFC 9112 §9.5 leaves duration and policy local. A fresh timeout
@@ -170,7 +181,7 @@ impl<T: TimedRead> Phase<'_, T> {
             }
         }
         let result = read(self.reader);
-        if let Ok(count) = &result { self.saw_byte |= *count != 0; }
+        if let Ok(count) = &result { self.saw_byte |= *count != 0; self.ended = *count == 0; }
         // The OS can round socket timeouts up. A successful late refill
         // must not release bytes to the parser, even at exact equality.
         if self.budget.remaining() == 0 {
@@ -291,6 +302,48 @@ pub(crate) fn start_workers<T>(
         for handle in handles { handle.join().unwrap(); }
         result
     })
+}
+
+// Bytes that arrived in time are the parser's, however long it takes to ask
+// for them. Bytes of a late read stay refused, though the buffer has them.
+#[cfg(test)]
+#[test]
+fn only_bytes_that_came_in_time_are_at_hand() {
+    struct Slow { delay: Duration, reads: usize }
+    impl Read for Slow {
+        fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+            std::thread::sleep(self.delay);
+            self.reads += 1;
+            dst[..4].copy_from_slice(b"GET ");
+            Ok(4)
+        }
+    }
+    impl TimedRead for Slow { fn read_timeout(&self, _: Duration) -> io::Result<()> { Ok(()) } }
+    let limit = Duration::from_millis(200);
+
+    let mut late = BufReader::new(Slow { delay: limit * 2, reads: 0 });
+    let mut phase = Phase::new(&mut late, limit);
+    for _ in 0..3 { assert_eq!(phase.fill_buf().unwrap_err().kind(), io::ErrorKind::TimedOut); }
+    assert!(phase.timed_out && phase.expired);
+    assert_eq!(late.buffer(), b"GET ");
+    assert_eq!(late.get_ref().reads, 1);
+
+    let mut prompt = BufReader::new(Slow { delay: Duration::ZERO, reads: 0 });
+    let mut phase = Phase::new(&mut prompt, limit);
+    assert_eq!(phase.fill_buf().unwrap(), b"GET ");
+    phase.consume(1);
+    std::thread::sleep(limit * 2);
+    assert_eq!(phase.fill_buf().unwrap(), b"ET ");
+    assert!(!phase.timed_out);
+    phase.consume(3);
+    assert_eq!(phase.fill_buf().unwrap_err().kind(), io::ErrorKind::TimedOut);
+    assert_eq!(prompt.get_ref().reads, 1);
+    // A new phase begins with what the last one left, and that is a byte.
+    let mut next = BufReader::new(Slow { delay: Duration::ZERO, reads: 0 });
+    next.fill_buf().unwrap();
+    let mut phase = Phase::new(&mut next, limit);
+    phase.fill_buf().unwrap();
+    assert!(phase.saw_byte);
 }
 
 #[cfg(test)]

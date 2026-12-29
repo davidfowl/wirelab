@@ -12,8 +12,8 @@ HELD, DIRTY = "waiting requests hold", "still hold a message"
 # What the client does wrong, the change, and what the checks must say.
 CHANGES = [
     ("read a long reply to its last byte directly", WIRE,
-     "var room = stage.Window(size);\n                int window = DirectWindow(payloadLeft, room.Length);",
-     "if (payloadLeft == 0) return [];\n                var room = stage.Window(size);\n                int window = Math.Min(payloadLeft, room.Length);", "Left the extra byte unread"),
+     "var room = stage.Window(size);\n                int window = DirectWindow((int)payloadLeft, room.Length);",
+     "if (payloadLeft == 0) return [];\n                var room = stage.Window(size);\n                int window = (int)Math.Min(payloadLeft, room.Length);", "Left the extra byte unread"),
     ("read past the end directly", WIRE, "Math.Min(left - LastWindowBytes, room)", "room", "Wrong body|Wrong reuse|EndOfStreamException"),
     ("end a long reply at EOF", WIRE, "if (count == 0) throw new EndOfStreamException();", "if (count == 0) return [];", "Accepted a cut reply"),
     ("count a direct read twice", WIRE, "stage.Received(count);\n                    payloadLeft -= count;", "stage.Received(count);\n                    payloadLeft -= Math.Min(payloadLeft, 2 * count);", "Wrong body|Wrong reuse"),

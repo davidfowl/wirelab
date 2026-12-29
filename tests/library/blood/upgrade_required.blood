@@ -59,7 +59,7 @@ impl wire.Handler for Required {
 }
 
 priv fn upgrade_required(port: u16, protocol: str, streaming: bool)
-    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let options = wire.ServerOptions { port, allow_duplex: streaming }
     if protocol != "-" { options.upgrade_protocol = .Some(protocol.clone()) }
     wire.listen(options, Required { streaming })?

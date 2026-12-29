@@ -24,8 +24,8 @@ You write the rule once, in Vigil. The implementation is written in any language
 | `mutants` | Switches on each deliberate mistake and says what catches it | Which checks have teeth |
 | `simulate` | Many seeded schedules of a scenario too large to explore | Tested, with distributions of waits |
 | `observe` | One schedule, with every wait, queue and cause accounted for | A timeline, or OpenTelemetry spans |
-| `judge` | Applies the same properties to events recorded from a real run | Whether a build did what the file says |
-| `vectors` | Prints what a function of the spec returns | Inputs and answers for an implementation's tests |
+| `judge` | Applies the same properties to events recorded from a real run, and asks whether the recording is a run of the model at all | Whether a build did what the file says |
+| `vectors`, `scenarios` | Prints what a function of the spec returns, and what each scenario is made of | Inputs, answers and schedules for an implementation's tests |
 
 ## Try it
 
@@ -46,7 +46,7 @@ ok   three requests 60 ms apart: the connection has gone by the second
     caught by   three requests 30 ms apart: each is inside the budget: answered_promptly, nobody_unanswered
 ```
 
-[idle.vigil](models/idle.vigil) is 56 lines. [Write your first scenario](docs/tutorial.md) builds it in five steps.
+[idle.vigil](models/idle.vigil) is 61 lines. [Write your first scenario](docs/tutorial.md) builds it in five steps.
 
 ## What is in the language, and what is not
 

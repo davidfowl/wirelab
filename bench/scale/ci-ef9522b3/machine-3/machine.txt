@@ -1,0 +1,6 @@
+Model name:                              Intel(R) Xeon(R) 6975P-C
+4
+rustc 1.100.1 (20ddd0171 2026-11-25)
+ef9522b3397ac95fb41f0a947beae191eb130100
+steal, total ticks before: 27 871710
+steal, total ticks after: 31 1592459
