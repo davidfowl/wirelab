@@ -273,7 +273,12 @@ For every publicly documented bug, record a separate result for C#, Blood, nativ
 
 ### What has passed so far?
 
-In [four hours of mixed traffic](../bench/soak/README.md#does-quiet-memory-level-off)
+In [four more hours](../bench/soak/README.md#does-quiet-memory-level-off) at
+`f35315b7`, with native Rattle and one glibc pool for Blood, all 445.3 million
+checked replies matched. Blood's quiet memory ended level. Rattle exceeded its
+peak allowance with 64 workers. A short trial with the default 8 stayed inside.
+
+In four hours of the same traffic
 at `b58b7f21`, all 417,803,592 checked replies matched. C# and Blood met
 the trial limits. Rattle built with rustc exceeded its peak memory allowance
 by 2%. The run used separate machines and did not test native Rattle.

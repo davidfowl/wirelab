@@ -11890,3 +11890,13 @@ and leaves that function as it was.
 One old check disagreed, and it was right to. It breaks the reader on purpose, and
 expected the next line of framing to catch the mistake in 12 of 30 cases. Those extra looks at the clock had been a second guard that nobody had
 planned. Now one check stands alone, and [the test](../tests/library/rattle/README.md#why-the-altered-build-fails-30-cases) says so.
+
+## 875 · Why did we test with 64 workers?
+
+Because once a silent client held one. Then we changed that, and nobody told the
+soak. Native Rattle ran for four hours and failed it: 99 MiB at the peak, where
+66 were planned. Each of 64 workers kept about 1 MiB of small freed blocks.
+
+With the 8 workers that we ship, [the same traffic](../bench/soak/README.md#does-quiet-memory-level-off)
+gave as many replies and left 7 MiB. Blood answered 1.7 times as many for less
+than half the CPU. The test had been measuring a server that nobody should run.
