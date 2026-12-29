@@ -1,0 +1,240 @@
+-- One client serves many hosts. Each host has a limit, and all of them share
+-- another. Who gets the next connection when the shared limit is reached?
+--
+-- A request first gets a place of its host, and only then joins the one queue for
+-- the shared limit. So a host with many requests has at most its own limit of them
+-- in that queue. An idle connection of any host leaves when a request waits.
+--
+-- The calls "a" go to one host and the calls "b" to another.
+
+tick 100ms
+
+policy most     = 2              -- connections in all: 64 by default
+policy each     = 2              -- to one host: 8 by default
+policy patience = 1s             -- 10 s by default, for both waits together
+policy work     = 300ms          -- how long an exchange takes
+
+pool host_a = each fifo
+pool host_b = each fifo
+map waiting                      -- for the shared limit: (arrival, host)
+map idle                         -- (when it was last used, host)
+chan turn[]                      -- "a connection", or "a place" to open one
+var places = 0                   -- that count against the shared limit
+var open = 0                     -- connections the peers can see
+var arrivals = 0
+var returns = 0
+var mixed = false
+var refused = false              -- a call to b
+
+mutant hoards      "a request joins the shared queue without a place of its host"
+mutant hogs        "an idle connection stays although another host waits"
+mutant keeps       "a connection that comes back is kept, whoever waits"
+mutant frees_first "give the shared place back, and close the connection after that"
+mutant any_host    "take an idle connection of another host"
+mutant drops       "a request that gives up does not look if its turn has come"
+mutant one_look    "look for waiting requests only before a connection becomes idle"
+
+fn mine_first(host) = size(waiting) > 0 and item(waiting[oldest(waiting)], 1) == host
+
+-- One connection closes, and then its shared place goes to the first that waits.
+proc Closing()
+  if not broken frees_first
+    yield
+    open = open - 1
+  if size(waiting) > 0
+    next = oldest(waiting)
+    del waiting[next]
+    send turn[next] <- "a place"
+  else
+    places = places - 1
+  if broken frees_first
+    yield
+    open = open - 1
+
+proc Call(id, host, after)
+  if after > 0
+    sleep after "until the call is made"
+  mark asked(id)
+  asked_at = now
+  got = "nothing"
+  if not broken hoards
+    if host == "a"
+      wait a_place_of_a
+        owner other_calls
+        holds nothing
+        on take host_a
+        within patience
+          mark told(id, "full")
+          done
+    else
+      wait a_place_of_b
+        owner other_calls
+        holds nothing
+        on take host_b
+        within patience
+          mark told(id, "full")
+          done
+  spare = none
+  for n in 1..returns
+    if has(idle, n)
+      if item(idle[n], 1) == host or broken any_host
+        spare = n
+  if spare != none
+    if item(idle[spare], 1) != host
+      mixed = true
+    del idle[spare]
+    got = "a connection"
+  else if places < most
+    places = places + 1
+    got = "a place"
+  else
+    arrivals = arrivals + 1
+    me = arrivals
+    late = false
+    waiting[me] = (me, host)
+    if size(idle) > 0 and not broken hogs
+      del idle[oldest(idle)]
+      spawn Closing()
+    wait a_shared_place
+      owner other_calls
+      holds host_a * mine(host_a), host_b * mine(host_b)
+      on recv turn[me] as what
+        got = what
+      within patience since asked_at
+        late = true
+    if late
+      yield                      -- it is awake, and does not have the lock yet
+    if late and has(waiting, me)
+      del waiting[me]
+    else if late and not broken drops
+      wait a_turn_that_came
+        owner itself
+        holds host_a * mine(host_a), host_b * mine(host_b)
+        on recv turn[me] as what
+          got = what
+        forever "it was given before the time ran out"
+  if got == "nothing"
+    if host == "b"
+      refused = true
+    mark told(id, "full")
+    give all
+    done
+  if got == "a place"
+    open = open + 1
+  mark served(id)
+  sleep work "the exchange"
+  mark told(id, "200")
+  if size(waiting) > 0 and not broken keeps
+    if mine_first(host)
+      next = oldest(waiting)
+      del waiting[next]
+      send turn[next] <- "a connection"
+    else
+      spawn Closing()
+  else
+    yield
+    returns = returns + 1
+    idle[returns] = (returns, host)
+    if size(waiting) > 0 and not broken one_look and not broken keeps
+      del idle[oldest(idle)]
+      spawn Closing()
+  give all
+
+always  the_limit:        open <= most
+always  one_host_each:    not mixed
+finally other_served:     not refused
+-- It waits for one exchange that runs already, not for those that wait.
+deadline other_soon:      from asked(9) to served within work
+finally told_once:        count(told) == count(asked)
+finally no_place_lost:    places == open and places == size(idle)
+
+scenario "a slow host leaves a place for another"
+  let each = 1
+  let work = 3s
+  for id in 1..2
+    spawn Call(id, "a", 0)
+  spawn Call(9, "b", 100ms)
+  expect holds
+
+scenario "a slow host takes every place" with hoards
+  let each = 1
+  let work = 3s
+  for id in 1..2
+    spawn Call(id, "a", 0)
+  spawn Call(9, "b", 100ms)
+  expect violates other_served, other_soon
+
+scenario "another host does not wait for all requests of a busy one"
+  for id in 1..5
+    spawn Call(id, "a", 0)
+  spawn Call(9, "b", 100ms)
+  expect holds
+
+scenario "all requests of a busy host go first" with hoards
+  for id in 1..5
+    spawn Call(id, "a", 0)
+  spawn Call(9, "b", 100ms)
+  expect violates other_soon
+
+scenario "an idle connection makes room for another host"
+  spawn Call(1, "a", 0)
+  spawn Call(2, "a", 0)
+  spawn Call(9, "b", 500ms)
+  expect holds
+
+scenario "idle connections stay" with hogs
+  spawn Call(1, "a", 0)
+  spawn Call(2, "a", 0)
+  spawn Call(9, "b", 500ms)
+  expect violates other_served, other_soon
+
+scenario "a host keeps each connection that comes back" with keeps
+  spawn Call(1, "a", 0)
+  spawn Call(2, "a", 0)
+  spawn Call(9, "b", 100ms)
+  expect violates other_served, other_soon
+
+-- A request begins to wait just when the last connection comes back.
+scenario "nobody looks again" with one_look
+  spawn Call(1, "a", 0)
+  spawn Call(2, "a", 0)
+  spawn Call(9, "b", 300ms)
+  expect violates other_served, other_soon
+
+scenario "a request comes just as a connection does"
+  spawn Call(1, "a", 0)
+  spawn Call(2, "a", 0)
+  spawn Call(9, "b", 300ms)
+  expect holds
+
+scenario "the peers see one too many" with frees_first
+  spawn Call(1, "a", 0)
+  spawn Call(2, "a", 0)
+  spawn Call(9, "b", 500ms)
+  expect violates the_limit
+
+scenario "a connection serves two hosts" with any_host
+  spawn Call(1, "a", 0)
+  spawn Call(9, "b", 500ms)
+  expect violates one_host_each
+
+scenario "a wait ends in time"
+  let work = 3s
+  spawn Call(1, "a", 0)
+  spawn Call(2, "a", 0)
+  spawn Call(3, "a", 100ms)
+  expect holds
+
+scenario "a turn comes just as the wait ends"
+  let work = 1100ms
+  spawn Call(1, "a", 0)
+  spawn Call(2, "a", 0)
+  spawn Call(8, "c", 100ms)
+  expect holds
+
+scenario "a late turn is lost" with drops
+  let work = 1100ms
+  spawn Call(1, "a", 0)
+  spawn Call(2, "a", 0)
+  spawn Call(8, "c", 100ms)
+  expect violates no_place_lost

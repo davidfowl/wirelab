@@ -92,7 +92,7 @@ MORE = {
          [("src/rattle/src/message.rs", "    let routed = if response_to.is_none() {\n",
            "    let mut next = Vec::new();\n    if response_to.is_none() && !line(reader, &mut next, LINE_WIRE)? { return None; }\n    let routed = if response_to.is_none() {\n")]),
         ("judge the fields at the end of the head", early_refusal, "a bad Host: no refusal and close in 3 s",
-         [("src/rattle/src/message.rs", "        see(&key, value)?;\n", ""),
+         [("src/rattle/src/message.rs", "        see(key, value)?;\n", ""),
           ("src/rattle/src/message.rs", "        if raw.is_empty() {\n            return Some(());\n",
            "        if raw.is_empty() {\n            for field in &result { let field: &(String, Vec<u8>) = field; see(&field.0, &field.1)?; }\n            return Some(());\n")]),
         ("check the body limit before the expectation", early_refusal, "over this listener's limit and an unknown expectation: status [413]",

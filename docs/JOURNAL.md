@@ -11843,11 +11843,24 @@ It can still be used, because our own stream sits below it and sees whether the
 network ended first. That is a rule for the C# client, with a test before it has
 any other.
 
-## 871 · Whose fault was it, the compiler's or ours?
+## 871 · Is the oldest request first in line?
+
+[One client now serves many hosts](../spec/CLIENT-HOSTS.md), with a limit for each
+and one for all. When the shared limit is reached, first come first served sounds
+fair. But a host with a thousand waiting requests came first a thousand times, and
+everybody else waited behind it. So a request now queues at its own host first, and
+only a few of each host stand in the common line.
+
+The scenario for this passed at once, with every mistake in it. Its deadline named
+a mark that never occurred, so it had measured nothing. A property that can't fail
+says as little as a test that can't.
+
+## 872 · Whose fault was it, the compiler's or ours?
 
 We had blamed the native Rattle compiler for much of its CPU. A profile of
 [requests with a browser's headers](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd)
 put the same function on top under both compilers: the one that finds the end
 of a line, one byte at a time. Eight at a time saves 9% to 12% of CPU per such
-request. The proved table still decides every byte that is not plain text, and
+request in Rattle, and 10% to 12% in Blood, which had the same loop. The
+proved table still decides every byte that is not plain text, and
 a test compares the two for every byte at every place.

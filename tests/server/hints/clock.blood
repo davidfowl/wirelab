@@ -64,7 +64,7 @@ priv fn hint_flush(state: std.sync.Shared<std.sync.Mutex<Script>>, fail_flush: u
     })
 }
 
-priv fn hint_row(row: str) needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn hint_row(row: str) needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let args = row.split(" ")
     if args.len() != 3 && args.len() != 4 { fail unused() }
     let refuse = args.len() == 4 && args[3] == "refuse"
@@ -102,7 +102,7 @@ priv fn hint_row(row: str) needs { std.sys.Poll, std.sys.Stdio } fails { std.sys
     }
 }
 
-priv fn hint_clock() needs { std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn hint_clock() needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError } {
     let input = std.io.StdinLineReader.new(std.io.Options.default())
     loop {
         let line: Option<Option<str>> = try input.next_line()

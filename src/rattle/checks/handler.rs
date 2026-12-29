@@ -3,6 +3,7 @@ mod proxy;
 mod request_body;
 mod async_pool;
 mod client_pool;
+mod hosts;
 mod connect;
 mod tasks;
 mod body_budget;
@@ -213,6 +214,7 @@ fn main() -> std::io::Result<()> {
     }
     if port == "--connect" { return connect::run(false, args.collect()); }
     if port == "--proxy" { return proxy::run(args.collect()); }
+    if port == "--hosts" { return hosts::run(args.collect()); }
     if port == "--pool" { return client_pool::run(&args.next().unwrap(), args.collect()); }
     if port == "--fields" { return pipeline::fields(&args.next().unwrap()); }
     if port == "--close" { return pipeline::close(&args.next().unwrap(), &args.next().unwrap()); }

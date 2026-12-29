@@ -1,4 +1,5 @@
 //! A bounded set of connections to one origin. See spec/CLIENT-POOL.md.
+use crate::client_hosts::Hub;
 use crate::source::Unsent;
 use crate::{shutdown, target, ClientConnection, ClientDownload, ClientOptions, ClientRequest, ClientTrailers, ClientTransport, ClientUpload, Fields, Response, TimedRead};
 use std::io::{self, Read, Write};
@@ -163,7 +164,7 @@ impl<T: ClientTransport> ClientTransport for Watched<T> {
     fn abort_upload(writer: &T::Writer) { T::abort_upload(writer); }
 }
 
-struct Pooled<T> {
+pub(crate) struct Pooled<T> {
     client: ClientConnection<Watched<T>>,
     offered: Arc<AtomicBool>,
     heard: Arc<AtomicBool>,
@@ -244,6 +245,9 @@ pub struct ClientPool<T = TcpStream> {
     connect: Box<dyn Fn() -> io::Result<T> + Send + Sync>,
     state: Mutex<State<T>>,
     drained: Condvar,
+    // For ClientHosts, with the number of this pool. Every open connection also has a
+    // place there, idle or not.
+    hub: Option<(Arc<Hub<T>>, u64)>,
 }
 
 // A call borrows the pool. A reply that is still open shares it.
@@ -256,28 +260,42 @@ impl<T: ClientTransport> Holds<T> for Arc<ClientPool<T>> { fn pool(&self) -> &Cl
 struct Lease<T: ClientTransport, P: Holds<T>> {
     pool: P,
     held: Option<Pooled<T>>,
+    // Whether it has a place in the hub as well.
+    counted: bool,
 }
 
 impl<T: ClientTransport, P: Holds<T>> Drop for Lease<T, P> {
     fn drop(&mut self) {
         let pool = self.pool.pool();
         let mut state = pool.expire(pool.state.lock().unwrap());
-        if let Some(held) = self.held.take() {
+        if let Some(mut held) = self.held.take() {
             held.asker.store(NOBODY, Ordering::Release);
             // The client does not look for unread bytes before its first request.
-            if held.answered && held.client.can_send() && !state.closed {
+            let mut good = held.answered && held.client.can_send() && !state.closed;
+            if good && let Some((hub, id)) = &pool.hub && hub.wanted() {
+                // A request for another host may have waited longer than any of ours.
+                drop(state);
+                match hub.offer(*id, held) {
+                    None => { pool.freed(false); return; }
+                    Some(back) => held = back,
+                }
+                good = false;
+                state = pool.state.lock().unwrap();
+            }
+            if good {
                 state.idle.push((held, Instant::now()));
                 let next = state.next(pool.options.max_connections);
                 drop(state);
                 if let Some(turn) = next { turn.notify_all(); }
+                // Someone may have begun to wait just now, before it could see this one.
+                if let Some((hub, _)) = &pool.hub && hub.wanted() { hub.evict(); }
                 return;
             }
             // Close before the place is free, or the peer could see one too many.
             drop(state);
             drop(held);
-            state = pool.state.lock().unwrap();
-        }
-        pool.release(&mut state, 1);
+        } else { drop(state); }
+        pool.freed(self.counted);
     }
 }
 
@@ -288,12 +306,17 @@ impl<T: ClientTransport> ClientPool<T> {
     /// without a look at what the peer did. Nothing is opened until a request needs it.
     pub fn new(authority: &str, options: ClientPoolOptions,
                connect: impl Fn() -> io::Result<T> + Send + Sync + 'static) -> io::Result<Self> {
+        Self::within(authority, options, Box::new(connect), None)
+    }
+
+    pub(crate) fn within(authority: &str, options: ClientPoolOptions, connect: Box<dyn Fn() -> io::Result<T> + Send + Sync>,
+                         hub: Option<(Arc<Hub<T>>, u64)>) -> io::Result<Self> {
         if options.max_connections == 0 || target::authority(authority, false).is_none() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let state = State { idle: Vec::new(), open: 0, waiting: Vec::new(), tickets: 0, closed: false };
-        Ok(Self { authority: authority.to_owned(), options, connect: Box::new(connect),
-                  state: Mutex::new(state), drained: Condvar::new() })
+        Ok(Self { authority: authority.to_owned(), options, connect,
+                  state: Mutex::new(state), drained: Condvar::new(), hub })
     }
 
     /// Send on the connection used last, or open one, or wait for one. A request
@@ -341,7 +364,16 @@ impl<T: ClientTransport> ClientPool<T> {
         -> Result<(R, Lease<T, P>), ClientPoolError> {
         let start = Instant::now();
         let held = pool.pool().admit()?;
-        let mut lease = Lease { pool, held };
+        let mut lease = Lease { pool, counted: held.is_some(), held };
+        if !lease.counted {
+            let pool = lease.pool.pool();
+            let got = match &pool.hub {
+                Some((hub, id)) => hub.take(*id, pool.options.max_wait.saturating_sub(start.elapsed()))?,
+                None => None,
+            };
+            lease.held = got;
+            lease.counted = true;
+        }
         // The client may have given up while its request waited for the place.
         if asker != NOBODY && start.elapsed() >= look() && shutdown::left(asker) {
             return Err(failed(true, io::ErrorKind::Other.into()));
@@ -409,10 +441,34 @@ impl<T: ClientTransport> ClientPool<T> {
         for (_, turn) in &state.waiting { turn.notify_all(); }
         let idle = std::mem::take(&mut state.idle);
         drop(state);
-        let count = idle.len();
-        drop(idle);
-        self.release(&mut self.state.lock().unwrap(), count);
+        for held in idle {
+            drop(held);
+            self.freed(true);
+        }
     }
+
+    // After a connection has closed, or without one.
+    fn freed(&self, counted: bool) {
+        if counted && let Some((hub, _)) = &self.hub { hub.give(); }
+        self.release(&mut self.state.lock().unwrap(), 1);
+        if let Some((hub, id)) = &self.hub { hub.emptied(*id); }
+    }
+
+    // When the connection that was used least recently became idle.
+    pub(crate) fn oldest(&self) -> Option<Instant> { self.state.lock().unwrap().idle.first().map(|(_, since)| *since) }
+
+    pub(crate) fn empty(&self) -> bool { self.state.lock().unwrap().open == 0 }
+
+    pub(crate) fn evict(&self) {
+        let mut state = self.state.lock().unwrap();
+        if state.idle.is_empty() { return; }
+        let old = state.idle.remove(0);
+        drop(state);
+        drop(old);
+        self.freed(true);
+    }
+
+    pub(crate) fn sweep(&self) { drop(self.expire(self.state.lock().unwrap())); }
 
     /// Wait until the pool is closed and no connection is left. Each request
     /// still running is bounded by its own timeouts.
@@ -476,6 +532,7 @@ impl<T: ClientTransport> ClientPool<T> {
         drop(state);
         let count = old.len();
         drop(old);
+        if let Some((hub, _)) = &self.hub { for _ in 0..count { hub.give(); } }
         state = self.state.lock().unwrap();
         self.release(&mut state, count);
         state

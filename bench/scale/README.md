@@ -969,6 +969,17 @@ The parser now finds the colon, checks the name and lowercases it in one loop wi
 
 A [test](../../src/rattle/compat_tests.rs) compares the reader with the table for every byte at every place in lines of 7 to 23 bytes, also where a read or the limit cuts them. Reserving room for 16 fields at once gave nothing we could measure, so it is not in.
 
+**Blood had the same loop, and looked each `-` of a field name up in a list of 15 characters.** Both are gone. Instructions per request with the browser's lines, counted by Callgrind, fell from 62,000 to 51,000. Same machine and method:
+
+| Request | Connections | Blood CPU µs, before → after | Replies/s | Lower CPU |
+|---|---:|---:|---:|---:|
+| With a browser's 12 lines | 4 | 17.4 → 15.7 | 54,088 → 57,688 | 9 of 10 |
+| | 100 | 17.0 → 14.9 | 55,100 → 60,780 | 10 of 10 |
+| With only `Host` | 4 | 11.3 → 11.3 | 75,116 → 73,182 | 7 of 10 |
+| | 100 | 11.1 → 10.7 | 73,139 → 74,861 | 5 of 10 |
+
+With only `Host` we claim no difference. C# already searched for the end of a line with vector instructions.
+
 ### Why is native Rattle slow on one processor?
 
 On an AMD EPYC 7763 native Rattle needs about 620 µs of system time for a 1 MiB reply, and the same source built with rustc about 230. Two builds differ in many ways, so we took the rustc build and changed one thing at a time, on 16 hosted machines and in two rounds each ([trials](page_offset/trials.csv)). A small [preloaded library](page_offset/shim.c) placed the content at a chosen offset in its page, or sent with `sendmsg` instead of `writev`.

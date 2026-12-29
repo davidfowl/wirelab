@@ -267,6 +267,14 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             connect_probe(is_async, rest)?
             return 0
         }
+        // --hosts PORT MOST EACH WAIT_MS IDLE_MS
+        if args.len() == 6 && args[0] == "--hosts" {
+            let .Some(port) = wire.port_number(args[1]) else { return 2 }
+            hosts_probe(port, wire.ClientHostsOptions { max_connections: std.num.parse_u64(args[2]) ?? 0, each: wire.ClientPoolOptions {
+                max_connections: std.num.parse_u64(args[3]) ?? 0, wait_timeout_ms: std.num.parse_u64(args[4]) ?? 0, idle_timeout_ms: std.num.parse_u64(args[5]) ?? 0,
+            } })?
+            return 0
+        }
         if args.len() == 5 && args[0] == "--proxy" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }
             proxy_probe(port, std.num.parse_u64(args[2]) ?? 0, std.num.parse_u64(args[3]) ?? 0, std.num.parse_u64(args[4]) ?? 0)?

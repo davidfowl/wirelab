@@ -6,7 +6,8 @@ in two ways. Linux only.
 
 The kernel counts every thread this user already runs against that limit. With
 64 of them elsewhere the runtime gets none of its own and the check used to
-wait forever. A user namespace has its own count, so we run in a new one."""
+wait forever. A user namespace has its own count, so we run in a new one if it
+can read this file. Root in it cannot open another user's private folder."""
 import os
 from pathlib import Path
 import resource
@@ -24,7 +25,7 @@ from tests.library.outcomes import free_port
 
 NAMESPACE = ["unshare", "--user", "--map-current-user"]
 if "WIRELAB_OWN_THREADS" not in os.environ and shutil.which("unshare") \
-        and subprocess.run([*NAMESPACE, "true"], capture_output=True).returncode == 0:
+        and subprocess.run([*NAMESPACE, "test", "-r", __file__], capture_output=True).returncode == 0:
     os.environ["WIRELAB_OWN_THREADS"] = "1"
     os.execvp("unshare", [*NAMESPACE, sys.executable, "-u", *sys.argv])
 

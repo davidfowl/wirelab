@@ -31,7 +31,7 @@ public sealed record ClientPoolOptions
 /// A request is sent at most once, unless <see cref="ClientPoolOptions.SendIdempotentAgain"/> is on.</summary>
 public sealed class ClientPool : IAsyncDisposable
 {
-    sealed class Held(ClientConnection connection, bool checkable)
+    internal sealed class Held(ClientConnection connection, bool checkable)
     {
         public readonly ClientConnection Connection = connection;
         // Only a NetworkStream can show what a peer did while idle.
@@ -50,6 +50,8 @@ public sealed class ClientPool : IAsyncDisposable
     readonly LinkedList<TaskCompletionSource<Held?>> waiters = [];
     readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly Timer sweeper;
+    // For ClientHosts. Every open connection also has a place here, idle or not.
+    readonly ClientPlaces? shared;
     int places;
     bool sweeping, closed;
 
@@ -57,7 +59,11 @@ public sealed class ClientPool : IAsyncDisposable
     /// NetworkStream with ownsSocket: true, or its socket stays open. The function
     /// must honor its token, since a request keeps its place until the function returns.</summary>
     public ClientPool(string authority, Func<CancellationToken, ValueTask<Stream>> open, ClientPoolOptions? options = null)
+        : this(authority, open, options, null) { }
+
+    internal ClientPool(string authority, Func<CancellationToken, ValueTask<Stream>> open, ClientPoolOptions? options, ClientPlaces? shared)
     {
+        this.shared = shared;
         ArgumentNullException.ThrowIfNull(open);
         this.options = options ?? new();
         if (this.options.MaxConnections < 1 ||
@@ -100,7 +106,9 @@ public sealed class ClientPool : IAsyncDisposable
     async ValueTask<ClientResponse> SendCoreAsync(ClientRequest request, Stream? destination, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        long asked = Environment.TickCount64;
         var held = await TakeAsync(cancellationToken);
+        bool counted = held != null; // Whether this request has a shared place as well.
         long start = 0;
         Exception? first = null; // Why it is sent again.
         // This request now owns one place. Every way out gives it back.
@@ -113,6 +121,13 @@ public sealed class ClientPool : IAsyncDisposable
             }
             while (true)
             {
+                if (held == null && !counted && shared != null)
+                {
+                    var left = options.WaitTimeout.TotalMilliseconds - (Environment.TickCount64 - asked);
+                    held = await shared.TakeAsync(this, TimeSpan.FromMilliseconds(Math.Max(0, left)), cancellationToken);
+                    counted = true;
+                    continue;
+                }
                 if (held == null)
                 {
                     try { held = await OpenAsync(cancellationToken, first == null ? null : Left(start)); }
@@ -148,7 +163,7 @@ public sealed class ClientPool : IAsyncDisposable
                 }
             }
         }
-        finally { await ReturnAsync(held); }
+        finally { await ReturnAsync(held, counted); }
     }
 
     /// <summary>Refuse new and waiting requests, close idle connections and wait for
@@ -264,34 +279,66 @@ public sealed class ClientPool : IAsyncDisposable
 
     // RFC 9112 §9.3. The client decides whether its connection can send again.
     // It skips the unread check on a first use, so keep only one that answered.
-    async ValueTask ReturnAsync(Held? held)
+    async ValueTask ReturnAsync(Held? held, bool counted)
     {
         if (held is { Answered: true, Checkable: true, Connection.CanSend: true })
         {
-            lock (gate)
+            held.Since = Environment.TickCount64;
+            // A request for another host may have waited longer than any of ours.
+            if (shared is { Wanted: true })
             {
-                held.Since = Environment.TickCount64;
-                if (GrantLocked(held)) return;
-                if (!closed)
-                {
-                    idle.Add(held);
-                    ScheduleLocked();
-                    return;
-                }
+                if (shared.Offer(this, held)) { Release(false); return; }
+            }
+            else if (Keep(held))
+            {
+                // Someone may have begun to wait just now, before it could see this one.
+                if (shared is { Wanted: true }) shared.Evict();
+                return;
             }
         }
         if (held != null) await CloseAsync(held);
-        Release();
+        Release(counted);
     }
 
-    // Only after the transport has closed. Otherwise the next one could exceed the maximum.
-    void Release()
+    bool Keep(Held held)
     {
         lock (gate)
         {
-            if (GrantLocked(null)) return;
-            if (--places == 0 && closed) drained.SetResult();
+            if (GrantLocked(held)) return true;
+            if (closed) return false;
+            idle.Add(held);
+            ScheduleLocked();
+            return true;
         }
+    }
+
+    // When the connection that was used least recently became idle.
+    internal long? Oldest { get { lock (gate) return idle.Count == 0 ? null : idle[0].Since; } }
+
+    internal bool Empty { get { lock (gate) return places == 0; } }
+
+    internal void Evict()
+    {
+        Held oldest;
+        lock (gate)
+        {
+            if (idle.Count == 0) return;
+            oldest = idle[0];
+            idle.RemoveAt(0);
+        }
+        _ = RetireAsync([oldest]);
+    }
+
+    // Only after the transport has closed. Otherwise the next one could exceed the maximum.
+    void Release(bool counted)
+    {
+        if (counted) shared?.Give();
+        lock (gate)
+        {
+            if (GrantLocked(null) || --places != 0) return;
+            if (closed) drained.SetResult();
+        }
+        shared?.Emptied(this);
     }
 
     bool GrantLocked(Held? held)
@@ -333,7 +380,7 @@ public sealed class ClientPool : IAsyncDisposable
         foreach (var held in connections)
         {
             await CloseAsync(held);
-            Release();
+            Release(true);
         }
     }
 
