@@ -1,0 +1,89 @@
+-- #10. Handlers block every thread the pool may have, and then the server stops.
+-- Who tells the other requests that the grace period is over? A timer that needs
+-- a thread of that pool waits for a handler to give one back.
+tick 1ms
+
+policy grace = 5ms
+policy allowance = 1ms    -- how much later a request may hear of it
+
+pool threads = 2          -- the pool may not grow while the server stops
+
+mutant pooled   "the timer runs on the pool, as .NET's own does"
+mutant early    "the count does not look at the clock again when it wakes"
+
+var stopping = false
+var expired = false
+
+-- It takes a thread and keeps it while it waits, as a blocking call does.
+proc Blocking(length) daemon
+  wait thread
+    owner pool
+    holds nothing
+    on take threads
+    forever "a full pool makes a request wait"
+  sleep length
+  give threads
+
+-- It waits as it should and holds no thread.
+proc Waiting()
+  wait cancellation
+    owner listener
+    holds nothing
+    on when expired
+    forever "only the end of the grace period ends it here"
+  mark told
+
+proc Grace()
+  sleep 2ms
+  mark stop_began
+  stopping = true
+  sleep if broken early then grace - 1ms else grace
+  if broken pooled
+    wait thread
+      owner pool
+      holds nothing
+      on take threads
+      forever "the timer has no thread of its own"
+    give threads
+  expired = true
+
+monitor whole_grace()
+  state serving
+    on told -> fail "it was cancelled before there was a stop"
+    on stop_began -> running
+  state running hot
+    on told -> fail "it was cancelled before the grace period was over"
+    after grace -> over
+  state over hot
+    on told -> settled
+  state settled
+    on told -> fail "it was told twice"
+
+deadline in_time: from stop_began to told within grace + allowance
+
+sometimes all_blocked: free(threads) == 0 and stopping and not expired
+
+scenario "two handlers block the pool for longer than the grace period"
+  spawn Blocking(20ms)
+  spawn Blocking(20ms)
+  spawn Waiting()
+  spawn Grace()
+
+scenario "the timer waits for a thread like everybody else" with pooled
+  spawn Blocking(20ms)
+  spawn Blocking(20ms)
+  spawn Waiting()
+  spawn Grace()
+  expect violates in_time
+
+-- Why it went unnoticed: with one thread left, the same timer is on time.
+scenario "one thread is left for the timer"
+  spawn Blocking(20ms)
+  spawn Waiting()
+  spawn Grace()
+
+scenario "the count ends when it wakes, not when the period is over" with early
+  spawn Blocking(20ms)
+  spawn Waiting()
+  spawn Grace()
+  expect violates whole_grace

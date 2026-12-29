@@ -407,12 +407,33 @@ request the remainder rounded up to a whole millisecond. Keep the original
 start instant across every wake. A server whose last slot retires before
 expiry can still drain immediately.
 
-The [C# listener](../src/csharp/Server.cs) implements that rule with one
-timer per graceful listener. The [controlled clock](../tests/server/writer_pressure/mixed/csharp/EarlyGrace.cs)
+The [C# listener](../src/csharp/Server.cs) implements that rule once per
+graceful listener, on the thread described next or with a timer. The [controlled clock](../tests/server/writer_pressure/mixed/csharp/EarlyGrace.cs)
 exercises two early callbacks. The [mixed stop schedule](../tests/server/writer_pressure/mixed/#does-the-next-listener-get-the-upload-credit-back)
 checks the observable lower bound, the two-second stop target, cancellation
 counts and reservation return on all three servers. The time the client
 sees a stop report is an upper bound on when cancellation happened.
+
+## What if handlers block every thread?
+
+.NET runs a timer on the thread pool, where C# handlers run too. If handlers
+block every thread there, the end of the grace period has to wait until the pool adds one. In
+4 of 16 stops with at least as many blocked handlers as threads, the other requests were cancelled
+about a second late. With a free thread it was at most 10 ms.
+
+The end of the grace period now has a thread of its own, which starts at the
+stop and ends with it. The same 16 stops were then at most 11 ms late. Blood and Rattle never
+needed a thread of the handlers for this. [A test](../tests/library/blocked_stop.py) blocks a
+pool that may not grow, and [a scenario](vigil/stop_blocked.vigil) states the rule.
+
+Three limits remain.
+
+- The listener returns when the last handler does. One that blocks and ignores
+  its cancellation still holds it.
+- A cancelled handler learns of it on time through its token. Code after an `await` needs a
+  thread of the pool to go on.
+- The deadlines of a single request, such as the handler's, still use .NET's timers. So does the
+  grace period if the host brings its own clock, or if the system cannot start another thread.
 
 ## How can a timed-out writer miss the stop budget?
 

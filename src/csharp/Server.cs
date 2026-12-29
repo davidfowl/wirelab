@@ -89,6 +89,10 @@ sealed partial class Wire
     // elapsed. A mixed stop reported TimedOut after 997 ms of a 1 s grace.
     // Check the original monotonic start on every wake. Never grant a new
     // grace interval or busy-loop on a sub-millisecond remainder.
+    // .NET runs a timer on the thread pool. Handlers that block every thread
+    // there made the others wait up to a second longer for their cancellation.
+    // On the system clock the count therefore has a thread of its own, which
+    // starts at the stop. A host's own clock keeps its timer.
     sealed class GraceDeadline : IAsyncDisposable
     {
         readonly CancellationTokenSource source = new();
@@ -98,6 +102,7 @@ sealed partial class Wire
         TimeSpan interval;
         Exception? failure;
         volatile bool disposing;
+        volatile Task thread = Task.CompletedTask;
 
         internal GraceDeadline(TimeProvider timeProvider)
         {
@@ -113,8 +118,44 @@ sealed partial class Wire
         {
             interval = timeout;
             start = timeProvider.GetTimestamp();
-            Arm(timeout);
+            if (timeProvider != TimeProvider.System || !TryStartThread()) Arm(timeout);
         }
+
+        bool TryStartThread()
+        {
+            var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                new Thread(() =>
+                {
+                    try { if (Elapse()) Cancel(); }
+                    catch (Exception error) { Cancel(error); }
+                    finally { ended.SetResult(); }
+                }) { IsBackground = true, Name = "HTTP/1.1 grace" }.UnsafeStart();
+            }
+            // No memory or no descriptor for a thread. The timer needs neither.
+            catch (Exception error) when (error is OutOfMemoryException or ThreadStartException) { return false; }
+            thread = ended.Task;
+            return true;
+        }
+
+        // False if the last worker left before the period was over.
+        bool Elapse()
+        {
+            lock (source)
+            {
+                while (!disposing)
+                {
+                    var left = interval - timeProvider.GetElapsedTime(start);
+                    if (left <= TimeSpan.Zero) return true;
+                    Monitor.Wait(source, RoundUp(left));
+                }
+                return false;
+            }
+        }
+
+        static TimeSpan RoundUp(TimeSpan left) => TimeSpan.FromMilliseconds(
+            (left.Ticks + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond);
 
         void Arm(TimeSpan delay)
         {
@@ -133,8 +174,7 @@ sealed partial class Wire
                 {
                     // Round up as in MixedStop.rearm. A one-shot timer
                     // must not disappear after an early notification.
-                    long ms = (left.Ticks + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond;
-                    Arm(TimeSpan.FromMilliseconds(ms));
+                    Arm(RoundUp(left));
                     return;
                 }
             }
@@ -159,7 +199,12 @@ sealed partial class Wire
         public async ValueTask DisposeAsync()
         {
             // A concurrent wake may still be using the cancellation source.
-            disposing = true;
+            lock (source)
+            {
+                disposing = true;
+                Monitor.Pulse(source);
+            }
+            await thread;
             await timer.DisposeAsync();
             source.Dispose();
             if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);

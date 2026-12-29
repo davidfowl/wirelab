@@ -12088,3 +12088,14 @@ client must get the whole reply, refuse, or say that it was cut.
 
 rustls got all of them right once we gave it a deadline. OpenSSL, .NET and Go each needed more
 from us, for instance to tell a cut from an end. Nine careless clients show that the cases work.
+
+## 891 · Was the C# server late, or only the machine?
+
+RC1 has one failure we could not explain: a C# stop on a busy machine that ended a read 837 ms
+late. We ran the same stop about 9,200 times under load, with C#, Blood and Rattle side by side.
+All three were at most 113 ms late. Load alone does not do it.
+
+Then we let handlers block their threads. .NET runs its timers on the same threads, and the end
+of the grace period had to wait for a new one, in 4 of 16 stops for about a second. We cannot
+show that this happened in RC1. It was wrong all the same. The end of the grace period now has
+[a thread of its own](../spec/SHUTDOWN.md#what-if-handlers-block-every-thread).

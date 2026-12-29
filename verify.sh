@@ -530,6 +530,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.admission_timeline
   python -u -m tests.library.idle_slots
   python -u -m tests.library.descriptors
+  python -u -m tests.library.blocked_stop
   python -u evidence/check-idle-slots.py
   python -u -m tests.library.quiet_connections
   python -u -m tests.library.large_messages
