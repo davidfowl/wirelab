@@ -978,6 +978,16 @@ A [test](../../src/rattle/compat_tests.rs) compares the reader with the table fo
 | With only `Host` | 4 | 12.6 → 12.1 | 80,758 → 84,534 | 7 of 10 |
 | | 100 | 11.3 → 10.8 | 67,840 → 69,029 | 9 of 10 |
 
+**Storing the header lines in one block is worth little, so we did not do it.** Rattle keeps a name and a value per line, each in memory of its own. Callgrind blamed that for up to 39% of the instructions of a browser's request, but it cannot run the native build and had counted rustc's. We wrote a version with one block for all names and one for all values, and measured both compilers. Median CPU µs per request, 100 open, ten rounds in turn on the same shared Xeon:
+
+| Build | Headers | Before | One block | No field kept at all |
+|---|---|---:|---:|---:|
+| rustc | A browser's 12 lines | 15.8 | 13.3 | 12.8 |
+| Native | A browser's 12 lines | 14.0 | 13.7 | 13.3 |
+| Native | Host only | 11.6 | 11.7 | 11.6 |
+
+The native build brings its own allocator, and small blocks cost little there. Even keeping nothing would save it only 5%. The one block saves about half of that, costs 1% with no headers, and changes a public type.
+
 **Blood had the same loop, and looked each `-` of a field name up in a list of 15 characters.** Both are gone. Instructions per request with the browser's lines, counted by Callgrind, fell from 62,000 to 51,000. Same machine and method:
 
 | Request | Connections | Blood CPU µs, before → after | Replies/s | Lower CPU |

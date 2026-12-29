@@ -11900,3 +11900,13 @@ soak. Native Rattle ran for four hours and failed it: 99 MiB at the peak, where
 With the 8 workers that we ship, [the same traffic](../bench/soak/README.md#does-quiet-memory-level-off)
 gave as many replies and left 7 MiB. Blood answered 1.7 times as many for less
 than half the CPU. The test had been measuring a server that nobody should run.
+
+## 876 · Which compiler did we measure?
+
+The wrong one. Our profiler cannot run native Rattle, so it counted the build that
+rustc makes, and blamed 39% of a browser's request on storing its header lines.
+We wrote a compact store and that build got 16% cheaper. The build we ship
+[got 2.5% cheaper](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd), because its own allocator hardly minds small blocks.
+
+We did not keep the change. Ten minutes with a server that stores nothing, built by the
+right compiler, would have told us that before we touched thirty files.
