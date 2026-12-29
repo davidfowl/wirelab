@@ -7,14 +7,17 @@ RC1 was built on Debian 13. On 29 December 2026 we compared it with builds on Ub
 | Server | Where | Result |
 |---|---|---|
 | C# | A cloud container and a GitHub runner, two fresh trees on each | **All 15 files match**, in all four |
-| Rattle | A GitHub runner, [run 52465824355](https://github.com/davidfowl/wirelab/actions/runs/52465824355) | **`store` matches** and equals its verdict. `hello` and `handler_checks` were not built there. The run was at `6cfa5836`, whose Rattle server sources are RC1's |
+| Rattle | Two GitHub runners, two fresh trees on each | **All three programs match**, in all four, and equal their verdicts |
 | Blood | The same two machines, two fresh trees on each | **None of the three matches RC1**, for the reasons below. The two machines agree on all three once a comment is removed |
 
-The Rattle build started from a clean checkout with the published compiler and no Bazel cache. RC1's own
-builds had [replayed cached actions](rattle-build.md), so this checks one of its three programs from source.
+The Rattle builds started from clean checkouts with the published compiler and no Bazel cache. RC1's own
+builds had [replayed cached actions](rattle-build.md). These did not, and gave the same bytes. They still
+trust the published compiler, which nobody has rebuilt here from its source in one uninterrupted run.
 
-Both machines ran the server suite on their own copies. All 3,908 schedules passed on each of the eight
-C# and Blood trees, with the same report as RC1's.
+Every machine ran the server suite on its own copies. All 3,908 schedules passed on every tree, with the
+same report as RC1's. [blood-ubuntu.json](blood-ubuntu.json) has the digests of Blood on Ubuntu, equal in
+the container and in [run 52481596458](https://github.com/davidfowl/wirelab/actions/runs/52481596458).
+That run marks Blood as failed, because it compares with the record from Debian.
 
 The commands for C# and Blood are [the paired build](../README.md#run-it) with `pin` set to RC1. On GitHub
 [a workflow](../../../docs/guide.md#a-release-candidate-in-ci) runs them, first in
