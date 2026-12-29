@@ -1,0 +1,71 @@
+namespace app;
+
+priv extern service Tls {
+    fn config(roots: std.ffi.CStr, mut out: u64) -> i32 = "wire_tls_config";
+    fn client(config: u64, name: std.ffi.CStr, mut out: u64) -> i32 = "wire_tls_client";
+    fn feed(c: u64, data: [u8]) -> u32 = "wire_tls_feed";
+    fn take(c: u64, mut out: [u8]) -> u64 = "wire_tls_take";
+    fn read(c: u64, mut out: [u8], mut got: u64) -> u32 = "wire_tls_read";
+    fn write(c: u64, data: [u8]) -> u32 = "wire_tls_write";
+    fn shaking(c: u64) -> i32 = "wire_tls_shaking";
+    fn error(r: u32, mut out: [u8]) -> u64 = "wire_tls_error";
+    fn free(c: u64) = "wire_tls_free";
+}
+
+fn flush(peer: std.os.Fd, tls: u64, mut buffer: [u8]) needs { std.sys.Net, Tls } fails { std.sys.IoError } {
+    loop {
+        let ready = Tls.take(tls, mut buffer)
+        if ready == 0 { return }
+        std.sys.Net.send(peer, buffer[0..ready])?
+    }
+}
+
+fn why(result: u32) needs { Tls, std.sys.Stdio } {
+    let text: [u8; 300] = [0; 300]
+    let size = Tls.error(result, mut text)
+    std.sys.Stdio.eprintln(std.text.from_utf8(text[0..size].to_vec()) ?? "?")
+}
+
+fn get(peer: std.os.Fd, tls: u64) -> u8 needs { std.sys.Net, std.sys.Stdio, Tls } fails { std.sys.IoError } {
+    let buffer = std.Vec.filled(20000, 0u8)
+    let _ = Tls.write(tls, b"GET / HTTP/1.0\r\n\r\n")
+    let total = 0u64
+    loop {
+        flush(peer, tls, mut buffer)?
+        let data = std.bytes.Bytes.new()
+        let got = std.sys.Net.recv_upto(peer, mut data, 16384)?
+        let result = Tls.feed(tls, data.view_of())
+        if result != 7000 {
+            why(result)
+            return 5 }
+        loop {
+            let size = 0u64
+            let result = Tls.read(tls, mut buffer, mut size)
+            if result == 7000 && size == 0 {
+            std.sys.Stdio.eprintln("${total} bytes, a clean end")
+            return 0 }
+            if result == 7011 { break }
+            if result != 7000 {
+            why(result)
+            return 6 }
+            total = total + size
+        }
+        if got == 0 { return 7 }
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, Tls, std.mem.Arena } {
+        let args = std.os.args()
+        let port = std.num.parse_u16(args[0])?
+        let config = 0u64
+        let tls = 0u64
+        if Tls.config(std.ffi.CStr.from_str(args[1])?, mut config) != 0 { return 3 }
+        if Tls.client(config, std.ffi.CStr.from_str(args[2])?, mut tls) != 0 { return 4 }
+        let peer = std.sys.Net.connect(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port }, .None)?
+        let result = try get(peer, tls)
+        Tls.free(tls)
+        std.sys.Net.close(move peer)?
+        result?
+    }
+}

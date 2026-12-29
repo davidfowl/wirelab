@@ -11819,3 +11819,16 @@ The new danger is a reply that is over before its request. Rattle's pool would
 have lent that connection to the next request, into the middle of the first one.
 It now stays out of the pool until both directions have ended, and a test asks
 for it in between.
+
+## 869 · Who can tell a cut connection from a finished one?
+
+Before anyone writes TLS code we compared the libraries, and [a proposal](../spec/TLS.md)
+says which one each language should use. One question decided more than speed did.
+A reply without a length ends with its connection, and anybody on the path can
+end a connection. TLS has a closing message for that. We cut a connection below
+four interfaces. Three told us. .NET's `SslStream` reported the same end as after
+a proper goodbye.
+
+It can still be used, because our own stream sits below it and sees whether the
+network ended first. That is a rule for the C# client, with a test before it has
+any other.

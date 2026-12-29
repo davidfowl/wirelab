@@ -1,0 +1,126 @@
+# How should the clients and servers do TLS?
+
+**This is a proposal.** Nothing is built yet. [#408](https://github.com/davidfowl/wirelab/issues/408) asks the owner to agree with it first. Until then the clients speak cleartext and a proxy in front of a server ends TLS.
+
+We do not write TLS or cryptography ourselves.
+
+## What do we choose?
+
+| | Client | Server |
+|---|---|---|
+| **C#** | `SslStream`, with our own stream below it | The same |
+| **Blood** | [rustls](https://github.com/rustls/rustls) with aws-lc, in the process, through [its C interface](https://crates.io/crates/rustls-ffi) | The same |
+| **Rattle** | rustls with aws-lc, in the process, as an option you turn on | The same. Without the option a proxy ends TLS, as today |
+
+The reasons, in the order of their weight:
+
+1. **Memory safety where the peer's bytes arrive.** rustls parses records, handshakes and certificates in Rust. Its cryptography is still C and assembly.
+2. **A cut connection is an error.** See [the next section](#can-it-tell-an-end-from-a-cut).
+3. **Someone else fixes it fast.** .NET uses the system's OpenSSL, so the system's updates fix it. rustls is part of our build, so we must release when it does.
+4. **Cost.** With aws-lc, rustls was the cheapest at a handshake and at small messages. At 64 KiB it and OpenSSL were alike. See [the numbers](#what-does-it-cost).
+
+**Why not one library for all?** .NET cannot use rustls without native code of ours in every C# program, and `SslStream` is what a .NET user expects and what the platform services.
+
+**Why is Rattle an option and not the default?** Its executable carries a proof. A program that calls foreign code gets [a weaker one](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#L43-L45): it covers the compiler's intermediate form and takes the library's contracts as axioms. A caller should choose that, and not get it from an update.
+
+## Can it tell an end from a cut?
+
+A reply with no length ends when the connection ends. Anyone on the path can cut a TCP connection. So such a reply is complete [only if the TLS close message came](https://www.rfc-editor.org/rfc/rfc9112#section-9.8). We cut a connection below each library:
+
+| | With the close message | Cut |
+|---|---|---|
+| rustls | End | Error |
+| OpenSSL 4.1 | End | Error |
+| `TlsBufferSession` (.NET 11) | `Closed` | `NeedMoreData` |
+| **`SslStream`** | A read of 0 bytes | **A read of 0 bytes** |
+
+`SslStream` gives both the same answer. But our stream sits below it and knows whether the transport ended first. If `SslStream` reports an end and our stream has not seen one, the close message came. The [test program](../bench/tls/csharp/Program.cs) shows the difference. The C# client must use it before it may call such a reply complete.
+
+## Which policy?
+
+One policy for every language and both roles. It starts from [RFC 9325](https://www.rfc-editor.org/rfc/rfc9325).
+
+| Rule | Value | Default of `SslStream` | Default of rustls |
+|---|---|---|---|
+| Versions | 1.3 and 1.2, never less ([§3.1.1](https://www.rfc-editor.org/rfc/rfc9325#section-3.1.1)) | The system's | The same |
+| Suites for 1.2 | ECDHE with AES-GCM or ChaCha20 only ([§4.2](https://www.rfc-editor.org/rfc/rfc9325#section-4.2)) | The system's | The same |
+| Key exchange | X25519MLKEM768 first where the library has it, then X25519 and P-256 | The system's. OpenSSL has the first from 3.5 | The same with aws-lc |
+| Certificate | Chain and name are checked. Turning this off is not an option of ours. Tests bring their own root | Checked | Checked |
+| Name | Subject alternative names only ([RFC 9110 §4.3.4](https://www.rfc-editor.org/rfc/rfc9110#section-4.3.4)) | To be tested in [#409](https://github.com/davidfowl/wirelab/issues/409) | The same |
+| Roots | The system's store, so that its updates count | The same | The caller chooses. We take the system's |
+| Revocation | Not checked unless the caller asks, and then a failure to find out is a failure | Not checked | Not checked |
+| ALPN | `http/1.1` only. A server refuses a client that offers only other protocols | None | None |
+| Resumption | On. A client resumes only with the same host, port and settings. Tickets live a day at most | On | On in memory |
+| Early data | Off. It can be [replayed](https://www.rfc-editor.org/rfc/rfc8470) | Not offered | Off |
+| Renegotiation | Off | **On for a client** | Does not exist |
+| Certificate compression | Off. It had [an advisory](https://rustsec.org/advisories/RUSTSEC-2026-0348.html) | Not offered | Off |
+| The close message | Always sent before we close ([RFC 9112 §9.8](https://www.rfc-editor.org/rfc/rfc9112#section-9.8)) | Only if we call `ShutdownAsync` | Only if we send it |
+
+Rules of ours that TLS adds to:
+
+- **The handshake has a deadline.** For a client it is a part of the connect timeout. For a server it is the time for the first request, and the connection counts against the limits from its first byte.
+- **Two connections are the same only if their TLS settings are.** A pool never hands a connection made with one set of roots, name or client certificate to a request that asks for another. That matters for [a proxy](PROXY.md).
+- **Idle bytes are looked for above TLS.** A ticket may arrive on an idle connection and is not a reply. Today the pools ask the socket.
+- **The time limits stay outside.** A library never waits by itself. It gets bytes and gives bytes, so our deadlines and shutdown stay what they are.
+
+## What does it cost?
+
+CPU microseconds, and KiB held by one idle connection. The median of five rounds. A P-256 certificate below a root, TLS 1.3, and both ends in one process with no network between them. .NET measures both ends together and uses the system's OpenSSL 3.0.13.
+
+| | Key exchange | Full handshake, client / server | Resumed | 150 bytes there and back | 64 KiB | Idle, client / server |
+|---|---|---|---|---|---|---|
+| rustls, aws-lc | X25519MLKEM768 | 225 / 108 | 110 / 105 | 0.8 | 18 | 8.4 / 11.6 KiB |
+| rustls, aws-lc | X25519 | 161 / 75 | 64 / 72 | 0.7 | 16 | 8.4 / 8.7 KiB |
+| OpenSSL 4.1 | X25519MLKEM768 | 478 / 251 | 264 / 231 | 1.9 | 18 | 35.2 / 32.3 KiB |
+| OpenSSL 4.1 | X25519 | 361 / 186 | 159 / 167 | 1.9 | 18 | 27.2 / 23.6 KiB |
+| rustls, ring | X25519 | 219 / 110 | 93 / 101 | 0.9 | 24 | 8.2 / 8.6 KiB |
+| `SslStream` | Its default, OpenSSL 3.0.13 | 1339 together | 639 together | 5.0 | 38 | 123.6 together KiB |
+| `TlsBufferSession` | Its default, OpenSSL 3.0.13 | 984 together | 923 together | 3.7 | 63 | 97.7 together KiB |
+
+TLS inside the server or beside it, on loopback, with a processor for each process. The CPU is the server's and the helper's together:
+
+| | Reply | Time for one request | CPU |
+|---|---|---|---|
+| No TLS | 150 bytes | 32 µs | 16 µs |
+| TLS inside the server | 150 bytes | 35 µs | 18 µs |
+| TLS in a helper process | 150 bytes | 67 µs | 53 µs |
+| No TLS | 64 KiB | 41 µs | 22 µs |
+| TLS inside the server | 64 KiB | 70 µs | 41 µs |
+| TLS in a helper process | 64 KiB | 131 µs | 108 µs |
+
+- **A helper process costs as much as a proxy, because it is one.** It would keep the key and the parser out of the server, and Rattle's proof whole. So does the proxy you can already use, and that one is widely deployed. We do not write a helper.
+- **`TlsBufferSession` may be the better base for C# later.** It takes and gives bytes, tells a cut from an end, and holds no pending read. It is [marked experimental](https://aka.ms/dotnet-warnings/SYSLIB5007) in .NET 11, so an update may break it.
+
+[bench/tls](../bench/tls) has the programs.
+
+## What does the record say?
+
+Counted on 29 December 2026 from [OSV](https://osv.dev), [RustSec](https://rustsec.org) and [OpenSSL's list](https://openssl-library.org/news/vulnerabilities/).
+
+| | Published advisories | Audit | Support |
+|---|---|---|---|
+| **rustls** | 7 in RustSec. Five were in autumn 2026. None is about memory corruption | [Cure53, 2020](https://cure53.de/pentest-report_rustls.pdf), with four findings, none above minor. We found no later one | [Two years for each release line](https://github.com/rustls/rustls/blob/main/SECURITY.md) |
+| **rustls-webpki** | 6 in RustSec, on revocation lists, name constraints, distrusted intermediates and CPU use | In the same audit | With rustls |
+| **aws-lc** | 5 in RustSec for its Rust package, on other formats, revocation lists, name constraints and AES-CCM timing | Not looked for | A release every few weeks |
+| **rustls-ffi** | [1](https://rustsec.org/advisories/RUSTSEC-2026-0413.html), a use after free of the caller's server name | None found | Follows rustls. Its interface is not promised to be stable |
+| **OpenSSL** | 82 in 2026, 3 of them high and 14 moderate. Those rated high are in DTLS, PKCS#7 and CMS, which HTTP/1.1 does not use | Several | [3.5 to April 2030](https://openssl-library.org/policies/releasestrat/). **3.0 ended in September 2026**, so a system that ships it must fix it alone |
+
+More advisories in 2026 than before is true of every library here, since many people now search with AI. A count says who looks, not only what is wrong.
+
+**One to act on:** [RUSTSEC-2026-0349](https://rustsec.org/advisories/RUSTSEC-2026-0349.html) lets a forged first reply push later connections down to a classical key exchange. Our lowest version of rustls is the one that fixes it, and [the shared tests](https://github.com/davidfowl/wirelab/issues/409) get a row for it.
+
+## What did we turn down?
+
+- **OpenSSL for Blood and Rattle.** C code would parse the peer's bytes. It took about twice the CPU of rustls for a handshake and three to four times the memory. It is the second choice, and the one to use where a certified module of it is required.
+- **BoringSSL.** [Its own page](https://github.com/google/boringssl/blob/main/README.md) advises others not to depend on it.
+- **ring below rustls.** It has no post-quantum key exchange.
+- **Linux kernel TLS.** It could send a file without copying it. But the kernel had a run of memory bugs in this code, among them [CVE-2025-38471](https://nvd.nist.gov/vuln/detail/CVE-2025-38471) and [CVE-2026-31533](https://nvd.nist.gov/vuln/detail/CVE-2026-31533), and a program must still handle tickets and key updates [itself](https://docs.kernel.org/networking/tls.html). The kernel we test on does not have it, so we have no numbers.
+- **Blood's `pkg/tls`.** Its notes call it unaudited and advise a proxy or a native library.
+- **s2n-tls and LibreSSL.** Not measured. Both are C, like OpenSSL.
+
+## What did we try, and what not?
+
+- Blood made a request with rustls through [50 lines of C](../bench/tls/blood). It refused a wrong name and an unknown issuer.
+- Rattle's build can link [C and Rust libraries](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#L280). We read how and have not linked rustls yet. **If that fails, Rattle keeps the proxy.**
+- `SslStream` with Native AOT, client certificates and OpenSSL 3.5 below .NET are not tried.
+- Vectors, bad certificates and slow handshakes come with [#409](https://github.com/davidfowl/wirelab/issues/409).

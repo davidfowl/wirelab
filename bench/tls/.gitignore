@@ -1,0 +1,6 @@
+target/
+csharp/bin/
+csharp/obj/
+blood/native/
+.blood/
+!rust/src/bin/

@@ -1,0 +1,12 @@
+Package {
+    name: "app"
+    ffi: Ffi {
+        symbols: ["wire_tls_*"]
+        linux: Link {
+            c_sources: ["shim.c"]
+            include_dirs: ["native"]
+            lib_dirs: ["native"]
+            libs: ["rustls_ffi", "gcc_s", "m"]
+        }
+    }
+}
