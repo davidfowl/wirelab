@@ -5,102 +5,102 @@ trace "csharp 1"
   expect holds
   asked() 0
   sent(1) 1
-  sent(2) 11
-  told(200) 11
+  sent(2) 8
+  told(200) 9
 
 trace "csharp 2"
   from scenario 2 seed 0
   expect holds
   asked() 0
-  sent(1) 6
-  told(1) 19
+  sent(1) 1
+  told(1) 11
 
 trace "csharp 3"
   from scenario 3 seed 0
   expect holds
   asked() 0
   sent(1) 2
-  told(1) 14
+  told(1) 12
 
 trace "csharp 4"
   from scenario 4 seed 0
   expect holds
   asked() 0
-  sent(1) 171
-  told(1) 185
+  sent(1) 74
+  told(1) 87
 
 trace "csharp 5"
   from scenario 5 seed 0
   expect holds
   asked() 0
   sent(1) 1
-  told(1) 22
+  told(1) 14
 
 trace "csharp 6"
   from scenario 6 seed 0
   expect holds
   asked() 0
   sent(1) 1
-  sent(2) 5
-  told(1) 12
+  sent(2) 6
+  told(1) 10
 
 trace "csharp 7"
   from scenario 7 seed 0
   expect holds
   asked() 0
   sent(1) 1
-  told(1) 31
+  told(1) 10
 
 trace "csharp 8"
   from scenario 8 seed 0
   expect holds
   asked() 0
   sent(1) 1
-  sent(2) 1208
-  told(2) 2007
+  sent(2) 1207
+  told(2) 2004
 
 trace "blood 1"
   from scenario 1 seed 0
   expect holds
   asked() 0
   sent(1) 0
-  sent(2) 0
-  told(200) 0
+  sent(2) 1
+  told(200) 1
 
 trace "blood 2"
   from scenario 2 seed 0
   expect holds
   asked() 0
   sent(1) 0
-  told(1) 3
+  told(1) 4
 
 trace "blood 3"
   from scenario 3 seed 0
   expect holds
   asked() 0
   sent(1) 0
-  told(1) 3
+  told(1) 4
 
 trace "blood 4"
   from scenario 4 seed 0
   expect holds
   asked() 0
-  sent(1) 4
-  told(1) 7
+  sent(1) 2
+  told(1) 5
 
 trace "blood 5"
   from scenario 5 seed 0
   expect holds
   asked() 0
   sent(1) 0
-  told(1) 3
+  told(1) 4
 
 trace "blood 6"
   from scenario 6 seed 0
   expect holds
   asked() 0
   sent(1) 0
-  sent(2) 0
+  sent(2) 1
   told(1) 4
 
 trace "blood 7"
@@ -108,7 +108,7 @@ trace "blood 7"
   expect holds
   asked() 0
   sent(1) 0
-  told(1) 1
+  told(1) 2
 
 trace "blood 8"
   from scenario 8 seed 0
@@ -116,102 +116,102 @@ trace "blood 8"
   asked() 0
   sent(1) 0
   sent(2) 1201
-  told(2) 2004
+  told(2) 2002
 
-trace "rust 1"
+trace "rattle 1"
   from scenario 1 seed 0
   expect holds
   asked() 0
-  sent(1) 4
-  sent(2) 4
-  told(200) 4
+  sent(1) 0
+  sent(2) 1
+  told(200) 1
 
-trace "rust 2"
+trace "rattle 2"
   from scenario 2 seed 0
   expect holds
   asked() 0
   sent(1) 0
   told(1) 4
 
-trace "rust 3"
+trace "rattle 3"
   from scenario 3 seed 0
   expect holds
   asked() 0
-  sent(1) 3
-  told(1) 6
+  sent(1) 1
+  told(1) 4
 
-trace "rust 4"
+trace "rattle 4"
   from scenario 4 seed 0
   expect holds
   asked() 0
-  sent(1) 4
-  told(1) 8
+  sent(1) 2
+  told(1) 5
 
-trace "rust 5"
+trace "rattle 5"
   from scenario 5 seed 0
   expect holds
   asked() 0
-  sent(1) 6
-  told(1) 9
+  sent(1) 0
+  told(1) 4
 
-trace "rust 6"
+trace "rattle 6"
   from scenario 6 seed 0
   expect holds
   asked() 0
-  sent(1) 4
-  sent(2) 4
+  sent(1) 0
+  sent(2) 1
   told(1) 4
 
-trace "rust 7"
+trace "rattle 7"
   from scenario 7 seed 0
   expect holds
   asked() 0
   sent(1) 0
   told(1) 1
 
-trace "rust 8"
+trace "rattle 8"
   from scenario 8 seed 0
   expect holds
   asked() 0
-  sent(1) 4
-  sent(2) 1204
-  told(2) 2017
+  sent(1) 0
+  sent(2) 1201
+  told(2) 2012
 
 trace "blood-async 1"
   from scenario 1 seed 0
   expect holds
   asked() 0
   sent(1) 0
-  sent(2) 0
-  told(200) 0
+  sent(2) 1
+  told(200) 1
 
 trace "blood-async 2"
   from scenario 2 seed 0
   expect holds
   asked() 0
   sent(1) 0
-  told(1) 3
+  told(1) 4
 
 trace "blood-async 3"
   from scenario 3 seed 0
   expect holds
   asked() 0
   sent(1) 0
-  told(1) 3
+  told(1) 4
 
 trace "blood-async 4"
   from scenario 4 seed 0
   expect holds
   asked() 0
-  sent(1) 0
-  told(1) 4
+  sent(1) 2
+  told(1) 5
 
 trace "blood-async 5"
   from scenario 5 seed 0
   expect holds
   asked() 0
   sent(1) 0
-  told(1) 3
+  told(1) 4
 
 trace "blood-async 6"
   from scenario 6 seed 0
@@ -225,8 +225,8 @@ trace "blood-async 7"
   from scenario 7 seed 0
   expect holds
   asked() 0
-  sent(1) 3
-  told(1) 4
+  sent(1) 0
+  told(1) 1
 
 trace "blood-async 8"
   from scenario 8 seed 0
@@ -236,43 +236,43 @@ trace "blood-async 8"
   sent(2) 1201
   told(2) 2001
 
-trace "rust-async 1"
+trace "rattle-async 1"
   from scenario 1 seed 0
   expect holds
   asked() 0
   sent(1) 0
-  sent(2) 4
-  told(200) 4
+  sent(2) 0
+  told(200) 1
 
-trace "rust-async 2"
+trace "rattle-async 2"
   from scenario 2 seed 0
-  expect holds
-  asked() 0
-  sent(1) 0
-  told(1) 3
-
-trace "rust-async 3"
-  from scenario 3 seed 0
   expect holds
   asked() 0
   sent(1) 0
   told(1) 4
 
-trace "rust-async 4"
-  from scenario 4 seed 0
-  expect holds
-  asked() 0
-  sent(1) 4
-  told(1) 7
-
-trace "rust-async 5"
-  from scenario 5 seed 0
+trace "rattle-async 3"
+  from scenario 3 seed 0
   expect holds
   asked() 0
   sent(1) 0
   told(1) 3
 
-trace "rust-async 6"
+trace "rattle-async 4"
+  from scenario 4 seed 0
+  expect holds
+  asked() 0
+  sent(1) 1
+  told(1) 5
+
+trace "rattle-async 5"
+  from scenario 5 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 4
+
+trace "rattle-async 6"
   from scenario 6 seed 0
   expect holds
   asked() 0
@@ -280,17 +280,17 @@ trace "rust-async 6"
   sent(2) 0
   told(1) 4
 
-trace "rust-async 7"
+trace "rattle-async 7"
   from scenario 7 seed 0
   expect holds
   asked() 0
   sent(1) 0
   told(1) 1
 
-trace "rust-async 8"
+trace "rattle-async 8"
   from scenario 8 seed 0
   expect holds
   asked() 0
   sent(1) 0
-  sent(2) 1200
-  told(2) 2002
+  sent(2) 1201
+  told(2) 2001
