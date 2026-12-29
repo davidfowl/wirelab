@@ -94,7 +94,7 @@ SHARED = [
      (CS + "Server.cs", "if (k < 1) throw", "if (k < 1 || !Ascii.IsValid(s)) throw"),
      (BL + "head.blood", "    if !stored { collect_field(d, i, mut msg) }",
       "    if !stored { collect_field(d, i, mut msg) }\n    for c in d { if c > 127 { return false } }"),
-     (RS + "message.rs", "(c < 32 && c != 9) || c == 127", "(c < 32 && c != 9) || c >= 127")),
+     (RS + "message.rs", "let value = trim(&raw[colon + 1..]);", "let value = trim(&raw[colon + 1..]);\n        if !value.is_ascii() { return None; }")),
     ("take control bytes", "a control byte in a reply's field",
      (CS + "Wire.cs", "if (LineTable.Step(i, 0) != 1) stops", "if (i >= 9 && LineTable.Step(i, 0) != 1) stops"),
      (BL + "server.blood", "line_step(rx.view_of()[i], after_cr)", "line_step(if rx.view_of()[i] < 9 { 97 } else { rx.view_of()[i] }, after_cr)"),
