@@ -41,9 +41,12 @@ priv fn proxy_probe(origin: u16, maximum: u64, limit: u64, wait: u64) needs { st
     let options = wire.ServerOptions { port, write_timeout_ms: limit }
     scope {
         let serving = fork { proxy_serve(pool, options, control)? }
-        if control.wait_bound() { std.sys.Stdio.write_out("$port\n") ?? () }
-        let input = std.io.StdinLineReader.new(std.io.Options.default())
-        while (input.next_line() ?? .None) is .Some(_) {}
+        // Another program can take the port in between. Then this ends, and the test starts another.
+        if control.wait_bound() {
+            std.sys.Stdio.write_out("$port\n") ?? ()
+            let input = std.io.StdinLineReader.new(std.io.Options.default())
+            while (input.next_line() ?? .None) is .Some(_) {}
+        }
         control.stop()
         std.tasks.Task.join(move serving)?
     }
