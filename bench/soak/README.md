@@ -50,6 +50,7 @@ Ten minutes cannot tell a leak from a process that is still settling.
 [`hour.py`](hour.py) runs the same traffic for 120 periods and prints the
 highest quiet memory in each quarter. A leak keeps rising to the last.
 [Start it in CI](../../docs/guide.md#benchmarks-in-ci) with `soak`.
+It also runs [Kestrel and Go](peers/) for comparison.
 
 The first hour, at ef9522b3 on 28 December 2026 ([periods](hours/)). Every reply was right.
 

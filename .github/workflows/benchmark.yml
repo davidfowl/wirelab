@@ -206,6 +206,8 @@ jobs:
           - {id: csharp, server: 'C#'}
           - {id: blood, server: Blood}
           - {id: rattle, server: Rattle}
+          - {id: kestrel, server: Kestrel}
+          - {id: go, server: Go}
     name: Hours of mixed traffic (${{ matrix.server }})
     steps:
       - *checkout
@@ -218,6 +220,8 @@ jobs:
           case ${{ matrix.id }} in
             csharp) dotnet build bench/soak/csharp -c Release ;;
             blood) (cd bench/soak/blood && blood build -o soak) ;;
+            kestrel) dotnet build bench/soak/peers/kestrel -c Release ;;
+            go) (cd bench/soak/peers/go && go build -o soak main.go) ;;
           esac
 
       - name: Run 120 periods of 30 seconds an hour on one process

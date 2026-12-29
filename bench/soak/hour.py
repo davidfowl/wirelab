@@ -1,10 +1,12 @@
 """Run the mixed soak for an hour or more on one process, to see whether quiet memory levels off.
 
 The limits are those of bench.soak.run, but the servers run as we ship them. A
-missed limit does not stop the run.
+missed limit does not stop the run. Kestrel and Go take the same traffic for
+comparison. They have no memory plan of ours to keep.
 """
 import argparse
 import csv
+import math
 from pathlib import Path
 
 from . import run
@@ -16,6 +18,10 @@ PERIODS = 120
 WORKERS = {"C#": run.WORKERS, "Blood": 8, "Rattle": 8}
 # "How much memory does a server need?" in spec/CONNECTIONS.md.
 RATTLE_KIB_PER_WORKER = 1024
+PEERS = {
+    "Kestrel": ["dotnet", str(run.HERE / "peers/kestrel/bin/Release/net11.0/Kestrel.dll")],
+    "Go": [str(run.HERE / "peers/go/soak")],
+}
 
 
 def quarters(rows):
@@ -26,7 +32,7 @@ def quarters(rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("server", choices=run.SERVERS)
+    parser.add_argument("server", choices=[*run.SERVERS, *PEERS])
     parser.add_argument("csv", type=Path)
     parser.add_argument("--periods", type=int, default=PERIODS)
     parser.add_argument("--workers", type=int, help="default: as we ship the server")
@@ -34,9 +40,13 @@ def main():
     args = parser.parse_args()
     if args.periods < 4:
         parser.error("needs at least 4 periods")
-    run.WORKERS = args.workers or WORKERS[args.server]
-    run.PLAN_KIB = {**run.PLAN_KIB, "Rattle": lambda empty: empty + run.WORKERS * RATTLE_KIB_PER_WORKER + (run.BUDGET >> 10)}
-    print(f"{args.server} with {run.WORKERS} {'connections' if args.server == 'C#' else 'workers'}", flush=True)
+    run.WORKERS = args.workers or WORKERS.get(args.server, run.WORKERS)
+    run.SERVERS.update(PEERS)
+    # Both runtimes add threads as they need them.
+    run.POOL_THREADS.update(dict.fromkeys(PEERS, run.WORKERS))
+    run.PLAN_KIB = {**run.PLAN_KIB, "Rattle": lambda empty: empty + run.WORKERS * RATTLE_KIB_PER_WORKER + (run.BUDGET >> 10),
+                     **dict.fromkeys(PEERS, lambda empty: math.inf)}
+    print(f"{args.server} with {run.WORKERS} {'workers' if args.server in ('Blood', 'Rattle') else 'connections'}", flush=True)
     if args.server == "Rattle" and not Path(run.SERVERS["Rattle"][0]).with_suffix(".verdict").exists():
         print("This Rattle program has no verdict. It was built with rustc, not the native compiler.", flush=True)
         run.require_native = lambda: None
