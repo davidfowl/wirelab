@@ -969,7 +969,7 @@ The parser now finds the colon, checks the name and lowercases it in one loop wi
 
 A [test](../../src/rattle/compat_tests.rs) compares the reader with the table for every byte at every place in lines of 7 to 23 bytes, also where a read or the limit cuts them. Reserving room for 16 fields at once gave nothing we could measure, so it is not in.
 
-**It also read the clock twice for each header line, and the line was already here.** One look before a read says how long it may take, and [one after it](../../spec/TEARDOWN.md#can-the-correct-remaining-time-give-the-wrong-answer) refuses bytes that came too late. Both ran for bytes that an earlier read had brought, about 26 times for a browser's request. The parser now takes [bytes at hand](../../spec/vigil/at_hand.vigil) without asking, and every real read still looks twice. Native builds in turn, ten rounds each, on a shared Intel Xeon:
+**It also read the clock twice for each header line, and the line was already here.** One look before a read says how long it may take, and [one after it](../../spec/TEARDOWN.md#can-the-correct-remaining-time-give-the-wrong-answer) refuses bytes that came too late. Both also ran for bytes that an earlier read had brought. Callgrind counted 41 clock reads for a browser's request and 17 for one with only `Host`. It is 11 for both now. The parser now takes [bytes at hand](../../spec/vigil/at_hand.vigil) without asking, and every real read still looks twice. Native builds in turn, ten rounds each, on a shared Intel Xeon:
 
 | Request | Connections | CPU µs, before → after | Replies/s | Lower CPU |
 |---|---:|---:|---:|---:|
