@@ -11864,3 +11864,14 @@ of a line, one byte at a time. Eight at a time saves 9% to 12% of CPU per such
 request in Rattle, and 10% to 12% in Blood, which had the same loop. The
 proved table still decides every byte that is not plain text, and
 a test compares the two for every byte at every place.
+
+## 873 · What does a rule say when nobody it covers shows up?
+
+Nothing, and that looks the same as agreement. A deadline in the scenario for
+[one client and many hosts](../spec/vigil/client_hosts.vigil) began at `asked(9)`,
+while the model recorded `asked(9, "b")`. It held in every run, also with each
+mistake switched on, because it never measured a thing.
+
+Vigil now fails a property over marks that had nothing to compare in any
+scenario of its file, and names the mark it waited for. No other scenario had
+one. We know that only because we asked.

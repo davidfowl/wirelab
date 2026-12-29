@@ -1228,6 +1228,33 @@ test "a run of a broken build is no witness, and sampled runs count" {
     assert !out.to_str()?.contains("is_picked")
 }
 
+const UNHEARD: str = "proc A\n  mark asked(9, \"b\")\n  mark answered(9, \"b\")\n  mark closed(1, \"reset\")\n  mark reply(1)\nscenario \"s\"\n  spawn A\n"
+
+fn unheard(prop: str) -> str fails { Bad } { checked("$prop\n$UNHEARD", opts("check", []))? }
+
+test "a property over marks that never had any to judge fails, and says which it waited for" {
+    // Each of these names marks that are recorded, holds in every run, and compares nothing.
+    for prop in ["deadline p: from asked(9) to answered within 1", "leads p: from asked(9) to answered", "fair p: from asked to reply overtaken at most 1", "order p: from asked to reply", "never p: reply after closed"] {
+        let text = unheard(prop)?
+        assert text.starts_with("fails\n")
+        assert text.contains("judged nothing. No ")
+    }
+    assert unheard("deadline p: from asked(9) to answered within 1")?.contains("FAIL p\n     deadline: judged nothing. No asked with the arguments given was recorded, in any run of any scenario\n")
+    assert unheard("never p: reply after closed")?.contains("No reply was recorded along with a closed that belongs to it")
+    // With arguments that match, the same kinds of property pass.
+    for prop in ["deadline p: from asked(9, \"b\") to answered within 1", "leads p: from asked to answered", "fair p: from asked to answered overtaken at most 1", "order p: from asked to answered", "never p: asked after answered", "never p: closed before asked"] {
+        let text = unheard(prop)?
+        assert !text.contains("judged nothing")
+    }
+    // One scenario alone is not asked. A mark that only a broken build makes counts.
+    let one = opts("check", [])
+    one.scenario = 1
+    assert !checked("deadline p: from asked(9) to answered within 1\n$UNHEARD", one)?.contains("judged")
+    let late = "mutant again \"x\"\nproc A\n  mark closed(1)\n  if broken again\n    mark reply(1)\nnever p: reply after closed\nscenario \"clean\"\n  spawn A\n"
+    assert checked(late, opts("check", []))?.contains("judged nothing")
+    assert checked("${late}scenario \"broken\" with again\n  spawn A\n  expect violates p\n", opts("check", []))?.starts_with("passes\n")
+}
+
 // ── where a mark must not appear ──
 
 const DOORS: str = "proc A\n  mark opened(1)\n  mark used(1, 7)\n  mark closed(1)\n  mark opened(2)\n  mark used(2, 8)\nnever use_before_open: used before opened\nnever use_after_close: used after closed\nnever use_while_shut: used between closed and opened\nscenario \"s\"\n  spawn A\n"

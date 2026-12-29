@@ -167,6 +167,9 @@ fn check_program(prog: Program, path: str, o: Options, mut out: std.bytes.Bytes)
         // Which scenarios reached a state that makes each `sometimes` true.
         // A run of a broken build is no witness for the one that is not.
         let reached: Vec<u64> = [0 for pr in prog.props]
+        // Which properties over marks had marks to judge, in any scenario. A mark
+        // that only a broken build makes still shows that the property can judge it.
+        let met: Vec<bool> = [false for pr in prog.props]
         let asked: u64 = 0
         for i in 0..prog.scenarios.len() {
             if o.scenario > 0 && i + 1 != o.scenario { continue }
@@ -181,6 +184,7 @@ fn check_program(prog: Program, path: str, o: Options, mut out: std.bytes.Bytes)
                 seen = r.seen.clone()
                 if !report(m, r, o.full, mut out)? { ok = false }
             }
+            for pi in 0..prog.props.len() { if seen.contains(prog.props[pi].name) { met[pi] = true } }
             if m.broken.len() > 0 { continue }
             asked = asked + 1
             for pi in 0..prog.props.len() { if seen.contains(prog.props[pi].name) { reached[pi] = reached[pi] + 1 } }
@@ -188,6 +192,10 @@ fn check_program(prog: Program, path: str, o: Options, mut out: std.bytes.Bytes)
         if o.scenario > 0 { continue }
         for pi in 0..prog.props.len() {
             let pr = prog.props[pi]
+            if pr.a != "" && !met[pi] && prog.scenarios.len() > 0 {
+                ok = false
+                out.push_str("FAIL ${pr.name}\n     ${pr.kind}: judged nothing. ${unmet(pr)}, in any run of any scenario\n")
+            }
             if pr.kind != "sometimes" || o.broken.len() > 0 { continue }
             let of = "$asked scenario${if asked == 1 { "" } else { "s" }}"
             if reached[pi] > 0 {
@@ -204,6 +212,13 @@ fn check_program(prog: Program, path: str, o: Options, mut out: std.bytes.Bytes)
         }
     }
     ok
+}
+
+// What a property over marks waited for in vain.
+fn unmet(pr: Prop) -> str {
+    let args = if pr.a_args is .Some(_) { " with the arguments given" } else { "" }
+    if pr.kind == "deadline" || pr.kind == "leads" || pr.scope == "before" { return "No ${pr.a}$args was recorded" }
+    "No ${pr.a}$args was recorded along with a ${pr.b} that belongs to it"
 }
 
 fn cmd_run(o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Bad } {
