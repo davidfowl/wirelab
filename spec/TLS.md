@@ -1,6 +1,11 @@
 # How should the clients and servers do TLS?
 
-**The owner agreed to this on 29 December 2026.** Nothing is built yet. [The shared test data](https://github.com/davidfowl/wirelab/issues/409) comes first, then [the clients](https://github.com/davidfowl/wirelab/issues/404) and [the servers](https://github.com/davidfowl/wirelab/issues/410). Until then the clients speak cleartext and a proxy in front of a server ends TLS.
+**The C# client has it, on Linux x64.** The other clients and all servers still speak cleartext, and a proxy in front of a server ends TLS. The owner agreed to this plan on 29 December 2026. What is left is in the issues for [the clients](https://github.com/davidfowl/wirelab/issues/404), [the servers](https://github.com/davidfowl/wirelab/issues/410) and [the test data](https://github.com/davidfowl/wirelab/issues/409).
+
+```csharp
+await using var pool = new ClientPool("api.test", ClientTls.To("api.test", 443));
+var reply = await pool.SendAsync(new("GET", "/"));
+```
 
 We do not write TLS or cryptography ourselves.
 
@@ -8,11 +13,13 @@ We do not write TLS or cryptography ourselves.
 
 | | Client | Server |
 |---|---|---|
-| **C#** | rustls with aws-lc, called from C#. `SslStream`, with our own stream below it, where native code of ours cannot load | The same |
-| **Blood** | [rustls](https://github.com/rustls/rustls) with aws-lc, in the process, through [its C interface](https://crates.io/crates/rustls-ffi) | The same |
+| **C#** | rustls with aws-lc, called from C# through [a small library of ours](../src/tls). `SslStream`, with our own stream below it, where native code of ours cannot load | The same |
+| **Blood** | [rustls](https://github.com/rustls/rustls) with aws-lc, in the process, through [the same library](../src/tls) | The same |
 | **Rattle** | rustls with aws-lc, in the process, as an option you turn on | The same. Without the option a proxy ends TLS, as today |
 
-The reasons, in the order of their weight:
+**Why a library of ours and not rustls-ffi?** We measured with rustls-ffi and planned to use it. Its interface is wide, may change, and had [an advisory](https://rustsec.org/advisories/RUSTSEC-2026-0413.html) of its own. We need twelve functions, and written in Rust they can hold our policy once for every language.
+
+The reasons for rustls, in the order of their weight:
 
 1. **Memory safety where the peer's bytes arrive.** rustls parses records, handshakes and certificates in Rust. Its cryptography is still C and assembly.
 2. **A cut connection is an error.** See [the next section](#can-it-tell-an-end-from-a-cut).
@@ -34,7 +41,7 @@ A reply with no length ends when the connection ends. Anyone on the path can cut
 | `TlsBufferSession` (.NET 11) | `Closed` | `NeedMoreData` |
 | **`SslStream`** | A read of 0 bytes | **A read of 0 bytes** |
 
-`SslStream` gives both the same answer. But our stream sits below it and knows whether the transport ended first. If `SslStream` reports an end and our stream has not seen one, the close message came. The [test program](../bench/tls/csharp/Program.cs) shows the difference. The C# client must use it before it may call such a reply complete.
+`SslStream` gives both the same answer. But our stream sits below it and knows whether the transport ended first. If `SslStream` reports an end and our stream has not seen one, the close message came. The [test program](../bench/tls/csharp/Program.cs) shows the difference. Our C# client uses rustls, where a cut is an error by itself.
 
 ## Which policy?
 
@@ -50,7 +57,7 @@ One policy for every language and both roles. It starts from [RFC 9325](https://
 | Roots | The system's store, so that its updates count | The same | The caller chooses. We take the system's |
 | Revocation | Not checked unless the caller asks, and then a failure to find out is a failure | Not checked | Not checked |
 | ALPN | `http/1.1` only. A server refuses a client that offers only other protocols | None | None |
-| Resumption | On. A client resumes only with the same host, port and settings. Tickets live a day at most | On | On in memory |
+| Resumption | On. A client resumes only with the same host and settings, because each `ClientTls` keeps its own sessions. Tickets live a day at most | On | On in memory |
 | Early data | Off. It can be [replayed](https://www.rfc-editor.org/rfc/rfc8470) | Not offered | Off |
 | Renegotiation | Off | **On for a client** | Does not exist |
 | Certificate compression | Off. It had [an advisory](https://rustsec.org/advisories/RUSTSEC-2026-0348.html) | Not offered | Off |
@@ -60,7 +67,7 @@ Rules of ours that TLS adds to:
 
 - **The handshake has a deadline.** For a client it is a part of the connect timeout. For a server it is the time for the first request, and the connection counts against the limits from its first byte.
 - **Two connections are the same only if their TLS settings are.** A pool never hands a connection made with one set of roots, name or client certificate to a request that asks for another. That matters for [a proxy](PROXY.md).
-- **Idle bytes are looked for above TLS.** A ticket may arrive on an idle connection and is not a reply. Today the pools ask the socket.
+- **Idle bytes are looked for above TLS.** A ticket or new keys may arrive on an idle connection and are not a reply. Content, a close message and part of a record are reasons not to use it again. `ClientTls` does this. For cleartext the pools ask the socket.
 - **The time limits stay outside.** A library never waits by itself. It gets bytes and gives bytes, so our deadlines and shutdown stay what they are.
 
 ## What does it cost?
@@ -154,6 +161,8 @@ More advisories in 2026 than before is true of every library here, since many pe
 
 - Blood made a request with rustls through [50 lines of C](../bench/tls/blood). It refused a wrong name and an unknown issuer.
 - Rattle's build can link [C and Rust libraries](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#L280). We read how and have not linked rustls yet. **If that fails, Rattle keeps the proxy.**
-- C# called rustls through [a small C file](../bench/tls/csharp/rustls.c) on Linux x64. It is a program for measuring, not a library: other platforms, a wrong certificate and Native AOT are not tried with it.
+- **The C# client** passes [the 43 cases](../conformance/tls), also as a Native AOT program, and [55 more](../tests/library/client_tls.py): every case of the [pool](CLIENT-POOL.md) again over TLS, and what may arrive on an idle connection, straight and through a CONNECT tunnel, with TLS 1.2 and 1.3. [Sixteen altered builds](../evidence/check-client-tls.py) are each caught. Not tried: macOS, Windows, Arm, client certificates, and how long a ticket is kept.
+- **`SslStream` as the fallback in C# is not written.** Without our library `ClientTls` throws `DllNotFoundException`.
+- To measure, C# called rustls through [a small C file](../bench/tls/csharp/rustls.c) on Linux x64. It is not a library.
 - `SslStream` with Native AOT, client certificates and OpenSSL 3.5 below .NET are not tried.
 - [43 cases for a client](../conformance/tls) try bad certificates, old versions, slow handshakes and cut connections. Small clients on rustls, OpenSSL, `SslStream` and Go pass them. The cases for a server are still to come ([#409](https://github.com/davidfowl/wirelab/issues/409)).

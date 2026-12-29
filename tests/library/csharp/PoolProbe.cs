@@ -8,17 +8,23 @@ static class PoolProbe
     public static async Task Run(int port, int max, int idleMs, int waitMs, string[] stream)
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // "tls ROOTS" and "tunnel ROOTS" come last. A tunnel starts with CONNECT to the same port.
+        bool tunnel = stream is [.., "tunnel", _];
+        var tls = tunnel || stream is [.., "tls", _] ? new ClientTls("origin.test", new() { Roots = File.ReadAllText(stream[^1]) }) : null;
+        if (tls != null) stream = stream[..^2];
         await using var pool = new ClientPool($"127.0.0.1:{port}", async cancellation =>
         {
             var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
             try { await socket.ConnectAsync(IPAddress.Loopback, port, cancellation); }
             catch { socket.Dispose(); throw; }
-            return stream switch
+            Stream transport = stream switch
             {
                 ["held"] => new HeldStream(socket, release.Task),
                 ["wrapped"] => new BufferedStream(new NetworkStream(socket, ownsSocket: true)),
                 _ => new NetworkStream(socket, ownsSocket: true)
             };
+            if (tunnel) transport = (await new ClientConnection(transport, "proxy.test").OpenTunnelToAsync("origin.test:443", cancellation)).Stream;
+            return tls == null ? transport : await tls.OverAsync(transport, cancellation);
         }, new()
         {
             MaxConnections = max,

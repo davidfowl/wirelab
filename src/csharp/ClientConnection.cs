@@ -71,7 +71,7 @@ public sealed record ClientResponse(int StatusCode, IReadOnlyList<HttpField> Hea
 }
 
 /// <summary>Owns an already connected duplex stream. Send one request or bounded pipeline at a time.
-/// Before each use after the first, a NetworkStream is checked for unrequested bytes or an end of
+/// Before each use after the first, a NetworkStream, or TLS from <see cref="ClientTls"/> over one, is checked for unrequested bytes or an end of
 /// stream. Any other stream is not, so its owner must not offer it for reuse if it may hold either.</summary>
 public sealed partial class ClientConnection : IAsyncDisposable
 {
@@ -166,7 +166,7 @@ public sealed partial class ClientConnection : IAsyncDisposable
         finally
         {
             // Application code may have left a callback on its token. Then use a new source.
-            if (reusable && transport is NetworkStream && destination == null && request.Upload == null && timeout!.TryReset())
+            if (reusable && transport is (NetworkStream or TlsStream) && destination == null && request.Upload == null && timeout!.TryReset())
                 clock = timeout;
             else timeout?.Dispose();
             if (reusable) Interlocked.CompareExchange(ref state, Ready, Busy);
@@ -203,6 +203,9 @@ public sealed partial class ClientConnection : IAsyncDisposable
         _ => ClientFailureReason.Ended
     };
 
+    // Whether this transport can show what a peer did while idle.
+    internal bool Checkable => transport is NetworkStream or TlsStream { Checkable: true };
+
     // True only after CheckUnread refused a request. ClientPool may then send it elsewhere.
     internal bool Unsent { get; private set; }
 
@@ -216,10 +219,10 @@ public sealed partial class ClientConnection : IAsyncDisposable
     {
         bool first = !used;
         used = true;
-        if (first || transport is not NetworkStream network) return;
+        if (first || !Checkable) return;
         Unsent = true;
         bool waiting;
-        try { waiting = network.Socket.Poll(0, SelectMode.SelectRead); }
+        try { waiting = transport is NetworkStream network ? network.Socket.Poll(0, SelectMode.SelectRead) : !((TlsStream)transport).Quiet(); }
         catch (SocketException error) { throw new IOException("The connection failed before the request was sent", error); }
         if (waiting) throw new IOException("The peer sent unrequested bytes or closed the connection. The request was not sent");
         Unsent = false;

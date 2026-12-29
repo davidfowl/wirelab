@@ -12089,7 +12089,25 @@ client must get the whole reply, refuse, or say that it was cut.
 rustls got all of them right once we gave it a deadline. OpenSSL, .NET and Go each needed more
 from us, for instance to tell a cut from an end. Nine careless clients show that the cases work.
 
-## 891 · Was the C# server late, or only the machine?
+## 891 · Can the C# client speak HTTPS?
+
+Yes, on Linux x64. [A small Rust library](../src/tls) holds rustls and our policy, and C# moves
+the bytes. A pooled connection is where TLS makes trouble. A ticket on an idle connection is
+harmless, half a record is not, and the socket shows only that something came. The library
+follows the records, so the pool can tell.
+
+The pool's own cases ran again over TLS and three failed. The client had said goodbye before it
+closed, as it should, and the test took that for a mistake.
+
+Two of our altered builds were not caught at first. One had removed code that did nothing, so
+we removed it too. The other shared sessions between clients, and rustls refused them itself.
+
+The hosted run also found a slip of ours. The [stop races](../tests/server/shutdown/vigil/race.py)
+asked for the verdict of a compiler that those machines do not have, so Rattle now runs apart
+from the others. While fixing that we saw a C# trace whose title had swallowed a mark, because a
+handler wrote after the listener had returned. The recorder now reads one line.
+
+## 892 · Was the C# server late, or only the machine?
 
 RC1 has one failure we could not explain: a C# stop on a busy machine that ended a read 837 ms
 late. We ran the same stop about 9,200 times under load, with C#, Blood and Rattle side by side.

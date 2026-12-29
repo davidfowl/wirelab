@@ -43,6 +43,18 @@ if (args is ["--connect" or "--pool-connect", var connectHost, var connectPort, 
     return;
 }
 
+if (args is ["--tls", var tlsPort, var tlsHost, var tlsRoots, var tlsSeconds])
+{
+    await TlsProbe.Run(int.Parse(tlsPort), tlsHost, tlsRoots, double.Parse(tlsSeconds));
+    return;
+}
+
+if (args is ["--tls-apart", var apartPort, var apartRoots, var apartOther])
+{
+    await TlsProbe.Apart(int.Parse(apartPort), apartRoots, apartOther);
+    return;
+}
+
 if (args is ["--pool", var poolPort, var poolMax, var poolIdle, var poolWait, .. var poolStream])
 {
     await PoolProbe.Run(int.Parse(poolPort), int.Parse(poolMax), int.Parse(poolIdle), int.Parse(poolWait), poolStream);

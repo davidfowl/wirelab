@@ -63,7 +63,7 @@ CHANGES = {
     "csharp": ("src/csharp/ClientPool.cs", [
         ("open one too many", MAXIMUM, "if (places < options.MaxConnections)", "if (places <= options.MaxConnections)"),
         ("wait without a limit", FULL, "WaitAsync(options.WaitTimeout, cancellationToken)", "WaitAsync(cancellationToken)"),
-        ("keep a connection that cannot send", RETIRED, "Checkable: true, Connection.CanSend: true }", "Checkable: true }"),
+        ("keep a connection that cannot send", RETIRED, "Checkable: true, CanSend: true }", "Checkable: true }"),
         ("take the oldest first", NEWEST, "var last = idle[^1];\n                idle.RemoveAt(idle.Count - 1);", "var last = idle[0];\n                idle.RemoveAt(0);"),
         ("never expire", IDLE, "Environment.TickCount64 - held.Since >= options.IdleTimeout.TotalMilliseconds", "held.Since < 0"),
         ("give up on a stale connection", STALE, "when (held.Connection.Unsent)", "when (held.Connection.Unsent && held.Since < 0)"),

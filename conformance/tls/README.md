@@ -19,8 +19,9 @@ It needs Python 3 and the `openssl` program. The client is started once for each
 | [go](go/main.go) | `crypto/tls` of Go 1.27 | 43 |
 | [csharp](csharp/Program.cs) | `SslStream` of .NET 11 | 43 |
 | [rust](rust/src/main.rs) | rustls 0.23 with aws-lc, [the library we chose](../../spec/TLS.md) | 43 |
+| [Our C# client](../../src/csharp/ClientTls.cs) | The same rustls | 43 |
 
-These are small clients made for the kit. None of them is a client of WireLab yet. [#404](https://github.com/davidfowl/wirelab/issues/404) is for those.
+The first four are small clients made for the kit. Blood and Rattle [have no TLS yet](https://github.com/davidfowl/wirelab/issues/404).
 
 ## What did each library need from us?
 
@@ -42,6 +43,6 @@ rustls needed only a deadline and the protocol name. The others also needed this
 - Resumption, client certificates and renegotiation.
 - Our HTTP/1.1 cases over TLS, and each of our clients with each of our servers.
 - The published vulnerabilities that apply.
-- `verify.sh` runs the clients on Python and .NET. The ones on Go and Rust were run by hand.
+- `verify.sh` runs our own client and those on Python and .NET. The ones on Go and Rust were run by hand.
 
 [#409](https://github.com/davidfowl/wirelab/issues/409) has the list.

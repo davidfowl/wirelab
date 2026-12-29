@@ -118,12 +118,16 @@ def trial(exe, seed, cut):
         host.wait()
     if host.returncode:
         raise SystemExit(f"the host ended with {host.returncode}")
+    result = None
     for line in rest.splitlines():
-        if not line.startswith("result"):
+        # A handler may still write its last mark after the result.
+        if line.startswith("result"):
+            result = line.removeprefix("result").strip()
+        else:
             name, at = line.split()
             # What a handler sees, and what Blood's watcher sees, is the same thing here.
             marks.append((name.replace("watch_cut", "expired").replace("cut", "expired"), int(at)))
-    return sorted(marks, key=lambda mark: mark[1]), rest.split("result")[1].strip()
+    return sorted(marks, key=lambda mark: mark[1]), result
 
 
 def main(out, server, stops, cut):

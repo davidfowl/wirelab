@@ -230,6 +230,8 @@ Logging__LogLevel__Default=Warning python -u -m tests.interop
 Logging__LogLevel__Default=Warning python -u -m tests.streaming.stream_checks
 python -u -m tests.server.deadline_checks
 python -u -m tests.server.phase_checks
+(cd src/tls && cargo build --release)
+(cd src/tls && cargo test --release)
 dotnet build tests/library/csharp -c Release
 python -u evidence/check-forward.py
 if [[ ${1:-native} == native ]]; then
@@ -251,10 +253,12 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.client_connect
   python -u -m tests.library.client_interrupt
   python -u -m tests.library.client_hosts
+  python -u -m tests.library.client_tls
   python -u -m tests.library.proxy
   python -u evidence/check-client-rules.py
   python -u evidence/check-client-pool.py
   python -u evidence/check-client-hosts.py
+  python -u evidence/check-client-tls.py
   python -u evidence/check-proxy-client.py
   dotnet build comparison/proxies/csharp -c Release
   python -u evidence/check-our-proxies.py
@@ -333,12 +337,8 @@ if [[ ${1:-native} == native ]]; then
   vigil/bin/vigil judge vigil/models/framing.vigil ../scratch/framing.trace --unit ns > /dev/null
   python -u evidence/check-framing-marks.py
   python -u -m tests.framing.vectors.run spec/vigil/vectors/body_len.jsonl
-  for server in c17 blood csharp rattle; do
-    python -u tests/server/shutdown/vigil/race.py "../scratch/stop_race_$server.trace" "$server" 10
-    vigil/bin/vigil judge spec/vigil/stop_race.vigil "../scratch/stop_race_$server.trace" --unit ns > /dev/null
-    python -u tests/server/shutdown/vigil/race.py --cut "../scratch/stop_cut_$server.trace" "$server" 10
-    vigil/bin/vigil judge spec/vigil/stop_cut.vigil "../scratch/stop_cut_$server.trace" --unit ns > /dev/null
-  done
+  bash tests/server/shutdown/vigil/races.sh c17 blood csharp
+  bash tests/server/shutdown/vigil/races.sh rattle
   python -u evidence/check-blood-body-rate.py
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control

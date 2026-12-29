@@ -82,7 +82,7 @@ The peer can go silent, end the connection or reset it, and the caller can give 
 
 [The test](../tests/library/client_interrupt.py) stops four replies after every byte, an upload at five points and `100 Continue` after every byte. It does this on connections that were used before, 48 at a time, and then fills the whole pool again. That makes 760 to 1,015 interruptions for each of the five clients. Rattle's blocking client cannot be cancelled. The async pools refuse `Expect`. [38 altered clients](../evidence/check-client-interrupt.py) fail it. [client_places.vigil](vigil/client_places.vigil) states who holds the place and when.
 
-**Not tested:** a real network that loses packets, other operating systems, TLS, and streamed bodies at every byte.
+**Not tested:** a real network that loses packets, other operating systems, TLS outside [C#](TLS.md), and streamed bodies at every byte.
 
 ## How does it stream?
 
@@ -160,6 +160,6 @@ No test holds a close open here, as the tests do for the others. The loop closes
 
 ## What does it leave out?
 
-More than one origin, for which there is [another client](CLIENT-HOSTS.md), redirects, retries, TLS and pipelines. Use a connection of your own for a pipeline. The async pools of Blood and Rattle also have no `Expect`, no interim replies and no upload trailers.
+More than one origin, for which there is [another client](CLIENT-HOSTS.md), redirects, retries and pipelines. [TLS](TLS.md) comes through the function that opens a connection, so far in C#. Use a connection of your own for a pipeline. The async pools of Blood and Rattle also have no `Expect`, no interim replies and no upload trailers.
 
 The number of waiting requests has no limit of its own. Each waits for at most the wait limit, and the caller bounds how many it starts. A waiting request costs least in the pools that hold no thread for it. The number matters most in the blocking Blood pool, where waiting requests hold runtime threads and a large body needs one more. With 300 callers and two connections, some 4 MB uploads ran into their exchange timeout. With 240 all succeeded.

@@ -126,6 +126,8 @@ public sealed partial class ClientConnection
 internal sealed class PrefixedStream(Stream inner, ReadOnlyMemory<byte> prefix) : Stream
 {
     int disposed;
+    // The transport, once the prefix was read.
+    internal Stream? Rest => prefix.IsEmpty ? inner : null;
     Stream Transport
     {
         get
