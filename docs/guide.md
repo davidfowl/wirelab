@@ -110,7 +110,7 @@ is started by hand on `main` and asks for one of four runs.
 - **profile** [compares native Rattle with a rustc build](../bench/scale/profile.py)
   using 3-byte and 1 MiB replies on the same machine.
 - **soak** runs [mixed traffic](../bench/soak/hour.py) against one process for one,
-  four or five hours, for C#, Blood and Rattle, and prints the highest quiet memory in each quarter.
+  four or five hours, for C#, Blood, Rattle, [Kestrel and Go](../bench/soak/peers/), and prints the highest quiet memory in each quarter.
 
 Hosted machines are shared and differ from each other. Do not compare their
 requests per second with another run. Compare each server with nginx in the
