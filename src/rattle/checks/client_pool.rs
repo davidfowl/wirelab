@@ -94,13 +94,13 @@ fn send<T: ClientTransport>(pool: &ClientPool<T>, method: &str, path: &str) {
     // The path can name the request, for tests/library/client_interrupt.py.
     let big = if path.starts_with("/big") { vec![0; 4 << 20] } else { Vec::new() };
     let mut request = ClientRequest::new(if big.is_empty() && !path.starts_with("/expect") { method } else { "POST" }, path);
-    if request.method == "POST" { request.body = if big.is_empty() { b"ok" } else { &big }; }
+    if matches!(request.method, "POST" | "PUT") { request.body = if big.is_empty() { b"ok" } else { &big }; }
     request.expect_continue = path.starts_with("/expect");
     let mut content = Content::new(path);
     let result = if path.starts_with("/down") || path.starts_with("/badsink") {
         pool.download(&request, &mut content).map(|reply| format!("{} {}", reply.status, content.seen()))
     } else if path.starts_with("/up") || path.starts_with("/badsource") {
-        request.method = "POST";
+        request.method = if path.starts_with("/upput") { "PUT" } else { "POST" };
         let size = content.size;
         let mut read = || Ok(vec![("X-Count".into(), size.to_string().into_bytes())]);
         let trailers = path.starts_with("/uptrail").then(|| ClientTrailers { names: &["X-Count"], read: &mut read });
@@ -123,6 +123,7 @@ pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
         max_connections: number(0) as usize,
         idle_timeout: Duration::from_millis(number(1)),
         max_wait: Duration::from_millis(number(2)),
+        send_idempotent_again: args.get(3).is_some_and(|word| word == "again"),
         client: ClientOptions { read_timeout: limit, write_timeout: limit, ..ClientOptions::default() },
     };
     let authority = format!("127.0.0.1:{port}");
@@ -142,7 +143,7 @@ fn serve<T: ClientTransport + Send>(pool: &ClientPool<T>, release: &Release) -> 
             let line = line?;
             match line.split_once(' ') {
                 Some(("send", path)) => { let path = path.to_owned(); scope.spawn(move || send(pool, "GET", &path)); }
-                Some(("post", path)) => { let path = path.to_owned(); scope.spawn(move || send(pool, "POST", &path)); }
+                Some(("post", path)) => { let path = path.to_owned(); scope.spawn(move || send(pool, if path.starts_with("/put") { "PUT" } else { "POST" }, &path)); }
                 None if line == "close" => {
                     // The next line has to find it closed. Only the waiting is on a thread.
                     pool.close();

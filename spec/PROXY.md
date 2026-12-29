@@ -106,7 +106,7 @@ The answer has no detail. The reason goes to the caller, who can log it.
 
 A client that only stops sending counts as gone. HTTP allows it to wait for the reply, but [nginx](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_upstream.c#L1372) and [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L875) decide the same, because a client that has closed looks no different. In C# on a system other than Linux, bytes that the client sent after its request can hide that it left. Then the time limits apply.
 
-**The origin fails or is late.** See [the table above](#what-does-a-client-see-when-it-fails). The request is [never sent again](CLIENT-POOL.md#is-it-safe-to-send-again), so the client decides whether to repeat it.
+**The origin fails or is late.** See [the table above](#what-does-a-client-see-when-it-fails). The request is not sent again, so the client decides whether to repeat it. A caller who knows the origin can [allow a second try](CLIENT-POOL.md#can-the-pool-send-it-again) in the pool's options, for requests without content that may be done twice.
 
 **One side is slow.** Then the other waits, and no more is read than fits the buffers. With 12 MiB offered and nobody reading, the process held at most this much more for each of four exchanges, in three runs. Socket buffers in the kernel come on top.
 

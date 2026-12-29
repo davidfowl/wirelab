@@ -244,6 +244,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.client_shared
   python -u -m tests.library.client_hold
   python -u -m tests.library.client_pool
+  python -u -m tests.library.client_again
   python -u -m tests.library.client_connect
   python -u -m tests.library.client_interrupt
   python -u -m tests.library.proxy

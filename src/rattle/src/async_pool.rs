@@ -3,7 +3,7 @@
 //! One thread owns every socket and every deadline. A request that waits, for
 //! a connection or for its reply, is an entry in a table and holds no thread.
 use crate::connect::{ClientConnect, Opening};
-use crate::client_pool::{failed, ClientPoolError, ClientPoolOptions};
+use crate::client_pool::{ended, failed, idempotent, ClientFault, ClientPoolError, ClientPoolOptions};
 use crate::connection::{self, ClientRequest};
 use crate::message::{self, Chunks, Head};
 #[cfg(not(feature = "contracts"))]
@@ -57,6 +57,7 @@ pub struct AsyncClientPool {
     shared: Arc<Shared>,
     authority: String,
     max_body: usize,
+    again: bool,
 }
 
 /// A request on its way. It has started, whether or not anybody polls it.
@@ -145,6 +146,10 @@ struct Job {
     since: Instant,
     // It has a connection, so the peer may have it.
     begun: bool,
+    // It may be sent a second time.
+    repeat: bool,
+    // The end of the first try's time, if this is the second.
+    until: Option<Instant>,
     streams: Option<Box<Streams>>,
 }
 
@@ -264,7 +269,7 @@ impl AsyncClientPool {
             waiting: VecDeque::new(), soonest: None, closing: false, woken: Vec::new(),
         };
         std::thread::Builder::new().spawn(move || engine.run())?;
-        Ok(Self { shared, authority: authority.to_owned(), max_body: options.client.max_request_body_bytes })
+        Ok(Self { shared, authority: authority.to_owned(), max_body: options.client.max_request_body_bytes, again: options.send_idempotent_again })
     }
 
     /// Start a request and return at once. The body is copied. A request the
@@ -287,6 +292,7 @@ impl AsyncClientPool {
         }
         let head = bytes.len();
         bytes.extend_from_slice(request.body);
+        let repeat = self.again && streams.source.is_none() && idempotent(request);
         let ClientStreams { source, length, sink } = streams;
         let streams = if source.is_none() && sink.is_none() { None } else {
             Some(Box::new(Streams {
@@ -294,7 +300,7 @@ impl AsyncClientPool {
                 overhead: message::CHUNK_OVERHEAD - b"0\r\n\r\n".len(), part: Vec::new(), sent: 0,
             }))
         };
-        let job = Job { ticket: ticket.clone(), bytes, head, close: request.close, since: Instant::now(), begun: false, streams };
+        let job = Job { ticket: ticket.clone(), bytes, head, close: request.close, since: Instant::now(), begun: false, repeat, until: None, streams };
         let mut late = None;
         self.shared.tell(|inbox| if inbox.closing { late = Some(job); } else { inbox.jobs.push(job); });
         drop(late);
@@ -356,6 +362,8 @@ struct Seat {
 
 struct Link {
     socket: TcpStream,
+    // It answered a request before.
+    served: bool,
     // None while idle.
     work: Option<Work>,
 }
@@ -367,6 +375,8 @@ struct Work {
     write_error: Option<io::Error>,
     stopped: bool,
     deadline: Option<Instant>,
+    // Some byte came back.
+    heard: bool,
     reply: Reply,
 }
 
@@ -561,10 +571,10 @@ impl Engine {
         }
         if !due(self.soonest, now) { return; }
         for (id, opening, job) in std::mem::take(&mut self.openings) {
-            if due(opening.wake(), now) { self.open_on(id, opening, job, now); }
+            if due(earlier(opening.wake(), job.until), now) { self.open_on(id, opening, job, now); }
             else { self.openings.push((id, opening, job)); }
         }
-        let mut soonest = self.openings.iter().fold(None, |it, (_, opening, _)| earlier(it, opening.wake()));
+        let mut soonest = self.openings.iter().fold(None, |it, (_, opening, job)| earlier(it, earlier(opening.wake(), job.until)));
         for index in 0..self.seats.len() {
             let Some(work) = self.seats[index].link.as_ref().and_then(|link| link.work.as_ref()) else { continue; };
             let deadline = work.deadline;
@@ -604,23 +614,33 @@ impl Engine {
         });
         match started {
             Ok(opening) => { self.open += 1; self.open_on(id, opening, job, now); }
-            Err(error) => self.answer(job, Err(ClientPoolError::Unopened(error))),
+            Err(error) => self.unopened(job, error),
         }
+    }
+
+    // The first try of a repeated request may have reached the origin.
+    fn unopened(&mut self, job: Job, error: io::Error) {
+        let result = if job.until.is_some() { ClientPoolError::Failed { fault: ClientFault::Ended, error } } else { ClientPoolError::Unopened(error) };
+        self.answer(job, Err(result));
     }
 
     // Go on with a connection that is on its way. Once it is open, the request
     // that waited for it is the first to use it.
     fn open_on(&mut self, id: u64, mut opening: Opening, job: Job, now: Instant) {
+        if due(job.until, now) {
+            self.open -= 1;
+            return self.answer(job, Err(failed(false, io::ErrorKind::TimedOut.into())));
+        }
         let socket = match opening.step(&self.target, now) {
             Ok(Some(socket)) => socket,
             Ok(None) => {
-                self.soonest = earlier(self.soonest, opening.wake());
+                self.soonest = earlier(self.soonest, earlier(opening.wake(), job.until));
                 self.openings.push((id, opening, job));
                 return;
             }
             Err(error) => {
                 self.open -= 1;
-                return self.answer(job, Err(ClientPoolError::Unopened(error)));
+                return self.unopened(job, error);
             }
         };
         drop(opening);
@@ -632,9 +652,9 @@ impl Engine {
         if let Err(error) = watch(&self.set, socket.as_raw_fd(), token, EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET) {
             self.vacant.push(index);
             self.open -= 1;
-            return self.answer(job, Err(ClientPoolError::Unopened(error)));
+            return self.unopened(job, error);
         }
-        self.seats[index].link = Some(Link { socket, work: None });
+        self.seats[index].link = Some(Link { socket, served: false, work: None });
         self.begin(index, job, now);
     }
 
@@ -642,11 +662,11 @@ impl Engine {
     // its caller and nothing is sent again.
     fn begin(&mut self, index: usize, mut job: Job, now: Instant) {
         job.begun = true;
-        let deadline = after(now, self.options.client.write_timeout);
+        let deadline = earlier(after(now, self.options.client.write_timeout), job.until);
         self.soonest = earlier(self.soonest, deadline);
         let reply = Reply::new(self.options.client.max_interim);
         let Some(link) = self.seats[index].link.as_mut() else { return; };
-        link.work = Some(Work { job, sent: 0, write_error: None, stopped: false, deadline, reply });
+        link.work = Some(Work { job, sent: 0, write_error: None, stopped: false, deadline, heard: false, reply });
         self.write(index, now);
     }
 
@@ -691,7 +711,7 @@ impl Engine {
         }
         // One deadline covers the whole reply, and starts once the head is out.
         if before < head {
-            work.deadline = after(now, self.options.client.read_timeout);
+            work.deadline = earlier(after(now, self.options.client.read_timeout), work.job.until);
             self.soonest = earlier(self.soonest, work.deadline);
         }
         self.settle(index, now);
@@ -746,6 +766,7 @@ impl Engine {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
                 Err(error) => return self.fail(index, false, error),
             };
+            work.heard |= count != 0;
             let writing = work.writing();
             let step = {
                 let line = &work.job.bytes;
@@ -785,6 +806,7 @@ impl Engine {
             if let Some(error) = work.write_error.take() { return self.fail(index, false, error); }
         }
         let Some(mut work) = link.work.take() else { return; };
+        link.served = true;
         let Some(head) = work.reply.head.take() else { return; };
         let reply = ClientReply {
             status: head.status, headers: head.fields, body: std::mem::take(&mut work.reply.body),
@@ -798,10 +820,20 @@ impl Engine {
     }
 
     fn fail(&mut self, index: usize, local: bool, error: io::Error) {
+        let served = self.seats[index].link.as_ref().is_some_and(|link| link.served);
         let work = self.seats[index].link.as_mut().and_then(|link| link.work.take());
         // Close first, so that the place is free only afterwards.
         self.hang_up(index);
-        if let Some(work) = work { self.answer(work.job, Err(failed(local, error))); }
+        let Some(mut work) = work else { return; };
+        // RFC 9112 §9.3.1 and RFC 9110 §9.2.2. The origin may close an idle connection just
+        // as a request arrives. On one that never served, or after any byte, it is
+        // something else. Nobody else can take the place in between.
+        if work.job.repeat && served && !work.heard && !local && ended(&error) && !self.closing {
+            work.job.repeat = false;
+            work.job.until = work.deadline;
+            return self.connect(work.job, Instant::now());
+        }
+        self.answer(work.job, Err(failed(local, error)));
     }
 
     fn hang_up(&mut self, index: usize) {

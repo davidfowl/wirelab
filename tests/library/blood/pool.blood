@@ -88,7 +88,7 @@ priv fn pool_send(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<
     // The path can name the request, for tests/library/client_interrupt.py.
     let big = path.starts_with("/big")
     let wait = path.starts_with("/expect")
-    let req = wire.ClientRequest { method: if next.post || big || wait { "POST" } else { "GET" }, target: path.clone(), expect_continue: wait }
+    let req = wire.ClientRequest { method: if next.post && path.starts_with("/put") { "PUT" } else if next.post || big || wait { "POST" } else { "GET" }, target: path.clone(), expect_continue: wait }
     if next.post || wait { req.body.push_str("ok") }
     if big { req.body.resize(4194304, 0) }
     // Counting bytes: a source of as many as the path says after a dash, or a
@@ -99,7 +99,7 @@ priv fn pool_send(pool: view wire.ClientPool<Local>, commands: std.sync.Channel<
     let size = pool_size(path)
     let at: u64 = 0
     let same = true
-    if up { req.method = "POST" }
+    if up { req.method = if path.starts_with("/upput") { "PUT" } else { "POST" } }
     let result = if down {
         pool.download(req, |data: [u8]| -> bool {
             for b in data { same = same && b.to_u64() == at % 251; at += 1 }

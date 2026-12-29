@@ -61,7 +61,7 @@ fn start(pool: &AsyncClientPool, path: &str) -> (ClientExchange, Option<Shared>)
             let length = path.starts_with("/upfixed").then(|| flow.lock().unwrap().content.size);
             ClientStreams { source: Some(Box::new(end)), length, sink: None }
         } else { ClientStreams { sink: Some(Box::new(end)), ..ClientStreams::default() } };
-        return (pool.stream(&ClientRequest::new(if up { "POST" } else { "GET" }, path), streams), Some(flow));
+        return (pool.stream(&ClientRequest::new(if path.starts_with("/upput") { "PUT" } else if up { "POST" } else { "GET" }, path), streams), Some(flow));
     }
     let big = if path.starts_with("/big") { vec![0; 4 << 20] } else { Vec::new() };
     let mut request = ClientRequest::new(if big.is_empty() { "GET" } else { "POST" }, path);
@@ -76,6 +76,7 @@ pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
         max_connections: number(0) as usize,
         idle_timeout: Duration::from_millis(number(1)),
         max_wait: Duration::from_millis(number(2)),
+        send_idempotent_again: args.get(3).is_some_and(|word| word == "again"),
         client: ClientOptions { read_timeout: limit, write_timeout: limit, ..ClientOptions::default() },
     };
     let authority = format!("127.0.0.1:{port}");
@@ -101,13 +102,13 @@ pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
                 resume.resume();
             }
             Some(("post", path)) => {
-                let mut request = ClientRequest::new("POST", path);
+                let mut request = ClientRequest::new(if path.starts_with("/put") { "PUT" } else { "POST" }, path);
                 request.body = b"ok";
                 tasks.spawn(report(path.to_owned(), (pool.send(&request), None)));
             }
             Some(("echo", path)) => {
                 let body: Vec<u8> = (0..16u32 << 20).map(|n| (n % 251) as u8).collect();
-                let mut request = ClientRequest::new("POST", path);
+                let mut request = ClientRequest::new(if path.starts_with("/put") { "PUT" } else { "POST" }, path);
                 request.body = &body;
                 let exchange = pool.send(&request);
                 tasks.spawn(echo(path.to_owned(), body.clone(), exchange));

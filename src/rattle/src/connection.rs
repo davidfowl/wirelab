@@ -329,7 +329,7 @@ struct Rest<T> {
 pub struct ClientConnection<T = TcpStream> {
     reader: Option<BufReader<T>>,
     authority: String,
-    options: ClientOptions,
+    pub(crate) options: ClientOptions,
     used: bool,
     rest: Option<Rest<T>>,
     // The last failure came from the caller's source, sink or callback.

@@ -20,6 +20,12 @@ pub struct ClientPoolOptions {
     /// request holds a runtime thread. An exchange with a large body needs one
     /// more, so bound how many requests you start.
     pub wait_timeout_ms: u64 = 10000,
+    /// Off by default. Send a request a second time, on a new connection, if the
+    /// origin ended a connection that had served before without a byte of a reply.
+    /// Only for GET, HEAD, OPTIONS, TRACE, PUT and DELETE (RFC 9110 §9.2.2), and
+    /// never with a source. Turn it on only if the origin really treats these
+    /// methods as idempotent. Both tries share one exchange timeout.
+    pub send_idempotent_again: bool = false,
     pub client: ClientOptions = ClientOptions {},
 }
 
@@ -211,27 +217,58 @@ priv fn pool_carry<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, re
             },
         }
     }
-    // client_send sets used when it has accepted the request, just before the
-    // first write. The connection has passed client_open here, so clearing
-    // used only skips a second look. If used is still false afterwards, no
-    // byte was offered. The reply alone cannot tell: it is None either way.
-    client.used = false
-    client.heads = heads
-    let result = try client_send(mut client, req, source, read, names, finish, streaming, observe, interim, write)
-    let offered = client.used
-    client.used = true
-    let blamed = client.fault
-    let given_up = std.tasks.scope_cancelled()
-    return_slot(pool.gate, .Held { client: move client })
-    match move result {
-        .Ok(.Some(response)) => .Reply { response: move response },
-        .Ok(.None) => if offered { .Failed { fault: if given_up { .Cancelled } else { blamed ?? .BadReply }, error: .None } } else { .Invalid },
-        .Err(error) => {
-            let late = error.kind is .TimedOut
-            let fault: ClientFault = if given_up { .Cancelled } else { blamed ?? (if late { .TimedOut } else { .Ended }) }
-            .Failed { fault, error: .Some(error) }
-        },
+    // The time of both tries, if the request is sent again.
+    let limit = std.sys.Clock.now() + pool.gate.options.client.exchange_timeout_ms * 1000000
+    let again = false
+    loop {
+        // client_send sets used when it has accepted the request, just before the
+        // first write. The connection has passed client_open here, so clearing
+        // used only skips a second look. If used is still false afterwards, no
+        // byte was offered. The reply alone cannot tell: it is None either way.
+        let served = client.used
+        client.used = false
+        client.heads = heads
+        let result = try client_send(mut client, req, source, read, names, finish, streaming, observe, interim, write)
+        let offered = client.used
+        client.used = true
+        client.until = NEVER
+        let fault: ClientFault = if std.tasks.scope_cancelled() { .Cancelled } else {
+            client.fault ?? match result {
+                .Ok(_) => .BadReply,
+                .Err(error) => if error.kind is .TimedOut { .TimedOut } else { .Ended },
+            }
+        }
+        // RFC 9112 §9.3.1 and RFC 9110 §9.2.2. The origin may close an idle connection
+        // just as a request arrives. On one that never served, or after any byte, it is
+        // something else.
+        if pool.gate.options.send_idempotent_again && !again && served && offered && !client.heard && fault == .Ended && source is .None && idempotent(req.method) && std.sys.Clock.now() < limit {
+            again = true
+            ClientConnection.close(move client) ?? ()
+            match move open_client(pool) {
+                .Ok(fresh) => {
+                    client = move fresh
+                    client.until = limit
+                    continue
+                },
+                .Err(error) => {
+                    // The first try may have reached the origin.
+                    return_slot(pool.gate, .Empty)
+                    return .Failed { fault: if std.tasks.scope_cancelled() { .Cancelled } else { .Ended }, error: .Some(error) }
+                },
+            }
+        }
+        return_slot(pool.gate, .Held { client: move client })
+        return match move result {
+            .Ok(.Some(response)) => .Reply { response: move response },
+            .Ok(.None) => if offered || again { .Failed { fault, error: .None } } else { .Invalid },
+            .Err(error) => .Failed { fault, error: .Some(error) },
+        }
     }
+}
+
+// RFC 9110 §9.2.2. A second one has the effect of one.
+priv fn idempotent(method: str) -> bool {
+    method == "GET" || method == "HEAD" || method == "OPTIONS" || method == "TRACE" || method == "PUT" || method == "DELETE"
 }
 
 priv fn open_client<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>) -> Result<ClientConnection, std.sys.IoError> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {

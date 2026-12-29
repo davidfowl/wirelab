@@ -165,6 +165,9 @@ sealed partial class Wire
         if (input.Length == 0) input = late!.Take();
     }
 
+    // Some byte came back, so the peer has read at least a part of the request.
+    internal bool Heard { get; private set; }
+
     // Each of these internal operations has one awaiter.
     internal async ValueTask<(ClientResponse Response, bool Reusable)> ExchangeAsync(
         ClientRequest request, ClientOptions options, CancellationTokenSource exchange)
@@ -193,6 +196,7 @@ sealed partial class Wire
             wait.CancelAfter(options.ContinueTimeout);
             while (await AwaitResponseStartAsync(wait.Token))
             {
+                Heard = true;
                 var (status, mode, size, _) = await Head(false);
                 var action = OnContinueHead(status, remaining);
                 if (action == ContinueAction.Reject) throw new InvalidDataException("Invalid interim response");
@@ -262,6 +266,7 @@ sealed partial class Wire
         // Wait here and not inside the parser. Every nested call that waits
         // keeps an object, and most of a slow request is this wait (#331).
         if (pos == end) await Fill();
+        Heard = true;
         var (status, mode, size, close) = await ReadFinalHeadAsync(method, remaining);
         // RFC 9112 §9.5. Stop at the error head. The peer may wait for
         // FIN before sending content. A general Stream has no half-close.

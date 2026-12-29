@@ -1,0 +1,158 @@
+-- A client may send a request a second time if its caller allows it. When?
+--
+-- An origin closes a connection that it thinks is idle, just as a request
+-- arrives. Or it did the work and died before its reply. The client sees the
+-- same end of a connection. So the request has to be one that may be done
+-- twice, and there has to be a reason to suspect the first case.
+--
+-- Codes for the caller: 200 a reply, 1 the peer ended the connection, 2 out
+-- of time, 0 nothing was sent.
+
+tick 100ms
+
+policy limit      = 2s           -- of the exchange, in the test. 30 s by default
+policy allowed    = 1            -- SendIdempotentAgain. 0 by default
+policy idempotent = 1            -- the method is one of six (RFC 9110 §9.2.2)
+policy served     = 1            -- the connection has answered before
+policy bytes      = 0            -- the peer sends a part of a reply before it ends
+policy ends       = 1            -- how many connections end without a reply
+policy refuses    = 0            -- no second connection opens
+policy work       = 0ms          -- until the first connection ends
+
+mutant any_method  "send a request with an effect again"
+mutant any_byte    "send again after a part of a reply"
+mutant any_socket  "send again on a connection that was new"
+mutant no_end      "send again as often as a connection ends"
+mutant more_time   "give the second try a time of its own"
+mutant forgets     "say that nothing was sent when no second connection opens"
+
+var tries = 0
+chan reply
+
+proc Origin(n) daemon
+  if n > ends
+    if work == 0ms
+      send reply <- "whole"
+  else
+    sleep work "the origin works, or thinks that the connection is idle"
+    if bytes == 1
+      send reply <- "part"
+    send reply <- "end"
+
+proc Client
+  started = now
+  until = limit
+  mark asked()
+  said = 9
+  loop
+    if said != 9
+      break
+    if tries >= 1 and refuses == 1
+      said = if broken forgets then 0 else 1
+    else
+      tries = tries + 1
+      mark sent(tries)
+      spawn Origin(tries)
+      heard = false
+      ended = false
+      loop
+        if ended or said != 9
+          break
+        wait the_origin
+          owner origin
+          holds nothing
+          on recv reply as piece
+            if piece == "whole"
+              said = 200
+            else if piece == "part"
+              heard = true
+            else
+              ended = true
+          within until since started
+            said = 2
+      if ended
+        good = allowed == 1
+        good = good and (idempotent == 1 or broken any_method)
+        good = good and (served == 1 or broken any_socket)
+        good = good and (not heard or broken any_byte)
+        good = good and (tries == 1 or (broken no_end and tries < 4))
+        if not good
+          said = 1
+        if broken more_time
+          until = now - started + limit
+  mark told(said)
+
+always   permitted: count(sent) <= (if allowed * idempotent * served * (1 - bytes) == 1 then 2 else 1)
+finally  answered:  count(told) == 1
+finally  honest:    not seen(told, 0)
+finally  useful:    if allowed * idempotent * served * (1 - bytes) == 1 and ends == 1 and refuses == 0 and work == 0ms then seen(told, 200) else not seen(told, 200)
+deadline in_time:   from asked to told within limit + 500ms
+
+scenario "a used connection ends in silence"
+  spawn Client
+  expect holds
+
+scenario "the caller did not allow it"
+  let allowed = 0
+  spawn Client
+  expect holds
+
+scenario "a request with an effect"
+  let idempotent = 0
+  spawn Client
+  expect holds
+
+scenario "a new connection"
+  let served = 0
+  spawn Client
+  expect holds
+
+scenario "a part of a reply"
+  let bytes = 1
+  spawn Client
+  expect holds
+
+scenario "two connections end"
+  let ends = 2
+  spawn Client
+  expect holds
+
+scenario "no second connection"
+  let refuses = 1
+  spawn Client
+  expect holds
+
+scenario "the first try took most of the time"
+  let work = 1200ms
+  spawn Client
+  expect holds
+
+scenario "the method does not matter" with any_method
+  let idempotent = 0
+  spawn Client
+  expect violates permitted, useful
+
+scenario "the byte does not matter" with any_byte
+  let bytes = 1
+  spawn Client
+  expect violates permitted, useful
+
+scenario "the connection does not matter" with any_socket
+  let served = 0
+  spawn Client
+  expect violates permitted, useful
+
+scenario "as often as it takes" with no_end
+  let ends = 3
+  spawn Client
+  expect violates permitted, useful
+
+scenario "twice the time" with more_time
+  let work = 1200ms
+  spawn Client
+  expect violates in_time
+
+scenario "nothing was sent, it says" with forgets
+  let refuses = 1
+  spawn Client
+  expect violates honest

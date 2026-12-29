@@ -1,0 +1,296 @@
+-- Milliseconds. sent is what the peer got, told what the pool said. Written by tests/library/client_again.py.
+
+trace "csharp 1"
+  from scenario 1 seed 0
+  expect holds
+  asked() 0
+  sent(1) 1
+  sent(2) 11
+  told(200) 11
+
+trace "csharp 2"
+  from scenario 2 seed 0
+  expect holds
+  asked() 0
+  sent(1) 6
+  told(1) 19
+
+trace "csharp 3"
+  from scenario 3 seed 0
+  expect holds
+  asked() 0
+  sent(1) 2
+  told(1) 14
+
+trace "csharp 4"
+  from scenario 4 seed 0
+  expect holds
+  asked() 0
+  sent(1) 171
+  told(1) 185
+
+trace "csharp 5"
+  from scenario 5 seed 0
+  expect holds
+  asked() 0
+  sent(1) 1
+  told(1) 22
+
+trace "csharp 6"
+  from scenario 6 seed 0
+  expect holds
+  asked() 0
+  sent(1) 1
+  sent(2) 5
+  told(1) 12
+
+trace "csharp 7"
+  from scenario 7 seed 0
+  expect holds
+  asked() 0
+  sent(1) 1
+  told(1) 31
+
+trace "csharp 8"
+  from scenario 8 seed 0
+  expect holds
+  asked() 0
+  sent(1) 1
+  sent(2) 1208
+  told(2) 2007
+
+trace "blood 1"
+  from scenario 1 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  sent(2) 0
+  told(200) 0
+
+trace "blood 2"
+  from scenario 2 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 3
+
+trace "blood 3"
+  from scenario 3 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 3
+
+trace "blood 4"
+  from scenario 4 seed 0
+  expect holds
+  asked() 0
+  sent(1) 4
+  told(1) 7
+
+trace "blood 5"
+  from scenario 5 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 3
+
+trace "blood 6"
+  from scenario 6 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  sent(2) 0
+  told(1) 4
+
+trace "blood 7"
+  from scenario 7 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 1
+
+trace "blood 8"
+  from scenario 8 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  sent(2) 1201
+  told(2) 2004
+
+trace "rust 1"
+  from scenario 1 seed 0
+  expect holds
+  asked() 0
+  sent(1) 4
+  sent(2) 4
+  told(200) 4
+
+trace "rust 2"
+  from scenario 2 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 4
+
+trace "rust 3"
+  from scenario 3 seed 0
+  expect holds
+  asked() 0
+  sent(1) 3
+  told(1) 6
+
+trace "rust 4"
+  from scenario 4 seed 0
+  expect holds
+  asked() 0
+  sent(1) 4
+  told(1) 8
+
+trace "rust 5"
+  from scenario 5 seed 0
+  expect holds
+  asked() 0
+  sent(1) 6
+  told(1) 9
+
+trace "rust 6"
+  from scenario 6 seed 0
+  expect holds
+  asked() 0
+  sent(1) 4
+  sent(2) 4
+  told(1) 4
+
+trace "rust 7"
+  from scenario 7 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 1
+
+trace "rust 8"
+  from scenario 8 seed 0
+  expect holds
+  asked() 0
+  sent(1) 4
+  sent(2) 1204
+  told(2) 2017
+
+trace "blood-async 1"
+  from scenario 1 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  sent(2) 0
+  told(200) 0
+
+trace "blood-async 2"
+  from scenario 2 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 3
+
+trace "blood-async 3"
+  from scenario 3 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 3
+
+trace "blood-async 4"
+  from scenario 4 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 4
+
+trace "blood-async 5"
+  from scenario 5 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 3
+
+trace "blood-async 6"
+  from scenario 6 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  sent(2) 0
+  told(1) 4
+
+trace "blood-async 7"
+  from scenario 7 seed 0
+  expect holds
+  asked() 0
+  sent(1) 3
+  told(1) 4
+
+trace "blood-async 8"
+  from scenario 8 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  sent(2) 1201
+  told(2) 2001
+
+trace "rust-async 1"
+  from scenario 1 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  sent(2) 4
+  told(200) 4
+
+trace "rust-async 2"
+  from scenario 2 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 3
+
+trace "rust-async 3"
+  from scenario 3 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 4
+
+trace "rust-async 4"
+  from scenario 4 seed 0
+  expect holds
+  asked() 0
+  sent(1) 4
+  told(1) 7
+
+trace "rust-async 5"
+  from scenario 5 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 3
+
+trace "rust-async 6"
+  from scenario 6 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  sent(2) 0
+  told(1) 4
+
+trace "rust-async 7"
+  from scenario 7 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  told(1) 1
+
+trace "rust-async 8"
+  from scenario 8 seed 0
+  expect holds
+  asked() 0
+  sent(1) 0
+  sent(2) 1200
+  told(2) 2002

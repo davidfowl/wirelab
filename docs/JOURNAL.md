@@ -11781,3 +11781,15 @@ free. Blood and Rattle now look before they send it.
 A test that aborts 20 uploads found the third. When an upload failed, the C#
 server dropped the reply, and the exchange behind it lived on until its time
 limit. A failed connection now cancels the token that its handler was given.
+
+## 866 · What does a second try owe the first?
+
+A caller can now let a client pool [send a request again](../spec/CLIENT-POOL.md#can-the-pool-send-it-again)
+when a used connection ends without a word. When to do it took a table of six
+conditions. What the second try may do took more thought. It shares the time of
+the first and keeps its place in the pool. And if no new connection opens, the
+answer is still that the request may have been sent, although the last thing
+that happened sent nothing.
+
+A test marks what the peer receives, and the model judges those marks for all
+five pools.

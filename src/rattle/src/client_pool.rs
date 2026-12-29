@@ -16,6 +16,12 @@ pub struct ClientPoolOptions {
     pub idle_timeout: Duration,
     /// How long a request waits for a connection at the maximum. Zero never waits.
     pub max_wait: Duration,
+    /// Off by default. Send a request a second time, on a new connection, if the
+    /// origin ended a connection that had served before without a byte of a reply.
+    /// Only for GET, HEAD, OPTIONS, TRACE, PUT and DELETE (RFC 9110 §9.2.2), and
+    /// never with an upload. Turn it on only if the origin really treats these
+    /// methods as idempotent. Both tries share one time limit.
+    pub send_idempotent_again: bool,
     pub client: ClientOptions,
 }
 
@@ -25,6 +31,7 @@ impl Default for ClientPoolOptions {
             max_connections: 8,
             idle_timeout: Duration::from_secs(5),
             max_wait: Duration::from_secs(10),
+            send_idempotent_again: false,
             client: ClientOptions::default(),
         }
     }
@@ -63,6 +70,15 @@ pub enum ClientFault {
     Local,
 }
 
+// RFC 9110 §9.2.2. A second one has the effect of one.
+pub(crate) fn idempotent(request: &ClientRequest<'_>) -> bool {
+    matches!(request.method, "GET" | "HEAD" | "OPTIONS" | "TRACE" | "PUT" | "DELETE")
+}
+
+pub(crate) fn ended(error: &io::Error) -> bool {
+    !matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock | io::ErrorKind::InvalidData | io::ErrorKind::Other)
+}
+
 pub(crate) fn failed(local: bool, error: io::Error) -> ClientPoolError {
     let fault = match error.kind() {
         _ if local => ClientFault::Local,
@@ -79,6 +95,8 @@ pub(crate) fn failed(local: bool, error: io::Error) -> ClientPoolError {
 struct Watched<T> {
     inner: T,
     offered: Arc<AtomicBool>,
+    // Some byte came back.
+    heard: Arc<AtomicBool>,
     // The socket of the client that a proxy asks for, or NOBODY.
     asker: Arc<AtomicI32>,
     limit: Cell<Duration>,
@@ -90,6 +108,14 @@ fn look() -> Duration { Duration::from_secs(1) }
 
 impl<T: TimedRead> Read for Watched<T> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        let count = self.wait(dst)?;
+        if count != 0 { self.heard.store(true, Ordering::Release); }
+        Ok(count)
+    }
+}
+
+impl<T: TimedRead> Watched<T> {
+    fn wait(&mut self, dst: &mut [u8]) -> io::Result<usize> {
         let asker = self.asker.load(Ordering::Acquire);
         if asker == NOBODY { return self.inner.read(dst); }
         let start = Instant::now();
@@ -139,6 +165,7 @@ impl<T: ClientTransport> ClientTransport for Watched<T> {
 struct Pooled<T> {
     client: ClientConnection<Watched<T>>,
     offered: Arc<AtomicBool>,
+    heard: Arc<AtomicBool>,
     asker: Arc<AtomicI32>,
     answered: bool,
 }
@@ -262,19 +289,19 @@ impl<T: ClientTransport> ClientPool<T> {
     /// Send on the connection used last, or open one, or wait for one. A request
     /// moves to another connection only if none of its bytes were offered.
     pub fn send(&self, request: &ClientRequest<'_>) -> Result<Response, ClientPoolError> {
-        self.exchange(|client| client.send(request))
+        self.exchange(idempotent(request), |client| client.send(request))
     }
 
     /// Stream the content of the reply into `sink`, as `ClientConnection::download` does.
     /// The connection stays in use until all of it was written, so a slow sink keeps its place.
     pub fn download(&self, request: &ClientRequest<'_>, sink: &mut dyn Write) -> Result<ClientDownload, ClientPoolError> {
-        self.exchange(|client| client.download(request, sink))
+        self.exchange(idempotent(request), |client| client.download(request, sink))
     }
 
     /// Stream an upload and the reply, as `ClientConnection::upload` does. The
     /// source is read once, and only after the request has a connection.
     pub fn upload(&self, request: &ClientRequest<'_>, mut upload: ClientUpload<'_>, sink: &mut dyn Write) -> Result<ClientDownload, ClientPoolError> {
-        self.exchange(|client| client.upload(request, lend(&mut upload), sink))
+        self.exchange(false, |client| client.upload(request, lend(&mut upload), sink))
     }
 
     /// Send a request and return at the head of its final reply. See `PendingReply`.
@@ -287,18 +314,19 @@ impl<T: ClientTransport> ClientPool<T> {
     // The exchange ends if the socket `asker` is given up. It must stay open until then.
     pub(crate) fn open_with(self: &Arc<Self>, request: &ClientRequest<'_>, mut upload: Option<ClientUpload<'_>>,
                             wake: &dyn Fn(), asker: i32) -> Result<PendingReply<T>, ClientPoolError> {
-        let (reply, lease) = Self::carry(self.clone(), asker, |client| client.open(request, upload.as_mut().map(lend), wake))?;
+        let repeat = upload.is_none() && idempotent(request);
+        let (reply, lease) = Self::carry(self.clone(), asker, repeat, |client| client.open(request, upload.as_mut().map(lend), wake))?;
         let left = lease.held.as_ref().and_then(|held| held.client.left());
         // Without content the exchange is over, and the place is free again.
         Ok(PendingReply { status: reply.status, headers: reply.headers, length: left.unwrap_or(Some(0)),
                           lease: left.map(|_| lease) })
     }
 
-    fn exchange<R>(&self, run: impl FnMut(&mut ClientConnection<Watched<T>>) -> io::Result<R>) -> Result<R, ClientPoolError> {
-        Self::carry(self, NOBODY, run).map(|(result, _)| result)
+    fn exchange<R>(&self, repeat: bool, run: impl FnMut(&mut ClientConnection<Watched<T>>) -> io::Result<R>) -> Result<R, ClientPoolError> {
+        Self::carry(self, NOBODY, repeat, run).map(|(result, _)| result)
     }
 
-    fn carry<R, P: Holds<T>>(pool: P, asker: i32, mut run: impl FnMut(&mut ClientConnection<Watched<T>>) -> io::Result<R>)
+    fn carry<R, P: Holds<T>>(pool: P, asker: i32, repeat: bool, mut run: impl FnMut(&mut ClientConnection<Watched<T>>) -> io::Result<R>)
         -> Result<(R, Lease<T, P>), ClientPoolError> {
         let start = Instant::now();
         let held = pool.pool().admit()?;
@@ -307,13 +335,42 @@ impl<T: ClientTransport> ClientPool<T> {
         if asker != NOBODY && start.elapsed() >= look() && shutdown::left(asker) {
             return Err(failed(true, io::ErrorKind::Other.into()));
         }
+        let repeat = repeat && lease.pool.pool().options.send_idempotent_again;
+        // When the first try began, if this is the second.
+        let mut first: Option<Instant> = None;
         loop {
             let fresh = lease.held.is_none();
-            if fresh { lease.held = Some(lease.pool.pool().connected().map_err(ClientPoolError::Unopened)?); }
+            if fresh {
+                // The first try may have reached the origin.
+                let error = |error| if first.is_some() { ClientPoolError::Failed { fault: ClientFault::Ended, error } } else { ClientPoolError::Unopened(error) };
+                lease.held = Some(lease.pool.pool().connected().map_err(error)?);
+            }
             let held = lease.held.as_mut().unwrap();
+            let options = held.client.options;
+            if let Some(first) = first {
+                let left = |limit: Duration| limit.saturating_sub(first.elapsed());
+                let (read, write) = (left(options.read_timeout), left(options.write_timeout));
+                if read.is_zero() || write.is_zero() { return Err(failed(false, io::ErrorKind::TimedOut.into())); }
+                held.client.options.read_timeout = read;
+                held.client.options.write_timeout = write;
+            }
+            let start = Instant::now();
             held.offered.store(false, Ordering::Release);
+            held.heard.store(false, Ordering::Release);
             held.asker.store(asker, Ordering::Release);
             let result = run(&mut held.client);
+            // RFC 9112 §9.3.1 and RFC 9110 §9.2.2. The origin may close an idle connection
+            // just as a request arrives. On one that never served, or after any byte, it is
+            // something else.
+            if let Err(error) = &result {
+                if repeat && first.is_none() && !fresh && held.answered && !held.client.local && ended(error)
+                    && held.offered.load(Ordering::Acquire) && !held.heard.load(Ordering::Acquire) {
+                    first = Some(start);
+                    lease.held = None;
+                    continue;
+                }
+            }
+            held.client.options = options;
             held.answered |= result.is_ok();
             // A request the client refuses leaves the connection usable, and
             // would be refused on any other. Only an idle connection is replaced,
@@ -356,9 +413,10 @@ impl<T: ClientTransport> ClientPool<T> {
     fn connected(&self) -> io::Result<Pooled<T>> {
         let offered = Arc::new(AtomicBool::new(false));
         let asker = Arc::new(AtomicI32::new(NOBODY));
-        let transport = Watched { inner: (self.connect)()?, offered: offered.clone(), asker: asker.clone(), limit: Cell::new(Duration::ZERO) };
+        let heard = Arc::new(AtomicBool::new(false));
+        let transport = Watched { inner: (self.connect)()?, offered: offered.clone(), heard: heard.clone(), asker: asker.clone(), limit: Cell::new(Duration::ZERO) };
         let client = ClientConnection::new(transport, &self.authority, self.options.client)?;
-        Ok(Pooled { client, offered, asker, answered: false })
+        Ok(Pooled { client, offered, heard, asker, answered: false })
     }
 
     fn admit(&self) -> Result<Option<Pooled<T>>, ClientPoolError> {

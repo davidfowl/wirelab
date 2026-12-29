@@ -39,9 +39,9 @@ class Connection:
             assert part, f"closed in the middle of a request: {self.data!r}"
             self.data += part
         head, self.data = self.data[:end], self.data[end + 4:]
-        match = re.fullmatch(rb"(GET|POST) (/\S*) HTTP/1\.1", head.split(b"\r\n")[0])
+        match = re.fullmatch(rb"(GET|POST|PUT) (/\S*) HTTP/1\.1", head.split(b"\r\n")[0])
         assert match, f"sent {head!r}"
-        size = 2 if match[1] == b"POST" else 0
+        size = 2 if match[1] != b"GET" else 0
         while len(self.data) < size:
             part = self.peer.recv(4096)
             assert part, "closed in the middle of the content"
@@ -57,7 +57,7 @@ class Connection:
         while b"\r\n\r\n" not in self.data:
             self.data += self.more()
         head, self.data = self.data.split(b"\r\n\r\n", 1)
-        assert head.startswith(f"POST {path} ".encode()), f"sent {head!r}"
+        assert head.startswith(f"{'PUT' if path.startswith('/upput') else 'POST'} {path} ".encode()), f"sent {head!r}"
         self.seen[path] += 1
         length = re.search(rb"\r\nContent-Length: (\d+)", head)
         assert bool(length) == path.startswith("/upfixed"), f"wrong framing: {head!r}"
@@ -124,6 +124,7 @@ class Bench:
     """A pool in the adapter, and the origin that it talks to."""
 
     def __init__(self, command, most=1, idle=60000, wait=5000, extra=()):
+        self.again = "again" in extra
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.listener.settimeout(TIMEOUT)
         self.seen, self.made, self.lines = Counter(), [], queue.Queue()
@@ -147,7 +148,7 @@ class Bench:
                 assert self.proc.wait(TIMEOUT) == 0, f"exit {self.proc.returncode}"
                 assert self.lines.get(timeout=TIMEOUT) is None, "one more line at the end"
                 twice = [path for path, count in self.seen.items() if count > 1]
-                assert not twice, f"sent twice: {twice}"
+                assert self.again or not twice, f"sent twice: {twice}"
         finally:
             self.proc.kill()
             self.proc.wait()
@@ -294,6 +295,81 @@ def once(command):
                 bench.says("/1 failed ended")
                 bench.nobody()
                 bench.one("/2")
+
+
+def again(command):
+    """If the caller allows it, a request that is idempotent goes out a second time when a used connection ends in silence."""
+    allowed = {"most": 1, "extra": ("again",)}
+    for tell, path in (("send /1", "/1"), ("post /put", "/put")):
+        with Bench(command, **allowed) as bench:
+            old = bench.one("/0")
+            bench.tell(tell, "send /next")  # The place stays taken in between.
+            assert old.request() == path
+            old.peer.close()
+            new = bench.accept()
+            new.expect(path)
+            bench.says(path + " 200")
+            new.expect("/next")
+            bench.says("/next 200")
+            bench.nobody()
+    # Once more, and then the caller decides.
+    with Bench(command, **allowed) as bench:
+        old = bench.one("/0")
+        bench.tell("send /1")
+        for connection in (old, None):
+            connection = connection or bench.accept()
+            assert connection.request() == "/1"
+            connection.peer.close()
+        bench.says("/1 failed ended")
+        bench.nobody()
+        bench.one("/2")
+
+
+def not_again(command):
+    """Not a method with an effect, not an upload, not on a new connection and not after a byte of a reply."""
+    for tell, path, prior, reply in (("post /1", "/1", True, b""), ("send /1", "/1", False, b""), ("send /1", "/1", True, b"H"),
+                                     ("send /1", "/1", True, b"HTTP/1.1 100 Continue\r\n\r\n"), ("send /upput-5000", "/upput-5000", True, b"")):
+        with Bench(command, extra=("again",)) as bench:
+            connection = bench.one("/0") if prior else None
+            bench.tell(tell)
+            connection = connection or bench.accept()
+            assert (connection.upload(path)[0] is not None if path.startswith("/up") else connection.request() == path), "no request"
+            if reply:
+                connection.answer(reply)
+            connection.peer.shutdown(socket.SHUT_WR)
+            bench.says(path + " failed ended")
+            bench.nobody()
+            connection.peer.close()
+            bench.one("/2")
+
+
+def still_sent(command):
+    """When no second connection opens, the first try still counts as sent."""
+    with Bench(command, extra=("again",)) as bench:
+        old = bench.one("/0")
+        bench.tell("send /1")
+        assert old.request() == "/1"
+        bench.listener.close()
+        old.peer.close()
+        bench.says("/1 failed ended")
+
+
+def shared_time(command):
+    """The two tries have two seconds together."""
+    with Bench(command, extra=("again",)) as bench:
+        old = bench.one("/0")
+        start = time.monotonic()
+        bench.tell("send /1")
+        assert old.request() == "/1"
+        time.sleep(1.2)
+        old.peer.close()
+        new = bench.accept()
+        assert new.request() == "/1"
+        bench.says("/1 failed timedout")
+        spent = time.monotonic() - start
+        assert 1.8 < spent < 2.6, f"ended after {spent:.1f} s"
+        new.ended()
+        bench.one("/2")
 
 
 def reasons(command):
@@ -946,7 +1022,8 @@ def promptly(command):
 CASES = [("a connection is used again", reuse), ("the last used connection goes first", newest),
          ("the maximum holds and nobody is forgotten", maximum), ("a full pool gives up in time", full),
          ("a connection idle too long is not used", idle), ("a connection that ended while idle", stale),
-         ("a peer that speaks while idle", chatter), ("no request is sent twice", once), ("a failure names its reason", reasons),
+         ("a peer that speaks while idle", chatter), ("no request is sent twice", once), ("an idempotent request is sent again if allowed", again), ("what is never sent again", not_again),
+         ("a second try that cannot connect", still_sent), ("two tries share the time", shared_time), ("a failure names its reason", reasons),
          ("a retired connection makes room", retired), ("a closing connection keeps its place", closing), ("a closing spare keeps its place", spare),
          ("an origin that cannot be reached", unreachable),
          ("the first to wait goes first", fair), ("a peer that never answers", mute),
