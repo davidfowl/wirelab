@@ -949,7 +949,7 @@ Both figures were better in every round. With no limit on the copy, 12 KiB gaine
 
 - **1 MiB:** all three served more from a file than nginx in every round on every machine, 1.08 to 2.40 times as much. Against memory, by round, a file takes 24% to 45% off the CPU on Intel and 8% to 15% on the EPYC 9V74. On the 9V45 memory is as good or better.
 - **64 KiB on Intel:** C# used no more CPU than nginx in any round, and less than from memory. Rattle used 1.04 to 1.08 times nginx's CPU and served 1.47 to 1.63 times as much.
-- **64 KiB on AMD:** memory is cheaper for all three, in every round. Blood is behind nginx on CPU at 64 KiB on every machine, by 26% to 72%, because its head still goes out alone.
+- **64 KiB on AMD:** memory is cheaper for all three, in every round. Blood is behind nginx on CPU at 64 KiB on every machine, by 26% to 72%, because its head still goes out alone. `MSG_MORE` and `TCP_CORK` would fix that, but Blood offers them only through its raw system calls. Every application that uses our library would then have to grant those. That is not worth it, so we keep the cost.
 - **So:** send files of 1 MiB with the file reply. For 64 KiB it depends on the processor, and memory is the safer choice.
 
 ### Why does native Rattle need more CPU on AMD?
