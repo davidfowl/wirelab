@@ -84,5 +84,7 @@ int main(int argc, char **argv)
     mark("stopped", -1);
     printf("result %d\n", result);
     fflush(stdout);
+    /* ThreadSanitizer calls a thread that nobody joined a leak. */
+    pthread_join(thread, NULL);
     return 0;
 }
