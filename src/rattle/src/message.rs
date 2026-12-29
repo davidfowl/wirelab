@@ -151,9 +151,24 @@ fn one_credential(value: &[u8]) -> bool {
     state == 0 && !quoted
 }
 
-pub fn token(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&c)
-}
+pub fn token(c: u8) -> bool { NAME[c as usize] != 0 }
+
+/// RFC 9110 §5.6.2. The lowercase form of each byte that a name may hold, and 0 for the rest.
+static NAME: [u8; 256] = {
+    let mut table = [0; 256];
+    let mut c = 0;
+    while c < 256 {
+        let b = c as u8;
+        table[c] = match b {
+            b'A'..=b'Z' => b + 32,
+            b'a'..=b'z' | b'0'..=b'9' | b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+'
+                | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~' => b,
+            _ => 0,
+        };
+        c += 1;
+    }
+    table
+};
 
 pub fn trim(mut s: &[u8]) -> &[u8] {
     while !s.is_empty() && (s[0] == 32 || s[0] == 9) {
@@ -324,28 +339,33 @@ fn fields<R: BufRead>(reader: &mut R, mut budget: usize, over: &mut bool,
             *over = true;
             return None;
         }
-        let colon = raw.iter().position(|&c| c == b':')?;
-        if colon == 0 || !raw[..colon].iter().all(|&c| token(c)) {
-            return None;
-        }
-        count += 1;
+        // One pass finds the colon, checks the name and writes it in lowercase.
         // Never modify the receive window. Reuse one name buffer per
         // section and allocate extra space only for an unusually long name.
-        let name = if colon <= short.len() {
-            short[..colon].copy_from_slice(&raw[..colon]);
-            &mut short[..colon]
-        } else {
-            long.clear();
-            long.extend_from_slice(&raw[..colon]);
-            &mut long[..]
-        };
-        name.make_ascii_lowercase();
+        let mut colon = 0;
+        long.clear();
+        loop {
+            let c = *raw.get(colon)?;
+            if c == b':' { break; }
+            let lower = NAME[c as usize];
+            if lower == 0 { return None; }
+            if colon < short.len() {
+                short[colon] = lower;
+            } else {
+                if long.is_empty() { long.extend_from_slice(&short); }
+                long.push(lower);
+            }
+            colon += 1;
+        }
+        if colon == 0 { return None; }
+        count += 1;
+        let name = if colon <= short.len() { &short[..colon] } else { &long[..] };
         let key = std::str::from_utf8(name).ok()?;
         let value = trim(&raw[colon + 1..]);
-        if value.iter().any(|&c| (c < 32 && c != 9) || c == 127) {
-            return None;
+        for &c in value {
+            if (c < 32 && c != 9) || c == 127 { return None; }
         }
-        see(&key, value)?;
+        see(key, value)?;
         // Keep protocol inputs until the server checks nominations and
         // CONNECT's raw Host. Selection never changes validation or dispatch.
         let retain = match selected {

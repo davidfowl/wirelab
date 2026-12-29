@@ -14,6 +14,7 @@ STATUS = b"HTTP/1.1 200 OK\r\n"
 OLD = b"HTTP/1.0 200 OK\r\n"
 SIZED = b"Content-Length: 2\r\n"
 CODED = b"Transfer-Encoding: chunked\r\n"
+LENGTHS = (31, 32, 33, 65, 34, 5, 33)
 TEST = b"X-Test: one\r\nX-Test: two\r\n"  # What the examples send in the mode that prints fields.
 
 
@@ -35,6 +36,9 @@ CASES = [
            b"x-a:\xe9\xff\x80\r\ncontent-length:2\r\n"),
     fields("white space around a reply's field value", STATUS + b"X-A: \t one two\t \r\nX-B:three\r\nX-C:\r\n" + SIZED + b"\r\nok",
            b"x-a:one two\r\nx-b:three\r\nx-c:\r\ncontent-length:2\r\n"),
+    # Rattle keeps the first 32 bytes of a name in a fixed buffer. A long name must not reach the next one.
+    fields("names of 31 to 65 bytes in both cases", STATUS + b"".join(b"%s: %d\r\n" % ((b"Ab-9" * 17)[:size], size) for size in LENGTHS) + SIZED + b"\r\nok",
+           b"".join(b"%s:%d\r\n" % ((b"ab-9" * 17)[:size], size) for size in LENGTHS) + b"content-length:2\r\n"),
     fields("a trailer with the name of a header", STATUS + b"X-A: head\r\n" + CODED + b"\r\n2\r\nok\r\n0\r\nX-A: tail\r\nX-New: 1\r\n\r\n",
            b"x-a:head\r\ntransfer-encoding:chunked\r\n", b"x-a:tail\r\nx-new:1\r\n"),
     *refused("bare LF in a reply", b"HTTP/1.1 200 OK\nContent-Length: 2\r\n\r\nok", STATUS + b"Content-Length: 2\n\r\nok",
