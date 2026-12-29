@@ -48,6 +48,35 @@ theorem sleepMiss {n : Nat} (place : Fin n) (first suffix : Fin n → Nat)
   occupied place suffix start limit took accepted visit received
     (fun i => Nat.le_trans (late i) (sleepFloor _ _ _ (order i))) released a w r
 
+-- #303. Keep the eight owners, 40 follow-ups and the 200 ms head start.
+-- Even with zero processing cost, 31 ms actual pauses are enough to miss.
+-- All durations in this witness are milliseconds.
+theorem splitFloor (place : Fin 8) (first suffix : Fin 8 → Nat)
+    (pauses : Fin 8 → List (Nat × Nat)) (start took accepted visit received : Nat)
+    (order : ∀ i, orderedSleeps (first i) (suffix i) (pauses i))
+    (lead : ∀ i, start ≤ first i + 200)
+    (count : ∀ i, (pauses i).length = 39)
+    (delay : ∀ i, ∀ pair ∈ pauses i, pair.1 + 31 ≤ pair.2)
+    (released : suffix place ≤ took)
+    (a : took ≤ accepted) (w : accepted ≤ visit) (r : visit ≤ received) :
+    1009 ≤ received - start := by
+  have floor (xs : List (Nat × Nat)) (slow : ∀ pair ∈ xs, pair.1 + 31 ≤ pair.2) :
+      xs.length * 31 ≤ asleep xs := by
+    induction xs with
+    | nil => simp [asleep]
+    | cons pair rest ih =>
+      rcases pair with ⟨x,y⟩
+      have d : x + 31 ≤ y := slow (x,y) (by simp)
+      have h := ih (fun p hp => slow p (List.mem_cons_of_mem _ hp))
+      simp only [List.length_cons, asleep]
+      omega
+  apply sleepMiss place first suffix pauses start 1009 took accepted visit received order _ released a w r
+  intro i
+  have h := floor (pauses i) (delay i)
+  rw [count i] at h
+  have := lead i
+  omega
+
 def lower (queued took : Nat) := took - queued
 
 -- A write can return before or after the successful accept. Only
