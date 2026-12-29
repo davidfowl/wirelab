@@ -58,7 +58,7 @@ def main():
                     cmd = ["dotnet", f"comparison/boundary/{dll}", str(scale.PORTS[engine])]
                     cmd = scale.command(engine, cmd, Path(folder), connections)
                     row = dict(case=case, trial=trial, setup=setup,
-                               **scale.measure(engine, cmd, load, size, connections, warmup, requests))
+                               **scale.measure(engine, cmd, load, size, connections, warmup, requests, scale.HEADERS.get(case, "")))
                     for key in settings:
                         del os.environ[key]
                     if writer is None:
