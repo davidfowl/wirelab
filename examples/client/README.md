@@ -62,7 +62,7 @@ The callback sees one buffered final at a time, including 4xx and 5xx responses.
 
 ## HTTPS
 
-Only C# has it so far, on Linux x64. Build [the library below it](../../src/tls) first. Pass `ClientTls.To` to a pool, or put TLS on a tunnel through a proxy yourself:
+C# and Blood have it, on Linux x64. Build [the library below them](../../src/tls) first. In C#, pass `ClientTls.To` to a pool, or put TLS on a tunnel through a proxy yourself:
 
 ```csharp
 await using var pool = new ClientPool("api.test", ClientTls.To("api.test", 443));
@@ -72,7 +72,19 @@ var tunnel = await proxy.OpenTunnelToAsync("api.test:443");
 await using var client = new ClientConnection(await tls.OverAsync(tunnel.Stream), "api.test");
 ```
 
-The certificate and the name are always checked, against the system's roots or those in `ClientTlsOptions.Roots`. A failed handshake is an [Unopened](../../spec/CLIENT-POOL.md#is-it-safe-to-send-again) failure of the pool: no request was sent. [What it does and does not do](../../spec/TLS.md).
+In Blood, depend on `src/tls` with `allow_ffi: true` and open the connections under its layer:
+
+```blood
+let tls = https.ClientTls.new("api.test", https.TlsOptions {})?   // Keep it. It remembers sessions.
+defer { tls.release() }
+provide { https.Https(tls) } {
+    // Any ClientPool or ClientConnection to api.test, with ClientOptions { secure: true }.
+}
+```
+
+`main` provides `https.Library`. To go through a proxy, set `TlsOptions.tunnel` to a [tunnel handshake](#adding-fields-to-a-handshake) and dial the proxy in your `ClientOrigin`.
+
+The certificate and the name are always checked, against the system's roots or those in the `Roots` or `roots` option. A failed handshake is an [Unopened](../../spec/CLIENT-POOL.md#is-it-safe-to-send-again) failure of the pool: no request was sent. [What it does and does not do](../../spec/TLS.md).
 
 ## Closing after the last request
 

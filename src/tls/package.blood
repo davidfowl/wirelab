@@ -1,0 +1,9 @@
+Package {
+    name: "https"
+    src: "blood"
+    deps: [Dep { name: "wire", source: .Path { path: "../blood" }, caps: [.Clock, .Net, .Fs, .Stdio, .Scheduler] }]
+    ffi: Ffi {
+        symbols: ["http11_tls_*"]
+        linux: Link { lib_dirs: ["target/static"], libs: ["http11_tls", "gcc_s", "m"] }
+    }
+}

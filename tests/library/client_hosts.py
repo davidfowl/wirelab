@@ -232,7 +232,9 @@ def together(b):
 def room(b):
     old, *rest = [b.ask(str(i), host) for i, host in enumerate(("a.test", "b.test", "c.test", "d.test"))]
     b.ask("next", "e.test")
-    assert old not in b.peers and all(peer in b.peers for peer in rest)
+    # The client closed it before, but another thread here has to notice.
+    b.until(lambda: old not in b.peers, "the oldest is still open")
+    assert all(peer in b.peers for peer in rest)
 
 
 @case("another host has its turn before a busy one goes on", most=2, each=2)

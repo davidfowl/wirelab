@@ -100,6 +100,11 @@ class Connection:
         assert actual == path, f"got {actual}, expected {path}"
         self.answer(reply)
 
+    def rest(self):
+        """Take what was on its way, and then the end."""
+        while self.peer.recv(65536):
+            pass
+
     def ended(self):
         """The client closes, and sends nothing first."""
         try:
@@ -665,8 +670,7 @@ def large(command):
             only.data += only.more()
         only.answer(b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n")
         bench.says("/3 413")  # The reply counts, although the upload never ended.
-        while only.peer.recv(65536):  # What was on its way, and then the end.
-            pass
+        only.rest()
         bench.one("/4")
 
 

@@ -1,6 +1,6 @@
 # How should the clients and servers do TLS?
 
-**The C# client has it, on Linux x64.** The other clients and all servers still speak cleartext, and a proxy in front of a server ends TLS. The owner agreed to this plan on 29 December 2026. What is left is in the issues for [the clients](https://github.com/davidfowl/wirelab/issues/404), [the servers](https://github.com/davidfowl/wirelab/issues/410) and [the test data](https://github.com/davidfowl/wirelab/issues/409).
+**The C# and Blood clients have it, on Linux x64.** Rattle's client and all servers still speak cleartext, and a proxy in front of a server ends TLS. The owner agreed to this plan on 29 December 2026. What is left is in the issues for [the clients](https://github.com/davidfowl/wirelab/issues/404), [the servers](https://github.com/davidfowl/wirelab/issues/410) and [the test data](https://github.com/davidfowl/wirelab/issues/409).
 
 ```csharp
 await using var pool = new ClientPool("api.test", ClientTls.To("api.test", 443));
@@ -41,7 +41,7 @@ A reply with no length ends when the connection ends. Anyone on the path can cut
 | `TlsBufferSession` (.NET 11) | `Closed` | `NeedMoreData` |
 | **`SslStream`** | A read of 0 bytes | **A read of 0 bytes** |
 
-`SslStream` gives both the same answer. But our stream sits below it and knows whether the transport ended first. If `SslStream` reports an end and our stream has not seen one, the close message came. The [test program](../bench/tls/csharp/Program.cs) shows the difference. Our C# client uses rustls, where a cut is an error by itself.
+`SslStream` gives both the same answer. But our stream sits below it and knows whether the transport ended first. If `SslStream` reports an end and our stream has not seen one, the close message came. The [test program](../bench/tls/csharp/Program.cs) shows the difference. Our clients use rustls, where a cut is an error by itself.
 
 ## Which policy?
 
@@ -159,9 +159,11 @@ More advisories in 2026 than before is true of every library here, since many pe
 
 ## What did we try, and what not?
 
-- Blood made a request with rustls through [50 lines of C](../bench/tls/blood). It refused a wrong name and an unknown issuer.
 - Rattle's build can link [C and Rust libraries](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#L280). We read how and have not linked rustls yet. **If that fails, Rattle keeps the proxy.**
 - **The C# client** passes [the 43 cases](../conformance/tls), also as a Native AOT program, and [55 more](../tests/library/client_tls.py): every case of the [pool](CLIENT-POOL.md) again over TLS, and what may arrive on an idle connection, straight and through a CONNECT tunnel, with TLS 1.2 and 1.3. [Sixteen altered builds](../evidence/check-client-tls.py) are each caught. Not tried: macOS, Windows, Arm, client certificates, and how long a ticket is kept.
+- **The Blood client** passes the same 43 cases. Its two pools pass 52 and 47 more, and [twelve altered builds](../evidence/check-client-tls.py) are caught. TLS is [a layer below the client](../src/tls/README.md#how-does-blood-use-it). The pool that holds no thread for a request cannot go through a tunnel, with or without TLS.
+- **Neither client has TLS for many hosts at once.** [That client](CLIENT-HOSTS.md) still speaks cleartext.
+- What TLS costs these clients is not measured. [The numbers above](#what-does-it-cost) are for the libraries alone.
 - **`SslStream` as the fallback in C# is not written.** Without our library `ClientTls` throws `DllNotFoundException`.
 - To measure, C# called rustls through [a small C file](../bench/tls/csharp/rustls.c) on Linux x64. It is not a library.
 - `SslStream` with Native AOT, client certificates and OpenSSL 3.5 below .NET are not tried.

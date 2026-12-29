@@ -1,0 +1,392 @@
+namespace https
+
+// TLS under the Blood client. See README.md in the folder above and spec/TLS.md.
+// The client works on std.sys.Net. Https is a layer over it that encrypts, so the
+// client has no code of its own for TLS.
+
+/// The C functions of src/tls. Provide it in main.
+pub shareable extern service Library {
+    fn client(host: [u8], @ptr roots: Option<[u8]>, roots_size: u64, mut error: [u8], mut used: u64) -> u64 = "http11_tls_client";
+    fn client_free(client: u64) = "http11_tls_client_free";
+    fn connect(client: u64) -> u64 = "http11_tls_connect";
+    fn put(session: u64, data: [u8]) -> i64 = "http11_tls_put";
+    fn read(session: u64, mut out: [u8]) -> i64 = "http11_tls_read";
+    fn write(session: u64, data: [u8]) -> i64 = "http11_tls_write";
+    fn take(session: u64, mut out: [u8]) -> i64 = "http11_tls_take";
+    fn shaking(session: u64) -> i64 = "http11_tls_shaking";
+    fn quiet(session: u64) -> i64 = "http11_tls_quiet";
+    fn close(session: u64) -> i64 = "http11_tls_close";
+    fn error(session: u64, mut out: [u8]) -> i64 = "http11_tls_error";
+    fn free(session: u64) = "http11_tls_free";
+}
+
+priv const FAILED: i64 = -1
+priv const MORE: i64 = -2
+priv const BLOCK: u64 = 65536
+// Connections meet at a lock only if their numbers share one of these.
+priv const PLACES: u64 = 256
+
+/// The settings are of no use, for example a name that is none or no root to trust.
+pub struct TlsRefused { pub reason: str }
+
+pub struct TlsOptions {
+    /// The only roots to trust, as PEM. None means those of the system.
+    pub roots: Option<str> = .None,
+    /// Ask this proxy for a tunnel first, on each new connection. The address that is
+    /// dialed is then the proxy's. Only for ClientOrigin, not for ClientConnect.
+    pub tunnel: Option<wire.ClientHandshake> = .None,
+    /// For the tunnel and the handshake together, if the caller gives no limit.
+    pub limit_ms: u64 = 30000,
+}
+
+/// What the connections to one host share: the name to check, the roots and the
+/// sessions to resume. A second one shares nothing with it.
+pub struct ClientTls {
+    priv client: u64,
+    priv options: TlsOptions,
+    priv places: Vec<std.sync.Shared<std.sync.Mutex<Place>>>,
+}
+
+priv struct Place {
+    all: Vec<Session> = [],
+    // For bytes that pass through.
+    block: Vec<u8> = [],
+    wire: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+priv struct Session {
+    fd: i32,
+    tls: u64,
+    // Encrypted, and the socket did not take it yet.
+    out: std.bytes.Bytes = std.bytes.Bytes.new(),
+    // Arrived, and TLS did not take it yet because content waits.
+    kept: std.bytes.Bytes = std.bytes.Bytes.new(),
+    // Content in out that the caller still offers, because we said that it would block.
+    owed: u64 = 0,
+}
+
+/// host is the name or the IP address that the certificate must have.
+pub fn ClientTls.new(host: str, move options: TlsOptions) -> ClientTls needs { Library } fails { TlsRefused } {
+    let text = Vec.filled(400, 0u8)
+    let used = 0u64
+    let client = if options.roots is .Some(pem) {
+        let data = std.bytes.Bytes.new()
+        data.push_str(pem)
+        Library.client(host, .Some(data.view_of()), data.len(), mut text, mut used)
+    } else { Library.client(host, .None, 0, mut text, mut used) }
+    if client == 0 { fail TlsRefused { reason: std.text.from_utf8_lossy(text[0..used]) } }
+    let places = Vec.new_linear<std.sync.Shared<std.sync.Mutex<Place>>>()
+    for _ in 0..PLACES { places.push_linear(std.sync.Shared.new_mutex<Place>(Place {})) }
+    ClientTls { client, options: move options, places: move places }
+}
+
+/// Close the connections first. One that is left keeps its descriptor and loses its keys.
+pub fn ClientTls.release(move tls: ClientTls) needs { Library } {
+    let ClientTls { client, places, .. } = move tls
+    places.drain_with { move place =>
+        std.sync.Shared.with_mutex(place, { mut p => for it in p.all { Library.free(it.tls) } })
+        std.sync.Shared.release_mutex(move place)
+    }
+    Library.client_free(client)
+}
+
+priv fn find(place: Place, fd: i32) -> Option<u64> {
+    for i in 0..place.all.len() { if place.all[i].fd == fd { return .Some(i) } }
+    .None
+}
+
+priv fn place_of(fd: i32) -> u64 { if fd < 0 { 0 } else { fd.to_u64() % PLACES } }
+
+priv fn place(tls: ClientTls, fd: std.os.Fd) -> u64 { place_of(fd.borrow().raw_fd()) }
+
+priv fn has(tls: ClientTls, fd: std.os.Fd) -> bool {
+    std.sync.Shared.with_mutex(tls.places.view_linear()[place(tls, fd)], { mut p => find(p, fd.borrow().raw_fd()) is .Some(_) })
+}
+
+priv fn reason(tls: u64) -> std.sys.IoError needs { Library } {
+    let text = Vec.filled(400, 0u8)
+    let n = Library.error(tls, mut text)
+    let why = std.text.from_utf8_lossy(text[0..n.to_u64()])
+    std.sys.io_of(std.os.EPROTO, "TLS: $why")
+}
+
+priv fn cut() -> std.sys.IoError { std.sys.io_of(std.os.ECONNRESET, "TLS: the connection ended without a close message") }
+
+// True once the socket has taken all there is to send.
+priv fn flush(mut place: Place, at: u64, fd: std.os.Fd) -> bool needs { std.sys.Net, Library } fails { std.sys.IoError } {
+    if place.block.len() == 0 { place.block = Vec.filled(BLOCK, 0u8) }
+    loop {
+        while place.all[at].out.len() != 0 {
+            match (try std.sys.Net.send_from(fd, place.all[at].out, 0)) {
+                .Ok(0) => fail std.sys.io_of(std.os.EIO, ""),
+                .Ok(n) => place.all[at].out.consume(n),
+                .Err(error) => {
+                    if error.kind is .WouldBlock { return false }
+                    fail error.clone()
+                },
+            }
+        }
+        let n = Library.take(place.all[at].tls, mut place.block)
+        if n < 0 { fail reason(place.all[at].tls) }
+        if n == 0 { return true }
+        place.all[at].out.push_bytes(place.block[0..n.to_u64()])
+    }
+}
+
+// An alert, a close message or an answer to a key update. The next write sends the rest.
+priv fn flush_some(mut place: Place, at: u64, fd: std.os.Fd) needs { std.sys.Net, Library } {
+    let _ = flush(mut place, at, fd) ?? false
+}
+
+// Give TLS what arrived. No content waits here, so it takes some unless the peer said goodbye.
+priv fn put(mut place: Place, at: u64, fd: std.os.Fd) needs { std.sys.Net, Library } fails { std.sys.IoError } {
+    let n = Library.put(place.all[at].tls, place.all[at].kept.view_of())
+    if n > 0 { place.all[at].kept.consume(n.to_u64()) }
+    flush_some(mut place, at, fd)
+    if n < 0 { fail reason(place.all[at].tls) }
+    if n == 0 { fail cut() }
+}
+
+// Read the socket once. Fails with WouldBlock if it has nothing. True means that it had
+// less than we asked for, so now it is empty.
+priv fn fetch(mut place: Place, at: u64, fd: std.os.Fd) -> bool needs { std.sys.Net, Library } fails { std.sys.IoError } {
+    place.wire.clear()
+    let n = std.sys.Net.recv_upto(fd, mut place.wire, BLOCK)?
+    if n == 0 { fail cut() }
+    std.mem.swap(mut place.wire, mut place.all[at].kept)
+    put(mut place, at, fd)?
+    n < BLOCK
+}
+
+// Fails with WouldBlock while the peer has to answer. A new socket has room for all that
+// we say in a handshake, so only reading can wait.
+priv fn shake(mut place: Place, fd: std.os.Fd) -> Option<()> needs { std.sys.Net, Library } fails { std.sys.IoError } {
+    let .Some(at) = find(place, fd.borrow().raw_fd()) else { return .None }
+    loop {
+        let _ = flush(mut place, at, fd)?
+        match Library.shaking(place.all[at].tls) {
+            0 => return .Some(()),
+            FAILED => fail reason(place.all[at].tls),
+            _ => { let _ = more(mut place, at, fd, MORE)? },
+        }
+    }
+}
+
+// After a read that gave nothing. True means that the socket is empty now.
+priv fn more(mut place: Place, at: u64, fd: std.os.Fd, n: i64) -> bool needs { std.sys.Net, Library } fails { std.sys.IoError } {
+    if n != MORE { fail reason(place.all[at].tls) }
+    if place.all[at].kept.len() == 0 { return fetch(mut place, at, fd)? }
+    put(mut place, at, fd)?
+    false
+}
+
+priv fn receive(mut place: Place, fd: std.os.Fd, mut into: std.bytes.Bytes, limit: u64) -> Option<u64> needs { std.sys.Net, Library } fails { std.sys.IoError } {
+    let .Some(at) = find(place, fd.borrow().raw_fd()) else { return .None }
+    let got: u64 = 0
+    let empty = false
+    while got < limit {
+        let from = into.len()
+        let room = if limit - got < BLOCK { limit - got } else { BLOCK }
+        into.resize(from + room, 0)
+        let n = Library.read(place.all[at].tls, mut into.slice_mut(from, from + room))
+        into.truncate(from + (if n > 0 { n.to_u64() } else { 0 }))
+        if n > 0 { got += n.to_u64(); continue }
+        // The close message.
+        if n == 0 { return .Some(got) }
+        // Without content ask the socket again, even if it just gave its last bytes. They can be
+        // a ticket, and the end may follow it.
+        if n == MORE && got != 0 && empty && place.all[at].kept.len() == 0 { return .Some(got) }
+        match (try more(mut place, at, fd, n)) {
+            .Ok(drained) => empty = drained,
+            // Content first. The next call meets the error again, or the end after it.
+            .Err(error) => {
+                if got != 0 { return .Some(got) }
+                fail error
+            },
+        }
+    }
+    .Some(got)
+}
+
+// The caller offers the same content again after WouldBlock, as it does with a socket.
+priv fn send(mut place: Place, fd: std.os.Fd, a: [u8], b: [u8]) -> Option<u64> needs { std.sys.Net, Library } fails { std.sys.IoError } {
+    let .Some(at) = find(place, fd.borrow().raw_fd()) else { return .None }
+    if !flush(mut place, at, fd)? { fail std.sys.io_of(std.os.EAGAIN, "") }
+    if place.all[at].owed != 0 { return .Some(std.mem.replace(mut place.all[at].owed, 0)) }
+    let taken: u64 = 0
+    for part in [a, b] {
+        if part.len == 0 { continue }
+        let n = Library.write(place.all[at].tls, part)
+        if n < 0 { fail reason(place.all[at].tls) }
+        taken += n.to_u64()
+        if n.to_u64() != part.len { break }
+    }
+    if flush(mut place, at, fd)? { return .Some(taken) }
+    place.all[at].owed = taken
+    fail std.sys.io_of(std.os.EAGAIN, "")
+}
+
+priv fn begin(tls: ClientTls, fd: std.os.Fd, first: [u8]) needs { Library } fails { std.sys.IoError } {
+    let raw = fd.borrow().raw_fd()
+    let session = Library.connect(tls.client)
+    if session == 0 { fail std.sys.io_of(std.os.ENOMEM, "TLS") }
+    let it = Session { fd: raw, tls: session }
+    it.kept.push_bytes(first)
+    drop_session(tls, raw)
+    std.sync.Shared.with_mutex(tls.places.view_linear()[place_of(raw)], { mut place => place.all.push(move it) })
+}
+
+// Whether the peer has said anything that nobody read, even half a record.
+priv fn said(place: Place, fd: std.os.Fd) -> Option<bool> needs { Library } {
+    let .Some(at) = find(place, fd.borrow().raw_fd()) else { return .None }
+    .Some(place.all[at].kept.len() != 0 || Library.quiet(place.all[at].tls) != 1)
+}
+
+priv fn drop_session(tls: ClientTls, raw: i32) needs { Library } {
+    if raw < 0 { return }
+    std.sync.Shared.with_mutex(tls.places.view_linear()[place_of(raw)], { mut place =>
+        if find(place, raw) is .Some(i) { if place.all.try_remove(i) is .Some(old) { Library.free(old.tls) } }
+    })
+}
+
+priv fn goodbye(mut place: Place, fd: std.os.Fd) needs { std.sys.Net, Library } {
+    let .Some(at) = find(place, fd.borrow().raw_fd()) else { return }
+    let _ = Library.close(place.all[at].tls)
+    flush_some(mut place, at, fd)
+}
+
+priv fn shaken(tls: ClientTls, fd: std.os.Fd) needs { std.sys.Net, Library } fails { std.sys.IoError } {
+    let _ = std.sync.Shared.with_mutex(tls.places.view_linear()[place(tls, fd)], { mut p => shake(mut p, fd)? })
+}
+
+// All of the handshake, on a new connection that nobody else has yet.
+priv fn shake_until(tls: ClientTls, fd: std.os.Fd, until: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Library } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poll) }
+    std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    let events: Vec<std.sys.PollEvent> = []
+    loop {
+        match (try shaken(tls, fd)) {
+            .Ok(_) => return,
+            .Err(error) => if !(error.kind is .WouldBlock) { fail error },
+        }
+        let now = std.sys.Clock.now()
+        if now >= until || std.tasks.scope_cancelled() { fail std.sys.io_of(std.os.ETIMEDOUT, "") }
+        let _ = std.sys.Poll.wait(mut poll, mut events, .Some(until - now))?
+    }
+}
+
+// Ask the proxy. What it sends behind its reply belongs to the tunnel.
+priv fn tunnel(move fd: std.os.Fd, request: wire.ClientHandshake, until: u64) -> (std.os.Fd, std.bytes.Bytes) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let now = std.sys.Clock.now()
+    let left = if until > now { (until - now + 999999) / 1000000 } else { 1 }
+    let client = wire.ClientConnection.new(move fd, "proxy", wire.ClientOptions { exchange_timeout_ms: left })
+    match move wire.ClientConnection.handshake(move client, request)? {
+        .Switched(channel) => wire.ClientHandoff.into_parts(move channel),
+        .Refused(reply, _) => { let status = reply.status; fail std.sys.io_of(std.os.ECONNREFUSED, "the proxy answered $status") },
+        .Failed(_) => fail std.sys.io_of(std.os.ECONNREFUSED, "the proxy gave no reply"),
+        .Invalid(client) => {
+            wire.ClientConnection.close(move client) ?? ()
+            fail std.sys.io_of(std.os.EINVAL, "the tunnel request")
+        },
+    }
+}
+
+/// Encrypts every connection that is opened under it, and checks that it leads to the
+/// host of tls. A connection counts as open only after the handshake. Other descriptors,
+/// such as those a server accepts, pass unchanged. A descriptor under TLS never blocks.
+/// Close it here, or its number keeps the old keys.
+pub layer Https(tls: ClientTls): std.sys.Net needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Library } {
+    fn connect(addr: std.sys.SocketAddr, timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } {
+        let given = if timeout is .Some(it) { it.sec.to_u64() * 1000000000 + it.nsec.to_u64() } else { tls.options.limit_ms * 1000000 }
+        let until = std.sys.Clock.now() + given
+        let fd = std.sys.Net.connect(addr, timeout)?
+        let first = std.bytes.Bytes.new()
+        if tls.options.tunnel is .Some(request) {
+            let (inner, rest) = tunnel(move fd, request, until)?
+            fd = move inner
+            first = move rest
+        }
+        let ready = try {
+            std.sys.Net.set_nonblocking(fd, true)?
+            begin(tls, fd, first.view_of())?
+            shake_until(tls, fd, until)?
+        }
+        if ready is .Err(error) {
+            drop_session(tls, fd.borrow().raw_fd())
+            std.sys.Net.close(move fd) ?? ()
+            fail error
+        }
+        move fd
+    }
+    // The caller goes on with connect_finish until that no longer says WouldBlock.
+    fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } {
+        if tls.options.tunnel is .Some(_) { fail std.sys.io_of(std.os.ENOTSUP, "a tunnel needs ClientOrigin") }
+        match move std.sys.Net.connect_start(addr)? {
+            .Connected { fd } => .InProgress { fd: move fd },
+            .InProgress { fd } => .InProgress { fd: move fd },
+        }
+    }
+    fn connect_finish(fd: std.os.Fd) fails { std.sys.IoError } {
+        if !has(tls, fd) {
+            std.sys.Net.connect_finish(fd)?
+            begin(tls, fd, b"")?
+        }
+        shaken(tls, fd)?
+    }
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex(tls.places.view_linear()[place(tls, fd)], { mut p => goodbye(mut p, fd) })
+        drop_session(tls, fd.borrow().raw_fd())
+        std.sys.Net.close(move fd)?
+    }
+    fn shutdown_write(fd: std.os.Fd) fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex(tls.places.view_linear()[place(tls, fd)], { mut p => goodbye(mut p, fd) })
+        std.sys.Net.shutdown_write(fd)?
+    }
+    fn recv_upto(fd: std.os.Fd, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { std.sys.IoError } {
+        let result = std.sync.Shared.with_mutex(tls.places.view_linear()[place(tls, fd)], { mut p => receive(mut p, fd, mut into, limit)? })
+        if result is .Some(n) { return n }
+        std.sys.Net.recv_upto(fd, mut into, limit)?
+    }
+    // For an idle connection: not zero if the peer has said anything, even half a record.
+    fn readable(fd: std.os.Fd) -> u64 fails { std.sys.IoError } {
+        let result = std.sync.Shared.with_mutex(tls.places.view_linear()[place(tls, fd)], { mut p => said(p, fd) })
+        if result is .Some(any) { return if any { 1 } else { 0 } }
+        std.sys.Net.readable(fd)?
+    }
+    fn send_vectored2(fd: std.os.Fd, a: [u8], b: [u8]) -> u64 fails { std.sys.IoError } {
+        let result = std.sync.Shared.with_mutex(tls.places.view_linear()[place(tls, fd)], { mut p => send(mut p, fd, a, b)? })
+        if result is .Some(n) { return n }
+        std.sys.Net.send_vectored2(fd, a, b)?
+    }
+    fn send_from(fd: std.os.Fd, tx: std.bytes.Bytes, from: u64) -> u64 fails { std.sys.IoError } {
+        let result = std.sync.Shared.with_mutex(tls.places.view_linear()[place(tls, fd)], { mut p => send(mut p, fd, tx.view_range(from, tx.len()), b"")? })
+        if result is .Some(n) { return n }
+        std.sys.Net.send_from(fd, tx, from)?
+    }
+    // This one sends everything or fails, which a descriptor that never blocks cannot promise.
+    fn send(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        if has(tls, fd) { fail std.sys.io_of(std.os.ENOTSUP, "TLS: use send_from") }
+        std.sys.Net.send(fd, bytes)?
+    }
+    fn set_nonblocking(fd: std.os.Fd, on_: bool) fails { std.sys.IoError } {
+        if !has(tls, fd) { std.sys.Net.set_nonblocking(fd, on_)? }
+    }
+    // The kernel's own ways around this layer would send cleartext.
+    fn native_fd(fd: std.os.Fd) -> Option<std.sys.NativeSocketFd> {
+        if has(tls, fd) { return .None }
+        std.sys.Net.native_fd(fd)
+    }
+    fn try_sendfile_os(fd: std.os.Fd, file: std.sys.NativeFileFd, offset: u64, len: u64) -> Option<u64> fails { std.sys.IoError } {
+        if has(tls, fd) { return .None }
+        std.sys.Net.try_sendfile_os(fd, file, offset, len)?
+    }
+    fn socket(family: std.sys.IpFamily, kind: std.sys.SockKind) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.socket(family, kind)? }
+    fn listen(addr: std.sys.SocketAddr, options: std.sys.ListenOptions) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.listen(addr, options)? }
+    fn accept(fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept(fd)? }
+    fn accept_nonblocking(fd: std.os.Fd) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.accept_nonblocking(fd)? }
+    fn local_port(fd: std.os.Fd) -> u16 fails { std.sys.IoError } { std.sys.Net.local_port(fd)? }
+    fn bind(fd: std.os.Fd, addr: std.sys.SocketAddr) fails { std.sys.IoError } { std.sys.Net.bind(fd, addr)? }
+    fn send_to(fd: std.os.Fd, addr: std.sys.SocketAddr, bytes: [u8]) -> u64 fails { std.sys.IoError } { std.sys.Net.send_to(fd, addr, bytes)? }
+    fn recv_from(fd: std.os.Fd, mut into: std.bytes.Bytes, limit: u64) -> std.sys.DatagramInfo fails { std.sys.IoError } { std.sys.Net.recv_from(fd, mut into, limit)? }
+}

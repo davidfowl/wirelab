@@ -165,7 +165,7 @@ priv fn hosts_exchange(hosts: view ClientHosts, authority: str, req: ClientReque
 
 priv fn open_host(gate: HostsGate, at: HostName) -> Result<ClientConnection, std.sys.IoError> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     match move (try open_named(gate, at)) {
-        .Ok(fd) => .Ok(ClientConnection.new(move fd, at.name, gate.options.each.client)),
+        .Ok(fd) => covered_connection(move fd, at.name, gate.options.each.client),
         .Err(error) => .Err(error),
     }
 }

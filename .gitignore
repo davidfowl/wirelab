@@ -22,6 +22,7 @@ src/blood/wire
 /examples/blood/hello
 /comparison/boundary/blood/store
 /tests/library/blood/checks
+/tests/library/tls/blood/checks
 /tests/server/hints/blood/hints
 /tests/server/upgrade/blood/upgrade
 /tests/server/file_replies/blood/files

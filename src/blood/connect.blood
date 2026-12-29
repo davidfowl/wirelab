@@ -211,8 +211,15 @@ priv fn step_attempts(options: ClientConnectOptions, checked: bool, mut opening:
         let i: u64 = 0
         while i < opening.sockets.len_linear() {
             if !opening.sockets.view_linear()[i].ready { i += 1; continue }
-            let .Some(OpeningSocket { peer, .. }) = opening.sockets.try_remove(i) else { break }
-            match (try std.sys.Net.connect_finish(peer)) {
+            let .Some(OpeningSocket { number, peer, .. }) = opening.sockets.try_remove(i) else { break }
+            let finished = try std.sys.Net.connect_finish(peer)
+            // Connected, but a layer has more to agree on, such as TLS. Its next
+            // step needs an answer.
+            if would_block(finished) && await_answer(mut poll, peer, opening.token + number) {
+                opening.sockets.push_linear(OpeningSocket { number, peer: move peer, ready: false })
+                continue
+            }
+            match finished {
                 .Ok(_) => return .Open { peer: move peer },
                 .Err(error) => {
                     // The first failure is the one to report.
@@ -257,6 +264,14 @@ priv fn dial_opening(mut poll: std.sys.Poller, address: std.sys.SocketAddr, toke
         fail error
     }
     move peer
+}
+
+priv fn would_block(result: Result<(), std.sys.IoError>) -> bool {
+    match result { .Ok(_) => false, .Err(error) => error.kind is .WouldBlock }
+}
+
+priv fn await_answer(mut poll: std.sys.Poller, peer: std.os.Fd, token: u64) -> bool needs { std.sys.Poll } {
+    (try std.sys.Poll.modify_fd(mut poll, peer.borrow(), std.sys.Token { raw: token }, std.sys.Interest.of(.Readable))) is .Ok(_)
 }
 
 priv fn drop_opening(move opening: Opening, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {

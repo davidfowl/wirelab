@@ -16,6 +16,9 @@ pub struct ClientOptions {
     pub max_response_body_bytes: u64 = MAX_BODY_BYTES,
     // Only for a successful CONNECT through a known proxy (spec/CONNECT.md).
     pub allow_connect_close: bool = false,
+    // The connection must be encrypted, by a layer over std.sys.Net such as
+    // src/tls/blood. Without such a layer nothing is sent.
+    pub secure: bool = false,
 }
 
 pub struct ClientRequest {
@@ -57,6 +60,13 @@ pub fn ClientConnection.new(move peer: std.os.Fd, authority: str, options: Clien
     ClientConnection { peer: move peer, authority: move host, options: options, ready: true, used: false }
 }
 
+// For a pool, which can say why it opened none.
+priv fn covered_connection(move peer: std.os.Fd, authority: str, options: ClientOptions) -> Result<ClientConnection, std.sys.IoError> needs { std.sys.Net } {
+    if client_covered(options, peer) { return .Ok(ClientConnection.new(move peer, authority, options)) }
+    std.sys.Net.close(move peer) ?? ()
+    .Err(std.sys.io_of(std.os.EPROTONOSUPPORT, ""))
+}
+
 pub fn ClientConnection.close(move client: ClientConnection) needs { std.sys.Net } fails { std.sys.IoError } {
     let ClientConnection { peer, closed, .. } = move client
     if closed {
@@ -83,15 +93,27 @@ pub fn ClientConnection.can_send(client: ClientConnection) -> bool { client.read
 // (#185). Bytes still on their way cannot be seen. Only a read that would block
 // permits another request, so a byte taken here is never missed.
 priv fn client_open(mut client: ClientConnection) -> bool needs { std.sys.Net } {
+    if client.ready && !client_covered(client.options, client.peer) { client.ready = false }
     if !client.ready || !client.used { return client.ready }
     client.ready = false
     if (try std.sys.Net.set_nonblocking(client.peer, true)) is .Err(_) { return false }
     let extra = std.bytes.Bytes.new()
     match (try std.sys.Net.recv_upto(client.peer, mut extra, 1)) {
         .Ok(_) => {},
-        .Err(e) => { client.ready = e.kind is .WouldBlock },
+        .Err(e) => { client.ready = e.kind is .WouldBlock && !half_record(client.options, client.peer) },
     }
     client.ready
+}
+
+// Only a layer that encrypts hides the kernel's socket (std.sys.Net.native_fd).
+priv fn client_covered(options: ClientOptions, peer: std.os.Fd) -> bool needs { std.sys.Net } {
+    !options.secure || std.sys.Net.native_fd(peer) is .None
+}
+
+// Such a layer can hold a part of a record, which is no content yet. In
+// cleartext the read has already shown that nothing is there.
+priv fn half_record(options: ClientOptions, peer: std.os.Fd) -> bool needs { std.sys.Net } {
+    options.secure && (std.sys.Net.readable(peer) ?? 1) != 0
 }
 
 // The caller's fields. The client alone writes Host, framing and connection fields.
@@ -386,7 +408,7 @@ priv fn client_reply(peer: std.os.Fd, head: bool, writing: bool, until: u64, mut
     loop {
         // RFC 9110 §10.1.1. Wait only between complete heads. A partial
         // response uses the exchange deadline and is never discarded.
-        if waiting && state.rx.len() == 0 && !poll_before(peer, false, state.wait_until)? {
+        if waiting && state.rx.len() == 0 && !receive_or_silence(peer, mut state.rx, state.wait_until)? {
             state.release = true
             return .None
         }

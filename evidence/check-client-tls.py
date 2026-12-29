@@ -1,7 +1,9 @@
 """Check that tests/library/client_tls.py rejects a client that breaks a rule of spec/TLS.md.
 
-Each change is made in a copy of the C# client or of the Rust library below it, and must fail
-the named case. It needs cargo and takes about two minutes."""
+    python3 evidence/check-client-tls.py [csharp|rust|blood...]
+
+Each change is made in a copy of a client or of the Rust library below it, and must fail the
+named case. It needs cargo and takes about two minutes."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import importlib
@@ -15,12 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from conformance.tls.certificates import make
 from conformance.tls.run import check
-from tests.library import client_tls
+from tests.library import client_pool, client_tls
 
 FOLDERS, STEPS, COMMAND = importlib.import_module("evidence.check-client-pool").BUILDS["csharp"]
 SHARP, CONNECTION, RUST = "src/csharp/ClientTls.cs", "src/csharp/ClientConnection.cs", "src/tls/src/lib.rs"
 # What is broken, the case that must fail, the file, its text and the altered text. A case that
 # is text names cases of conformance/tls. The others are functions of client_tls.py.
+BLOOD_FOLDERS = ("src/blood", "src/tls", "tests/library/blood", "tests/library/tls/blood")
 SHARP_CHANGES = [
     ("take a cut for the end", client_tls.cut_reply, SHARP, "            await FillAsync(cancellationToken);\n", "            try { await FillAsync(cancellationToken); }\n            catch (EndOfStreamException) { return 0; }\n"),
     ("the same, for the shared cases", "cut where", SHARP, "            await FillAsync(cancellationToken);\n", "            try { await FillAsync(cancellationToken); }\n            catch (EndOfStreamException) { return 0; }\n"),
@@ -45,10 +48,34 @@ RUST_CHANGES = [
 ]
 
 
+def of_pool(case):
+    return lambda command, how: how == "tls" and case(command)
+
+
+BLOOD, CLIENT, ASYNC = "src/tls/blood/tls.blood", "src/blood/connection.blood", "src/blood/async_pool.blood"
+BLOOD_CHANGES = [
+    ("take a cut for the end", client_tls.cut_reply, BLOOD, "                if got != 0 { return .Some(got) }\n                fail error\n", "                if error.kind is .WouldBlock { fail error }\n                return .Some(got)\n"),
+    ("end without a close message", client_tls.says_goodbye, BLOOD, "    let _ = Library.close(place.all[at].tls)\n", ""),
+    ("look only for content on an idle connection", client_tls.idle_bytes, CLIENT, " && !half_record(client.options, client.peer)", ""),
+    ("stop looking after a ticket", of_pool(client_pool.refused), BLOOD, "if n == MORE && got != 0 && empty && place.all[at].kept.len() == 0 { return .Some(got) }", "if n == MORE && empty && place.all[at].kept.len() == 0 { if got != 0 { return .Some(got) } else { fail std.sys.io_of(std.os.EAGAIN, \"\") } }"),
+    ("take a ticket for an answer to Expect", client_tls.silence, CLIENT, "!receive_or_silence(peer, mut state.rx, state.wait_until)?", "!poll_before(peer, false, state.wait_until)?"),
+    ("send without a layer", client_tls.bare, CLIENT, "!options.secure || ", "true || "),
+    ("let a handshake wait without end", "silence", BLOOD, "if now >= until || std.tasks", "if std.tasks"),
+    ("do not say why it refuses", client_tls.refusal, BLOOD, "    flush_some(mut place, at, fd)\n    if n < 0", "    if n < 0"),
+    ("leave a refused connection open", client_tls.refusal, BLOOD, "            std.sys.Net.close(move fd) ?? ()\n            fail error", "            let _ = std.os.into_raw(move fd)\n            fail error"),
+]
+# For the pool without a thread for each request.
+ASYNC_CHANGES = [
+    ("look only for content on an idle connection", client_tls.idle_bytes, ASYNC, " && !half_record(options, engine.seats.view_linear()[index].peer)", ""),
+    ("wait for an event that never comes", client_tls.cut_reply, ASYNC, "ended || core.options.client.secure)", "ended)"),
+    ("send content twice", of_pool(client_pool.large), BLOOD, "    place.all[at].owed = taken\n", ""),
+]
+
+
 def fails(command, case, folder):
     if isinstance(case, str):
         return [why for why in check([*command, "--tls"], only=case, folder=folder).values() if why][:1]
-    for how in ("tls", "tunnel"):
+    for how in ("tls",) if command[-1] == "--async" else ("tls", "tunnel"):
         try:
             case(command, how)
         except Exception as error:
@@ -56,17 +83,23 @@ def fails(command, case, folder):
     return []
 
 
-def run(changes, certificates):
+def run(changes, certificates, blood=False):
     missed = 0
     with tempfile.TemporaryDirectory(prefix="tls.") as folder:
         copy = Path(folder)
-        for part in (*FOLDERS, "src/tls"):
-            shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns("target", "obj", "bin"))
+        for part in (BLOOD_FOLDERS if blood else (*FOLDERS, "src/tls")):
+            shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns("target", "obj", "bin", ".blood", "checks" if blood else "target"))
         shutil.copy(ROOT / "global.json", copy)
-        library = "target/release/libhttp11_tls.so"
+        library = "target/static/libhttp11_tls.a" if blood else "target/release/libhttp11_tls.so"
         (copy / "src/tls" / library).parent.mkdir(parents=True)
         shutil.copy(ROOT / "src/tls" / library, copy / "src/tls" / library)
-        command = [str(copy / part) if "/" in part else part for part in COMMAND]
+        command, steps = [str(copy / part) if "/" in part else part for part in COMMAND], STEPS
+        if blood:
+            members = ", ".join(f'"{part}"' for part in BLOOD_FOLDERS)
+            (copy / "workspace.blood").write_text(f"Workspace {{ members: [{members}] }}\n")
+            command, steps = [str(copy / "tests/library/tls/blood/adapter")], [("tests/library/tls/blood", ["blood", "build", "-o", "adapter"])]
+            if changes is ASYNC_CHANGES:
+                command.append("--async")
         # Its own folder, so that the library in the checkout stays the unaltered one.
         target = ROOT / "src/tls/target/altered"
 
@@ -80,7 +113,7 @@ def run(changes, certificates):
                 step("src/tls", ["cargo", "build", "--release", "--quiet"], CARGO_TARGET_DIR=str(target))
                 shutil.copy(target / "release/libhttp11_tls.so", copy / Path(COMMAND[1]).parent)
             else:
-                for where, args in STEPS:
+                for where, args in steps:
                     step(where, args)
 
         build(False)
@@ -106,8 +139,10 @@ def main():
         certificates = make(folder)
         client_tls.prepare(certificates)
         half = (len(SHARP_CHANGES) + 1) // 2
-        parts = (SHARP_CHANGES[:half], SHARP_CHANGES[half:], RUST_CHANGES)
-        missed = sum(pool.map(lambda part: run(part, certificates), parts))
+        parts = {"csharp": [(SHARP_CHANGES[:half],), (SHARP_CHANGES[half:],)], "rust": [(RUST_CHANGES,)],
+                 "blood": [(BLOOD_CHANGES, True), (ASYNC_CHANGES, True)]}
+        wanted = [part for name in sys.argv[1:] or parts for part in parts[name]]
+        missed = sum(pool.map(lambda part: run(part[0], certificates, *part[1:]), wanted))
     raise SystemExit(f"{missed} changes were missed" if missed else 0)
 
 

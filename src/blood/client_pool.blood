@@ -279,7 +279,7 @@ priv fn idempotent(method: str) -> bool {
 priv fn open_client<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>) -> Result<ClientConnection, std.sys.IoError> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     if pool.gate.named {
         return match move (try pool.gate.target.open()) {
-            .Ok(fd) => .Ok(ClientConnection.new(move fd, pool.authority, pool.gate.options.client)),
+            .Ok(fd) => covered_connection(move fd, pool.authority, pool.gate.options.client),
             .Err(error) => .Err(error),
         }
     }
@@ -299,7 +299,7 @@ priv fn open_client<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>) -
         }
     })
     let .Some(fd) = move peer else { return .Err(error) }
-    .Ok(ClientConnection.new(move fd, pool.authority, pool.gate.options.client))
+    covered_connection(move fd, pool.authority, pool.gate.options.client)
 }
 
 /// Refuse new and waiting requests, close the idle connections and wait for

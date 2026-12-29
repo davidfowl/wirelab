@@ -218,3 +218,25 @@ priv fn pool_probe(port: u16, options: wire.ClientPoolOptions, release: std.sync
         tasks.drain_with { move task => std.tasks.Task.join_ok(move task) }
     }
 }
+
+/// [--async] --pool PORT MAX IDLE_MS WAIT_MS [held|again]. False for any other command.
+pub fn pool_command(args: Vec<str>, secure: bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let is_async = args.len() != 0 && args[0] == "--async"
+    let at: u64 = if is_async { 1 } else { 0 }
+    let extra = if args.len() == at + 6 { args[at + 5].clone() } else { "" }
+    if (args.len() != at + 5 && extra != "again" && (is_async || extra != "held")) || args.len() < at + 5 || args[at] != "--pool" { return false }
+    let .Some(port) = wire.port_number(args[at + 1]) else { fail std.sys.io_of(std.os.EINVAL, "port") }
+    let options = wire.ClientPoolOptions {
+        send_idempotent_again: extra == "again",
+        max_connections: std.num.parse_u64(args[at + 2]) ?? 0, idle_timeout_ms: std.num.parse_u64(args[at + 3]) ?? 0,
+        wait_timeout_ms: std.num.parse_u64(args[at + 4]) ?? 0, client: wire.ClientOptions { exchange_timeout_ms: 2000, secure },
+    }
+    if is_async { async_pool_probe(port, options)? }
+    else if extra == "held" { held_pool_probe(port, options)? }
+    else {
+        let unused = std.sync.Shared.new(std.sync.WaitFlag.new())
+        defer { std.sync.Shared.release(move unused) }
+        pool_probe(port, options, unused)?
+    }
+    true
+}

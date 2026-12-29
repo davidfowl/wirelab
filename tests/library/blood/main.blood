@@ -295,32 +295,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             proxy_probe(port, std.num.parse_u64(args[2]) ?? 0, std.num.parse_u64(args[3]) ?? 0, std.num.parse_u64(args[4]) ?? 0)?
             return 0
         }
-        // --async --pool PORT MAX IDLE_MS WAIT_MS [again]
-        if (args.len() == 6 || (args.len() == 7 && args[6] == "again")) && args[0] == "--async" && args[1] == "--pool" {
-            let .Some(port) = wire.port_number(args[2]) else { return 2 }
-            async_pool_probe(port, wire.ClientPoolOptions {
-                send_idempotent_again: args.len() == 7,
-                max_connections: std.num.parse_u64(args[3]) ?? 0, idle_timeout_ms: std.num.parse_u64(args[4]) ?? 0,
-                wait_timeout_ms: std.num.parse_u64(args[5]) ?? 0, client: wire.ClientOptions { exchange_timeout_ms: 2000 },
-            })?
-            return 0
-        }
-        // --pool PORT MAX IDLE_MS WAIT_MS [held|again]
-        if (args.len() == 5 || (args.len() == 6 && (args[5] == "held" || args[5] == "again"))) && args[0] == "--pool" {
-            let .Some(port) = wire.port_number(args[1]) else { return 2 }
-            let options = wire.ClientPoolOptions {
-                send_idempotent_again: args.len() == 6 && args[5] == "again",
-                max_connections: std.num.parse_u64(args[2]) ?? 0, idle_timeout_ms: std.num.parse_u64(args[3]) ?? 0,
-                wait_timeout_ms: std.num.parse_u64(args[4]) ?? 0, client: wire.ClientOptions { exchange_timeout_ms: 2000 },
-            }
-            if args.len() == 6 && args[5] == "held" { held_pool_probe(port, options)? }
-            else {
-                let unused = std.sync.Shared.new(std.sync.WaitFlag.new())
-                defer { std.sync.Shared.release(move unused) }
-                pool_probe(port, options, unused)?
-            }
-            return 0
-        }
+        if pool_command(args, false)? { return 0 }
         if args.len() == 1 && args[0] == "--late-reads" { late_reads()?; return 0 }
         if args.len() == 4 && args[0] == "--hold" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }

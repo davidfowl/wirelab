@@ -754,7 +754,7 @@ priv fn async_reuse(core: view AsyncCore, mut engine: AsyncEngine, at: u64, move
     // RFC 9112 §9.2. What the peer said or did while the connection
     // was idle belongs to no request. Nothing was sent yet, so a new
     // connection may carry this one. It takes over the place.
-    if async_quiet(engine, index) {
+    if async_quiet(engine, core.options.client, index) {
         async_assign(mut engine.seats[index], move job, core.options.client)
         set_deadline(mut engine, index, now + core.options.client.exchange_timeout_ms * 1000000)
         async_write(core, mut engine, index, now, done)
@@ -816,11 +816,11 @@ priv fn forget_name(core: view AsyncCore, engine: AsyncEngine, host: str) {
 }
 
 // Only a read that would block shows an open connection with nothing in it.
-priv fn async_quiet(engine: AsyncEngine, index: u64) -> bool needs { std.sys.Net } {
+priv fn async_quiet(engine: AsyncEngine, options: ClientOptions, index: u64) -> bool needs { std.sys.Net } {
     let extra = std.bytes.Bytes.new()
     match (try std.sys.Net.recv_upto(engine.seats.view_linear()[index].peer, mut extra, 1)) {
         .Ok(_) => false,
-        .Err(error) => error.kind is .WouldBlock,
+        .Err(error) => error.kind is .WouldBlock && !half_record(options, engine.seats.view_linear()[index].peer),
     }
 }
 
@@ -904,7 +904,8 @@ priv fn async_seat(core: view AsyncCore, mut engine: AsyncEngine, move peer: std
     }
     let interest = std.sys.Interest.of(.Readable).with(.Writable).with(.Edge)
     let token = std.sys.Token { raw: engine.seats.view_linear()[index].turn * 4294967296 + index }
-    if (try std.sys.Poll.modify_fd(mut engine.poll, peer.borrow(), token, interest)) is .Err(error) {
+    let added = if client_covered(core.options.client, peer) { try std.sys.Poll.modify_fd(mut engine.poll, peer.borrow(), token, interest) } else { Result<(), std.sys.IoError>.Err(std.sys.io_of(std.os.EPROTONOSUPPORT, "")) }
+    if added is .Err(error) {
         std.sys.Poll.deregister_fd(mut engine.poll, peer.borrow()) ?? ()
         std.sys.Net.close(move peer) ?? ()
         engine.vacant.push(index)
@@ -927,7 +928,7 @@ priv fn async_ready(core: view AsyncCore, mut engine: AsyncEngine, token: u64, r
     if async_tag(engine, index) is .None {
         // Bytes or an end that nobody asked for. A bare writable event is left
         // over from the last request.
-        if !readable || async_quiet(engine, index) { return }
+        if !readable || async_quiet(engine, core.options.client, index) { return }
         for i in 0..engine.idle.len() {
             if engine.idle[i].0 == index { let _ = engine.idle.try_remove(i); break }
         }
@@ -942,7 +943,8 @@ priv fn async_ready(core: view AsyncCore, mut engine: AsyncEngine, token: u64, r
         if engine.seats.view_linear()[index].turn != turn || async_tag(engine, index) is .None { return }
     }
     if readable {
-        let step = async_read(mut engine.seats[index], ended)
+        // With TLS an end can come without an event of its own.
+        let step = async_read(mut engine.seats[index], ended || core.options.client.secure)
         async_settle(core, mut engine, index, move step, now, done)
     }
 }

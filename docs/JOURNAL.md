@@ -12106,3 +12106,18 @@ The hosted run also found a slip of ours. The [stop races](../tests/server/shutd
 asked for the verdict of a compiler that those machines do not have, so Rattle now runs apart
 from the others. While fixing that we saw a C# trace whose title had swallowed a mark, because a
 handler wrote after the listener had returned. The recorder now reads one line.
+
+## 892 · Where does TLS go in the Blood client?
+
+Below it. The client asks a service for the network, and Blood lets a layer stand in for that
+service. So [TLS is such a layer](../src/tls/blood/tls.blood), and only programs that want HTTPS
+link the library.
+
+Three things could not stay below. A socket that says "readable" may bring only a ticket, so the
+wait for `100 Continue` now asks for content. The pool with one thread learned about an end from
+the socket's event, and a close message has none. And someone will forget the layer. With
+`secure: true` the client looks for it, and sends nothing if it is not there.
+
+The shared cases found a mistake within seconds. A read that brought a ticket and no content
+returned zero, which means the end. The first fix was wrong too: it stopped looking, and an end
+right behind the ticket went unseen.

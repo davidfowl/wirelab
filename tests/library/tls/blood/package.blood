@@ -1,0 +1,10 @@
+Package {
+    name: "tlschecks"
+    entry: "tlschecks.main"
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "wire", source: .Path { path: "../../../../src/blood" }, caps: [.Clock, .Net, .Fs, .Stdio, .Scheduler] }
+        Dep { name: "https", source: .Path { path: "../../../../src/tls" }, caps: [.Clock, .Net, .Fs, .Stdio, .Scheduler], allow_ffi: true }
+        Dep { name: "checks", source: .Path { path: "../../blood" }, caps: [.Clock, .Net, .Fs, .Stdio, .Scheduler] }
+    ]
+}

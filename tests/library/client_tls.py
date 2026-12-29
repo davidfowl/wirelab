@@ -35,6 +35,7 @@ class Peer:
         self.incoming, self.outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
         self.tls = context.wrap_bio(self.incoming, self.outgoing, server_side=True)
         self.cut = False
+        self.waiting = b""
         self.drive(self.tls.do_handshake)
 
     def drive(self, action):
@@ -74,9 +75,27 @@ class Peer:
             pass
         return self.outgoing.read()
 
+    def setblocking(self, on):
+        self.raw.setblocking(on)
+
+    def send(self, data):
+        """For a raw socket that does not block. It takes all of the data, or none while older waits."""
+        if self.waiting:
+            self.waiting = self.waiting[self.raw.send(self.waiting):]
+        if self.waiting:
+            raise BlockingIOError
+        self.waiting = self.seal(data)
+        return len(data)
+
     def sendall(self, data):
+        self.raw.sendall(self.waiting)
+        self.waiting = b""
         for start in range(0, len(data), 1 << 16):
             self.raw.sendall(self.seal(data[start:start + (1 << 16)]))
+
+    def ready(self):
+        """Whether bytes are here already, where select cannot see them."""
+        return self.tls.pending() or self.incoming.pending
 
     def fileno(self):
         return self.raw.fileno()
@@ -94,7 +113,18 @@ class Peer:
         self.raw.close()
 
 
-class Held(Connection):
+class Over(Connection):
+    def silent(self):
+        assert not self.peer.ready(), "sent something"
+        super().silent()
+
+    def silent_after(self, end):
+        while self.peer.ready() or select.select([self.peer], [], [], client_pool.QUIET)[0]:
+            self.data += self.more()
+        super().silent_after(end)
+
+
+class Held(Over):
     """A client whose transport is held open has said goodbye. Its TCP connection must still be there."""
 
     def silent(self):
@@ -103,7 +133,7 @@ class Held(Connection):
         assert not self.data and not select.select([self.peer], [], [], client_pool.QUIET)[0], "closed too soon"
 
 
-class Ended(Connection):
+class Ended(Over):
     def ended(self):
         """The goodbye alone is not the end of the connection."""
         super().ended()
@@ -114,6 +144,15 @@ class Ended(Connection):
             pass
         except TimeoutError:
             raise AssertionError("the client left the connection open") from None
+
+
+    def rest(self):
+        try:
+            super().rest()
+        except ConnectionResetError:
+            # An upload that stops in the middle can leave half a record, and then no message
+            # can follow. The end is there all the same.
+            assert self.peer.cut
 
 
 class HeldEnded(Held, Ended):
@@ -154,6 +193,7 @@ def bench(command, how, version=None, **others):
     return made(command, **others)
 
 
+SKIPPED = "does not apply"
 VERSIONS = (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3)
 
 
@@ -222,16 +262,29 @@ def tickets(command, how):
             assert not pool.one("/1").peer.tls.session_reused, "resumed for another pool"
 
 
+def silence(command, how):
+    """A ticket is no answer to Expect. The content still goes after the usual wait."""
+    if command[-1] == "--async":  # Has no Expect.
+        return SKIPPED
+    for version in VERSIONS:
+        with bench(command, how, version) as pool:
+            pool.one("/expect")
+
+
 def says_goodbye(command, how):
     """The close message comes before the end, for an idle connection and for one that ends with its reply."""
     for idle in (True, False):
-        with bench(command, how, idle=200) as pool:
+        with bench(command, how) as pool:
             pool.tell("send /1")
             only = pool.accept()
             assert only.request() == "/1"
             only.answer(OK if idle else OK.replace(b"\r\n\r\n", b"\r\nConnection: close\r\n\r\n"))
             pool.says("/1 200")
+            if idle:
+                pool.tell("close")
             assert only.peer.recv(100) == b"" and not only.peer.cut, "a cut"
+            if idle:
+                pool.says("closed")
 
 
 def cut_reply(command, how):
@@ -243,10 +296,11 @@ def cut_reply(command, how):
                 pool.tell("send /1")
                 only = pool.accept()
                 assert only.request() == "/1"
-                only.answer(head + b"content")
-                if polite:
-                    only.peer.raw.sendall(only.peer.goodbye())
-                only.peer.shutdown(socket.SHUT_WR)
+                data = only.peer.seal(head + b"content")
+                # The message alone is the end, also without the end of the TCP connection.
+                only.peer.raw.sendall(data + (only.peer.goodbye() if polite else b""))
+                if not polite:
+                    only.peer.shutdown(socket.SHUT_WR)
                 pool.says("/1 200" if polite else "/1 failed ended")
 
 
@@ -267,7 +321,7 @@ def key_update(command, how):
     client answers with new keys of its own (RFC 8446 section 4.6.3). Only `openssl s_server` can
     send one when told."""
     if how != "tls":
-        return
+        return SKIPPED
     folder = Bench.folder
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
@@ -318,15 +372,15 @@ def key_update(command, how):
 
 def apart(command, how):
     """A session is resumed only by the client that it belongs to, not by an equal one."""
-    if how != "tls":
-        return
+    if how != "tls" or command[-1] == "--async":
+        return SKIPPED
     for version in VERSIONS:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(Bench.folder / "good.pem", Bench.folder / "good.key")
         context.minimum_version = context.maximum_version = version
         with socket.create_server(("127.0.0.1", 0)) as listener:
             listener.settimeout(TIMEOUT)
-            client = subprocess.Popen([*command, "--tls-apart", str(listener.getsockname()[1]), Bench.folder / "root.pem", Bench.folder / "stranger.pem"])
+            client = subprocess.Popen([*command, "--tls-apart", str(listener.getsockname()[1]), Bench.folder / "root.pem", Bench.folder / "stranger.pem"], stdout=subprocess.DEVNULL)
             resumed = []
             for _ in range(4):
                 peer = Peer(listener.accept()[0], context)
@@ -350,7 +404,25 @@ def refusal(command, how):
         assert pool.raw.recv(100) == b"", "it stays open"
 
 
-OWN = [apart, refusal, key_update, idle_bytes, with_reply, tickets, says_goodbye, cut_reply, changed]
+def bare(command, how):
+    """A program that asks for TLS and has no layer for it sends nothing."""
+    if how != "tls" or "blood" not in command[0] or command[-1] == "--async":
+        return SKIPPED
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        listener.settimeout(TIMEOUT)
+        client = subprocess.Popen([command[0], "--bare", str(listener.getsockname()[1])], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        with listener.accept()[0] as raw:
+            raw.settimeout(TIMEOUT)
+            assert raw.recv(100) == b"", "it sent cleartext"
+        assert client.communicate(timeout=TIMEOUT)[0] == b"refused\n"
+
+
+COMMANDS = {"csharp": STREAMING["csharp"], "blood": ["tests/library/tls/blood/checks"]}
+COMMANDS["blood-async"] = [*COMMANDS["blood"], "--async"]
+# This pool dials by itself, and has no way to ask a proxy for a tunnel first.
+HOW = {"blood-async": ("tls",)}
+
+OWN = [bare, apart, refusal, key_update, idle_bytes, with_reply, tickets, silence, says_goodbye, cut_reply, changed]
 
 
 def prepare(folder):
@@ -359,31 +431,37 @@ def prepare(folder):
 
 
 def main():
-    wanted = sys.argv[1:] or ["csharp"]
+    wanted = sys.argv[1:] or COMMANDS
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(6) as pool:
         prepare(make(folder))
         for language in wanted:
-            command = STREAMING[language]
-            failed = {name: why for name, why in check([*command, "--tls"], folder=folder).items() if why}
-            assert not failed, failed
-            print(f"{language}: conformance/tls passed", flush=True)
+            command = COMMANDS[language]
+            quick = language.endswith("-async")
+            if not quick:
+                failed = {name: why for name, why in check([*command, "--tls"], folder=folder).items() if why}
+                assert not failed, failed
+                print(f"{language}: conformance/tls passed", flush=True)
             # A wrapper hides the socket from TLS as well, and then no connection is used again.
-            # A thousand handshakes with this peer can outlast the exchanges that wait for them, so
-            # that case has fewer and runs alone. 300 are still many more than the 32 threads allowed.
-            alone = pool.submit(client_pool.threads, command, 300)
-            wait([alone])
-            runs = [("many waiting requests without a thread each", alone)]
-            runs += [(name, pool.submit(case, command)) for name, case in client_pool.own_cases(language) if case not in (client_pool.wrapped, client_pool.threads)]
-            runs += [(f"{case.__name__}, {how}", pool.submit(case, command, how)) for case in OWN for how in ("tls", "tunnel")]
-            found = []
+            cases = [case for case in client_pool.own_cases(language) if case[1] is not client_pool.wrapped]
+            # Two cases need most of the two seconds of an exchange, so each runs alone. A thousand
+            # handshakes take longer than that. 300 are still many more than the 32 threads allowed.
+            alone = {client_pool.threads: (300,), client_pool.later: ()}
+            runs = []
+            for name, case in cases:
+                if case in alone:
+                    runs.append((name, pool.submit(case, command, *alone[case])))
+                    wait([runs[-1][1]])
+            runs += [(name, pool.submit(case, command)) for name, case in cases if case not in alone]
+            runs += [(f"{case.__name__}, {how}", pool.submit(case, command, how)) for case in OWN for how in HOW.get(language, ("tls", "tunnel"))]
+            found, passed = [], 0
             for name, run in runs:
                 try:
-                    run.result()
+                    passed += run.result() != SKIPPED
                 except Exception as error:  # Also what a careless client makes our peer do.
                     found.append(f"  {name}: {type(error).__name__}: {error}")
             if found:
                 raise SystemExit("\n".join([language, *found]))
-            print(f"{language}: {len(runs)} cases over TLS passed", flush=True)
+            print(f"{language}: {passed} cases over TLS passed", flush=True)
 
 
 if __name__ == "__main__":

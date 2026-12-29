@@ -230,7 +230,7 @@ Logging__LogLevel__Default=Warning python -u -m tests.interop
 Logging__LogLevel__Default=Warning python -u -m tests.streaming.stream_checks
 python -u -m tests.server.deadline_checks
 python -u -m tests.server.phase_checks
-(cd src/tls && cargo build --release)
+(cd src/tls && cargo build --release && install -D target/release/libhttp11_tls.a target/static/libhttp11_tls.a)
 (cd src/tls && cargo test --release)
 dotnet build tests/library/csharp -c Release
 python -u evidence/check-forward.py
@@ -244,6 +244,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll waiting-client
   python -u evidence/check-long-replies.py
   (cd tests/library/blood && blood check && blood lint && blood build -o checks)
+  (cd tests/library/tls/blood && blood check && blood lint && blood build -o checks)
   python -u -m tests.library.clients
   python -u -m tests.library.client_rules
   python -u -m tests.library.client_shared

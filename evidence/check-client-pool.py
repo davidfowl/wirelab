@@ -167,7 +167,7 @@ CHANGES = {
         ("send without waking the loop", REUSE, "    if asleep { wake_loop(core) }\n    taken", "    taken"),
         ("take the oldest first", NEWEST, "let i = engine.idle.len()\n    while i > 0 {\n        i -= 1\n", "for i in 0..engine.idle.len() {\n"),
         ("never expire", TIMER, "while engine.idle.len() != 0 && now >=", "while false && now >="),
-        ("keep an idle connection that ended", ENDED, "if !readable || async_quiet(engine, index) { return }", "if true || async_quiet(engine, index) { return }"),
+        ("keep an idle connection that ended", ENDED, "if !readable || async_quiet(engine, core.options.client, index) { return }", "if true || async_quiet(engine, core.options.client, index) { return }"),
         ("send again after a failure", ONCE, HANG_UP, RESEND.replace("LATE", "!late")),
         ("send again after a timeout", MUTE, HANG_UP, RESEND.replace("LATE", "late")),
         ("forget the waiting requests at close", CLOSE, "        async_abandon_waiting(core, mut engine, std.tasks.scope_cancelled(), done)\n", ""),
