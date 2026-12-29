@@ -47,10 +47,10 @@ CHANGES = {
     ],
     "blood": [
         ("keep the case of a name", SAME, BLOOD, "if d[i] >= 65 && d[i] <= 90 { d[i] + 32 } else { d[i] }", "d[i]"),
-        ("keep a port that says 80", SAME, BLOOD, "if port == 80 { whole } else", "if end == d.len { whole } else"),
-        ("forget the port", ALIKE, BLOOD, "if port == 80 { whole } else", "if port != 1 { whole } else"),
+        ("keep a port that says 80", SAME, BLOOD, "if port == usual { whole } else", "if end == d.len { whole } else"),
+        ("forget the port", ALIKE, BLOOD, "if port == usual { whole } else", "if port != 1 { whole } else"),
         ("allow port 0", BAD, BLOOD, "if value == 0 || value > 65535", "if value > 65535"),
-        ("no limit for a host", EACH, BLOOD, "    ClientHosts { gate: HostsGate { options: options.clone(),", "    let more = options.clone()\n    more.each.max_connections = 99\n    ClientHosts { gate: HostsGate { options: more,"),
+        ("no limit for a host", EACH, BLOOD, "    ClientHosts { gate: HostsGate { options: move all,", "    let more = options.clone()\n    more.each.max_connections = 99\n    ClientHosts { gate: HostsGate { options: more,"),
         ("one lookup at a time", SLOW, BLOOD, "if n.all.view_linear()[i].runs || n.all.view_linear()[i].over { continue }", "if n.all.view_linear()[i].runs { return .None }\n                if n.all.view_linear()[i].over { continue }"),
         ("open one too many", TOGETHER, BLOOD, "if s.open < gate.options.max_connections {", "if s.open <= gate.options.max_connections {"),
         ("let a busy host join the queue with all its requests", TURN, BLOOD, "if s.counts[at].uses >= gate.options.each.max_connections { i += 1; continue }", ""),

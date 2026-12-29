@@ -86,6 +86,8 @@ provide { https.Https(tls) } {
 
 The certificate and the name are always checked, against the system's roots or those in the `Roots` or `roots` option. A failed handshake is an [Unopened](../../spec/CLIENT-POOL.md#is-it-safe-to-send-again) failure of the pool: no request was sent. [What it does and does not do](../../spec/TLS.md).
 
+For many hosts at once, use [`Tls` in `ClientHostsOptions`, or `ClientHosts.secure`](../../spec/CLIENT-HOSTS.md#can-it-speak-https).
+
 ## Closing after the last request
 
 Set `Close = true` in C#, `close: true` in Blood or `request.close = true` in Rattle on the last request you will send. The client writes `Connection: close`, reads the final response, ends the connection and refuses another send. The server can then free the connection without waiting for its idle limit. In a pipeline only the last request may carry it. Rattle struct literals now require `close: false` for other requests. The constructor supplies that default. [What the option does and does not cover](../../spec/CONNECTIONS.md#how-does-a-caller-say-that-a-request-is-the-last).
