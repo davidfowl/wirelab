@@ -18,7 +18,7 @@ The table gives managed bytes per request and median elapsed microseconds per re
 
 The common fields save 200 B per request. Neither control changed allocation. Host-only and chunked had higher median elapsed time in both short comparisons. We followed up on those two cases because elapsed time on this shared host also changes with scheduling and tiering.
 
-The short reports in launch order are [b80abd6](b80abd6.json), [3fddb28](3fddb28.json), [3fddb28 repeat](3fddb28-repeat.json) and [b80abd6 repeat](b80abd6-repeat.json). The driver used SDK 11.0.101 and runtime 11.0.1 with normal scheduling priority. These measurements start after the [trailer change](../trailers), so the savings here only reflect the reader changes.
+The short reports in launch order are [b80abd6](a506c3f.json), [3fddb28](23b5ceb.json), [3fddb28 repeat](23b5ceb-repeat.json) and [b80abd6 repeat](a506c3f-repeat.json). The driver used SDK 11.0.101 and runtime 11.0.1 with normal scheduling priority. These measurements start after the [trailer change](../trailers), so the savings here only reflect the reader changes.
 
 ## Did the slower times repeat?
 

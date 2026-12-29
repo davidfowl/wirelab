@@ -24,7 +24,7 @@ successful experiment only when the named property fails.
 | [Reframe](#does-a-relay-preserve-the-body) | 188 | A permutation preserves length and the next message |
 | [Switch](#who-owns-bytes-after-a-switch) | 372 | A lost buffer leaves the exchange able to finish |
 | [Reuse](#can-the-next-exchange-start) | 227 | A zero chunk precedes the end of trailers |
-| [Pipeline](#which-request-owns-this-response) | 187 | Retiring on 103 leaves a final response waiting |
+| [Pipeline](#which-request-owns-the-final-reply) | 187 | Retiring on 103 leaves a final response waiting |
 | [Continue](#whose-decision-allows-the-upload) | 30 and 58 | A refusal and a body can cross in flight |
 
 [Admission](Admission.tla) checks concurrent listener reservations. The [accounting rule](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) explains how a leaking server can pass both an upper bound and a progress test. Replay it with `python conformance/check.py --tlc ../scratch/tla2tools.jar`.
