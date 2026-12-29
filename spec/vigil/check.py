@@ -43,9 +43,8 @@ def shutdown():
     for server in ["c17", "blood", "csharp", "rattle"]:
         ok, text = judge(CORE / "models/shutdown.vigil", HERE / f"traces/shutdown_{server}.trace")
         assert ok, text
-        assert count(text, "no violations observed (4 of 5 properties judged)") == 5, server
-        assert count(text, "violates gone_in_time (as recorded) (4 of 5 properties judged)") == 5, server
-        assert "every property holds" not in text
+        assert count(text, "every property holds") == 5, server
+        assert count(text, "violates conformance, gone_in_time (as recorded) (4 of 6 properties judged)") == 5, server
 
 
 def reuse():
@@ -98,30 +97,44 @@ def replay():
         assert sum("control" in title and not is_run for title, is_run, _ in found) == controls, name
         assert len(found) == cuts + controls
 
-    # Shutdown: the scenario ends the work and then tells its client. C17 and
-    # Blood do. Rattle and C# close the connection themselves, and the handler
-    # notices in its own time: sometimes after the client in Rattle, always
-    # after it in C#. Those recordings are not runs of this scenario (#419).
-    sees = "asked, started, answered, told, cut, stop_began, stopped"
-    stops = {"c17": 5, "blood": 5, "rattle": 3, "csharp": 0}
-    for server, expected in stops.items():
-        found = runs_of_the_scenario(CORE / "models/shutdown.vigil", observing(HERE / f"traces/shutdown_{server}.trace", sees))
+    # #419. Each host declares its contract before replay. A joining
+    # listener cannot report stopped before a cancelled handler notices.
+    model = CORE / "models/shutdown.vigil"
+    for server, scenario in {"c17": 2, "blood": 5, "rattle": 3, "csharp": 4}.items():
+        trace = (HERE / f"traces/shutdown_{server}.trace").read_text()
+        header = f"  from scenario {scenario} seed 0"
+        assert trace.count(header) == 10 and "stamped within" not in trace, server
+        found = runs_of_the_scenario(model, trace)
         assert len(found) == 10, server
-        assert sum(is_run for title, is_run, _ in found if title.startswith("stop")) == expected, server
-        # A handler that never notices is never a run of it.
-        assert not any(is_run for title, is_run, _ in found if title.startswith("control")), server
-        for title, is_run, why in found:
-            if title.startswith("stop") and not is_run:
-                assert why == "After 8 of 11 marks the recording has told(2). The model can only give cut(2)", (server, why)
+        assert [ok for title, ok, _ in found if title.startswith("stop")] == [True] * 5, server
+        assert [ok for title, ok, _ in found if title.startswith("control")] == [False] * 5, server
 
-    # The same, if a stamp may be written up to 1 ms after what it records. The
-    # two Rattle stops had the marks 196 and 653 µs apart and are then runs. In
-    # C# they are 3.7 to 5.1 ms apart, which no such tolerance explains. The
-    # 1 ms is a round figure, not a measured one, so the counts above stand.
-    for server, expected in {"c17": 5, "blood": 5, "rattle": 5, "csharp": 0}.items():
-        found = runs_of_the_scenario(CORE / "models/shutdown.vigil", observing(HERE / f"traces/shutdown_{server}.trace", sees, "1ms"))
-        assert sum(is_run for title, is_run, _ in found if title.startswith("stop")) == expected, server
-        assert not any(is_run for title, is_run, _ in found if title.startswith("control")), server
+        if server == "blood":
+            # A late poll can follow EOF. It cannot replace a handler notice.
+            late = re.sub(r"  watch_cut\(2\) (\d+)\n  told\(2\) (\d+)", r"  told(2) \1\n  watch_cut(2) \2", trace)
+            assert late != trace and judge_text(model, late)[0]
+            ok, why = judge_text(model, late.replace("watch_cut", "cut"))
+            assert not ok and "has told(2). The model can only give cut(2)" in why, why
+
+        # Keep the original stricter rule as a control. No change to clocks.
+        if server in ("rattle", "csharp"):
+            strict = trace.replace(header, "  from scenario 2 seed 0")
+            matched = runs_of_the_scenario(model, strict)
+            expected = 3 if server == "rattle" else 0
+            assert len(matched) == 10 and sum(ok for _, ok, _ in matched) == expected, server
+            for title, ok, why in matched:
+                if title.startswith("stop") and not ok:
+                    assert "has told(2). The model can only give cut(2)" in why, (server, why)
+            # The old sensitivity experiment allowed a hypothetical 1 ms stamp delay.
+            fuzzy = strict.replace("  observes ", "  stamped within 1ms\n  observes ")
+            delayed = runs_of_the_scenario(model, fuzzy)
+            assert len(delayed) == 10 and sum(ok for _, ok, _ in delayed) == (5 if server == "rattle" else 0)
+            assert not any(ok for title, ok, _ in delayed if title.startswith("control")), server
+        if server == "csharp":
+            joining = trace.replace(header, "  from scenario 3 seed 0")
+            rejected = runs_of_the_scenario(model, joining)
+            assert len(rejected) == 10 and all(not ok for _, ok, _ in rejected)
+            assert all("has stopped. The model can only give cut(2)" in why for _, _, why in rejected)
 
 
 def response_credit():

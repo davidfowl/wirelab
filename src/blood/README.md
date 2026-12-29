@@ -327,6 +327,8 @@ The pinned compiler refuses a function that serves connections and also forks it
 
 Allow 512 KiB per worker, plus the body budget. [How we measured it](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need). Buffered request bodies over 256 KiB go back to the system after the exchange. A response body that you build in `res.body` stays with the worker thread, so use `res.stream` for large ones.
 
+On glibc, start the process with `MALLOC_ARENA_MAX=1`. Otherwise the C library keeps freed memory in a pool for each of many threads, and the process [grows slowly for hours](../../bench/soak/README.md#why-does-blood-grow). We measured no loss of speed.
+
 ### How many workers can I ask for?
 
 A connection needs a worker only while a request is parsed and handled and while the client keeps taking the reply. [Slow requests](../../spec/CONNECTIONS.md#what-if-the-request-itself-is-slow) and [slow readers](../../spec/CONNECTIONS.md#what-if-the-client-reads-slowly) wait without one. A streaming handler keeps its worker. Each worker holds a runtime thread for as long as the listener runs. The runtime allows `max(256, 16 × CPUs)`, cut to a quarter of the process limit or of the container's `pids.max`, or to half of what the container has left if that is lower. It keeps two for itself. The listener uses at most three quarters of what remains and leaves the rest to your program. One of those threads watches over the workers. That leaves 189 workers on a four-CPU machine with no lower limit.

@@ -74,8 +74,27 @@ The first hour, at ef9522b3 on 28 December 2026 ([periods](hours/)). Every reply
 | Rattle, built with rustc, one glibc pool | 142.9 million | 27.5, 27.6, 27.8, 27.2 | 40.6 | 68.3 | 66.9 | peak, by 2% |
 
 - **Rattle levels off** at once with a single pool, but went over its planned peak in the last hour. The native build has not run for hours yet.
-- **Blood still grows**, by 1.9, 1.8 and 1.5 MiB an hour. It stays inside its limits, but four hours do not show an end. We treat this as an open finding under [#4](https://github.com/davidfowl/wirelab/issues/4).
+- **Blood still grows**, by 1.9, 1.8 and 1.5 MiB an hour. It stays inside its limits, but four hours do not show an end. The next section says why.
 - **C# grows by 1.9, 1.6 and 1.1 MiB an hour.** That slows down, and each hour is smaller than the one before.
+
+### Why does Blood grow?
+
+**It is not a leak. glibc keeps freed memory in separate pools for the threads, and `MALLOC_ARENA_MAX=1` stops the growth.** After every 8 seconds of traffic we waited until the server was quiet and [counted](pools/) what it had allocated and not freed. Resident MiB, with 64 workers and up to three servers at once on one 4-core machine:
+
+| Traffic | First quiet moment | 11th | Last | Periods |
+| --- | ---: | ---: | ---: | ---: |
+| Small and large requests from 20 clients | 17.2 | 18.1 | 19.3 | 70 |
+| Clients that disconnect | 19.1 | 20.0 | 20.3 | 70 |
+| Slow uploads | 10.3 | 11.2 | 12.2 | 70 |
+| Clients that stop reading | 12.8 | 13.8 | 13.9 | 70 |
+| Bursts of large uploads | 14.5 | 16.3 | 16.3 | 70 |
+| All of it | 22.5 | 26.0 | 26.8 | 60 |
+| All of it, one pool | 14.1 | 16.0 | 16.1 | 60 |
+
+- **In use at rest:** 0.5 to 0.6 MiB in about 950 blocks, the same in the first period and in the 60th, while about 20 MiB were resident outside files and stacks.
+- **What it costs:** nothing that we could measure. The benchmark's five cases ran ten times each with and without the setting ([medians](pools/speed.txt)). CPU per reply was between 6% lower and 2% higher, and neither side won more than seven rounds of ten. At 1 MiB one pool served 9% less while we compiled on the same machine, and the same amount when we repeated it alone.
+
+**Set `MALLOC_ARENA_MAX=1` for a Blood server on glibc.** The library cannot set it for the host. An hours-long run with it is still to come.
 
 ## What does a cold C# process do?
 
@@ -148,7 +167,7 @@ The listeners changed after that run, so we repeated it. They now [close idle co
 | Peak RSS | 161 MiB | 57 MiB |
 | Quiet RSS, highest in the first and second half | 88.6, 89.3 MiB | 25.3, 25.8 MiB |
 
-Both kept every limit above. [Raw samples](results-ed39e85.csv). A Rattle compiler build used about two of the four CPUs throughout, so do not compare the counts with the first run. Every lane has its own worker here, so this run never needed to close an idle connection. The [idle slot test](../../tests/library/idle_slots.py) covers that.
+Both kept every limit above. [Raw samples](results-5829569.csv). A Rattle compiler build used about two of the four CPUs throughout, so do not compare the counts with the first run. Every lane has its own worker here, so this run never needed to close an idle connection. The [idle slot test](../../tests/library/idle_slots.py) covers that.
 
 ```sh
 source env.sh

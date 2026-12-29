@@ -1,0 +1,6 @@
+3 B default: cpu 12.57 rps 66706 one pool: cpu 12.46 rps 67366 one pool cpu higher in 5 of 10
+100 open default: cpu 12.48 rps 64263 one pool: cpu 11.76 rps 64410 one pool cpu higher in 3 of 10
+1000 open default: cpu 13.57 rps 54644 one pool: cpu 12.86 rps 56729 one pool cpu higher in 4 of 10
+64 KiB default: cpu 16.81 rps 59858 one pool: cpu 17.05 rps 59152 one pool cpu higher in 6 of 10
+1 MiB default: cpu 209.07 rps 5112 one pool: cpu 212.31 rps 4644 one pool cpu higher in 7 of 10
+1 MiB again, alone default: cpu 230.03 rps 6334 one pool: cpu 222.26 rps 6366 one pool cpu higher in 4 of 10

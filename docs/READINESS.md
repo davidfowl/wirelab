@@ -5,10 +5,11 @@
 ## What still has to work under load?
 
 The [RFC audit](../evidence/RFC9112.md) counts 118 server requirements
-in its scope. Public tests cover 108. Two depend on a fixture or proof
-alone. Eight have deliberate exceptions. A reviewer still needs to
-check that those exceptions suit the deployment. Even a correct
-decision on each request leaves three questions about a running server.
+and 96 client requirements in scope. Public tests cover 108 server rules
+and 86 client rules. Two more server rules rely on a fixture or proof alone.
+Review the eight server exceptions and ten client exceptions against the
+intended deployment. Even a correct decision on each request leaves
+three questions about a running server.
 
 | Question | Evidence we have | Evidence still missing |
 | --- | --- | --- |
@@ -266,11 +267,16 @@ For every publicly documented bug, record a separate result for C#, Blood, nativ
 
 **HTTPS is in scope for the clients, after research.** The servers are researched with them. Until those ship HTTPS, a proxy in front terminates TLS. See [the epic](https://github.com/davidfowl/wirelab/issues/407). The owner decided this on 28 December.
 
-**A secure proxy client is in scope.** It forwards requests from inside a server, so many users share its connections. It does not exist yet. See [the epic](https://github.com/davidfowl/wirelab/issues/412). The owner decided this on 28 December.
+**C# has an initial reverse proxy.** [`Proxy.ForwardAsync`](../src/csharp/Proxy.cs) sends requests to a configured destination through a shared client pool. See the [rules and current limits](../spec/PROXY.md), [Blood and Rattle work](https://github.com/davidfowl/wirelab/issues/414) and [proxy release work](https://github.com/davidfowl/wirelab/issues/412).
 
 **The deployment targets are still unset.** Before the [sustained run](https://github.com/davidfowl/wirelab/issues/9), record hardware, traffic mix, concurrency, duration, limits and pass thresholds. Until then, the numbers below describe experiments. Track open work in [#1](https://github.com/davidfowl/wirelab/issues/1). Closing an individual issue supplies evidence for a row. It cannot qualify a build by itself.
 
 ### What has passed so far?
+
+In [four hours of mixed traffic](../bench/soak/README.md#does-quiet-memory-level-off)
+at `b58b7f21`, all 417,803,592 checked replies matched. C# and Blood met
+the trial limits. Rattle built with rustc exceeded its peak memory allowance
+by 2%. The run used separate machines and did not test native Rattle.
 
 [Hosted mixed traffic at 02bb13d4](https://github.com/davidfowl/wirelab/actions/runs/51909024818/attempts/1)
 ran 20 periods of 30 seconds per server. Both jobs passed with zero
@@ -321,9 +327,9 @@ One C# `shutdown.read.deadline` run failed while the server and observer shared 
 
 ### Why a passing concurrency test isn't enough
 
-The three public listeners now default to a [128 MiB shared reservation limit](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) for decoded request content. The old per-request limit alone permitted 2 GiB across 128 C# slots. [Eight waves of four uploads](../bench/UPLOADS.md) reserved just 48 MiB per wave, yet final C# RSS reached 261.2 MiB. The [C# follow-up](../bench/csharp/uploads) traced large pool rentals, reduced median final RSS across four process pairs and checked incomplete reads through cancellation and EOF. The release gate still needs process-wide budgets, sustained measurements and evidence of cleanup on each failure path in every implementation.
+[C17](../src/c/README.md#admission-and-waiting-replies) and [C#, Blood and Rattle](../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) each default to a shared 128 MiB reservation limit for decoded request content. The old per-request limit alone permitted 2 GiB across 128 C# slots. [Eight waves of four uploads](../bench/UPLOADS.md) reserved just 48 MiB per wave, yet final C# RSS reached 261.2 MiB. The [C# follow-up](../bench/csharp/uploads) traced large pool rentals, reduced median final RSS across four process pairs and checked incomplete reads through cancellation and EOF. The release gate still needs process-wide budgets, sustained measurements and evidence of cleanup on each failure path in every implementation.
 
-All three listeners passed [slot recovery after stalled output](../spec/CONNECTIONS.md#what-if-the-client-stops-reading) at their default connection limits. The [seven-server comparison](../bench/PRESSURE.md) confirmed queued output during the probe interval at two sample points. A [blocked .NET callback](../bench/csharp/DISPATCH.md) stalled other connections with inline socket completions. The default stayed unchanged. The three-writer shutdown tests exercise one batch on loopback. Sustained arrivals, worker exhaustion and shutdown under sustained pressure remain unqualified.
+C#, Blood and Rattle passed [slot recovery after stalled output](../spec/CONNECTIONS.md#what-if-the-client-stops-reading) at their default connection limits. The [seven-server comparison](../bench/PRESSURE.md) confirmed queued output during the probe interval at two sample points. A [blocked .NET callback](../bench/csharp/DISPATCH.md) stalled other connections with inline socket completions. The default stayed unchanged. The three-writer shutdown tests exercise one batch on loopback. Sustained arrivals, worker exhaustion and shutdown under sustained pressure remain unqualified.
 
 The [closing 101 experiment](../spec/CONNECT.md#where-can-a-wrong-decision-hide) shows why the reader and caller need separate evidence. Rattle's reader rejected the input before the deliberately altered caller could act. The outcome alone could not tell us which layer enforced the rule.
 
@@ -381,7 +387,7 @@ an auditable link to the applicable [protocol obligations](COVERAGE.md).
 | Public client | Async send, pipelines, upload and download on an owned duplex stream, cancellation | Send, pipelines, upload and download on a linear descriptor | Send, pipelines, upload and download on [a duplex transport](../src/rattle#client-transports), TCP by default | Outside #333 |
 | Client fixtures | Custom loopback requests, chunked POST, streaming download, byte ranges, HEAD/GET pipelines, handoffs | Custom loopback requests, chunked POST, streaming download, byte ranges, HEAD/GET pipelines, handoffs | Custom loopback requests, chunked POST, streaming download, byte ranges, HEAD/GET pipelines, handoffs | No C client |
 | Verification | Direct CIL checks including [interim close](../evidence/EXPECT.md#when-continue-means-stop), [pipeline correlation](../evidence/OUTSTANDING.md#before-the-client-reports-failure), [Upgrade](../spec/HANDOFF.md#offers-and-selections), [IPvFuture](../spec/TARGETS.md), [partial response delivery](../spec/DELIVERY.md), [range](../spec/RANGES.md) and [date decisions](../spec/VALIDATORS.md) plus [ordinary response](../evidence/SWITCHES.md), [101 selection](../spec/HANDOFF.md#offers-and-selections), [upload](../evidence/CALLER.md), [CONNECT](../spec/TARGETS.md#compiled-ordering) and [entity-tag](../spec/CONDITIONS.md) caller checks under restricted semantics | [LLVM decisions](../evidence/BLOOD-IR.md), [Upgrade counter and lookup](../spec/HANDOFF.md#can-a-proved-helper-get-the-wrong-count) and native tests | [Nine native component libraries](../evidence/NATIVE.md) and separate AnTT models. Full protocol refinement open | [Lean comparisons, CBMC and Eva](../src/c/README.md#what-the-proof-establishes), ASan, UBSan, TSan |
-| [Public library listeners](../spec/CONNECTIONS.md) | 128 asynchronous connection slots by default | 8 scoped tasks by default | 8 blocking workers by default | 512 slots, eight workers, shared epoll |
+| [Public library listeners](../spec/CONNECTIONS.md) | 128 asynchronous connection slots by default | 512 slots and eight workers by default | 512 slots and eight workers by default | 512 slots, eight workers, shared epoll |
 | Standalone fixture listeners | Four asynchronous workers with phase deadlines | Four workers, nonblocking socket operations, absolute deadlines | Eight blocking workers, [head and body read deadlines](../spec/TEARDOWN.md), per-operation write timeouts | [Same library listener](../src/c/fixtures/test_listener.c), limits selected by profile |
 | Principal integration work | Broader target and response grammar, handoff cancellation, proof of IO loop | General client, origin keys and transfer decoders, proof of wire code | Full proof links, bounded overall deadlines and cancellation | Attribute timing misses, complete [altered builds](../evidence/MUTATION.md#c17-quoted-commas-and-target-decisions) and repeat the native gate |
 
@@ -390,10 +396,12 @@ an auditable link to the applicable [protocol obligations](COVERAGE.md).
 [Public clients](../examples/client) now [monitor replies during a pending body write](../evidence/DUPLEX.md#public-client-connections). They also [wait for 100 or a finite timeout](../evidence/EXPECT.md#waiting-in-the-public-clients). Each passed [2,447 download schedules](../spec/DOWNLOAD.md). C# awaits destination writes. Blood and Rattle need cooperative synchronous destinations. Each client passed [67 source checks](../spec/UPLOAD-SOURCE.md) and streamed fixed and chunked uploads to all three servers. Each server supports [explicit streaming reads](../spec/REQUEST-END.md). The 48 schedules per server cover early return and incomplete drains. We still need a proof that each decoder reports the exact boundary. [Cold client measurements](../bench/SOURCES.md) and [server drains](../bench/REQUEST-READERS.md) cover single exchanges. All three support [bounded public pipelines](../spec/CLIENT-PIPELINE.md). A [test relay](../spec/CLIENT-PIPELINE.md#did-the-server-process-the-unanswered-requests) exercised three closure positions across all nine pairs. All three clients passed [189 controlled write schedules](../conformance#stop-a-pipeline-write) each. Recovery after a partial batch remains with the caller. On Linux, [stopped and slow receivers](../spec/DELAYED-DELIVERY.md) exercised TCP timeout and recovery in all three clients and caller cancellation in C#. C# also [preserves the primary outcome](../spec/RETIREMENT.md) when automatic close fails and checks cancellation before transferring ownership. Other transports, cleanup that never completes and sustained concurrency remain open. Each public client exercises [3,805 scripted handoffs](../conformance#transfer-a-client-connection) and twelve loopback exchanges across three fixtures and three public servers. Each client also passed [1,094 switch schedules](../spec/CLIENT-PIPELINE.md#can-we-switch-after-a-batch) and six live switches after a pipeline. Each public server runs [3,486 server schedules](../conformance#transfer-a-server-connection). Both roles exercise [the same 334 field lists](../spec/HANDOFF.md#can-a-line-break-change-the-decision). [Blood status 299](../spec/HANDOFF.md#what-did-841-handoff-tests-miss) illustrates why a complete status sweep matters. Resource costs under many simultaneous blocked uploads and behavior on general transports remain unqualified. [Portable adapters](../conformance#control-the-last-read) connect event-level reuse to read counts. [Compiled decisions and caller checks](../spec/CLIENT-EOF.md#when-798-passing-tests-miss-one-byte) cover the .NET and Blood helpers alongside the native contract. All three clients pass [controlled read and failure replay](../spec/CLIENT-EOF.md#did-the-client-see-eof-or-an-error). OS delivery under reset remains unqualified. Verification of the real readers, writers and transport ownership remains open.
 
 All three direct clients and servers now expose separate ordered trailers
-in the [loopback fixture](../spec/TRAILERS.md). The sender only generates
-the fixture's X-Trace field after checking repeated TE lists and weights.
-Additional transfer coding selection, application integration,
-and the proof that each raw reader implements the model remain open.
+in the [loopback fixture](../spec/TRAILERS.md). The fixture checks repeated TE lists
+and weights before sending X-Trace in a reply. Public clients can send
+[trailers on chunked uploads](../spec/UPLOAD-SOURCE.md#what-if-you-know-something-only-at-the-end)
+across [all nine client and server pairs](../tests/library/upload_trailers.py).
+Additional transfer decoders and a proof that each raw reader implements
+the model remain open.
 
 The default public handlers buffer requests. The C# reader passed [48 portable TCP schedules](../conformance#stream-a-request-into-a-handler) and [2,016 controlled cases](../tests/library/csharp/RequestBodyChecks.cs). The [C# response writer](../src/csharp/Http11) can fill the final output span directly. All three passed the [independent progress and recovery tests](../spec/CONNECTIONS.md). The standalone fixture counts describe different entry points. Neither result establishes sustained service at capacity.
 

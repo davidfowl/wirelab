@@ -8,7 +8,8 @@ namespace vigilstop
 // has started and waits to be released. A watcher that does hold the clock
 // looks every 200 microseconds, stamps the start, and releases the request
 // when its time is up or when the listener reports that grace has expired.
-// The server marks are therefore up to 200 microseconds late.
+// It cannot timestamp when the handler resumes. Check that separately
+// on listener return, without making the handler wait for the watcher.
 
 priv fn four() -> [std.sync.Atomic<i64>; 4] {
     [std.sync.Atomic.new<i64>(0), std.sync.Atomic.new<i64>(0), std.sync.Atomic.new<i64>(0), std.sync.Atomic.new<i64>(0)]
@@ -21,6 +22,7 @@ priv struct App {
     was_cut: [std.sync.Atomic<i64>; 4] = four(),
     done: [std.sync.Atomic<i64>; 4] = four(),
     release: [std.sync.WaitFlag; 4] = [std.sync.WaitFlag.new(), std.sync.WaitFlag.new(), std.sync.WaitFlag.new(), std.sync.WaitFlag.new()],
+    noticed: std.sync.WaitFlag = std.sync.WaitFlag.new(),
     finished: std.sync.Atomic<i64> = std.sync.Atomic.new<i64>(0),
 }
 
@@ -36,6 +38,8 @@ impl wire.Handler for App {
             while app.done[id.to_u64()].load(std.sync.Ordering.Acquire) == 0 {}
         } else {
             let _ = app.release[id.to_u64()].wait_cancel(.None)
+            // Scope cancellation can wake this wait before the watcher polls.
+            if id == 2 && app.control.is_cancelled() { app.noticed.notify_all() }
         }
         if app.was_cut[id.to_u64()].load(std.sync.Ordering.Acquire) != 0 { res.status = 503; return }
         res.text = "done"
@@ -50,7 +54,9 @@ priv fn mark(name: str, id: i64, at: i64) needs { std.sys.Stdio } {
 priv fn watch(app: App) needs { std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let due: [i64; 4] = [0, 0, 0, 0]
     let open: [bool; 4] = [false, false, false, false]
-    while app.finished.load(std.sync.Ordering.Acquire) == 0 {
+    loop {
+        // Take one last sample even when serving finished between polls.
+        let last = app.finished.load(std.sync.Ordering.Acquire) != 0
         let now = std.sys.Clock.now().to_i64()
         for id in 1..4 {
             let want = app.wanted[id].load(std.sync.Ordering.Acquire)
@@ -67,10 +73,11 @@ priv fn watch(app: App) needs { std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } 
             } else if !app.ignore_cancel && app.control.is_cancelled() {
                 open[id] = false
                 app.was_cut[id].store(1, std.sync.Ordering.Release)
-                mark("cut", id.to_i64(), now)
+                mark("watch_cut", id.to_i64(), std.sys.Clock.now().to_i64())
                 app.release[id].notify_all()
             }
         }
+        if last { break }
         std.tasks.sleep(std.time.nanos(200000)) ?? ()
     }
 }
@@ -86,6 +93,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         let app = App { ignore_cancel: args.len() > 2 && args[2] == "ignore-cancel" }
         let options = wire.ServerOptions { port, workers: 2 }
         let word = "Failed"
+        let noticed = false
         scope {
             let server = fork { try wire.listen_gracefully(options, app, app.control, grace) }
             let watcher = fork { watch(app) }
@@ -98,11 +106,13 @@ pub fn main() -> u8 fails { std.sys.IoError } {
                 }
             }
             let result = std.tasks.Task.join_ok(move server)
+            noticed = app.noticed.is_set()
             mark("stopped", -1, std.sys.Clock.now().to_i64())
             word = if result is .Ok(.Drained) { "Drained" } else if result is .Ok(.TimedOut) { "TimedOut" } else { "Failed" }
             app.finished.store(1, std.sync.Ordering.Release)
             let _ = std.tasks.Task.join_ok(move watcher)
         }
+        if noticed == app.ignore_cancel { return 1 }
         std.sys.Stdio.write_out("result $word\n")?
         0
     }

@@ -4,7 +4,7 @@ This is a science project. How far can we get toward a bug-free HTTP/1.1 server 
 
 We're building HTTP/1.1 servers from scratch over TCP in **C# (.NET 11), Blood, Rattle and [C17](src/c)**. C#, Blood and Rattle also have clients. They share a [specification](spec) and a [conformance suite](conformance). Each library handles framing, connection reuse and request ordering. Applications supply the handlers.
 
-**Strict on purpose.** We do not support some things HTTP/1.1 allows, such as chunk extensions, folded fields and bare line feeds, because of their history in published CVEs. We have no old clients to keep working. [What we refuse, and why](spec/NOT-SUPPORTED.md).
+**Strict on purpose.** Our servers reject chunk extensions in requests, folded fields and bare line feeds. Our clients [read chunk extensions in replies](spec/EXTENSIONS.md). [What we refuse, and why](spec/NOT-SUPPORTED.md).
 
 **Experimental.** The [production readiness checklist](docs/READINESS.md) and [issue tracker](https://github.com/davidfowl/wirelab/issues/1) show what's still open.
 
@@ -28,7 +28,7 @@ curl --http1.1 http://127.0.0.1:8080/
 curl --http1.1 --data-binary 'hello' http://127.0.0.1:8080/echo
 ```
 
-The [C17 server](src/c/README.md#run-the-linux-listener) uses epoll and builds as `libwirelab.a`. Its [reader proofs and socket tests](src/c/README.md#current-evidence) have passed. [Release verification is still open](https://github.com/davidfowl/wirelab/issues/333).
+The [C17 server](src/c/README.md#run-the-linux-listener) uses epoll and builds as `libwirelab.a`. Its [reader proofs and socket tests](src/c/README.md#current-evidence) have passed. The [port is complete](https://github.com/davidfowl/wirelab/issues/333). [Production qualification remains open](docs/READINESS.md#production-exit-criteria).
 
 Next, try a [task board or live job monitor](examples/apps), [stream a response](examples/live) or [send requests from any of the three clients](examples/client). The [library tests](tests/library#client-and-server-pairs) exercise all nine pairings among C#, Blood and Rattle.
 
@@ -60,7 +60,7 @@ wait rest_of_head
     break
 ```
 
-A scenario runs on its own clock under every order of events, and each mistake is written beside it as a variant that must fail. HTTP, threads and crashes are [modules written in Vigil](vigil/std), not part of the language. The servers are still written in C#, Blood, Rattle and C. The scenario holds the harder logic once, for all of them. [Write your first one in five steps](vigil/docs/tutorial.md#how-do-i-write-my-first-scenario), or see [which of ours are checked against a build](spec/vigil/README.md#how-do-we-use-it-in-wirelab).
+Vigil explores every schedule within a scenario’s bounds unless the scenario uses `sample`, which runs a fixed set of seeds. Each deliberate mistake must fail its check. HTTP, threads and crashes are [modules written in Vigil](vigil/std), not part of the language. The servers are still written in C#, Blood, Rattle and C. The scenario holds the harder logic once, for all of them. [Write your first one in five steps](vigil/docs/tutorial.md#how-do-i-write-my-first-scenario), or see [which of ours are checked against a build](spec/vigil/README.md#how-do-we-use-it-in-wirelab).
 
 ## Explore the protocol fixtures
 
@@ -81,10 +81,10 @@ The [demo](docs/guide.md#run-the-three-server-demo) uses fixed routes so the sam
 
 | Question | Start here |
 | --- | --- |
-| What does the RFC require? Where did we make a choice? | [Protocol decisions](spec) · [Coverage](docs/COVERAGE.md) · [Experiments](docs/experiments.md) |
+| What does the RFC require? Where did we make a choice? | [Protocol decisions](spec) · [RFC audit](evidence/RFC9112.md) · [Coverage](docs/COVERAGE.md) · [Experiments](docs/experiments.md) |
 | What do the tools check? | [Rattle contracts](evidence/NATIVE.md) · [Lean proofs](lean) · [TLA+ models](tla) · [Vigil scenarios](vigil) · [Trust assumptions](evidence/TRUST.md) |
-| What did existing servers teach us? | [Pinned sources](comparison/README.md#production-server-sources) · [585 replay cases](comparison/replay) · [Architecture](docs/ARCHITECTURE.md) |
-| How do the implementations perform? | [CPU and memory](bench/LIBRARY.md) · [Benchmark history](bench/history/RESULTS.md) |
+| What did existing servers teach us? | [Pinned sources](comparison/README.md#production-server-sources) · [1,639 replay cases](comparison/replay/RESULTS.md) · [Architecture](docs/ARCHITECTURE.md) |
+| How do the implementations perform? | [CPU and memory](bench/LIBRARY.md) · [Throughput](bench/scale/) · [Sustained traffic](bench/soak/) · [Benchmark history](bench/history/RESULTS.md) |
 | Can another server run the same tests? | [Portable conformance kit](conformance) · [Adapter setup for CI](conformance#replay-a-project-in-ci) |
 | How did the project evolve? | [Research journal](docs/JOURNAL.md) · [Interactive walkthrough](walkthrough.html) (open locally) |
 

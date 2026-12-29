@@ -22,6 +22,10 @@ skipped Blood at that size. The [eight-worker repeat](workers/)
 checked 1,000 active and 10,000 quiet connections. Blood used less
 CPU per GET than four-worker nginx and served fewer GETs per second.
 
+**Most cases send only `Host`.** They say little about the cost of
+reading a request. The case `browser` sends the 12 more header lines of
+a page load and asks for the same 3 bytes. CI runs it for every server.
+
 [What does an idle connection cost?](idle/) compares an empty
 listener, a pause on up to 10,000 warmed sockets and the next
 GET on each. After a separate 100-client burst we sampled memory

@@ -23,7 +23,23 @@ CASES = {
     "1 MiB": (1_048_576, 4, 500, 2_000),
     "100 open": (3, 100, 20_000, 40_000),
     "1000 open": (3, 1_000, 20_000, 40_000),
+    "browser": (3, 4, 20_000, 40_000),
 }
+# The other cases send only Host. This one sends what a browser does, so reading the head counts.
+HEADERS = {"browser": "".join(line + "\r\n" for line in (
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Cache-Control: max-age=0",
+    "Sec-Fetch-Dest: document",
+    "Sec-Fetch-Mode: navigate",
+    "Sec-Fetch-Site: same-origin",
+    "Sec-Fetch-User: ?1",
+    "Upgrade-Insecure-Requests: 1",
+    "Referer: https://www.example.com/catalogue/page/2?sort=price&order=asc",
+    "Cookie: session=0123456789abcdef0123456789abcdef; theme=dark; consent=yes",
+))}
 SENDERS = 4
 PATH = "/stored-body"
 # C# holds one slot per open connection. A few spare slots cover a connection that is still closing.
@@ -136,7 +152,7 @@ def port_of(engine):
     return PORTS["nginx" if engine in NGINX else FILES.get(engine, engine).removesuffix(" AOT")]
 
 
-def measure(engine, cmd, load, size, connections, warmup, requests):
+def measure(engine, cmd, load, size, connections, warmup, requests, headers=""):
     port = port_of(engine)
     with server(cmd, port) as proc:
         if engine not in FILES:
@@ -149,7 +165,7 @@ def measure(engine, cmd, load, size, connections, warmup, requests):
             return sum(memory(pid, "smaps_rollup", "Pss") for pid in pids)
 
         idle = held_kib()
-        with subprocess.Popen([load, *map(str, (port, PATH, size, connections, SENDERS, warmup, requests))],
+        with subprocess.Popen([load, *map(str, (port, PATH, size, connections, SENDERS, warmup, requests, headers))],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as client:
             assert client.stdout.readline() == "ready\n", engine
             begin = sum(clock() for clock in clocks)
@@ -214,7 +230,7 @@ def main():
                             (work / "content").write_bytes(content(size))
                         cmd = command(engine, base, work, connections)
                         row = dict(case=case, trial=trial, server=engine, body_bytes=size, connections=connections,
-                                   **measure(engine, cmd, load, size, connections, warmup, requests))
+                                   **measure(engine, cmd, load, size, connections, warmup, requests, HEADERS.get(case, "")))
                     if writer is None:
                         writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")
                         writer.writeheader()
