@@ -69,6 +69,19 @@ class Nightly(unittest.TestCase):
                 self.assertEqual({(row["served"], row["refused"]) for row in rows}, {("208", "8")})
                 self.assertEqual(result, verdict)
 
+    def test_threads_that_stay(self):
+        def verdicts(name, counts):
+            rows = [{"threads": count} for count in counts]
+            return [run.staying(name, rows[:end], counts[0]) for end in range(1, len(rows) + 1)]
+
+        # One burst of the .NET pool, as in the four hours at 4884ec8d.
+        self.assertEqual(set(verdicts("C#", [27, 35, 30, 25, 33, 32, 26])), {None})
+        # A thread or two lost in every period, and a step that never comes down.
+        self.assertEqual(verdicts("C#", [27, 29, 31, 33, 35, 37])[-2:], [None, 33])
+        self.assertEqual(verdicts("C#", [27, 40, 40, 40])[-1], 40)
+        # Our workers are a fixed number.
+        self.assertEqual(verdicts("Blood", [12, 13]), [None, 13])
+
     def test_partial_capture_fails_and_preserves_first_period(self):
         def interrupt(server, periods, seconds, record):
             record(self.samples(server)[0])

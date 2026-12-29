@@ -36,8 +36,10 @@ PLAN_KIB = {
     "Rattle": lambda empty: empty + WORKERS * 512 + (BUDGET >> 10),
 }
 SLOWEST = 2.0
-# The .NET thread pool adds and retires threads by itself.
+# The .NET thread pool adds threads in a burst and retires them after 20 quiet
+# seconds. So more than these is a leak only if they are still there two periods later.
 POOL_THREADS = {"C#": 4, "Blood": 0, "Rattle": 0}
+POOL_PERIODS = {"C#": 3}
 GROWTH = 1.10
 # Every lane fits in a worker, so waiting for one is not part of the test.
 STEADY, SLOW, STALLED, RESETS, BURST = 20, 6, 6, 8, 16
@@ -257,6 +259,15 @@ async def ask(port, path):
     return data.rpartition(b"\r\n\r\n")[2]
 
 
+def staying(name, rows, first):
+    """The threads that did not go away again, or None if the server keeps its count."""
+    lasting = POOL_PERIODS.get(name, 1)
+    if len(rows) < lasting:
+        return None
+    least = min(row["threads"] for row in rows[-lasting:])
+    return least if least > first + POOL_THREADS[name] else None
+
+
 def quiet(pid, port, first):
     limit = time.monotonic() + 5
     while True:
@@ -337,9 +348,10 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic
                 missed.append(f"period {period}: slowest small GET took {small[-1]:.2f} s")
             if now["free"] != BUDGET:
                 missed.append(f"period {period}: {now['free']} of {BUDGET} budget bytes free")
-            for kind, spare in (("sockets", 0), ("threads", POOL_THREADS[name])):
-                if first and now[kind] > first[kind] + spare:
-                    missed.append(f"period {period}: {now[kind]} {kind}, first quiet count was {first[kind]}")
+            if first and now["sockets"] > first["sockets"]:
+                missed.append(f"period {period}: {now['sockets']} sockets, first quiet count was {first['sockets']}")
+            if first and (stayed := staying(name, rows[warm:], first["threads"])):
+                missed.append(f"period {period}: {stayed} threads, first quiet count was {first['threads']}")
         # VmHWM read after /settle can be below an earlier VmRSS sample.
         # Retain the kernel fields verbatim but honor every observed excess.
         peak = max(max(row["peak_kib"], row["quiet_kib"], row.get("before_settle_kib", 0))

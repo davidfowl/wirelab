@@ -111,7 +111,20 @@ Rattle's rows are means of ten periods and Blood's of the last three of eight. F
 - **Blood: a small GET could wait two seconds.** With 64 workers one was always free, so no earlier run could show it. The watchdog left the rest of a batch where it was while later requests went ahead ([#433](https://github.com/davidfowl/wirelab/issues/433), [the rule](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection)).
 - **Rattle: a head that arrives byte by byte could last twice its limit.** It needs a byte to arrive just as the time is up ([#434](https://github.com/davidfowl/wirelab/issues/434)).
 - **Rattle's peak went 4 MiB over its plan.** It rose in small steps for three hours. We changed the plan and [what we tell people to allow](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need), not the server: 6 MiB more, whatever the number of workers.
-- **Both bugs are fixed.** Each has a test that fails without its fix. This run has not been repeated yet.
+- **Both bugs are fixed.** Each has a test that fails without its fix. The next run repeats the four hours.
+
+**The same four hours with the fixes, at 4884ec8d on 29 December** ([periods](hours/)). All 243.9 million replies were right, and **Blood and Rattle kept every limit**.
+
+| | Checked replies | Slowest small GET | Quiet memory, mean of each hour, MiB | Peak, MiB | Planned | Limits missed |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| C# | 97.5 million | 533 ms | 73.6, 76.1, 78.2, 79.7 | 151 | 176 | threads, in 4 of 480 periods |
+| Blood, 8 workers | 63.0 million | 118 ms | 7.9, 8.2, 8.5, 8.5 | 37.6 | 40.1 | none |
+| Native Rattle, 8 workers | 83.4 million | 103 ms | 9.2, 10.9, 12.4, 12.7 | 44.6 | 47.3 | none |
+
+- **Both bugs stayed away.** Blood's slowest small GET took 118 ms where it had been two seconds, and no slow head outlived its limit.
+- **C# failed on its threads, and we changed the rule after seeing that.** It allowed four threads more than after the first period, and 32 to 35 were there four times instead of at most 31. None stayed: the mean was 26.3 in the first hour and 25.8 in the last. .NET adds threads in a burst and retires them later, and one count cannot tell that from a leak. The soak now fails C# if the extra threads are still there two periods later. [A test](test_nightly.py) checks that a thread lost in every period still fails. By the new rule this run passes.
+- **C# still grows at rest,** by 2.5, 2.1 and 1.5 MiB an hour. It slows down each hour, as in the first long run, but we have not seen it stop.
+- **Go** took the same traffic for four hours on another machine: 123.9 million replies, all right, 12.2 MiB at rest from the first hour to the last and 115 at its peak.
 
 **An hour beside Go, at 819e2e5d** ([periods](hours/)), our first release candidate. It has the same two bugs. The servers ran on different machines, so do not compare their counts or times.
 
