@@ -308,25 +308,30 @@ sealed partial class Wire
 
     // #417. The kernel sends what it can. The rest is copied, which also
     // names the error if the file or the connection has failed.
-    async ValueTask SendFileAsync(HttpResponse.FileBody file, int left, ResponseDeadline deadline)
+    async ValueTask SendFileAsync(HttpResponse.FileBody file, long left, ResponseDeadline deadline)
     {
         long at = file.Offset;
         if (transport is WatchedStream direct && !file.Handle.IsClosed)
         {
-            deadline.Check();
-            int unsent = await direct.SendFileAsync(file.Handle, at, left, token);
-            deadline.Check();
-            at += left - unsent;
-            left = unsent;
+            int unsent = 0;
+            while (left != 0 && unsent == 0)
+            {
+                int part = (int)Math.Min(left, 1 << 30);
+                deadline.Check();
+                unsent = await direct.SendFileAsync(file.Handle, at, part, token);
+                deadline.Check();
+                at += part - unsent;
+                left -= part - unsent;
+            }
             if (left == 0) return;
         }
-        byte[] block = ArrayPool<byte>.Shared.Rent(Math.Min(left, 64 << 10));
+        byte[] block = ArrayPool<byte>.Shared.Rent((int)Math.Min(left, 64 << 10));
         try
         {
             while (left != 0)
             {
                 int count;
-                try { count = await RandomAccess.ReadAsync(file.Handle, block.AsMemory(0, Math.Min(left, block.Length)), at, token); }
+                try { count = await RandomAccess.ReadAsync(file.Handle, block.AsMemory(0, (int)Math.Min(left, block.Length)), at, token); }
                 catch (Exception error) when (error is not OperationCanceledException) { throw new ApplicationFailure("The file could not be read", error); }
                 // RFC 9112 §8. Never fill the gap. The peer sees an incomplete response.
                 if (count == 0) throw new ApplicationFailure("The file ended before the response");
@@ -409,7 +414,7 @@ sealed partial class Wire
 
     // RFC 9110 §§8.6, 9.3.2. HEAD can advertise a representation without
     // sending it. A persistent 205 needs explicit framing (RFC 9112 §6.3).
-    static BodyPlan PlanResponse(int status, int size, bool head)
+    static BodyPlan PlanResponse(int status, long size, bool head)
     {
         if (status < 200 || status > 599)
             return BodyPlan.Reject;
@@ -526,7 +531,7 @@ sealed partial class Wire
     // the body is sent directly from handler memory. Validate before writing.
     int SerializeEnvelope(HttpResponse response, bool close, BodyPlan plan, bool chunked, bool trailers)
     {
-        int size = response.ContentLength.GetValueOrDefault();
+        long size = response.ContentLength.GetValueOrDefault();
         bool length = (plan == BodyPlan.Content && (chunked || response.ContentLength.HasValue || !legacyPeer))
             || (plan == BodyPlan.LengthOnly && response.ContentLength.HasValue);
         // RFC 9110 §7.8. A 426 must name the acceptable protocol, and a sender of

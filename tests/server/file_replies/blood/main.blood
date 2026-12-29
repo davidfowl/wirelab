@@ -1,6 +1,6 @@
 namespace files
 
-/// files PORT FILE [copy]. Replies with parts of one file (#417).
+/// files PORT FILE [copy|long]. Replies with parts of one file (#417).
 priv struct App { path: str }
 
 // /what/offset/length
@@ -73,9 +73,11 @@ pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         if args.len() < 2 { return 2 }
-        let options = wire.ServerOptions { port: std.num.parse_u16(args[0]) ?? 0, connections: 64, write_timeout_ms: 1000 }
+        // One deadline covers a whole reply, and "long" sends more than 4 GiB.
+        let is_long = args.len() > 2 && args[2] == "long"
+        let options = wire.ServerOptions { port: std.num.parse_u16(args[0]) ?? 0, connections: 64, write_timeout_ms: if is_long { 60000 } else { 1000 } }
         let app = App { path: args[1].clone() }
-        if args.len() > 2 { provide { CopyingNet } { wire.listen(options, app)? } }
+        if args.len() > 2 && !is_long { provide { CopyingNet } { wire.listen(options, app)? } }
         else { wire.listen(options, app)? }
     }
     0

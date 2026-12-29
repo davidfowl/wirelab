@@ -207,7 +207,7 @@ All three lack the same things, except where a language is named.
 - **Its own `Date`.** The server writes one and refuses another. nginx does the same by default.
 - **No bytes above ASCII in a field that we write.** Such a request gets 400 and such a reply 502. The servers above pass them on.
 - **No content with GET, HEAD, DELETE or OPTIONS.** Our client refuses it, so the request gets 400.
-- **At most 16 MiB** in each direction. The client's options can [raise it for replies](CLIENT-POOL.md#how-large-may-it-be). Requests stay at what our servers take. The C# proxy sends a reply above 2 GiB in chunks, since its server cannot state such a length.
+- **At most 16 MiB** in each direction. The client's options can [raise it for replies](CLIENT-POOL.md#how-large-may-it-be). Requests stay at what our servers take.
 - **No `Content-Length` on a 304.**
 - **Blood and Rattle hold a thread for each request** until the reply is written, and Blood a second one while it uploads. C# holds none that only waits. Give the listener as many workers as requests that may wait for the origin at once.
 - **Blood limits a whole exchange.** The `exchange_timeout_ms` of its client, 30 seconds unless you change it, covers the upload, the wait and the download together. In the others each read and write has its own limit.

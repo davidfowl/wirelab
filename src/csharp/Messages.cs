@@ -86,13 +86,14 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
     enum Kind : byte { Memory, Text, Fill, Stream, Duplex, Hints, Handoff, File }
     readonly Kind kind;
     readonly object? source;
-    readonly int? generatedLength;
+    // Negative if unknown.
+    readonly long generatedLength = -1;
     internal AsyncResponseBodyWriter? Producer =>
         kind == Kind.Stream ? (AsyncResponseBodyWriter)source! : null;
     internal DuplexResponseWriter? DuplexWriter =>
         kind == Kind.Duplex ? (DuplexResponseWriter)source! : null;
 
-    private HttpResponse(int status, int? length, object source) : this(status)
+    private HttpResponse(int status, long? length, object source) : this(status)
     {
         kind = source switch
         {
@@ -105,7 +106,7 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
             FileBody => Kind.File,
             _ => throw new ArgumentException("Unknown response source", nameof(source))
         };
-        generatedLength = length;
+        generatedLength = length ?? -1;
         this.source = source;
     }
 
@@ -145,10 +146,10 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
     }
 
     /// <summary>Representation length in bytes, or null for an unknown-length stream.</summary>
-    public int? ContentLength => kind == Kind.Memory ? Body.Length : generatedLength;
+    public long? ContentLength => kind == Kind.Memory ? Body.Length : generatedLength < 0 ? null : generatedLength;
 
     /// <summary>Produce the body asynchronously. Without a length the server frames each write as a chunk.</summary>
-    public static HttpResponse Stream(AsyncResponseBodyWriter writer, int? contentLength = null, int statusCode = 200)
+    public static HttpResponse Stream(AsyncResponseBodyWriter writer, long? contentLength = null, int statusCode = 200)
     {
         ArgumentNullException.ThrowIfNull(writer);
         if (contentLength < 0) throw new ArgumentOutOfRangeException(nameof(contentLength));
@@ -179,7 +180,7 @@ public sealed record HttpResponse(int StatusCode, ReadOnlyMemory<byte> Body = de
     /// failure. With leaveOpen the application keeps it and can share it between responses.
     /// A file that is too short gives a 500, or an incomplete response if it shrinks later.
     /// Never open a path taken from a request without checking it.</summary>
-    public static HttpResponse File(SafeFileHandle file, long offset, int contentLength, int statusCode = 200, bool leaveOpen = false)
+    public static HttpResponse File(SafeFileHandle file, long offset, long contentLength, int statusCode = 200, bool leaveOpen = false)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentOutOfRangeException.ThrowIfNegative(offset);

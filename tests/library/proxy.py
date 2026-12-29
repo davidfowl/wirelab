@@ -1053,15 +1053,12 @@ def more_than_an_int(p):
     with ThreadPoolExecutor(1) as pool:
         sending = pool.submit(answer)
         fields = dict(names(client.head()[1:]))
-        # Our C# server states no length above 2 GiB. It sends chunks.
-        chunked = "transfer-encoding" in fields
-        assert chunked or fields["content-length"] == str(size), fields
-        got, tail, buffer = client.data.count(b"x"), client.data[-8:], bytearray(1 << 20)
-        while got < size or chunked and not tail.endswith(b"0\r\n\r\n"):
+        assert fields["content-length"] == str(size), fields
+        got, buffer = client.data.count(b"x"), bytearray(1 << 20)
+        while got < size:
             count = client.peer.recv_into(buffer)
             assert count, f"closed after {got} bytes"
             got += buffer.count(b"x", 0, count)
-            tail = (tail + bytes(buffer[max(0, count - 8):count]))[-8:]
         client.data = b""
         sending.result()
     assert got == size, got

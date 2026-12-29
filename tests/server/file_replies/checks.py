@@ -232,6 +232,47 @@ def without_copy(program, file, more):
     assert heads and joined == heads, f"the head left alone: {heads}"
 
 
+def peak(process):
+    """The most memory the server held itself. The pages of the file are not in it."""
+    lines = Path(f"/proc/{process.pid}/status").read_text().splitlines()
+    return sum(int(line.split()[1]) >> 10 for line in lines if line.startswith("RssAnon"))
+
+
+def past_32_bits(program, folder):
+    """A file of more than 4 GiB, whole and as one chunk before trailers. It is full of holes."""
+    file, size, ending = folder / "long", (4 << 30) + 9, b"theend"
+    with file.open("wb") as out:
+        out.seek(size - len(ending))
+        out.write(ending)
+    with server([*program, str(PORT), str(file), "long"], PORT) as process:
+        with connect() as peer, peer.makefile("rb") as reader:
+            peer.sendall(request(b"GET", target(b"part", size - 9, 9)))
+            response(reader, 200, bytes(3) + ending)
+            before = peak(process)
+            for what, fields in (b"part", b""), (b"trailers", b"TE: trailers\r\nConnection: TE\r\n"):
+                peer.sendall(request(b"HEAD", target(what, 0, size)) + request(b"GET", target(what, 0, size), fields))
+                assert reader.readline().startswith(b"HTTP/1.1 200 ")
+                assert parse_headers(reader)["Content-Length"] == str(size)
+                assert (line := reader.readline()).startswith(b"HTTP/1.1 200 "), line
+                length = parse_headers(reader)["Content-Length"]
+                if fields:
+                    length = int(reader.readline(), 16)
+                assert int(length) == size, length
+                left, buffer = size, memoryview(bytearray(1 << 20))
+                while left:
+                    count = reader.readinto(buffer[:min(left, len(buffer))])
+                    assert count, f"{left} bytes are missing"
+                    left -= count
+                assert bytes(buffer[count - len(ending):count] if count >= len(ending) else buffer[:count]).endswith(ending[-count:]), "wrong end"
+                if fields:
+                    assert reader.read(20) == b"\r\n0\r\nX-Note: end\r\n\r\n"
+            grown = peak(process) - before
+            assert grown < 16, f"the server grew by {grown} MiB"
+            peer.sendall(request(b"GET", target(b"part", 0, 5)))
+            response(reader, 200, bytes(5))
+    file.unlink()
+
+
 def main():
     name = sys.argv[1] if len(sys.argv) > 1 else "C#"
     program = PROGRAMS.get(name, [name])
@@ -249,7 +290,8 @@ def main():
                 assert process.poll() is None
             print(f"{'copied' if mode else 'kernel'}: {len(cases)} cases passed", flush=True)
         without_copy(program, file, more=name != "Blood")
-    print("sendfile used, and the file never read into the process")
+        past_32_bits(program, file.parent)
+    print("sendfile used, the file never read into the process, and more than 4 GiB sent")
 
 
 if __name__ == "__main__":

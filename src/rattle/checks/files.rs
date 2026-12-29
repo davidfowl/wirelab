@@ -1,4 +1,4 @@
-//! files PORT FILE [copy]. Replies with parts of one file (#417).
+//! files PORT FILE [copy|long]. Replies with parts of one file (#417).
 use http11::{Request, Response, Server, ServerOptions, ServerTransport, TimedRead};
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -60,9 +60,11 @@ fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let (address, path) = (format!("127.0.0.1:{}", args[1]), args[2].clone());
     let shared = Arc::new(File::open(&path)?);
-    let options = ServerOptions { max_connections: 64, write_timeout: Duration::from_secs(1), ..ServerOptions::default() };
+    // One deadline covers a whole reply, and "long" sends more than 4 GiB.
+    let long = args.get(3).is_some_and(|word| word == "long");
+    let options = ServerOptions { max_connections: 64, write_timeout: Duration::from_secs(if long { 60 } else { 1 }), ..ServerOptions::default() };
     let handler = move |request: Request| reply(&request, &path, &shared).unwrap_or_else(|_| Response::new(500, Vec::new()));
-    if args.len() < 4 { return Server::bind(&address, options)?.serve(handler); }
+    if args.len() < 4 || long { return Server::bind(&address, options)?.serve(handler); }
     let protocol = Arc::new(http11::ServerProtocol::new(options)?);
     let handler = Arc::new(handler);
     for peer in TcpListener::bind(&address)?.incoming() {

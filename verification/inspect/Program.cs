@@ -152,8 +152,9 @@ if (args is ["stream-length" or "body-storage", var streamLibrary])
     var decision = type.GetMethod(storage ? "CanMaterialize" : "Debit", BindingFlags.Static | BindingFlags.NonPublic)!;
     var decisionBody = decision.GetMethodBody()!;
     if (decision.IsGenericMethod || decisionBody.ExceptionHandlingClauses.Count != 0 || decisionBody.LocalVariables.Count != 0 ||
-        !decision.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(int)}) ||
-        decision.ReturnType != (storage ? typeof(bool) : typeof(int)))
+        !decision.GetParameters().Select(p => p.ParameterType).SequenceEqual(
+            storage ? new[] {typeof(int), typeof(int)} : [typeof(long), typeof(long)]) ||
+        decision.ReturnType != (storage ? typeof(bool) : typeof(long)))
         throw new InvalidDataException("Unexpected buffer decision method");
     Console.WriteLine(Convert.ToHexString(decisionBody.GetILAsByteArray()!));
     return;
@@ -164,7 +165,7 @@ if (args is ["outbound" or "trailers" or "body-write", var libraryPath]) {
     var plan = type.GetMethod("PlanResponse", BindingFlags.Static | BindingFlags.NonPublic)!;
     var planBody = plan.GetMethodBody()!;
     if (plan.IsGenericMethod || planBody.ExceptionHandlingClauses.Count != 0 || planBody.LocalVariables.Count != 0 ||
-        !plan.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(int), typeof(bool)}) ||
+        !plan.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] {typeof(int), typeof(long), typeof(bool)}) ||
         plan.ReturnType != type.GetNestedType("BodyPlan", BindingFlags.NonPublic) ||
         Enum.GetUnderlyingType(plan.ReturnType) != typeof(byte) ||
         !Enum.GetNames(plan.ReturnType).SequenceEqual(new[] {"Reject", "NoLength", "LengthOnly", "Content"}) ||

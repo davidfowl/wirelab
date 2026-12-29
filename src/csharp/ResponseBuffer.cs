@@ -50,7 +50,7 @@ sealed partial class Wire
 
         public void Generate(HttpResponse response)
         {
-            int size = response.ContentLength!.Value;
+            int size = (int)response.ContentLength!.Value;
             if (response.Fill(Reserve(size)) != size) throw new InvalidDataException();
             Count += size;
         }
@@ -93,8 +93,8 @@ sealed partial class Wire
 
         public void Number(long value, char format = 'D')
         {
-            // A length up to Limits.StreamBytes has at most sixteen decimal digits.
-            if (!Utf8Formatter.TryFormat(value, Reserve(16), out int written, format))
+            // A nonnegative Int64 has at most nineteen decimal digits.
+            if (!Utf8Formatter.TryFormat(value, Reserve(19), out int written, format))
                 throw new InvalidDataException();
             Count += written;
         }

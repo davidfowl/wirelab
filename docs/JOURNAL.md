@@ -11878,3 +11878,12 @@ The old sizes were in a proof as well. The C# parser of a chunk's size was prove
 because the compiled method no longer had the shape it expected. An altered client
 that kept only the low 32 bits of a length answered `200` with five bytes, where
 4 GiB and five were promised.
+
+## 874 · What did widening the clients leave behind?
+
+Once the clients could read more than 2 GiB, the C# server could not say how long
+such a reply is. Its proxy hid that by sending chunks. [A file or a stream can now
+have any length](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file) in C#, as it
+could in Blood and Rattle, and the proof of the count that each write is taken from
+reads 64 bits. No test had sent a file above 8 MiB from any of the three. One now
+sends more than 4 GiB, mostly holes, so it takes seconds and almost no disk.
