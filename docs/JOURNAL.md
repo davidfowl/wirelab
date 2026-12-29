@@ -12026,3 +12026,7 @@ driver nobody uses. Clang then adds the startup files of the newest GCC.
 
 `env.sh` now names both. C# and Rattle needed nothing: a different system gave the candidate's
 own files. The hash that counts is that of everything which writes into the program.
+
+Two Ubuntu machines were then still one byte apart: the last digit of GCC's patch, in a
+comment. And a tree in which we had built before gave other code than a fresh one, from the
+same source. Release builds now begin with a fresh tree and drop the comment.

@@ -6,24 +6,31 @@ RC1 was built on Debian 13. On 29 December 2026 we compared it with builds on Ub
 
 | Server | Where | Result |
 |---|---|---|
-| C# | A cloud container, two fresh trees | **All 15 files match**, in both trees |
+| C# | A cloud container and a GitHub runner, two fresh trees on each | **All 15 files match**, in all four |
 | Rattle | A GitHub runner, [run 52465824355](https://github.com/davidfowl/wirelab/actions/runs/52465824355) | **`store` matches** and equals its verdict. `hello` and `handler_checks` were not built there. The run was at `6cfa5836`, whose Rattle server sources are RC1's |
-| Blood | The same container, two fresh trees | The two trees agree. **None of the three matches RC1** |
+| Blood | The same two machines, two fresh trees on each | **None of the three matches RC1**, for the reasons below. The two machines agree on all three once a comment is removed |
 
 The Rattle build started from a clean checkout with the published compiler and no Bazel cache. RC1's own
 builds had [replayed cached actions](rattle-build.md), so this checks one of its three programs from source.
 
-The commands for C# and Blood are [the paired build](../README.md#run-it) with `pin` set to RC1.
+Both machines ran the server suite on their own copies. All 3,908 schedules passed on each of the eight
+C# and Blood trees, with the same report as RC1's.
+
+The commands for C# and Blood are [the paired build](../README.md#run-it) with `pin` set to RC1. On GitHub
+[a workflow](../../../docs/guide.md#a-release-candidate-in-ci) runs them, first in
+[run 52480475658](https://github.com/davidfowl/wirelab/actions/runs/52480475658).
 
 ## Why does Blood differ?
 
-The hash of the Blood compiler does not fix what it produces. Three parts of the machine do.
+The hash of the Blood compiler does not fix what it produces. These also decide.
 
 | Part | Without a setting | What we saw |
 |---|---|---|
 | Code generator | Blood loads whichever LLVM library it finds in the usual places | LLVM 18, 19 and 20 gave three different programs from one source |
 | Startup files | Clang takes those of the newest GCC. Their version is also written into the program | GCC 13 and 14 gave different programs |
 | Clang and linker release | The system's packages | Debian 13 has 19.1.7, Ubuntu 24.04 has 19.1.1 |
+| A comment | Names the GCC package down to its patch | One byte of difference between two Ubuntu machines, in each program |
+| Earlier builds in the same tree | Blood keeps its state in `.blood` and builds on it | The same source gave a program 6 KB smaller than a clean tree did |
 
 This container had LLVM 20 only because a graphics driver needs it.
 
@@ -33,8 +40,16 @@ they exist, and `BLOOD_LD` to LLD. All three programs then came out the same wit
 absent, and with an empty Blood cache. The wrapper must be called `clang-19`. Blood goes by the name, and
 under another one it linked without some optimizations, into a program 16% larger.
 
-The third is left. RC1's own Blood files need Debian's packages. The next candidate should be built on
+The [release build](../build.py) starts from a fresh tree and removes the comment, which is never loaded.
+
+The Clang release is left. RC1's own Blood files need Debian's packages. The next candidate should be built on
 Ubuntu 24.04, as CI is, so that anyone can repeat it there.
+
+## Can an earlier build leave old code behind?
+
+Not in the case we looked at. We compared what the compiler emitted for the soak server in a tree built
+many times and in a clean one. Without the hashes in their names, every function of the server had the same body.
+What differed was how they were spread over files, and so which copies Clang could inline.
 
 ## Does it change the speed?
 
