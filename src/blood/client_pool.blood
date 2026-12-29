@@ -174,15 +174,21 @@ pub fn ClientPool.transfer<T: ClientOrigin + std.Shareable>(pool: view ClientPoo
 }
 
 priv fn pool_exchange<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, streaming: bool, observe: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
-    pool_carry(pool, req, source, read, names, finish, streaming, observe, interim, write, false)
+    pool_carry(pool, req, source, read, names, finish, streaming, observe, interim, write, false, .None)
 }
 
 // With heads the client calls interim once more, with the head of the final
 // reply and before any of its content.
-priv fn pool_carry<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, streaming: bool, observe: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool, heads: bool) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+priv fn pool_carry<T: ClientOrigin + std.Shareable>(pool: view ClientPool<T>, req: ClientRequest, source: Option<Stream>, read: (mut std.bytes.Bytes, u64) -> bool, names: Vec<str>, finish: (mut Vec<Field>) -> bool, streaming: bool, observe: bool, interim: (u16, Vec<Field>) -> bool, write: [u8] -> bool, heads: bool, asker: Option<i32>) -> ClientPoolResult needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let start = std.sys.Clock.now()
     let slot = match move acquire_slot(pool.gate) {
         .Ok(taken) => move taken,
         .Err(refusal) => return move refusal,
+    }
+    // The client of a proxy may have given up while its request waited for the place.
+    if asker is .Some(fd) && std.sys.Clock.now() - start >= LOOK_NS && (hung_up(fd) ?? false) {
+        return_slot(pool.gate, move slot)
+        return .Cancelled
     }
     // Nothing of the request is offered to any connection in this loop.
     let client = loop {

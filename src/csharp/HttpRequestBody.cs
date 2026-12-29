@@ -118,6 +118,12 @@ public sealed class HttpRequestBody
         if (owner is { } wire && !IsComplete) await wire.WaitInputAsync(cancellation);
     }
 
+    // For Proxy, until the handler returns.
+    internal Stream? Peer => owner?.Peer;
+
+    // For Proxy. Nobody is left to answer, so the server sends nothing.
+    internal void Cut() => cut = true;
+
     // For Proxy. A whole interim head, before the handler returns.
     internal async ValueTask InterimAsync(ReadOnlyMemory<byte> head, CancellationToken cancellation)
     {

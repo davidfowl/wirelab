@@ -11685,3 +11685,15 @@ inside. No user got somebody else's reply. But a new test missed a client that
 keeps a connection with bytes left on it. It waited up to ten seconds for the
 connection to close, and the pool closes an idle one after five. The timer did
 what the rule should have done. The test now waits a second and a half.
+
+## 860 · Who tells the proxy that nobody is waiting?
+
+Our proxies kept waiting for a silent origin after their client had gone. Now
+they [look once a second](../spec/PROXY.md#what-if-one-side-leaves-or-is-slow).
+Writing that rule as a scenario showed a second case that no test had: a client
+that gave up in the queue. Its request still went to the origin once a place was
+free. Blood and Rattle now look before they send it.
+
+A test that aborts 20 uploads found the third. When an upload failed, the C#
+server dropped the reply, and the exchange behind it lived on until its time
+limit. A failed connection now cancels the token that its handler was given.

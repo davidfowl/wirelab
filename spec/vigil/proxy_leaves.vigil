@@ -1,0 +1,191 @@
+-- One exchange of a proxy has two connections: the client's and the origin's.
+-- Either end can be slow, fail or go. When does the place at the origin come
+-- back, and what is the client told?
+--
+-- The proxy waits for the origin only. It looks for its client once a second,
+-- so a client that left costs the origin's place no longer than that.
+
+tick 100ms
+
+policy places  = 1              -- 8 by default (ClientPoolOptions)
+policy limit   = 5s             -- for one exchange. 30 s by default (ClientOptions)
+policy look    = 1s
+policy parts   = 2              -- of the content, after the head
+policy origin  = "answers"      -- or "silent", "fails", or "stops" in the content
+policy client  = "stays"        -- or "leaves", at any time
+
+pool place = places
+chan reply[]
+var gone = false                -- the client left
+var busy = false                -- the first request has its place
+var wasted = 0                  -- requests sent for a client that had left before
+var told = "nothing"            -- the last word to the client
+
+mutant never_looks "wait for the origin and nothing else"
+mutant ends_well   "end a reply that was cut short as if it were whole"
+mutant one_status  "answer 502 whatever went wrong"
+mutant asks_anyway "send the request without a look, after a wait for the place"
+mutant keeps_place "keep the place when the client has gone"
+
+-- The first of two. The second only needs the place.
+proc Client
+  if client == "leaves"
+    choose at in {0ms, 500ms, 1200ms, 3s}
+    sleep at "the client is patient until now"
+    if told == "nothing"
+      gone = true
+      if busy
+        mark left(1)
+
+proc Origin(id) daemon
+  if origin != "silent" or id != 1
+    choose pause in {100ms, 1500ms}
+    sleep pause "the origin works"
+    if origin == "fails" and id == 1
+      send reply[id] <- "end"
+    else
+      for i in 0..parts
+        if origin == "stops" and id == 1 and i == 1
+          send reply[id] <- "end"
+        send reply[id] <- if i == parts then "last" else "part"
+        sleep 700ms "the origin makes the next part"
+
+proc Proxy(id)
+  wait a_place
+    owner pool
+    holds nothing
+    on take place
+    forever "the exchange before has a limit"
+  started = now
+  mark began(id)
+  begun = false                 -- a head went to the client
+  state = "waits"
+  if id == 1
+    busy = true
+    if gone and not broken asks_anyway
+      state = "left"
+  if state == "waits"
+    if gone and id == 1
+      wasted = wasted + 1
+    spawn Origin(id)
+  loop
+    if state != "waits"
+      break
+    seen = ""
+    asked = now
+    wait the_origin
+      owner origin
+      holds place
+      on recv reply[id] as piece
+        seen = piece
+      on when now - started >= limit
+        state = "late"
+      within look since asked
+        if gone and id == 1 and not broken never_looks
+          state = "left"
+    if seen == "end"
+      state = "failed"
+    if seen == "last"
+      state = "done"
+    if seen == "part"
+      begun = true
+      if gone and id == 1
+        state = "left"          -- the write failed
+  if id == 1
+    if state == "done"
+      told = "whole"
+    else if state != "left"
+      if begun
+        told = if broken ends_well then "whole" else "cut"
+      else
+        told = if state == "late" and not broken one_status then "504" else "502"
+  if not (state == "left" and broken keeps_place)
+    give place
+  mark back(id)
+
+fn owed() = if origin == "answers" then "whole" else if origin == "silent" then "504" else if origin == "fails" then "502" else "cut"
+
+finally right_word:  gone or told == owed()
+always  not_for_nobody: wasted == 0
+finally places_back: free(place) == places
+deadline let_go:     from left to back within look
+deadline in_time:    from began to back within limit + look
+
+scenario "the origin answers"
+  spawn Client
+  spawn Proxy(1)
+  spawn Proxy(2)
+  expect holds
+
+scenario "the origin never answers"
+  let origin = "silent"
+  spawn Client
+  spawn Proxy(1)
+  spawn Proxy(2)
+  expect holds
+
+scenario "the origin fails before its reply"
+  let origin = "fails"
+  spawn Client
+  spawn Proxy(1)
+  spawn Proxy(2)
+  expect holds
+
+scenario "the origin fails inside its reply"
+  let origin = "stops"
+  spawn Client
+  spawn Proxy(1)
+  spawn Proxy(2)
+  expect holds
+
+scenario "the client leaves at any time"
+  let client = "leaves"
+  spawn Client
+  spawn Proxy(1)
+  spawn Proxy(2)
+  expect holds
+
+scenario "the client leaves a silent origin"
+  let client = "leaves"
+  let origin = "silent"
+  spawn Client
+  spawn Proxy(1)
+  spawn Proxy(2)
+  expect holds
+
+scenario "a client that nobody misses" with never_looks
+  let client = "leaves"
+  let origin = "silent"
+  spawn Client
+  spawn Proxy(1)
+  spawn Proxy(2)
+  expect violates let_go
+
+scenario "a short reply that looks whole" with ends_well
+  let origin = "stops"
+  spawn Client
+  spawn Proxy(1)
+  spawn Proxy(2)
+  expect violates right_word
+
+scenario "a late origin that looks broken" with one_status
+  let origin = "silent"
+  spawn Client
+  spawn Proxy(1)
+  spawn Proxy(2)
+  expect violates right_word
+
+scenario "a place lost with its client" with keeps_place
+  let client = "leaves"
+  let origin = "silent"
+  spawn Client
+  spawn Proxy(1)
+  spawn Proxy(2)
+  expect violates leak, places_back, stuck
+
+scenario "a request for a client that left while it waited" with asks_anyway
+  let client = "leaves"
+  spawn Client
+  spawn Proxy(1)
+  spawn Proxy(2)
+  expect violates not_for_nobody

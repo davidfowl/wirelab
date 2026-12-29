@@ -3,7 +3,7 @@
 use std::os::linux;
 #[cfg(not(feature = "contracts"))]
 use crate::shutdown::linux;
-use crate::{message, room, Output, ClientFault, ClientPool, ClientPoolError, ClientRequest, ClientTransport, ClientUpload, Fields, PendingReply, Request, RequestBody, Response, ResponseBody};
+use crate::{message, room, shutdown, Output, ClientFault, ClientPool, ClientPoolError, ClientRequest, ClientTransport, ClientUpload, Fields, PendingReply, Request, RequestBody, Response, ResponseBody};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
@@ -77,6 +77,7 @@ impl<T: ClientTransport + Send + 'static> Proxy<T> {
             Ok(it) => it.map(Mutex::new),
             Err(error) => return self.failure(ClientPoolError::Unopened(error)),
         };
+        let asker = body.descriptor();
         let cut = AtomicBool::new(false);
         let asked = outgoing.expect;
         let pass = |status: usize, fields: Fields| {
@@ -95,7 +96,7 @@ impl<T: ClientTransport + Send + 'static> Proxy<T> {
         sent.interim = Some(&pass);
         // Framing comes from the body that the server reads, never from a field.
         let result = if body.content_length() == Some(0) {
-            self.pool.open(&sent, None)
+            self.pool.open_with(&sent, None, &|| {}, asker)
         } else {
             sent.expect_continue = outgoing.expect;
             let bell = match room::own(linux::eventfd2(0, BELL)) {
@@ -105,12 +106,17 @@ impl<T: ClientTransport + Send + 'static> Proxy<T> {
             let length = body.content_length();
             let mut source = Source { body: &mut *body, bell: bell.as_raw_fd(), turn: client.as_ref() };
             self.pool.open_with(&sent, Some(ClientUpload { source: &mut source, length, trailers: None }),
-                &|| { let _ = (&bell).write(&1u64.to_le_bytes()); })
+                &|| { let _ = (&bell).write(&1u64.to_le_bytes()); }, asker)
         };
         if cut.load(Ordering::Acquire) { body.cut(); }
         match result {
             Ok(reply) => answer(reply, request.method == "HEAD").unwrap_or_else(||
                 self.failure(ClientPoolError::Failed { fault: ClientFault::BadReply, error: io::ErrorKind::InvalidData.into() })),
+            // Nobody is left to tell, and the origin did nothing wrong.
+            Err(ClientPoolError::Failed { fault: ClientFault::Local, .. }) if shutdown::left(asker) => {
+                body.cut();
+                Response::new(502, Vec::new())
+            }
             Err(error) => self.failure(error),
         }
     }

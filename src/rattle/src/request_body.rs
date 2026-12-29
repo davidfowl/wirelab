@@ -260,6 +260,9 @@ impl RequestBody<'_, TcpStream> {
         }
     }
 
+    /// The client's socket. It stays open for as long as the reply is written.
+    pub(crate) fn descriptor(&self) -> i32 { self.source.transport().as_raw_fd() }
+
     /// Wait until a read has something to work with, or until `bell` rings. It takes
     /// nothing, so a caller that gives up can still answer the client. Returns false for the bell.
     pub(crate) fn ready(&mut self, bell: i32) -> io::Result<bool> {

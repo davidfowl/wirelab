@@ -6,6 +6,7 @@ where the rule is about bytes, so a field that should be gone cannot hide under 
 from concurrent.futures import ThreadPoolExecutor
 import os
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -769,6 +770,172 @@ def gone(p):
     except (BrokenPipeError, ConnectionResetError):
         pass
     works(p)
+
+
+def go(client, how):
+    if how == "stops sending":
+        return client.peer.shutdown(socket.SHUT_WR)
+    if how == "resets":
+        client.peer.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    client.peer.close()
+
+
+# The proxies look once a second. The limit for the exchange is ten.
+SOON = 3
+for how in ("closes", "resets", "stops sending"):
+    @case(f"a client that {how} while the origin is silent", most=1, exchange=10000)
+    def left(p, how=how):
+        client = p.client(get())
+        origin = p.origin()
+        origin.head()
+        go(client, how)
+        assert origin.ended(SOON), "still waiting for the origin"
+        if how == "stops sending":
+            assert client.ended(SOON), "still open"
+        works(p)
+
+    @case(f"a client that {how} during a quiet reply", most=1, exchange=10000)
+    def left_quiet(p, how=how):
+        client, origin = replied(p, b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\none\r\n")
+        assert status(client) == 200 and client.take(8) == b"3\r\none\r\n"
+        go(client, how)
+        assert origin.ended(SOON), "still waiting for the origin"
+        if how == "stops sending":
+            assert client.ended(SOON), "still open"
+        works(p)
+
+    @case(f"a client that {how} after its upload", most=1, exchange=10000)
+    def left_upload(p, how=how):
+        client = p.client(get("/", "Content-Length: 5", method="POST", body=b"hello"))
+        origin = p.origin()
+        origin.head()
+        assert origin.take(5) == b"hello"
+        go(client, how)
+        assert origin.ended(SOON), "still waiting for the origin"
+        works(p)
+
+
+@case("a client that leaves while it waits for a place", most=1, exchange=10000, wait=10000)
+def left_waiting(p):
+    held = p.client(get("/held"))
+    origin = p.origin()
+    origin.head()
+    gone = p.client(get("/gone"))
+    time.sleep(QUIET)
+    gone.peer.close()
+    time.sleep(1.5)
+    origin.send(OK)
+    assert status(held) == 200 and held.take(2) == b"ok"
+    # The next request that reaches the origin, on either connection, is not the one of the client that left.
+    client = p.client(get("/after"))
+    try:
+        first = origin.head()[0]
+    except (AssertionError, ConnectionResetError):
+        origin = p.origin()
+        first = origin.head()[0]
+    assert first == "GET /after HTTP/1.1", first
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("a client that stays may wait", exchange=10000)
+def patient(p):
+    client = p.client(get())
+    origin = p.origin()
+    origin.head()
+    assert not origin.ended(2.5)
+    origin.send(OK)
+    assert status(client) == 200 and client.take(2) == b"ok"
+
+
+@case("a client that aborts its upload as the reply begins")
+def aborted(p):
+    """CVE-2021-36221. The proxy goes on."""
+    for _ in range(20):
+        client = p.client(get("/", "Transfer-Encoding: chunked", method="POST", body=b"5\r\nhello\r\n"))
+        origin = p.origin()
+        origin.head()
+        origin.send(b"HTTP/1.1 403 No\r\nContent-Length: 100000\r\n\r\n" + b"x" * 50000)
+        go(client, "resets")
+        origin.peer.close()
+    works(p)
+
+
+@case("a proxy that forwards to itself stops")
+def itself(p):
+    client = p.client(get())
+    origin = p.origin()
+    head = origin.head()
+    again = p.client("\r\n".join(head).encode("latin-1") + b"\r\n\r\n")
+    assert status(again) == 508
+    origin.send(b"HTTP/1.1 508 Loop Detected\r\nContent-Length: 0\r\n\r\n")
+    assert status(client) == 508
+
+
+MANY, PIECE, EACH = 4, 65536, 12 << 20  # Under the 16 MiB that a client accepts.
+
+
+def own_memory(process):
+    """What the process holds itself. The kernel's socket buffers are not in it."""
+    with open(f"/proc/{process.pid}/status") as lines:
+        return sum(int(line.split()[1]) * 1024 for line in lines if line.startswith("RssAnon"))
+
+
+def pump(end, data):
+    """Offer data to a proxy whose other side has stopped. Return when nothing moves."""
+    end.peer.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+    end.peer.settimeout(QUIET)
+    sent = 0
+    try:
+        while sent < len(data):
+            sent += end.peer.send(data[sent:sent + PIECE])
+    except TimeoutError:
+        pass
+    end.peer.settimeout(TIMEOUT)
+    return sent
+
+
+def held_per_exchange(p, upload):
+    """Bytes that the process holds for each exchange whose receiver does not read."""
+    def exchange():
+        content = b"x" * EACH
+        if upload:
+            client = p.client(get("/", f"Content-Length: {EACH}", method="POST"))
+            origin = p.origin()
+            origin.head()
+            return lambda: pump(client, content), lambda: origin.take(EACH) == content
+        client = p.client(get())
+        origin = p.origin()
+        origin.head()
+        origin.send(f"HTTP/1.1 200 OK\r\nContent-Length: {EACH}\r\n\r\n".encode())
+        return lambda: pump(origin, content), lambda: status(client) == 200
+    exchange()  # The first one pays for what every later one uses.
+    ready = [exchange() for _ in range(MANY)]
+    before = own_memory(p.process)
+    with ThreadPoolExecutor(MANY) as pool:
+        moved = list(pool.map(lambda pair: pair[0](), ready))
+    assert all(0 < sent for sent in moved), moved
+    return (own_memory(p.process) - before) / MANY
+
+
+for upload in (False, True):
+    @case(f"a slow {'origin' if upload else 'client'} holds back the other side", most=8, exchange=20000)
+    def bounded_memory(p, upload=upload):
+        held = held_per_exchange(p, upload)
+        assert held < 1 << 20, f"{held / 1024:.0f} KiB for each exchange"
+
+
+@case("a full pool keeps one place and answers the rest at once", most=1, wait=0)
+def bounded(p):
+    held = p.client(get("/slow"))
+    origin = p.origin()
+    origin.head()
+    begin = time.monotonic()
+    for _ in range(20):
+        assert status(p.client(get("/more"))) == 503
+    assert time.monotonic() - begin < 2
+    origin.send(OK)
+    assert status(held) == 200 and held.take(2) == b"ok"
 
 
 @case("an origin that never answers", exchange=500)

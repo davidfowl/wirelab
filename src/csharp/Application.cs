@@ -44,6 +44,10 @@ sealed partial class Wire
         {
             var outcome = connection.StoppedOutcome(ex, cancellation.IsCancellationRequested);
             connection.Settle(outcome);
+            // A reply that will not be sent may still have work behind it, such as an exchange
+            // of Proxy with the origin. The token is all that can end it.
+            try { lifetime.Cancel(); }
+            catch (AggregateException) { } // The application's own callback failed.
             // #53, RFC 9112 §§8 and 9.6. A failed producer leaves an incomplete
             // response. End HTTP here so the listener can send FIN and discard
             // late input. A throw would skip that drain and can reset the peer.

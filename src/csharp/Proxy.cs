@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -68,13 +69,22 @@ public sealed class Proxy
         ArgumentNullException.ThrowIfNull(body);
         if (Prepare(request, body, fields ?? [], out var outgoing, out var source) is { } refusal) return refusal;
         ClientReply reply;
+        var asker = new Asker(body.Peer, source, cancellationToken);
         try
         {
-            reply = await pool.OpenAsync(outgoing!, cancellationToken);
+            reply = await pool.OpenAsync(outgoing!, asker.Token);
         }
-        catch (ClientCanceledException) { throw; }
+        catch (ClientCanceledException) when (asker.Left && !cancellationToken.IsCancellationRequested)
+        {
+            // Nobody is left to tell, and the origin did nothing wrong.
+            asker.Dispose();
+            body.Cut();
+            return new(502);
+        }
+        catch (ClientCanceledException) { asker.Dispose(); throw; }
         catch (Exception error) when (error is IClientFailure)
         {
+            asker.Dispose();
             options.Failed?.Invoke(error);
             return new(((IClientFailure)error).Reason switch
             {
@@ -84,6 +94,8 @@ public sealed class Proxy
                 _ => 502
             });
         }
+        catch (Exception) { asker.Dispose(); throw; }
+        _ = reply.Completion.ContinueWith(static (_, state) => ((Asker)state!).Dispose(), asker, TaskScheduler.Default);
         // The server takes the request body back when the handler returns. A refusal stops
         // the upload, so only its last read is left. Otherwise wait for the whole body.
         if (source != null && reply.StatusCode >= 400) await source.StoppedAsync();
@@ -280,6 +292,9 @@ public sealed class Proxy
         volatile Task<int>? last;
         volatile bool stopped;
         internal SemaphoreSlim Writing = null!;
+        // Nothing reads the request any more.
+        internal bool Quiet => quiet || ended.Task.IsCompleted;
+        volatile bool quiet;
 
         public override async ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken cancellation = default)
         {
@@ -316,9 +331,12 @@ public sealed class Proxy
         internal async ValueTask StoppedAsync()
         {
             stopped = true;
-            if (last is not { } read) return;
-            try { await read; }
-            catch (Exception) { }
+            if (last is { } read)
+            {
+                try { await read; }
+                catch (Exception) { }
+            }
+            quiet = true;
         }
 
         // False if the exchange failed first, so the end will never come.
@@ -326,6 +344,62 @@ public sealed class Proxy
         {
             await Task.WhenAny(ended.Task, reply.Completion);
             return ended.Task.IsCompleted;
+        }
+    }
+
+    // Ends the exchange with the origin when the client has given up. It counts as gone
+    // if it closed, reset or only stopped sending, as for nginx and Go. A request that it
+    // sent before that can hide it, and then the time limits apply.
+    sealed class Asker : IDisposable
+    {
+        static readonly TimeSpan Look = TimeSpan.FromSeconds(1);
+        readonly CancellationTokenSource stop;
+        readonly Timer? timer;
+        readonly Socket? socket;
+        readonly WatchedStream? watched;
+        readonly Source? source;
+        volatile bool left;
+
+        internal Asker(Stream? peer, Source? source, CancellationToken cancellation)
+        {
+            stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            Token = stop.Token;
+            watched = peer as WatchedStream;
+            socket = watched?.Socket ?? (peer as NetworkStream)?.Socket;
+            this.source = source;
+            if (socket != null) timer = new(static state => ((Asker)state!).Check(), this, Look, Look);
+        }
+
+        internal CancellationToken Token { get; }
+        internal bool Left => left;
+
+        void Check()
+        {
+            // While the upload reads the same socket it finds the end by itself. Afterwards the
+            // server may drop a reply because the upload was bad, and nobody else would tell us.
+            if (source is { Quiet: false }) return;
+            try
+            {
+                bool gone = watched is { PeerEnded: true } || socket!.Poll(0, SelectMode.SelectError)
+                    || socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0;
+                if (!gone) return;
+                left = true;
+                Give();
+            }
+            catch (ObjectDisposedException) { Give(); }
+            catch (SocketException) { }
+        }
+
+        void Give()
+        {
+            try { stop.Cancel(); }
+            catch (ObjectDisposedException) { } // The exchange has just ended.
+        }
+
+        public void Dispose()
+        {
+            timer?.Dispose();
+            stop.Dispose();
         }
     }
 

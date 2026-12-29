@@ -100,6 +100,28 @@ The proxy is a gateway, also called a reverse proxy: to its clients it is the se
 
 The answer has no detail. The reason goes to the caller, who can log it.
 
+## What if one side leaves or is slow?
+
+**The client leaves.** While a proxy waits for the origin it looks for its client once a second. If the client is gone, the exchange ends: the origin's connection closes, its place comes back and nobody is told, because the origin did nothing wrong. A request that waited a second or more for its place is not sent if its client has left. A quick exchange pays nothing for this.
+
+A client that only stops sending counts as gone. HTTP allows it to wait for the reply, but [nginx](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_upstream.c#L1372) and [Go](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L875) decide the same, because a client that has closed looks no different. In C# on a system other than Linux, bytes that the client sent after its request can hide that it left. Then the time limits apply.
+
+**The origin fails or is late.** See [the table above](#what-does-a-client-see-when-it-fails). The request is [never sent again](CLIENT-POOL.md#is-it-safe-to-send-again), so the client decides whether to repeat it.
+
+**One side is slow.** Then the other waits, and no more is read than fits the buffers. With 12 MiB offered and nobody reading, the process held at most this much more for each of four exchanges, in three runs. Socket buffers in the kernel come on top.
+
+| | Reply | Upload |
+|---|---|---|
+| C# | 98 KiB | 104 KiB |
+| Blood | 13 KiB | 56 KiB |
+| Rattle | 2 KiB | 8 KiB |
+
+**One origin is slow for everybody.** Give each origin a pool of its own. Its `MaxConnections` is all that this origin can take from the server. With a wait of zero a full pool answers 503 at once, so requests for other origins go on. In Blood and Rattle, have more workers than all pools have places.
+
+**The proxy reaches itself.** Its own name in `Via` gets 508. A loop costs one extra request.
+
+[proxy_leaves.vigil](vigil/proxy_leaves.vigil) says who holds the place and when it comes back.
+
 ## What if both sides write at once?
 
 The upload may send a 100 while the reply brings a 103. Each message goes out whole before the next begins, and no 100 follows the final head. An interim reply that could not be written in time may have been cut short, so the connection ends there, without a status. [proxy_writes.vigil](vigil/proxy_writes.vigil) states this and what goes wrong without it.
@@ -129,7 +151,7 @@ Each text is from the official record. The entries are about other products. Non
 | [CVE-2008-2364](https://www.cve.org/CVERecord?id=CVE-2008-2364) Apache | Endless interim replies filled memory. | Rule 6 |
 | [CVE-2009-1890](https://www.cve.org/CVERecord?id=CVE-2009-1890) Apache | A body longer than its length kept the proxy busy. | Rule 1. Our server reads exactly the length. |
 | [CVE-2019-10092](https://www.cve.org/CVERecord?id=CVE-2019-10092) Apache | An error page repeated part of the request. | Our errors have no detail. |
-| [CVE-2021-36221](https://www.cve.org/CVERecord?id=CVE-2021-36221) Go | An aborted request could crash the process. | Nothing here yet. The tests of [failures](https://github.com/davidfowl/wirelab/issues/416) have to cover it. |
+| [CVE-2021-36221](https://www.cve.org/CVERecord?id=CVE-2021-36221) Go | An aborted request could crash the process. | A test aborts 20 uploads while the reply arrives, and the proxy goes on. |
 
 Those about HTTP/2, TLS, caches and redirects are left out. We have none of these.
 
@@ -159,7 +181,7 @@ From their source at our [pinned revisions](../comparison/README.md#production-s
 - An HTTP/1.0 client gets no chunks, and no request ends by closing.
 - A connection is shared only when both messages ended and nothing followed.
 
-`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [proxy.py](../tests/library/proxy.py) sends 101 cases through a build. [35 altered proxies in C#, 34 in Blood and 34 in Rattle](../evidence/check-proxy-client.py) each fail one of them. The same proxies also passed [the recorded hidden requests](../comparison/proxies/README.md#and-our-own-proxies) in front of six kinds of server. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
+`python3 evidence/check-proxy.py` checks it, and that eight altered rules fail. **It proves the rules and no code.** It assumes that a reader supplied the right parts. [proxy.py](../tests/library/proxy.py) sends 117 cases through a build. [38 altered proxies in C#, 36 in Blood and 36 in Rattle](../evidence/check-proxy-client.py) each fail one of them. The same proxies also passed [the recorded hidden requests](../comparison/proxies/README.md#and-our-own-proxies) in front of six kinds of server. [Relay.lean](../lean/Relay.lean) covers the bytes after an accepted Upgrade.
 
 ## What do our versions not do?
 

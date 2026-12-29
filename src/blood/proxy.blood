@@ -80,6 +80,35 @@ priv layer PoolRelay(pool: std.sync.Shared<ClientPool<ByName>>, proxy: std.sync.
     }
 }
 
+// How often a request that waits looks whether its client is still there.
+priv const LOOK_NS: u64 = 1000000000
+
+// Every wait of an exchange with the origin goes through this. The client gave
+// up if it closed or reset its connection. Bytes that it sent before do not
+// hide that. A client that only stops sending counts too, as for nginx and Go.
+priv layer AskerPoll(asker: i32): std.sys.Poll needs { std.sys.Poll, std.sys.Clock } {
+    fn wait(mut p: std.sys.Poller, mut out: Vec<std.sys.PollEvent>, timeout_ns: Option<u64>) -> u64 fails { std.sys.IoError } {
+        let start = std.sys.Clock.now()
+        loop {
+            let spent = std.sys.Clock.now() - start
+            let left = match timeout_ns { .Some(limit) => if spent < limit { limit - spent } else { 0 }, .None => LOOK_NS }
+            let ready = std.sys.Poll.wait(mut p, mut out, .Some(if left < LOOK_NS { left } else { LOOK_NS }))?
+            if ready > 0 || left <= LOOK_NS && timeout_ns is .Some(_) || std.tasks.scope_cancelled() { return ready }
+            if hung_up(asker)? { fail std.sys.io_of(std.os.ECONNABORTED, "the client left") }
+        }
+    }
+    ..
+}
+
+priv fn hung_up(asker: i32) -> bool needs { std.sys.Poll } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poll) }
+    std.sys.Poll.register(mut poll, asker, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    let events: Vec<std.sys.PollEvent> = []
+    if std.sys.Poll.wait(mut poll, mut events, .Some(0))? == 0 { return false }
+    events[0].hangup || events[0].error
+}
+
 // The request's content on its way in. Only the upload's task reads it.
 priv struct Inflow {
     rx: std.bytes.Bytes,
@@ -124,15 +153,17 @@ priv fn relay_request(pool: view ClientPool<ByName>, proxy: view ProxyOptions, p
         output: Output { remaining: .None, chunked: false, until: 0 }, closing: req.close,
     })
     let asked = sent.expect_continue
-    let result = pool_carry(pool, sent, source,
-        |mut data: std.bytes.Bytes, room: u64| -> bool { relay_in(peer, inflow, outflow, ended, turn.options, mut data, room) },
-        [], |mut _fields: Vec<Field>| -> bool { false }, true, true,
-        |status: u16, fields: Vec<Field>| -> bool {
-            // RFC 9110 §15.2. If we asked for a 100, the upload passes it on.
-            if status < 200 { return (asked && status == 100) || relay_interim(peer, outflow, req, turn.options, status, fields) }
-            relay_head(peer, inflow, outflow, ended, req, turn, status, fields)
-        },
-        |data: [u8]| -> bool { relay_out(peer, outflow, data) }, true)
+    let result = provide { AskerPoll(peer.borrow().raw_fd()) } {
+        pool_carry(pool, sent, source,
+            |mut data: std.bytes.Bytes, room: u64| -> bool { relay_in(peer, inflow, outflow, ended, turn.options, mut data, room) },
+            [], |mut _fields: Vec<Field>| -> bool { false }, true, true,
+            |status: u16, fields: Vec<Field>| -> bool {
+                // RFC 9110 §15.2. If we asked for a 100, the upload passes it on.
+                if status < 200 { return (asked && status == 100) || relay_interim(peer, outflow, req, turn.options, status, fields) }
+                relay_head(peer, inflow, outflow, ended, req, turn, status, fields)
+            },
+            |data: [u8]| -> bool { relay_out(peer, outflow, data) }, true, .Some(peer.borrow().raw_fd()))
+    }
     let came = std.sync.Mutex.into_inner(move inflow)
     let went = std.sync.Mutex.into_inner(move outflow)
     rx = std.mem.replace<std.bytes.Bytes>(mut came.rx, std.bytes.Bytes.new())
@@ -153,6 +184,8 @@ priv fn relay_request(pool: view ClientPool<ByName>, proxy: view ProxyOptions, p
     begin_phase(mut exchange, .BodyTimeout, came.until + cursor.earned)
     if came.broken || std.tasks.scope_cancelled() { return .Broken }
     if came.bad { return .Refused(if cursor.error != 0 { cursor.error } else { 400 }) }
+    // Nobody is left to tell.
+    if !(result is .Reply { .. }) && (hung_up(peer.borrow().raw_fd()) ?? false) { return .Broken }
     .Failed { status: failure_status(result), result: move result }
 }
 

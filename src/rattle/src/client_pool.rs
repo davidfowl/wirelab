@@ -1,8 +1,9 @@
 //! A bounded set of connections to one origin. See spec/CLIENT-POOL.md.
-use crate::{target, ClientConnection, ClientDownload, ClientOptions, ClientRequest, ClientTrailers, ClientTransport, ClientUpload, Fields, Response, TimedRead};
+use crate::{shutdown, target, ClientConnection, ClientDownload, ClientOptions, ClientRequest, ClientTrailers, ClientTransport, ClientUpload, Fields, Response, TimedRead};
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -78,14 +79,36 @@ pub(crate) fn failed(local: bool, error: io::Error) -> ClientPoolError {
 struct Watched<T> {
     inner: T,
     offered: Arc<AtomicBool>,
+    // The socket of the client that a proxy asks for, or NOBODY.
+    asker: Arc<AtomicI32>,
+    limit: Cell<Duration>,
 }
 
-impl<T: Read> Read for Watched<T> {
-    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.inner.read(dst) }
+const NOBODY: i32 = -1;
+// How often a proxy that waits for the origin looks whether its client is still there.
+const LOOK: Duration = Duration::from_secs(1);
+
+impl<T: TimedRead> Read for Watched<T> {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        let asker = self.asker.load(Ordering::Acquire);
+        if asker == NOBODY { return self.inner.read(dst); }
+        let start = Instant::now();
+        loop {
+            let result = self.inner.read(dst);
+            let quiet = matches!(&result, Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut));
+            let left = self.limit.get().saturating_sub(start.elapsed());
+            if !quiet || left.is_zero() { return result; }
+            if shutdown::left(asker) { return Err(io::ErrorKind::Other.into()); }
+            self.inner.read_timeout(left.min(LOOK))?;
+        }
+    }
 }
 
 impl<T: TimedRead> TimedRead for Watched<T> {
-    fn read_timeout(&self, timeout: Duration) -> io::Result<()> { self.inner.read_timeout(timeout) }
+    fn read_timeout(&self, timeout: Duration) -> io::Result<()> {
+        self.limit.set(timeout);
+        self.inner.read_timeout(if self.asker.load(Ordering::Acquire) == NOBODY { timeout } else { timeout.min(LOOK) })
+    }
 }
 
 impl<T: Write> Write for Watched<T> {
@@ -116,6 +139,7 @@ impl<T: ClientTransport> ClientTransport for Watched<T> {
 struct Pooled<T> {
     client: ClientConnection<Watched<T>>,
     offered: Arc<AtomicBool>,
+    asker: Arc<AtomicI32>,
     answered: bool,
 }
 
@@ -202,6 +226,7 @@ impl<T: ClientTransport, P: Holds<T>> Drop for Lease<T, P> {
         let pool = self.pool.pool();
         let mut state = pool.expire(pool.state.lock().unwrap());
         if let Some(held) = self.held.take() {
+            held.asker.store(NOBODY, Ordering::Release);
             // The client does not look for unread bytes before its first request.
             if held.answered && held.client.can_send() && !state.closed {
                 state.idle.push((held, Instant::now()));
@@ -255,13 +280,14 @@ impl<T: ClientTransport> ClientPool<T> {
     /// Send a request and return at the head of its final reply. See `PendingReply`.
     /// An upload has ended by then, or was stopped because the reply is an error.
     pub fn open(self: &Arc<Self>, request: &ClientRequest<'_>, upload: Option<ClientUpload<'_>>) -> Result<PendingReply<T>, ClientPoolError> {
-        self.open_with(request, upload, &|| {})
+        self.open_with(request, upload, &|| {}, NOBODY)
     }
 
     // `wake` runs when the upload is stopped, for a source that waits for its own peer.
+    // The exchange ends if the socket `asker` is given up. It must stay open until then.
     pub(crate) fn open_with(self: &Arc<Self>, request: &ClientRequest<'_>, mut upload: Option<ClientUpload<'_>>,
-                            wake: &dyn Fn()) -> Result<PendingReply<T>, ClientPoolError> {
-        let (reply, lease) = Self::carry(self.clone(), |client| client.open(request, upload.as_mut().map(lend), wake))?;
+                            wake: &dyn Fn(), asker: i32) -> Result<PendingReply<T>, ClientPoolError> {
+        let (reply, lease) = Self::carry(self.clone(), asker, |client| client.open(request, upload.as_mut().map(lend), wake))?;
         let left = lease.held.as_ref().and_then(|held| held.client.left());
         // Without content the exchange is over, and the place is free again.
         Ok(PendingReply { status: reply.status, headers: reply.headers, length: left.unwrap_or(Some(0)),
@@ -269,18 +295,24 @@ impl<T: ClientTransport> ClientPool<T> {
     }
 
     fn exchange<R>(&self, run: impl FnMut(&mut ClientConnection<Watched<T>>) -> io::Result<R>) -> Result<R, ClientPoolError> {
-        Self::carry(self, run).map(|(result, _)| result)
+        Self::carry(self, NOBODY, run).map(|(result, _)| result)
     }
 
-    fn carry<R, P: Holds<T>>(pool: P, mut run: impl FnMut(&mut ClientConnection<Watched<T>>) -> io::Result<R>)
+    fn carry<R, P: Holds<T>>(pool: P, asker: i32, mut run: impl FnMut(&mut ClientConnection<Watched<T>>) -> io::Result<R>)
         -> Result<(R, Lease<T, P>), ClientPoolError> {
+        let start = Instant::now();
         let held = pool.pool().admit()?;
         let mut lease = Lease { pool, held };
+        // The client may have given up while its request waited for the place.
+        if asker != NOBODY && start.elapsed() >= LOOK && shutdown::left(asker) {
+            return Err(failed(true, io::ErrorKind::Other.into()));
+        }
         loop {
             let fresh = lease.held.is_none();
             if fresh { lease.held = Some(lease.pool.pool().connected().map_err(ClientPoolError::Unopened)?); }
             let held = lease.held.as_mut().unwrap();
             held.offered.store(false, Ordering::Release);
+            held.asker.store(asker, Ordering::Release);
             let result = run(&mut held.client);
             held.answered |= result.is_ok();
             // A request the client refuses leaves the connection usable, and
@@ -323,9 +355,10 @@ impl<T: ClientTransport> ClientPool<T> {
 
     fn connected(&self) -> io::Result<Pooled<T>> {
         let offered = Arc::new(AtomicBool::new(false));
-        let transport = Watched { inner: (self.connect)()?, offered: offered.clone() };
+        let asker = Arc::new(AtomicI32::new(NOBODY));
+        let transport = Watched { inner: (self.connect)()?, offered: offered.clone(), asker: asker.clone(), limit: Cell::new(Duration::ZERO) };
         let client = ClientConnection::new(transport, &self.authority, self.options.client)?;
-        Ok(Pooled { client, offered, answered: false })
+        Ok(Pooled { client, offered, asker, answered: false })
     }
 
     fn admit(&self) -> Result<Option<Pooled<T>>, ClientPoolError> {

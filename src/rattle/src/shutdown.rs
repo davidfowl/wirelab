@@ -83,6 +83,7 @@ impl Server {
 const F_GETFL: u32 = 3;
 const O_NONBLOCK: isize = 0o4000;
 const POLLIN: u8 = 1;
+const POLLRDHUP: u16 = 0x2000;
 
 #[cfg(feature = "contracts")]
 use std::os::linux;
@@ -99,6 +100,19 @@ pub(super) fn poll_read(fd: i32, millis: u32) -> isize {
     #[cfg(not(feature = "contracts"))]
     let result = linux::wait(&mut entry, millis);
     result
+}
+
+/// Whether the peer of a socket has stopped sending or is gone. Bytes that it sent
+/// before that do not hide it.
+pub(super) fn left(fd: i32) -> bool {
+    let [a, b, c, d] = fd.to_le_bytes();
+    let [e, f] = POLLRDHUP.to_le_bytes();
+    let mut entry = [a, b, c, d, e, f, 0, 0];
+    #[cfg(feature = "contracts")]
+    let result = linux::poll(&mut entry, 1, 0);
+    #[cfg(not(feature = "contracts"))]
+    let result = linux::wait(&mut entry, 0);
+    result > 0
 }
 
 /// Wait for input, an end or an error on either of two descriptors.
