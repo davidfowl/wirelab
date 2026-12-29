@@ -44,7 +44,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 90
+        assert text.split("\nok  ").len() == 94
     }
 }
 
@@ -326,7 +326,7 @@ test "a sampled run never reports what the exhaustive search rules out" {
                 }
             }
         }
-        assert runs == 86 * 40
+        assert runs == 90 * 40
     }
 }
 
@@ -789,6 +789,9 @@ test "each way of getting shutdown wrong breaks a different promise" {
         assert explore(Model.new(prog, 0, ["cut_at_once"], [])?, 400000)?.names() == ["nobody_left_in_the_dark", "work_in_hand_finishes"]
         assert explore(Model.new(prog, 0, ["starts_after_stop"], [])?, 400000)?.names() == ["assert", "nothing_starts_after_stop"]
         assert explore(Model.new(prog, 0, ["leaves_silently"], [])?, 400000)?.names() == ["nobody_left_in_the_dark"]
+        // Closing the socket need not wait for the application. Joining it still must.
+        assert explore(Model.new(prog, 2, ["skip_join"], [])?, 400000)?.names() == ["joined"]
+        assert explore(Model.new(prog, 3, [], [])?, 400000)?.names().len() == 0
     }
 }
 
@@ -890,7 +893,7 @@ test "judge asks a recorded run the properties that read only marks, and lists t
         let good = "trace \"good\"\n  from scenario 2 seed 0\n  asked(1) 0\n  stop_began 200\n  answered(1) 600\n  stopped 1250\n"
         let out = std.bytes.Bytes.new()
         assert judge(m, good, mut out)?
-        assert out.to_str()?.contains("good: no violations observed (4 of 5 properties judged)")
+        assert out.to_str()?.contains("good: no violations observed (4 of 6 properties judged)")
         assert out.to_str()?.contains("not judged, reads the model's own state: workers_return")
         // A matching expectation alone cannot establish any property.
         let pool_only = "pool slot = 1\nproc A\n  mark done_it\nfinally returned: free(slot) == 1\nscenario \"test\"\n  spawn A\n"
@@ -1075,14 +1078,14 @@ test "a recording that is a run of the scenario is found, and settles what its m
         // Without `observes` the pool is beyond the marks.
         let plain = std.bytes.Bytes.new()
         assert judge(m, "trace \"plain\"\n  from scenario 1 seed 0\n$OWN_RUN", mut plain)?
-        assert plain.to_str()?.contains("no violations observed (4 of 5 properties judged)")
+        assert plain.to_str()?.contains("no violations observed (4 of 6 properties judged)")
         assert plain.to_str()?.contains("not judged, reads the model's own state: workers_return")
         // With it, the recorder could not see `refused`, and the run is found all the same.
         let out = std.bytes.Bytes.new()
         assert judge(m, "trace \"replayed\"\n  from scenario 1 seed 0\n$SEES$OWN_RUN", mut out)?
         let text = out.to_str()?
         assert text.contains("ok   replayed: every property holds\n")
-        assert text.contains("a run of the scenario: 1 of its runs gives exactly these 11 marks\n       holds on it: workers_return\n")
+        assert text.contains("a run of the scenario: 1 of its runs gives exactly these 11 marks\n       holds on it: workers_return, joined\n")
         assert !text.contains("not judged")
         // The client may hear before the server reports it has stopped, or after.
         let other = OWN_RUN.replace("  told(2) 40\n  stopped 40\n", "  stopped 40\n  told(2) 40\n")

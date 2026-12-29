@@ -43,7 +43,7 @@ One `write_timeout_ms` deadline covers short writes, the final chunk and the hos
 
 ## Address limits
 
-`ServerOptions.max_connections_per_address` defaults to zero. With a nonzero cap, one [listener](shutdown.blood) counts accepted connections from each IPv4 address or IPv6 /64. IPv4-mapped IPv6 shares the IPv4 count. The listener holds the reservation through keep-alive, protocol handoff and drain, then releases it on close. Excess clients get one nonblocking attempt to send 503 and an immediate close. The peer may see only the close. A locked vector holds one address per worker. Admission scans at most `workers` entries. The disabled path skips address lookup and the scan.
+`ServerOptions.max_connections_per_address` defaults to zero. With a nonzero cap, one [listener](shutdown.blood) counts accepted connections from each IPv4 address or IPv6 /64. IPv4-mapped IPv6 shares the IPv4 count. The listener holds the reservation through keep-alive, protocol handoff and drain, then releases it on close. Excess clients get one nonblocking attempt to send 503 and an immediate close. The peer may see only the close. With the limit enabled, the [listener](shutdown.blood) allocates one address entry per connection slot. A quiet connection still owns its entry when its worker moves on. [Admission](address.blood) scans at most `connections` entries under a lock, 512 by default. Disabling the limit skips the lookup and scan.
 
 For a limit, supply [`wire.PeerAddress`](address.blood) and use `RequestBodyBudget.listen_with_addresses` or `listen_with_addresses_gracefully`. Pass `.None` to bind or `.Some(move fd)` to adopt a dedicated descriptor. The existing listener entry points reject a nonzero limit with `EINVAL` before serving. A host using `ServerProtocol.serve_connection` owns admission itself.
 
@@ -320,6 +320,8 @@ The pinned compiler refuses a function that serves connections and also forks it
 ### How much memory should a deployment allow?
 
 Allow 512 KiB per worker, plus the body budget. [How we measured it](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need). Buffered request bodies over 256 KiB go back to the system after the exchange. A response body that you build in `res.body` stays with the worker thread, so use `res.stream` for large ones.
+
+On glibc, start the process with `MALLOC_ARENA_MAX=1`. Otherwise the C library keeps freed memory in a pool for each of many threads, and the process [grows slowly for hours](../../bench/soak/README.md#why-does-blood-grow). We measured no loss of speed.
 
 ### How many workers can I ask for?
 

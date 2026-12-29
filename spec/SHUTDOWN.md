@@ -18,6 +18,48 @@ sequenceDiagram
     Note over S,A: Count /next calls independently of socket output
 ```
 
+## May a handler outlive its connection?
+
+**Yes, if the host says who still owns its work.** This is a local
+lifecycle contract. HTTP/1.1 cannot tell a client whether a callback
+returned. A closed socket gives the client no assurance that retrying
+an operation with side effects is safe.
+
+On expiry, revoke the unfinished exchange's right to send a reply.
+The handler may still need to unwind. Retain its data and charge any
+outstanding leases until their owners finish, even across a restart
+([upload credit](#may-the-replacement-spend-a-stopped-handlers-upload-budget)).
+An application requiring all callbacks to finish before disposing shared
+state needs a joining listener or its own completion barrier.
+
+Choose both lifecycle policies **before** recording a stop. They are independent
+of the grace period and the deadline for reporting the listener result.
+
+| [Scenario](../vigil/models/shutdown.vigil) | `independent_close` | `join_handlers` | What the application can rely on |
+| --- | --- | --- | --- |
+| 2 · C17 and 5 · Blood | false | true | The cancelled handler returns before this close path tells the client. |
+| 3 · Native Rattle | true | true | The listener can interrupt the socket first. It waits for the handler before returning. |
+| 4 · C# asynchronous handler | true | false | The listener can return while the cancelled callback is still unwinding. |
+
+`cut` records the application side noticing cancellation. `told` records
+the client observing a refusal, a close or a non-200 reply in this test.
+`stopped` records listener return. Only the model marks the cancelled
+handler's actual return as `returned`.
+
+Blood uses `watch_expiry` for a separate polling task. Its `watch_cut`
+can come **after EOF**. The [listener](../src/blood/shutdown.blood)
+signals expiry and cancels the task scope. Cancellation can wake the
+handler before the watcher polls. The [test host](../tests/server/shutdown/vigil/blood/host.blood)
+now checks the handler's own acknowledgement at listener return. The
+watcher's timestamp alone cannot establish that fact.
+
+One C# recording ends with `told(2) → stopped → cut(2)`. The same order
+would violate a joining listener's contract. The [replay checks](vigil/check.py)
+try both contracts against the same bytes. The `skip_join` mutant also
+tests the smaller interval between noticing cancellation and returning.
+Neither the model nor the recordings establish a bound on arbitrary
+application cleanup. A synchronous callback can still block shutdown.
+
 ## Did the listener fail or did a request fail?
 
 A handler throws. The client receives 500. The operator stops the server
@@ -601,4 +643,8 @@ python conformance/check.py --shutdown-adapter conformance/ShutdownAdapter.lean 
 
 The admission control requires the pipelined successor to arrive in the same read. A missing witness fails the experiment. A compiler failure, unrelated error or extra response also fails it. To bring another server, implement the [portable control protocol](../conformance#graceful-shutdown-adapter) and count handler invocations before doing any application work.
 
-[shutdown.vigil](../vigil/models/shutdown.vigil) states what each client is owed when a server stops, with three ways of getting it wrong. [Five recorded stops each of the C17, Blood and C# servers](../tests/server/shutdown/vigil/README.md) meet it, and five controls of each miss its budget. Rattle has not been held to it. [clocks.vigil](../vigil/models/clocks.vigil) states the reader's deadline on each clock, and its three deadlines give the recorded verdict on the [27 reader-clock trials](../tests/server/shutdown/reader_clock/README.md).
+The [shutdown policies](#may-a-handler-outlive-its-connection) admit all
+[20 recorded stops](../tests/server/shutdown/vigil/README.md). All 20
+noncooperative controls miss the listener deadline and fail replay.
+
+[clocks.vigil](../vigil/models/clocks.vigil) states the reader's deadline on each clock, and its three deadlines give the recorded verdict on the [27 reader-clock trials](../tests/server/shutdown/reader_clock/README.md).

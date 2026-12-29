@@ -86,17 +86,23 @@ The scenarios were written from [the 27 December report](../../docs/reports/2026
 | --- | --- | --- |
 | [reuse](../../vigil/models/reuse.vigil) | 25 of 25: C#, Blood, C17, Rattle and the control server's passing schedules | 3 of 3, each at the mark that betrays it |
 | [framing](../../vigil/models/framing.vigil) | 448 of 448: every cut of C#, Blood, Rattle and C17 | 4 of 4 swapped replies |
-| [shutdown](../../vigil/models/shutdown.vigil) | C17 5 of 5. Blood 5 of 5. Rattle 3 of 5. C# 0 of 5. | 20 of 20: a handler that never notices is never a run of it |
+| [shutdown](../../vigil/models/shutdown.vigil) | 5 of 5 each for C17, Blood, native Rattle and C# under their declared policies. | 20 of 20 missed the deadline and lacked the required cancellation mark |
 
 For framing this settles what the marks could not: `every_byte_accounted_for` and `each_request_seen_whole` hold on each matching run. Reuse has no property that the marks leave unanswered.
 
-**Shutdown is where a scenario and two servers disagree.** The scenario ends the work in hand and then tells its client. C17 and Blood do that: the handler learns of expiry and its reply or the close follows. Rattle and C# close the connection themselves, and the handler notices in its own time. In two Rattle stops the client was told 196 and 653 µs before the handler noticed. In every C# stop the client was told 3.7 to 5.1 ms before, and the handler noticed 2.1 to 2.9 ms after the listener had returned. Every property still holds for all four, and no client was left waiting. What the scenario should say about a handler that outlives its client being told is open in [#419](https://github.com/davidfowl/wirelab/issues/419).
+**A client can see EOF before the handler notices cancellation.**
+[Shutdown policies](../SHUTDOWN.md#may-a-handler-outlive-its-connection)
+separate who closes the socket from whether listener return waits for
+the handler. The trace files declare the observed marks and the scenario.
+The old Blood watcher mark now has its own name, `watch_cut`. No handler
+notice was inferred from it. All timings and event orders are unchanged.
+No timestamp tolerance is used.
 
-If a stamp may be written up to 1 ms after what it records, the two Rattle stops are runs too, and all five are. C# is unchanged at none: no tolerance of that size puts 3.7 ms out of order. The 1 ms is a round figure and not a measured one, so the table keeps the strict counts.
-
-The replay also corrected the scenario. It had the server report `stopped` in the same step as ending the work, so no client could hear in between. Every recorded stop of C17, Blood and Rattle shows the client hearing first.
-
-Only [reuse.trace](traces/reuse.trace) says what it observes in the file. The others are replayed by `check.py`, which adds the line, until #419 settles what `cut` means.
+The original order remains a control. It admits only three Rattle stops
+and no C# stops. Letting stamps be up to 1 ms late in a separate experiment
+admits the other two Rattle stops, but still no C# stops. That 1 ms is
+hypothetical. Even after allowing independent socket closure, a requirement
+to join handlers still rules out all five C# stops. See [#419](https://github.com/davidfowl/wirelab/issues/419).
 
 ## What do the recorded runs look like?
 
@@ -105,6 +111,7 @@ A second trace holds a server we wrote to a whole scenario. [A host for the C17 
 ```
 trace "stop 1, wl_serve returned 1"
   from scenario 2 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 2620786932441
   started(1) 2620787399040
   ...
@@ -112,16 +119,20 @@ trace "stop 1, wl_serve returned 1"
 
 ```
 $ ../../vigil/bin/vigil judge ../../vigil/models/shutdown.vigil traces/shutdown_c17.trace --unit ns
-ok   stop 1, wl_serve returned 1: no violations observed (4 of 5 properties judged)
+ok   stop 1, wl_serve returned 1: every property holds
      gone_in_time, at most 2s
        model: 1 waits; median 1s, p90 1s, p99 1s, longest 1s
        trace: 1 waits; median 1050.6ms, p90 1050.6ms, p99 1050.6ms, longest 1050.6ms
-     not judged, reads the model's own state: workers_return
-ok   control, handler ignores cancellation 1, wl_serve returned 1: violates gone_in_time (as recorded) (4 of 5 properties judged)
+     a run of the scenario: 1 of its runs gives exactly these 11 marks
+       holds on it: workers_return, joined
+ok   control, handler ignores cancellation 1, wl_serve returned 1: violates conformance, gone_in_time (as recorded) (4 of 6 properties judged)
 ```
 
-The first line shows how much the trace can establish. Here four properties use recorded marks. Only the model can inspect the worker pool. A trace with no observable property reports `no properties judged`. The `ok` prefix says the observed violations matched the expectation.
-
-In all five stops the request in hand got its 200, the one that could not finish was cut at the end of the grace period and its client told, the late client was refused, and nobody was left waiting. The listener reported 1,050 ms after stop with a 1,000 ms grace, each time. That is inside the 1,000 ms allowance of [SHUTDOWN.md](../SHUTDOWN.md) and outside the model's own figure of exactly the grace period, which is why the allowance is now a named policy. [The same host exists for Blood and C#](../../tests/server/shutdown/vigil/README.md), and their stops meet the scenario too, returning 1 to 8 ms after the grace period. Two things are not shown: that no worker was left behind, which is the pool property `judge` cannot ask, and that nothing started after stop under schedules other than this one.
+The recording directly checks four properties. `workers_return` and
+`joined` hold on matching model runs. The recorder cannot see the pool
+or the exact moment a callback returns. The `ok` prefix on the control
+means it failed for both expected reasons. It missed the two-second
+budget and lacked the required cancellation mark. See the
+[host measurements](../../tests/server/shutdown/vigil/README.md).
 
 A third holds servers to a scenario that is about bytes. [This driver](../../tests/framing/marks/README.md) sends the two requests of [framing.vigil](../../vigil/models/framing.vigil) to our C#, Blood, Rattle and C17 servers, cut at each of the 112 places. `judge` asks for the order of the replies, both of them, and an empty buffer. The two properties that read the model's variables are not judged. The driver covers what they and the client's `assert` say by comparing the method, target and body that each handler saw.

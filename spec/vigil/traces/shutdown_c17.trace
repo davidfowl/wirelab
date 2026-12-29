@@ -6,6 +6,7 @@
 
 trace "stop 1, wl_serve returned 1"
   from scenario 2 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 257443315821
   started(1) 257446175237
   asked(2) 257543335306
@@ -20,7 +21,8 @@ trace "stop 1, wl_serve returned 1"
 
 trace "control, handler ignores cancellation 1, wl_serve returned 1"
   from scenario 2 seed 0
-  expect violates gone_in_time
+  observes asked, started, answered, told, cut, stop_began, stopped
+  expect violates gone_in_time, conformance
   asked(1) 258796366544
   started(1) 258796934846
   asked(2) 258896350899
@@ -34,6 +36,7 @@ trace "control, handler ignores cancellation 1, wl_serve returned 1"
 
 trace "stop 2, wl_serve returned 1"
   from scenario 2 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 262000642859
   started(1) 262001364310
   asked(2) 262100588020
@@ -48,7 +51,8 @@ trace "stop 2, wl_serve returned 1"
 
 trace "control, handler ignores cancellation 2, wl_serve returned 1"
   from scenario 2 seed 0
-  expect violates gone_in_time
+  observes asked, started, answered, told, cut, stop_began, stopped
+  expect violates gone_in_time, conformance
   asked(1) 263353480466
   started(1) 263353977395
   asked(2) 263453402361
@@ -62,6 +66,7 @@ trace "control, handler ignores cancellation 2, wl_serve returned 1"
 
 trace "stop 3, wl_serve returned 1"
   from scenario 2 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 266556899372
   started(1) 266557461171
   asked(2) 266656909174
@@ -76,7 +81,8 @@ trace "stop 3, wl_serve returned 1"
 
 trace "control, handler ignores cancellation 3, wl_serve returned 1"
   from scenario 2 seed 0
-  expect violates gone_in_time
+  observes asked, started, answered, told, cut, stop_began, stopped
+  expect violates gone_in_time, conformance
   asked(1) 267909474670
   started(1) 267909991128
   asked(2) 268009388808
@@ -90,6 +96,7 @@ trace "control, handler ignores cancellation 3, wl_serve returned 1"
 
 trace "stop 4, wl_serve returned 1"
   from scenario 2 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 271112557610
   started(1) 271112967997
   asked(2) 271212539514
@@ -104,7 +111,8 @@ trace "stop 4, wl_serve returned 1"
 
 trace "control, handler ignores cancellation 4, wl_serve returned 1"
   from scenario 2 seed 0
-  expect violates gone_in_time
+  observes asked, started, answered, told, cut, stop_began, stopped
+  expect violates gone_in_time, conformance
   asked(1) 272464821511
   started(1) 272465262196
   asked(2) 272564879492
@@ -118,6 +126,7 @@ trace "control, handler ignores cancellation 4, wl_serve returned 1"
 
 trace "stop 5, wl_serve returned 1"
   from scenario 2 seed 0
+  observes asked, started, answered, told, cut, stop_began, stopped
   asked(1) 275668596881
   started(1) 275669151517
   asked(2) 275768455261
@@ -132,7 +141,8 @@ trace "stop 5, wl_serve returned 1"
 
 trace "control, handler ignores cancellation 5, wl_serve returned 1"
   from scenario 2 seed 0
-  expect violates gone_in_time
+  observes asked, started, answered, told, cut, stop_began, stopped
+  expect violates gone_in_time, conformance
   asked(1) 277021607824
   started(1) 277022165150
   asked(2) 277121529516

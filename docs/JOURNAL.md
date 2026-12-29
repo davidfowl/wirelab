@@ -2517,7 +2517,7 @@ The CVE screens left seven rows with no test. We sent [29 requests that almost p
 
 The seventh was a difference. Rattle answered 400 to a chunk size above 16 MiB and the others answered 413. All three closed the connection, so nothing could be smuggled. Our rule is that the three servers agree, and [Rattle now reports the size as too large](../src/rattle/src/extensions.rs).
 
-The decision is about empty lines. The RFC says a server should ignore at least one before a request line, and nginx skips any number. All three of ours refuse them. We [kept that and wrote down the cost](../spec/FRAMING.md#why-refuse-an-empty-line-before-a-request). Our first altered build for it hung on a different request, so we replaced it with one that skips exactly one line.
+The decision is about empty lines. The RFC says a server should ignore at least one before a request line, and nginx skips any number. At the time, all three of ours refused them. We kept that rule and wrote down the cost. Our first altered build for it hung on a different request, so we replaced it with one that skips exactly one line. The replay in [entry 236](#236--when-the-references-disagree-with-each-other) explains why we later [adopted that behavior](../spec/FRAMING.md#why-skip-exactly-one-empty-line-before-a-request).
 
 ## 229 · A timer left over from the last phase
 
