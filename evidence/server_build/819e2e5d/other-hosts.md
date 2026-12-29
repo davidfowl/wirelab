@@ -11,8 +11,9 @@ RC1 was built on Debian 13. On 29 December 2026 we compared it with builds on Ub
 | Blood | The same two machines, two fresh trees on each | **None of the three matches RC1**, for the reasons below. The two machines agree on all three once a comment is removed |
 
 The Rattle builds started from clean checkouts with the published compiler and no Bazel cache. RC1's own
-builds had [replayed cached actions](rattle-build.md). These did not, and gave the same bytes. They still
-trust the published compiler, which nobody has rebuilt here from its source in one uninterrupted run.
+builds had [replayed cached actions](rattle-build.md). These did not, and gave the same bytes. The published
+compiler has the hash that [a clean machine](../../CLEAN-REBUILD.md#builds) got from its source in one
+uninterrupted run of 5 h 28 min.
 
 Every machine ran the server suite on its own copies. All 3,908 schedules passed on every tree, with the
 same report as RC1's. [blood-ubuntu.json](blood-ubuntu.json) has the digests of Blood on Ubuntu, equal in
