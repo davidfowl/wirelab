@@ -31,6 +31,8 @@ Alongside the others. [Lean](../../lean) and [Rattle's contracts](../../evidence
 | Which generation answers a queued GET while an upload is in progress? | [C#, Blood and Rattle endpoint plans](../../tests/server/shutdown/handover/plans.py) | [plan_handover.vigil](plan_handover.vigil) | The replacement answers the queued socket, refuses an oversized upload before sending 100 and echoes a valid stream. The old plan finishes its buffered upload after stop and before drain. |
 | When can a Blood generation publish readiness and take the first GET? | [Blood listener startup](../../src/blood/shutdown.blood) | [blood_start.vigil](blood_start.vigil) | Model only. Two workers and the guard must arrive before the startup cutoff. A pre-start stop or expiry leaves the queued GET with the host. |
 | Which request survives when the listener fills up? | [CONNECTIONS.md](../CONNECTIONS.md), [first_accept](../../tests/server/admission/handover/window/first_accept/README.md) | [ninth.vigil](../../vigil/models/ninth.vigil), [slow.vigil](../../vigil/models/slow.vigil), [workload.vigil](../../vigil/models/workload.vigil) | Compared with two traced Blood runs |
+| What does a queued GET wait for when every slot holds a partial head? | [CONNECTIONS.md](../CONNECTIONS.md), [vacancy probe](../../tests/server/admission/handover/window/first_accept/vacancy.py) | [queue_capacity.vigil](queue_capacity.vigil) | [Two Blood runs](#when-does-the-waiters-clock-start) check the order and time after release. Overflow and fairness are model only. |
+| Can Blood act twice on a queue observation after a refill? | [#303 checks](../../tests/server/admission/handover/window/) | [refill_notice.vigil](refill_notice.vigil) | Model checked with one replacement or eight steady arrivals. No worker or network delay in the burst. |
 | Can one arrival close two idle connections? Can an owner return after a handover? | [CONNECTIONS.md](../CONNECTIONS.md) | [refill.vigil](refill.vigil), [return_window.vigil](return_window.vigil) | Yes, [12 counts and 16 client timelines from native Blood builds](../../bench/blood/current_refill). |
 | Did the listener fail or did a request fail? | [Shutdown reporting](../SHUTDOWN.md#did-the-listener-fail-or-did-a-request-fail) | [listener_outcomes.vigil](listener_outcomes.vigil) | [Seven C# listener calls](traces/listener_outcomes.trace) include a failed handler and a timer disposal failure after drain. |
 | Can a listener drain after a handler failure? | [Native listener reporting](../SHUTDOWN.md#which-results-agree-across-the-native-listeners) | [native_listeners.vigil](native_listeners.vigil) | [C#, Blood and native Rattle](traces/native_listeners.trace) each report three results across bind failure, drain and grace expiry. |
@@ -86,6 +88,42 @@ Alongside the others. [Lean](../../lean) and [Rattle's contracts](../../evidence
 | When can a client send again? | [CLIENT-EOF.md](../CLIENT-EOF.md), [CLIENT-POOL.md](../CLIENT-POOL.md) | [retry.vigil](../../vigil/models/retry.vigil) | No |
 
 The scenarios were written from [the 27 December report](../../docs/reports/2026-12-27/README.md), not derived from those pages line by line. The connection scenarios (`ninth`, `slow`, `credit`, `workload`) now carry the limits of [CONNECTIONS.md](../CONNECTIONS.md), or say why a number differs. The others still have round numbers in places. Bringing those into line, and recording marks from a build so that the last column says yes, is the work that makes this evidence about WireLab's servers and not only about the design.
+
+## When does the waiter's clock start?
+
+[The model](queue_capacity.vigil) follows the first of eight occupied
+slots to become available. Seven other owners keep their slots.
+The ninth client's elapsed time starts at its connection attempt.
+The service check starts when the first slot becomes free and ends
+when the client verifies the reply. Accept and worker dispatch both
+consume that budget. A full second fails even if the response was
+already on the wire.
+
+[Two instrumented Blood runs](traces/queue_capacity.jsonl) from 29 December
+2026 kept all 328 incumbent replies. Times below are milliseconds.
+The last column includes all work after the first vacancy.
+
+| Source | Attempt to verified reply | Attempt to first vacancy | Vacancy to verified reply |
+|---|---:|---:|---:|
+| [RC1](https://github.com/davidfowl/wirelab/tree/819e2e5d) | 1,010.277 | 1,010.010 | 0.267 |
+| [Listener trial](https://github.com/davidfowl/wirelab/tree/62bf5448) | 1,001.863 | 1,001.464 | 0.399 |
+
+Both exceeded the end-to-end target. [The check](check.py) retains
+the probe's nanosecond intervals, verifies their sum and order, then
+asks `vigil judge` to replay the observed marks. The split probe records
+the earliest attempt to send the final suffix. Another owner may
+actually release the first slot. The model checks only the order of
+these observations. For the service deadline we count whole milliseconds
+elapsed **from the vacancy**, so 999,999,999 ns passes and 1,000,000,000 ns
+fails. Controls also delay accept by a full second and omit the worker visit.
+
+In the separate overload scenario three arrivals, one millisecond apart,
+compete for two pending places before the owner finishes. The third
+attempt stays outside the queue. Given finite work and repeated releases,
+the model drains the two queued requests in order. This is one fair
+policy. The model cannot establish kernel backlog size, FIFO delivery
+on a real host, how a caller sees overflow, or progress under endless
+arrivals.
 
 ## Are our recordings runs of their scenarios?
 

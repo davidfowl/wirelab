@@ -1,0 +1,150 @@
+-- #303. Eight occupied slots. Seven keep their owners throughout.
+-- Follow just the slot that can next turn over. The pending queue is
+-- separate from the accepted connections. Its effective size is an
+-- input here. Blood asks listen for 128, the kernel sets the actual limit.
+tick 1ms
+use "../../vigil/std/connection.vigil"
+
+policy backlog = 128
+policy arrivals = 1
+policy spacing = 1ms
+policy occupied = 1100ms       -- first suffix after the waiter starts
+policy dispatch = 1ms
+policy work = 1ms
+policy verify = 1ms
+policy target = 1000ms
+
+pool slot = 1
+map pending_peers
+
+mutant evict "give up the slot before the owner sends the final suffix"
+mutant overflow "queue another peer after filling the backlog"
+mutant bypass "give a later arrival the first available slot"
+mutant abandon "forget the last queued peer"
+mutant delay_accept "wait another second before accepting into a free slot"
+
+proc Owner()
+  wait initial
+    owner listener
+    holds nothing
+    on take slot
+    forever "the turnover slot starts free"
+  mark partial
+  spawn Burst()
+  if broken evict
+    give slot
+    mark vacancy(1)
+  sleep occupied
+  mark suffix
+  if not broken evict
+    -- The first owner completes its exchange and tears down.
+    give slot
+    mark vacancy(1)
+
+proc Burst()
+  for id in 1..arrivals
+    if id > 1
+      sleep spacing
+    mark attempt(id)
+    if size(pending_peers) < backlog or broken overflow
+      pending_peers[id] = id
+      mark queued(id)
+      send up[id] <- "GET"
+    else
+      -- No place on this attempt. No claim about a kernel error or retry.
+      mark outside(id)
+  spawn Serve()
+
+proc Serve()
+  while size(pending_peers) > 0
+    wait capacity
+      owner listener
+      holds nothing
+      on take slot
+      forever "the previous owner finishes and the listener runs"
+    if broken delay_accept
+      sleep target
+    id = if broken bypass then newest(pending_peers) else oldest(pending_peers)
+    del pending_peers[id]
+    if broken abandon and size(pending_peers) == 0
+      give slot
+      done
+    mark accepted(id)
+    sleep dispatch
+    mark worker(id)
+    wait complete
+      owner listener
+      holds slot
+      on recv up[id] as request
+      forever "a complete GET accompanies each queued connection"
+    sleep work
+    send down[id] <- (id, "200")
+    spawn Reader(id)
+    give slot
+
+proc Reader(id)
+  wait response
+    owner client
+    holds nothing
+    on recv down[id] as (answer, status)
+      assert answer == id and status == "200" "the reply must match its client"
+    forever "the peer reads the full response"
+  sleep verify
+  mark verified(id)
+
+always bounded: size(pending_peers) <= backlog
+finally overload: count(outside) == max(0, arrivals - backlog)
+never owner_keeps_slot: vacancy before suffix
+never eligible: accepted before attempt
+never dispatched: worker before accepted
+never received: verified before worker
+fair in_turn: from queued to accepted overtaken at most 0
+leads progress: from queued to verified
+finally drained: size(pending_peers) == 0 and free(slot) == 1
+-- The service clock includes accept, dispatch, work and client validation.
+-- On integer millisecond ticks a strict second ends at 999.
+deadline prompt: from vacancy(1) to verified within target - 1ms
+
+scenario "the ninth GET waits over a second and still gets prompt service"
+  spawn Owner()
+  expect holds
+
+scenario "999 ms from vacancy through validation"
+  let verify = 997ms
+  spawn Owner()
+  expect holds
+
+scenario "the last millisecond is spent checking the reply"
+  let verify = 998ms
+  spawn Owner()
+  expect violates prompt
+
+scenario "a burst fills two pending places and one stays outside"
+  let backlog = 2
+  let arrivals = 3
+  spawn Owner()
+  expect holds
+
+scenario "a started request loses its place" with evict
+  spawn Owner()
+  expect violates owner_keeps_slot
+
+scenario "the queue accepts more than its limit" with overflow
+  let backlog = 2
+  let arrivals = 3
+  spawn Owner()
+  expect violates bounded, overload
+
+scenario "the newcomer jumps the line" with bypass
+  let arrivals = 2
+  spawn Owner()
+  expect violates in_turn
+
+scenario "a queued client never receives its reply" with abandon
+  let arrivals = 2
+  spawn Owner()
+  expect violates progress
+
+scenario "the clock cannot restart at accept" with delay_accept
+  spawn Owner()
+  expect violates prompt

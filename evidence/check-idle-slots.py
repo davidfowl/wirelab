@@ -20,6 +20,16 @@ WAITED, EARLY = "a new client waited", "closed while nobody waited"
 NEWEST = "the connection idle for the shortest time was closed"
 # #350. After 100 requests a next request that is already here no longer keeps the slot.
 KEPT, HASTY = "s after a client had its share", "closed after ["
+# #303. A bigger budget alone cannot close everyone. Run the old batch
+# policy before any refill, retaining the final readiness check in give_up.
+CLOSE_ALL = """    for _ in 0..eligible {
+        let called = listener.room.table.with { table =>
+            let found = longest(table, now, quiet, moved)
+            if found is .Some(place) { give_up(listener, mut table, place) } else { Option<Guest>.None }
+        }
+        if move called is .Some(guest) { send_job(listener, .Serve(move guest)) }
+    }
+    let budget: u64 = 0"""
 CHANGES = {
     "csharp": {
         "retire after 10 ms": (CSHARP, "IntervalMs = 100;", "IntervalMs = 10;", "idle connection retired early"),
@@ -33,9 +43,10 @@ CHANGES = {
     "blood": {
         "retire after 10 ms": (BLOOD, "CROWD_INTERVAL_NS: u64 = 100000000", "CROWD_INTERVAL_NS: u64 = 10000000", "idle connection retired early"),
         "never close an idle connection": (WATCH, "if full && now >= state.crowd {", "if false && full && now >= state.crowd {", WAITED),
-        "do not look for a waiting client": (WATCH, " || !has_queued_peer(listener) {", " {", EARLY),
-        "close the shortest idle first": (WATCH, "guest.since < since && now", "(found is .None || guest.since > since) && now", NEWEST),
-        "close them all": (WATCH, "let share = if seated / 8 > 1 { seated / 8 } else { 1 }", "let share = seated", "connections for one client"),
+        "do not look for a waiting client": (WATCH, " || !has_queued_peer(listener) {", " {",
+            WATCH, "        if !has_queued_peer(listener) { return }", "", EARLY),
+        "close the shortest idle first": (WATCH, "&& guest.since < since {", "&& (found is .None || guest.since > since) {", NEWEST),
+        "close them all": (WATCH, "    let budget = retirement_budget(eligible)", CLOSE_ALL, "connections for one client"),
         "keep an early client to the limit": (LIMITS, "FAIR_REQUESTS: u64 = 100\n", "FAIR_REQUESTS: u64 = 1000\n", KEPT),
         "give up an early client at once": (LIMITS, "FAIR_REQUESTS: u64 = 100\n", "FAIR_REQUESTS: u64 = 1\n", HASTY),
         "treat a partial request as idle": (BLOOD, "closed to make room.\n        visit.since = NEVER", "closed to make room.\n        visit.since = std.sys.Clock.now()", None),

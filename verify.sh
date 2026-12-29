@@ -114,12 +114,15 @@ lean lean/IdleBatch.lean
 lean lean/IdleSweep.lean
 python -B -m unittest tests.server.admission.handover.clock.test_check tests.server.admission.handover.clock.test_replay
 python -B -m unittest tests.server.admission.handover.window.test_window
+lean -DwarningAsError=true tests/server/admission/handover/window/first_accept/First.lean
+python -B -m unittest tests.server.admission.handover.window.first_accept.test_first_accept
 python -B -m unittest tests.server.admission.handover.window.attribution.test_trace tests.server.admission.handover.window.attribution.test_report
 python -B -m unittest tests.server.admission.handover.window.gap.test_gap
 python -B -m unittest tests.server.admission.handover.window.gap.identity.test_streams tests.server.admission.handover.window.gap.identity.test_replay
 python -B -m tests.server.admission.handover.window.gap.identity.model.check
 python -B -m unittest tests.server.admission.handover.window.floor.test_floor
 python -B -m unittest tests.server.admission.handover.window.watch.test_watch
+python -B -m tests.server.admission.handover.window.watch.boundary
 python -B -m unittest tests.server.admission.handover.window.watch.batch.test_batch
 python -B -m unittest tests.server.admission.handover.window.watch.batch.traffic.test_traffic
 python -B -m unittest tests.server.admission.handover.window.watch.batch.traffic.phases.test_phases

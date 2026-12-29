@@ -12041,7 +12041,25 @@ came out right. The nightly run missed it once in Rattle, and here Blood got awa
 The test now also starts from a server that is just full, where nothing can hide a missing
 reply. It caught both broken servers in 12 of 12 runs, and no correct one failed.
 
-## 887 · When is a grace period over?
+## 887 · Where did the ninth client's second go?
+
+Eight clients kept eight requests in progress. In [one Blood run](../tests/server/admission/handover/window/first_accept/#how-much-did-the-integrated-listener-wait)
+the ninth waited 1,162 ms for a place and another 1.69 ms for a checked reply.
+An earlier reply would have required a slot. Closing a started request to
+create one would have broken the other promise we were testing.
+
+We [kept both clocks](../spec/CONNECTIONS.md#what-waits-when-the-listener-is-full).
+A late reply still counts in the latency results. When every slot holds a
+partial request the service deadline runs from the first vacancy. Otherwise
+we keep charging from the connection attempt.
+
+That distinction still left [seven failures on RC1](../tests/server/admission/handover/window/#what-changed-after-rc1).
+For eight arriving clients it retired 64 idle connections. The revised watcher
+refills one place before deciding whether to close another. It retired eight.
+The extra protection for a returning owner also cost a quiet second waiter
+about 401 ms. We have yet to measure the trade under sustained traffic.
+
+## 888 · When is a grace period over?
 
 Not before it is over, which none of our checks could say. Vigil knew "within" and "exactly".
 Now a monitor can [move on by time alone](../vigil/docs/language.md#what-is-a-monitor), and a

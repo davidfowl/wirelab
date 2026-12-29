@@ -19,6 +19,25 @@ test "an idle worker is patient only while last replies make room" {
     assert patience(5000 * ms, 5100 * ms) == CROWD_INTERVAL_NS
 }
 
+// #303. A full room can have a new occupant by the time a worker
+// checks again. See spec/vigil/refill_notice.vigil.
+test "a replacement cannot inherit a worker's old queue observation" {
+    assert allow_claim(8, 8, true)
+    assert !allow_claim(8, 8, false)
+    assert !allow_claim(8, 9, true)
+    assert !allow_claim(8, 9, false)
+}
+
+test "the watch can retire only a bounded share of the eligible owners" {
+    assert retirement_budget(0) == 0
+    assert retirement_budget(1) == 1
+    assert retirement_budget(15) == 1
+    assert retirement_budget(16) == 2
+    assert retirement_budget(511) == 63
+    assert retirement_budget(512) == 64
+    assert retirement_budget(520) == 64
+}
+
 // #291. A line that fits exactly may follow an earlier line. Compare both
 // sides of the prefix shortcut with an independent forward search.
 test "only the current line counts toward the extension limit" {

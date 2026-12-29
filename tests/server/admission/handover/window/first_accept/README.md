@@ -221,8 +221,17 @@ spent dispatching work. The timestamp is observed after the slot is
 released. Instrumentation and client scheduling affect these measurements.
 
 Run on Linux with CPUs 0 and 1. The ordinary executable has no probes.
-The ninth place in the second ordinary run is a control only. A late
-reply in any run fails the command, even if every owner got every reply.
+The ninth place gives immediate capacity. Charge that run from connection
+attempt. With eight places, charge from the earliest final send attempt
+on ordinary builds and the first vacancy on the probe. One second or
+more fails. [Keep the full elapsed time](../#which-clock-decides-the-result)
+in each case, including every miss in historical runs below.
+
+An initial replay on each build reported a replacement before the
+original final reply. The loop timestamp included reconnecting. We
+now record verification before reconnecting, check it falls between
+sending and the end of that iteration, and keep the old conservative
+check for captures without that timestamp.
 
 ```sh
 source env.sh
@@ -235,6 +244,17 @@ python3 -B -m "$module.build" "$work" vacancy
 python3 tools/netns.py taskset -c 0,1 python3 -Bu -m "$module.vacancy" \
     "$work/vacancy/examples/blood/probe" --ordinary examples/blood/hello
 ```
+
+### How much did the integrated listener wait?
+
+With the integrated build on 29 December, the ordinary eight-slot run
+took 1,001.783 ms and charged at most 1.534 ms after release. The
+nine-slot control took 3.044 ms. The probe on a separate run observed
+1,162.238 ms before the first vacancy, 0.092 ms to accept, 1.314 ms
+to the first worker visit and 0.283 ms through verification. All three
+runs kept 328 original replies each. The probe SHA-256 was
+`4834d3a07916a9cfc2d71df29074925e1187e4477c7865d6333ce79274046da3`.
+The two eight-slot runs missed the one-second end-to-end target.
 
 ### Server RC1 measurements
 

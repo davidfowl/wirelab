@@ -1,0 +1,2 @@
+{"date": "2026-12-29", "revision": "819e2e5d", "probe_sha256": "71ef723020e6ac56946a0df348d23022236a5cd287fae5662873ef4f348aea3b", "first_suffix": 1009121659, "occupied": 1010010053, "free_to_accept": 14632, "accept_to_worker": 62984, "worker_to_receipt": 189554, "total": 1010277223}
+{"date": "2026-12-29", "revision": "62bf5448", "probe_sha256": "7b7617211cf597860cb1ce2a049b25b10b8bbf80356025ed9ec2907a6cec2337", "first_suffix": 1000446813, "occupied": 1001464485, "free_to_accept": 16905, "accept_to_worker": 77454, "worker_to_receipt": 304219, "total": 1001863063}

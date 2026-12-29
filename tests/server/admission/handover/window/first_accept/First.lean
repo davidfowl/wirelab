@@ -77,6 +77,20 @@ theorem splitFloor (place : Fin 8) (first suffix : Fin 8 → Nat)
   have := lead i
   omega
 
+-- #303. The ordinary client has no server vacancy clock. If every
+-- original owner needs its last suffix, the earliest send is a safe
+-- start for charging service. The released slot need not belong to
+-- the earliest sender. All times must share one monotonic clock.
+theorem serviceBound {n : Nat} (place : Fin n) (suffix : Fin n → Nat)
+    (start first free accepted received limit : Nat)
+    (waiting : start ≤ first) (earliest : ∀ i, first ≤ suffix i)
+    (held : suffix place ≤ free) (vacant : free ≤ accepted)
+    (reply : accepted ≤ received) (prompt : received - first < limit) :
+    received - free < limit ∧
+    received - start = (free - start) + (accepted - free) + (received - accepted) := by
+  have := earliest place
+  omega
+
 def lower (queued took : Nat) := took - queued
 
 -- A write can return before or after the successful accept. Only

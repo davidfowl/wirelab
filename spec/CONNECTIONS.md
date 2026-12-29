@@ -26,12 +26,40 @@ The last GET matters. Closing A to make room for B would look like progress if t
 
 ## What does the listener promise?
 
-A slot covers a connection from acceptance through teardown, including idle reads. The TCP listen backlog can hold pending connections outside this count. A successful handshake alone says nothing about HTTP progress.
+A service slot covers one connection through teardown, including idle reads. Native Rattle can also hold one accepted peer awaiting a slot. The TCP listen backlog can hold pending connections outside this count. A successful handshake alone says nothing about HTTP progress.
 
 * **Bound.** Never serve more than the configured number of simultaneous connections.
 * **Progress.** For one waiting client eligible under the address policy with a complete valid request that fits the available body budget, if a slot is available or becomes available, the listener must eventually accept, dispatch and finish the response without requiring another client's release. Assume a functioning transport, runnable workers that receive CPU time, a terminating handler and a client that reads. No other clients compete for the free slot in this scenario.
 * **At capacity.** A new request can wait while every slot is serving one. The address policy starts at accept, after any time in the listen backlog. If a connection is only waiting for its next request, all three listeners [close it](#what-if-idle-clients-hold-every-slot) and give the slot to the new client. In the older capacity test one occupied slot is released and the queued request must finish while the remaining clients stay connected.
 * **Application state.** One connection owns its parser and buffers. Distinct connections may enter the handler concurrently. In the comparison store, once a PUT succeeds, a later GET on another connection must see the new bytes in the absence of intervening writes. The application owns synchronization. No store lock spans socket I/O.
+
+### What waits when the listener is full?
+
+Use the bounded TCP accept queue while every slot is busy. Keep active requests, uploads and responses in their slots under their existing deadlines. Reclaim eligible idle connections under pressure. Do not allocate a handler per queued peer.
+
+* **Capacity.** [C#](../src/csharp/ServerOptions.cs) and [Blood](../src/blood/listener.blood) request a backlog of 128 by default. [Native Rattle on Linux](../src/rattle/src/shutdown.rs) requests 4,096. A host supplying C#'s listener chooses its backlog. The kernel sets the effective limit. When the queue fills, a further attempt can be retried, time out or fail before any HTTP exchange. A 503 requires a server that has accepted the connection.
+* **Fairness.** A queued, eligible client must eventually get a turn if owners keep releasing slots, the listener continues running, workers run and the OS eventually offers that client for acceptance. Later arrivals cannot indefinitely displace a peer held by the server. [Vigil](vigil/README.md#when-does-the-waiters-clock-start) checks a finite FIFO example including overflow. It cannot guarantee the kernel's order or a wall-clock bound while every owner is active.
+* **Time.** In the [Blood split workload](../tests/server/admission/handover/window/) eight clients keep all eight requests started. A ninth client waits for the first vacancy. Require **less than one second from that vacancy to a verified reply**, including accept and dispatch. Also report the entire wait from connection attempt and flag every one-second miss. When a slot is free, a peer is idle or the workload lacks that protection, the original end-to-end deadline still applies. No lost request is excused by either clock.
+
+### Which measurements change a decision?
+
+| Live observation | Reaction |
+|---|---|
+| All slots occupied and another client waiting | Give a finishing reply the chance to announce closure. Recheck for newly arrived bytes before retiring an idle peer. |
+| Insufficient admission permits or buffered body bytes | [C#](../src/csharp/ServerApplication.cs), [Blood](../src/blood/application.blood) and [Rattle](../src/rattle/src/lib.rs) can reject the request with 503 before granting Continue. |
+| Recent inline processing cost on the [C# Linux socket loop](../src/csharp/SocketWatch.cs) | Above about 50 µs per operation, share the rest of a batch with the thread pool after the first operation. A batch taking over 200 µs also triggers sharing. |
+
+None of these policies tunes the connection limit from process memory, CPU utilization or tail latency.
+
+### What do other servers do?
+
+* **Apache event MPM** [pauses acceptance](https://github.com/apache/httpd/blob/71d6b03b65533b8e6ac9ce75d2aa3b652cebad6f/server/mpm/event/event.c#L2384-L2402) when workers are busy or the connection threshold is reached, then [resumes](https://github.com/apache/httpd/blob/71d6b03b65533b8e6ac9ce75d2aa3b652cebad6f/server/mpm/event/event.c#L2592-L2594). This is the closest example of leaving work queued.
+* **nginx** [drains reusable connections](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/core/ngx_connection.c#L1405-L1445) when at most a sixteenth of the connection slots remain free. It targets an eighth of the reusable set, bounded to 1–32. If no slot is available it [closes the newly accepted socket](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/event/ngx_event_accept.c#L142-L151).
+* **Kestrel** [applies a configured connection limit after accept](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Middleware/ConnectionLimitMiddleware.cs#L32-L53). Its [test](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ConnectionLimitTests.cs#L211-L255) expects a close without an HTTP reply. Its queue metric starts [after accept](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/ConnectionDispatcher.cs#L44-L68), so it misses time in the listen backlog.
+* **Go** starts a goroutine per connection in the [standard server loop](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/server.go#L3772-L3804). That loop imposes no active connection cap.
+* **Envoy** documents [feedback from resource monitors](https://www.envoyproxy.io/docs/envoy/latest/configuration/operations/overload_manager/overload_manager). One example samples every 250 ms, drains keep-alives at 92% of a heap budget and refuses new work at 95%. These are example settings. WireLab would need to measure recovery, refusals and reconnect costs before adopting such a policy.
+
+These are source and documentation comparisons. We did not run the upstream tests here.
 
 ### What can a half-closed C# connection keep?
 
@@ -202,7 +230,7 @@ In Blood and Rattle a silent connection [needs no worker](#who-waits-for-a-quiet
 
 Before [#270](https://github.com/davidfowl/wirelab/issues/270) every Rattle connection held a thread, and one thread more than the limit looked for new clients.
 
-In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [the worker with the watch](../src/blood/room.blood) does the same and looks again 50 ms later. It closes the longest waiting first, and checks each for unread bytes. Until December 2026 each Blood worker decided for its own connection, which took more care to avoid closing two for one client.
+In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [the worker with the watch](../src/blood/room.blood) does the same and looks again 50 ms later. Blood picks the longest eligible wait first and checks for unread bytes. Each turn can retire an eighth of the eligible count rounded down, at least one when eligible and at most 64. Refill one place and confirm demand before retiring another. A departure invalidates an earlier observation even when another client has already filled that place. Under steady demand the 50 ms confirmation fits inside the next 100 ms cycle. [Vigil checks the refill order](vigil/refill_notice.vigil). Until December 2026 each Blood worker decided for its own connection, which took more care to avoid closing two for one client.
 
 ### How many requests may a connection carry?
 
@@ -226,7 +254,7 @@ All three listeners now do that first ([#264](https://github.com/davidfowl/wirel
 4. The request is complete and its reply has not started.
 5. Nobody else is already making room. A reply can hold that claim for at most 100 ms, so a client that never reads its last reply cannot block the queue.
 
-While replies keep making room, a silent peer keeps its slot for one second instead of 100 ms. If no reply made room in the last 100 ms, the shorter limit applies as before. Silent peers cannot hold a full listener either way.
+While replies keep making room, a silent peer keeps its slot for one second instead of 100 ms. If no reply made room in the last 100 ms, the shorter limit usually applies. In Blood, if a reply made room during the oldest peer's current idle interval, protect it until 600 ms from the start of that interval. Further polls never restart this clock. Silent peers cannot hold a full listener either way.
 
 | | Who looks for a waiting client | Who gives a reply the first chance |
 |---|---|---|
@@ -630,8 +658,8 @@ Use new capture directories. The five controlled orders cover stale selection, a
 
 [Run the Blood admission checks](../tests/server/admission/handover/window/#test-a-new-blood-build)
 on a single native example. Excess idle closures and late first replies
-fail independently. The split workload keeps its original one-second
-limit even when clients hold every slot past that deadline.
+fail independently. The [split workload](#what-waits-when-the-listener-is-full)
+reports both time waiting for capacity and the cost of using it.
 
 [The busy-client target remains open](https://github.com/davidfowl/wirelab/issues/4). In one run the client waited 266 ms after the last reply and started sending after the server closed. Protecting a completed read cannot guarantee a reply to a future send. The [admission observer](../tests/library/admission_timeline.py) also saw the same queued client on two polls before accept. It times from the first observation and still requires a unique release and accept on the replacement slot.
 
