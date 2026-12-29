@@ -1738,6 +1738,71 @@ taskset -c 1-3 python tools/netns.py python -m bench.scale.c17_trial \
     --run "$job/before" "$job/after" "$WIRELAB_NGINX" > "$job/run.csv"
 ```
 
+### All servers at 6cfa5836, with fewer clock reads in Rattle
+
+A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 29 December 2026 ([trials](ci-6cfa5836/)), on three machines with four CPUs each: two with an AMD EPYC 9V45 and one with an Intel Xeon Platinum 8370C. Their hosts took none of the CPU time away. Rattle came from its native compiler and no longer [asks for the time twice per header line](#why-does-native-rattle-need-more-cpu-on-amd). C# now states lengths in 64 bits.
+
+- **With a browser's headers Rattle, Blood and C# need less CPU than nginx in every round on all three machines.** It is the first run where Rattle does: 0.69 to 0.75 times nginx on the EPYCs and 0.82 or 0.83 on the Xeon. C17 needs 7% to 15% more than nginx.
+- **Small replies, 100 or 1,000 open and a browser's headers:** Rattle, Blood and C# beat one nginx process on throughput and CPU in every round. C17 does on throughput.
+- **Large replies** still depend on the processor. On the EPYCs Rattle and Blood serve about twice as much as nginx at 1 MiB for less CPU. On the Xeon 8370C all of ours need 14% to 60% more there. At 64 KiB on the Xeon C# is level, Rattle is up to 16% behind on CPU and Blood up to 29%.
+
+**Do not compare these medians with the next section's.** The machines differ. The EPYC 9V45 is in both runs, and there we can. CPU µs per request, medians of five rounds, with both of this run's EPYCs:
+
+| | nginx | Rattle | Blood | C# |
+|---|---:|---:|---:|---:|
+| Browser, at 40bdc53f | 19.2 | 14.8 | 11.8 | 9.5 |
+| Browser, now | 18.4, 18.7 | 13.4, 13.5 | 11.2, 11.6 | 9.2, 9.5 |
+| 3 B, at 40bdc53f | 17.7 | 11.9 | 10.1 | 9.1 |
+| 3 B, now | 17.0, 16.8 | 11.4, 11.5 | 9.7, 9.7 | 8.8, 8.9 |
+
+nginx did not change, and moved by 3% to 5%. Rattle's 9% on a browser's headers is more than that, and close to the 8% to 11% measured for the clock reads alone. The longer lengths cost C# nothing we can see on small replies. At 1 MiB it took 198 and 213 µs after 190, which one run cannot tell from noise.
+
+For the figures just after launch, run `python3 -B -m bench.scale.summary bench/scale/ci-6cfa5836/machine-*`.
+
+#### Warmed up: Requests per second, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 128,784 | 100,210 | 111,451 | 109,921 | 94,122 | 57,970 | 70,984 | 75,828 | 79,228 | 68,167 | 67,068 |
+| 64 KiB | 77,828 | 75,574 | 57,244 | 57,944 | 62,688 | 44,616 | 54,433 | 33,372 | 43,653 | 25,342 | 24,672 |
+| 1 MiB | 11,688 | 11,725 | 8,403 | 9,256 | 11,568 | 5,466 | 9,684 | 6,030 | 6,117 | 3,369 | 3,328 |
+| 100 open | 101,343 | 97,845 | 109,688 | 109,304 | 95,305 | 56,506 | 63,983 | 74,271 | 73,794 | 63,102 | 60,147 |
+| 1000 open | 100,009 | 99,071 | 101,707 | 98,820 | 94,493 | 56,467 | 60,735 | 64,523 | 60,958 | 49,688 | 48,990 |
+| browser | 112,868 | 86,502 | 106,209 | 94,372 | 85,522 | 53,121 | 66,595 | 68,321 | 61,060 | 66,721 | 62,844 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 1.72 to 2.46, ahead | 1.28 to 1.78, ahead | 1.71 to 2.02, ahead | 1.56 to 1.98, ahead | 1.48 to 1.67, ahead |
+| 64 KiB | 1.30 to 2.07, ahead | 1.20 to 1.80, ahead | 1.01 to 1.45, ahead | 0.99 to 1.41, 14 of 15 | 0.97 to 1.47, 14 of 15 |
+| 1 MiB | 1.20 to 2.46, ahead | 1.15 to 2.52, ahead | 0.97 to 1.89, 12 of 15 | 0.99 to 1.96, 14 of 15 | 1.17 to 2.42, ahead |
+| 100 open | 1.51 to 1.81, ahead | 1.30 to 1.84, ahead | 1.78 to 1.97, ahead | 1.59 to 1.95, ahead | 1.54 to 1.77, ahead |
+| 1000 open | 1.48 to 1.99, ahead | 1.34 to 1.97, ahead | 1.52 to 2.02, ahead | 1.58 to 1.97, ahead | 1.56 to 1.82, ahead |
+| browser | 1.80 to 2.22, ahead | 1.12 to 1.73, ahead | 1.67 to 2.13, ahead | 1.33 to 1.90, ahead | 1.57 to 1.68, ahead |
+
+#### Warmed up: CPU µs per request, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 11.5 | 10.0 | 8.9 | 9.1 | 17.9 | 17.2 | 20.7 | 22.4 | 12.7 | 29.3 | 30.7 |
+| 64 KiB | 20.4 | 21.7 | 17.6 | 17.5 | 26.2 | 22.4 | 27.9 | 58.8 | 22.9 | 92.3 | 92.3 |
+| 1 MiB | 160.8 | 156.4 | 234.8 | 187.2 | 149.8 | 182.9 | 171.0 | 359.1 | 164.6 | 878.8 | 900.8 |
+| 100 open | 10.6 | 10.3 | 9.2 | 9.2 | 18.6 | 17.6 | 22.0 | 23.3 | 13.6 | 31.0 | 31.9 |
+| 1000 open | 10.1 | 10.1 | 9.8 | 10.1 | 18.6 | 17.7 | 23.1 | 27.0 | 16.6 | 40.0 | 38.6 |
+| browser | 13.6 | 11.6 | 9.5 | 10.7 | 20.9 | 18.7 | 22.0 | 26.7 | 16.4 | 29.9 | 31.6 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 0.63 to 0.82, ahead | 0.56 to 0.79, ahead | 0.50 to 0.56, ahead | 0.51 to 0.64, ahead | 1.01 to 1.14, behind |
+| 64 KiB | 0.84 to 1.16, 10 of 15 | 0.93 to 1.29, 8 of 15 | 0.70 to 1.00, 14 of 15 | 0.72 to 1.03, 13 of 15 | 1.10 to 1.55, behind |
+| 1 MiB | 0.78 to 1.36, 10 of 15 | 0.75 to 1.40, 10 of 15 | 0.93 to 1.60, 3 of 15 | 0.84 to 1.52, 7 of 15 | 0.72 to 1.32, 10 of 15 |
+| 100 open | 0.59 to 0.72, ahead | 0.54 to 0.77, ahead | 0.50 to 0.55, ahead | 0.51 to 0.63, ahead | 1.00 to 1.12, 1 of 15 |
+| 1000 open | 0.51 to 0.68, ahead | 0.51 to 0.75, ahead | 0.50 to 0.64, ahead | 0.51 to 0.62, ahead | 0.96 to 1.10, 1 of 15 |
+| browser | 0.69 to 0.83, ahead | 0.58 to 0.90, ahead | 0.48 to 0.60, ahead | 0.53 to 0.76, ahead | 1.07 to 1.15, behind |
+
 ### All servers at 40bdc53f, with faster header scans
 
 A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 29 December 2026 ([trials](ci-40bdc53f/)), on three different processors with four CPUs each: an AMD EPYC 9V45, an Intel Xeon 6975P-C and an Intel Xeon 6973P-C. Their hosts took less than 0.01% of the CPU time away. Rattle came from its native compiler. It and Blood now [check a header line eight bytes at a time](#why-does-native-rattle-need-more-cpu-on-amd). Rattle's fewer clock reads landed later and are not in here.
