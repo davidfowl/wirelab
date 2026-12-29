@@ -10,7 +10,7 @@ import zipfile
 import zlib
 
 from ..nightly import FIELDS, PERIODS
-from ..run import BUDGET, GROWTH, PLAN_KIB, POOL_THREADS, SLOWEST
+from ..run import BUDGET, GROWTH, PLAN_KIB, SLOWEST, staying
 
 REPO = "davidfowl/wirelab"
 LANES = {"csharp": "C#", "blood": "Blood"}
@@ -21,8 +21,9 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #391: both adapters now require Drained before reporting stopped.
 # #397: every steady client must progress even without resource columns.
 # #417: the Blood adapter now grants its library file access. Traffic is unchanged.
+# #433: C#'s extra pool threads fail only if they stay for three periods.
 # Same 20 x 30 seconds, CSV, budgets and toolchains. Rattle is local only.
-REVIEWED = "52927a6ed07f7f22143c79382f463f4001a82b197d6e32f8d98c5258b61e6b43"
+REVIEWED = "0b9b8ad9c8e7748885472d74ae21c6152bbd4f1c767e2f911d873d6052e3e083"
 PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
                  "scripts/setup-dotnet.sh")
@@ -85,7 +86,7 @@ def measure(server, rows):
         "quiet RSS": after > before * GROWTH,
         "request budget": any(r["free"] != BUDGET for r in rows),
         "sockets": any(r["sockets"] > first["sockets"] for r in rows),
-        "threads": any(r["threads"] > first["threads"] + POOL_THREADS[server] for r in rows),
+        "threads": any(staying(server, rows[:end], first["threads"]) for end in range(1, len(rows) + 1)),
     }
     return metrics, [name for name, missed in checks.items() if missed]
 

@@ -45,10 +45,22 @@ class Evidence(unittest.TestCase):
         self.assertEqual(record.PERIODS, 20)
         self.assertEqual(replay()["status"], "pass")
         self.assertEqual(replay(slowest_ms=2000)["status"], "pass")
-        for key, value in dict(errors=1, free=0, slowest_ms=2000.01, sockets=999, threads=999,
+        for key, value in dict(errors=1, free=0, slowest_ms=2000.01, sockets=999,
                                peak_kib=200000, quiet_kib=160000).items():
             with self.subTest(key=key):
                 self.assertEqual(replay(**{key: value})["status"], "fail")
+
+    def test_threads(self):
+        rows = replay()["rows"]
+        for row in rows[8:10]:
+            row["threads"] = 999
+        self.assertEqual(record.measure("C#", rows)[1], [])
+        rows[10]["threads"] = 999
+        self.assertEqual(record.measure("C#", rows)[1], ["threads"])
+        rows = replay()["rows"]
+        rows[8]["threads"] += 1
+        with patch.dict(record.PLAN_KIB, Blood=record.PLAN_KIB["C#"]):
+            self.assertEqual(record.measure("Blood", rows)[1], ["threads"])
 
     def test_first_quiet_sample_can_be_the_peak(self):
         rows = replay()["rows"]
