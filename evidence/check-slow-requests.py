@@ -126,7 +126,7 @@ BLOOD_BODIES = {
     "return capacity early": (
         "defer { if held && !parted {", "defer { if held {", bodies.budget),
     "ask for the body again": (
-        "if continued && !again {", "if continued {", bodies.expected),
+        "if continued && !again && !forwarding {", "if continued && !forwarding {", bodies.expected),
 }
 # These run the test program that reports how each exchange ends.
 BLOOD_REPORTS = {
@@ -169,7 +169,7 @@ RATTLE_PIECES = {
 }
 BLOOD_PIECES = {
     "keep the worker": (
-        "mut rest, until, listener, index", "mut rest, until, .None, index"),
+        "req.request, mut rest, until, listener, index", "req.request, mut rest, until, .None, index"),
     "end the reply with the first piece": (
         "if flow.done { rest.tail.push_bytes", "if flow.done || flow.made == size { rest.tail.push_bytes"),
     "send a piece again": (

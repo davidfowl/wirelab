@@ -79,9 +79,13 @@ class Proxy:
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.listener.settimeout(TIMEOUT)
         self.ends = []
-        self.process = subprocess.Popen([*command, "--proxy", str(self.listener.getsockname()[1]), str(most), str(exchange), str(wait)],
-                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        self.port = int(self.process.stdout.readline())
+        run = [*command, "--proxy", str(self.listener.getsockname()[1]), str(most), str(exchange), str(wait)]
+        for _ in range(5):  # Blood's picks a port that another program can take before it listens.
+            self.process = subprocess.Popen(run, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            if port := self.process.stdout.readline():
+                break
+            self.process.communicate()
+        self.port = int(port)
 
     def client(self, data=b""):
         end = End(socket.create_connection(("127.0.0.1", self.port)))

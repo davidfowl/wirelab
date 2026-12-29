@@ -13,7 +13,7 @@ impl wire.ClientOrigin for Local {
 // Says that a connection is closing, and keeps it open until the test lets it.
 // Also says which address is dialed, and remembers which one answered.
 // Everything else goes to the network unchanged.
-priv struct Dialed { all: Vec<(i32, str)> = [], last: str = "" }
+priv struct Dialed { all: Vec<(i32, str)> = [], last: str = "", hosts: Vec<(str, str)> = [], port: u16 = 0 }
 
 priv layer HeldNet(release: std.sync.Shared<std.sync.WaitFlag>, dialed: std.sync.Shared<std.sync.Mutex<Dialed>>): std.sys.Net needs { std.sys.Net, std.sys.Stdio } {
     fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
@@ -30,6 +30,17 @@ priv layer HeldNet(release: std.sync.Shared<std.sync.WaitFlag>, dialed: std.sync
     fn connect(addr: std.sys.SocketAddr, timeout: Option<std.os.Timespec>) -> std.os.Fd fails { std.sys.IoError } { std.sys.Net.connect(addr, timeout)? }
     fn connect_start(addr: std.sys.SocketAddr) -> std.os.TcpConnectStart fails { std.sys.IoError } {
         let text = match addr { .V4 { ip, .. } => ip.text(), .V6 { ip, .. } => ip.text() }
+        // For hosts.blood. All hosts are one port here.
+        let port = std.sync.Shared.with_mutex(dialed, { mut s => s.port })
+        if port != 0 {
+            let host = std.sync.Shared.with_mutex(dialed, { mut s =>
+                for it in s.hosts { if it.1 == text { return it.0.clone() } }
+                text.clone()
+            })
+            let at = match addr { .V4 { port, .. } => port, .V6 { port, .. } => port }
+            std.sys.Stdio.write_out("open $host $at\n") ?? ()
+            return move std.sys.Net.connect_start(std.sys.SocketAddr.localhost(if host == "closed.test" { 1 } else { port }))?
+        }
         std.sys.Stdio.write_out("try $text\n") ?? ()
         let peer = match move std.sys.Net.connect_start(addr)? { .Connected { fd } => move fd, .InProgress { fd } => move fd }
         let raw = peer.borrow().raw_fd()

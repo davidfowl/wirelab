@@ -11842,3 +11842,15 @@ a proper goodbye.
 It can still be used, because our own stream sits below it and sees whether the
 network ended first. That is a rule for the C# client, with a test before it has
 any other.
+
+## 871 · Is the oldest request first in line?
+
+[One client now serves many hosts](../spec/CLIENT-HOSTS.md), with a limit for each
+and one for all. When the shared limit is reached, first come first served sounds
+fair. But a host with a thousand waiting requests came first a thousand times, and
+everybody else waited behind it. So a request now queues at its own host first, and
+only a few of each host stand in the common line.
+
+The scenario for this passed at once, with every mistake in it. Its deadline named
+a mark that never occurred, so it had measured nothing. A property that can't fail
+says as little as a test that can't.

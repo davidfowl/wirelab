@@ -7,6 +7,8 @@ pub(crate) mod connection;
 pub(crate) mod async_pool;
 pub(crate) mod connect;
 pub use async_pool::{AsyncClientPool, ClientExchange, ClientReply, ClientResume, ClientStreams};
+pub(crate) mod client_hosts;
+pub use client_hosts::{ClientHosts, Connector};
 pub(crate) mod client_pool;
 pub use connect::{public_address, ClientConnect, ClientConnectOptions};
 pub use client_pool::{ClientFault, ClientPool, ClientPoolError, ClientPoolOptions, PendingReply};

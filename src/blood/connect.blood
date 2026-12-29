@@ -247,8 +247,16 @@ priv fn drop_opening(move opening: Opening, mut poll: std.sys.Poller) needs { st
 /// allowed, and ETIMEDOUT that the limit ran out. Nothing was sent. Needs a task
 /// in lookups, unless the host is an IP address.
 pub fn ClientConnect.open(target: view ClientConnect) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    open_found(target, .None)?
+}
+
+// With the answer of a lookup made elsewhere, and the time when it all has to end.
+priv fn open_found(target: view ClientConnect, found: Option<(Vec<std.sys.IpAddr>, u64)>) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let poll = std.sys.Poll.open()?
-    let opening = start_opening(target, std.sys.Clock.now(), 0)
+    let opening = match found {
+        .Some((all, until)) => Opening { deadline: until, turn: std.sys.Clock.now(), sockets: Vec.new_linear<OpeningSocket>(), token: 0, addresses: order_addresses(all, target.port) },
+        .None => start_opening(target, std.sys.Clock.now(), 0),
+    }
     let result = try wait_opening(target, mut opening, mut poll)
     drop_opening(move opening, mut poll)
     std.sys.Poll.close(mut poll) ?? ()
