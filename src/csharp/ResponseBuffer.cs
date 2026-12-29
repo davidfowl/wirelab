@@ -87,7 +87,10 @@ sealed partial class Wire
             // Generated chunks still need contiguous space for the payload.
             const int MaxSizeLineBytes = 8 + 2; // hexadecimal Int32 and CRLF
             if (borrowed) storage ??= ArrayPool<byte>.Shared.Rent(MaxSizeLineBytes);
-            Number(length, 'x');
+            // Number would reserve room for an Int64, and so double that buffer.
+            if (!Utf8Formatter.TryFormat(length, Reserve(MaxSizeLineBytes), out int written, 'x'))
+                throw new InvalidDataException();
+            Count += written;
             Append("\r\n"u8);
         }
 

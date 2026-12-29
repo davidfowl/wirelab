@@ -29,7 +29,7 @@ CSHARP = [
     ("block while the client is slow", "waited|timed out|TimeoutError", WATCH, "                if (error == Again)\n                {", "                if (error == Again) { Thread.Sleep(1); continue; }\n                if (error == Again)\n                {"),
     ("forget the write deadline", "write deadline: ", APP, "await direct.SendFileAsync(file.Handle, at, part, token);", "await direct.SendFileAsync(file.Handle, at, part, CancellationToken.None);"),
     ("keep 32 bits of the length", "past_32_bits", "src/csharp/Messages.cs", "generatedLength = length ?? -1;", "generatedLength = length is long n ? (int)n : -1;"),
-    ("stop after the first part", "past_32_bits", APP, "if (left == 0) return;", "return;"),
+    ("stop after the first part", "shrinks|past_32_bits", APP, "if (left == 0) return;", "return;"),
     ("send the head alone", "the head left alone", APP, "transport is WatchedStream before", "transport is WatchedStream before && file.Handle.IsClosed"),
 ]
 

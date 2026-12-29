@@ -354,7 +354,6 @@ priv const OPENING_TOKEN: u64 = 4611686018427387904
 priv struct AsyncOrigin {
     // None for the one that stays, and for an entry nobody uses.
     at: Option<HostName> = .None,
-    used: bool = true,
     // Connections, those on their way and requests in the queue. Each request
     // that runs or is in the queue has one of them.
     places: u64 = 0,
@@ -691,7 +690,7 @@ priv fn release_place(core: view AsyncCore, mut engine: AsyncEngine, index: u64)
     if engine.origins[index].places != 0 { return }
     let .Some(at) = engine.origins[index].at.clone() else { return }
     let _ = engine.names[0].remove(at.name)
-    engine.origins[index] = AsyncOrigin { used: false }
+    engine.origins[index] = AsyncOrigin {}
     engine.unused.push(index)
     core.hosts.with { mut n => n -= 1 }
     forget_name(core, engine, at.host)
