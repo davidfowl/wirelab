@@ -12173,3 +12173,20 @@ between two records, the connection is quiet. If anything else happens, it is no
 The shared cases found two mistakes. Closing after a changed record threw an exception we had not
 listed, and the socket stayed open. Now no failure of the goodbye keeps it. And a read that began
 without a token reported a timeout as a broken connection.
+
+## 897 · Can Rattle use a Rust library without giving up its proof?
+
+It can for the programs that do not use it. [TLS for the client](../src/tls/README.md#how-does-rattle-use-it)
+is a crate that `http11` does not know. A program that takes it calls foreign code and has no
+verdict, and the one that does not is the same as before.
+
+The first link failed. Our library has Rust's standard library inside, and Rattle links foreign
+code with Rust's own, so two of them had the same names. One object that shows only our thirteen
+functions solves it. Rattle can hold a type of Rust without seeing inside, so no Rattle code has
+a pointer.
+
+Almost every shared case passed at once, which showed little. The altered builds showed more. The
+line that sent an alert was not needed, because closing sends it. A client that lost what a proxy
+had added to its answer failed anyway, but only at the limit of the handshake. And nothing filled
+the socket while content was offered without waiting, where TLS has to remember what it has
+already encrypted. There are [cases for both](../tests/library/client_tls.py) now.

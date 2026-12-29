@@ -57,6 +57,13 @@ impl<T: ClientTransport> ClientHandoff<T> {
     }
 
     pub fn shutdown_write(&self) -> io::Result<()> { self.reader.get_ref().shutdown_write() }
+
+    /// The transport itself, for a protocol where we speak first, such as TLS. It fails if the
+    /// peer has already sent something, because that would be lost.
+    pub fn into_transport(self) -> io::Result<T> {
+        if !self.reader.buffer().is_empty() { return Err(io::ErrorKind::InvalidData.into()); }
+        Ok(self.reader.into_inner())
+    }
 }
 
 impl<T: Read> Read for ClientHandoff<T> {

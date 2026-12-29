@@ -1,0 +1,28 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rules_cc//cc:cc_import.bzl", "cc_import")
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+# HTTPS for the client, as an option. Nothing in the parent package depends on it.
+
+# src/tls/one-object.sh makes the archive. It is not in Git.
+cc_import(
+    name = "library",
+    static_library = "libhttp11_tls_only.a",
+)
+
+rust_library(
+    name = "safe",
+    srcs = ["safe.rs"],
+    crate_name = "http11_tls_safe",
+    edition = "2024",
+    link_deps = [":library"],
+)
+
+rattle_library(
+    name = "http11_tls",
+    crate_features = ["contracts"],
+    proved = False,
+    rust_deps = [":safe"],
+    visibility = ["//visibility:public"],
+    deps = ["@rattle//library/std", "//:http11"],
+)

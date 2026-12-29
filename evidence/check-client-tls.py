@@ -1,9 +1,9 @@
 """Check that client_tls.py and client_hosts_tls.py in tests/library reject a client that breaks a rule of spec/TLS.md.
 
-    python3 evidence/check-client-tls.py [csharp|rust|blood|sslstream...]
+    python3 evidence/check-client-tls.py [csharp|rust|blood|sslstream|rattle...]
 
 Each change is made in a copy of a client or of the Rust library below it, and must fail the
-named case. It needs cargo and takes about four minutes."""
+named case. It needs cargo and takes about four minutes. The Rattle copies are built with rustc."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import importlib
@@ -113,6 +113,30 @@ ASYNC_CHANGES = [
 ]
 
 
+RATTLE, HANDOFF = "src/rattle/tls/src/lib.rs", "src/rattle/src/client_handoff.rs"
+RATTLE_CHANGES = [
+    ("take a cut for the end", client_tls.cut_reply, RATTLE, "            self.fetch(left)?;\n", "            if let Err(error) = self.fetch(left) { return if error.kind() == io::ErrorKind::UnexpectedEof { Ok(0) } else { Err(error) }; }\n"),
+    ("end without a close message", client_tls.says_goodbye, RATTLE, "        ffi::close(&mut self.session().tls);\n", ""),
+    ("do not look at an idle connection", client_tls.idle_bytes, RATTLE, "Ok(!still?)", "Ok(still.is_err())"),
+    ("look only at the socket", client_tls.with_reply, RATTLE, "return Ok(session.held.is_empty() && ffi::quiet(&mut session.tls));", "let _ = &mut session; return Ok(true);"),
+    ("take new keys for a reply", client_tls.key_update, RATTLE, "                    seen += count;\n", "                    seen += count; if seen != 0 { return Ok(false); }\n"),
+    ("let a handshake wait without end", "silence", RATTLE, "1 => it.fetch(limit.saturating_sub(start.elapsed()))?", "1 => it.fetch(Duration::from_secs(60))?"),
+    ("do not say why it refuses", client_tls.refusal, RATTLE, "        ffi::close(&mut self.session().tls);\n        self.push_soon();\n", ""),
+    ("send content twice", client_tls.offered, RATTLE, "if waits(&error) { sending.owed = taken; }", ""),
+    ("check every host for the same name", HOST_CHECK, RATTLE, "tls.over_to(&host,", 'tls.over_to(if host.is_empty() { &host } else { "a.test" },'),
+    ("take 80 for the usual port", HOST_AGAIN, RATTLE, ".default_port(443)", ".default_port(80)"),
+    ("drop what a proxy added to its answer", client_tls.early, HANDOFF, "        if !self.reader.buffer().is_empty() { return Err(io::ErrorKind::InvalidData.into()); }\n", ""),
+]
+RUSTC = ["rustc", "--edition=2024", "-A", "dead_code", "-A", "deprecated", "-A", "unused_imports", "-O", "-L", "."]
+RLIB = [*RUSTC, "--crate-type", "rlib", "--crate-name"]
+RATTLE_STEPS = [
+    ("src/rattle", [*RLIB, "http11", "src/lib.rs"]),
+    ("src/rattle", [*RLIB, "http11_tls_safe", "tls/safe.rs", "-L", "native=tls", "-l", "static=http11_tls_only"]),
+    ("src/rattle", [*RLIB, "http11_tls", "tls/src/lib.rs", "--extern", "http11=libhttp11.rlib", "--extern", "http11_tls_safe=libhttp11_tls_safe.rlib"]),
+    ("src/rattle", [*RUSTC, "checks/tls.rs", "--extern", "http11=libhttp11.rlib", "--extern", "http11_tls=libhttp11_tls.rlib", "-o", "adapter"]),
+]
+
+
 def fails(command, case, folder):
     if isinstance(case, str):
         return [why for why in check([*command, "--tls"], only=case, folder=folder).values() if why][:1]
@@ -125,15 +149,17 @@ def fails(command, case, folder):
 
 
 def run(changes, certificates, blood=False, variant=""):
+    rattle = changes is RATTLE_CHANGES
     missed = 0
     with tempfile.TemporaryDirectory(prefix="tls.") as folder:
         copy = Path(folder)
-        for part in (BLOOD_FOLDERS if blood else (*FOLDERS, "src/tls")):
-            shutil.copytree(ROOT / part, copy / part, ignore=shutil.ignore_patterns("target", "obj", "bin", ".blood", "checks" if blood else "target"))
+        for part in ("src/rattle",) if rattle else BLOOD_FOLDERS if blood else (*FOLDERS, "src/tls"):
+            shutil.copytree(ROOT / part, copy / part, symlinks=True, ignore=shutil.ignore_patterns("bazel-*", "target", "obj", "bin", ".blood", "checks" if blood else "target"))
         shutil.copy(ROOT / "global.json", copy)
-        library = "target/static/libhttp11_tls.a" if blood else "target/release/libhttp11_tls.so"
-        (copy / "src/tls" / library).parent.mkdir(parents=True)
-        shutil.copy(ROOT / "src/tls" / library, copy / "src/tls" / library)
+        if not rattle:
+            library = "target/static/libhttp11_tls.a" if blood else "target/release/libhttp11_tls.so"
+            (copy / "src/tls" / library).parent.mkdir(parents=True)
+            shutil.copy(ROOT / "src/tls" / library, copy / "src/tls" / library)
         command, steps = [str(copy / part) if "/" in part else part for part in COMMAND], STEPS
         if blood:
             members = ", ".join(f'"{part}"' for part in BLOOD_FOLDERS)
@@ -141,6 +167,8 @@ def run(changes, certificates, blood=False, variant=""):
             command, steps = [str(copy / "tests/library/tls/blood/adapter")], [("tests/library/tls/blood", ["blood", "build", "-o", "adapter"])]
             if changes is ASYNC_CHANGES:
                 command.append("--async")
+        elif rattle:
+            command, steps = [str(copy / "src/rattle/adapter")], RATTLE_STEPS
         elif variant:
             command = ["env", "HTTP11_SSLSTREAM=1", *command]
         # Its own folder, so that the library in the checkout stays the unaltered one.
@@ -151,12 +179,12 @@ def run(changes, certificates, blood=False, variant=""):
             if result.returncode:
                 raise SystemExit(result.stdout[-3000:] + result.stderr[-3000:])
 
-        def build(rust):
+        def build(rust, first=0):
             if rust:
                 step("src/tls", ["cargo", "build", "--release", "--quiet"], CARGO_TARGET_DIR=str(target))
                 shutil.copy(target / "release/libhttp11_tls.so", copy / Path(COMMAND[1]).parent)
             else:
-                for where, args in steps:
+                for where, args in steps[first:]:
                     step(where, args)
 
         build(False)
@@ -169,7 +197,8 @@ def run(changes, certificates, blood=False, variant=""):
             if text.count(old) != 1:
                 raise SystemExit(f"The code moved: {label}, {text.count(old)} times")
             file.write_text(text.replace(old, new))
-            build(path == RUST)
+            # The two crates below Rattle's TLS stay as they are.
+            build(path == RUST, 2 if path == RATTLE else 0)
             file.write_text(text)
             found = fails(command, case, certificates)
             missed += not found
@@ -185,6 +214,7 @@ def main():
         half = (len(SHARP_CHANGES) + 1) // 2
         parts = {"csharp": [(SHARP_CHANGES[:half],), (SHARP_CHANGES[half:],)], "rust": [(RUST_CHANGES,)],
                  "blood": [(BLOOD_CHANGES, True), (ASYNC_CHANGES, True)],
+                 "rattle": [(RATTLE_CHANGES,)],
                  "sslstream": [(SYSTEM_CHANGES[:6], False, "sslstream"), (SYSTEM_CHANGES[6:-1], False, "sslstream"), (SYSTEM_CHANGES[-1:],)]}
         wanted = [part for name in sys.argv[1:] or parts for part in parts[name]]
         missed = sum(pool.map(lambda part: run(part[0], certificates, *part[1:]), wanted))

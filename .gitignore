@@ -23,6 +23,7 @@ src/blood/wire
 /comparison/boundary/blood/store
 /tests/library/blood/checks
 /tests/library/tls/blood/checks
+/src/rattle/tls/libhttp11_tls_only.a
 /tests/server/hints/blood/hints
 /tests/server/upgrade/blood/upgrade
 /tests/server/file_replies/blood/files

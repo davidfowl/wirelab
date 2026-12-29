@@ -10,9 +10,9 @@ use std::time::Duration;
 struct Release { given: Mutex<bool>, changed: Condvar }
 
 /// Says that it is closing, and stays open until the test lets it.
-struct Held { inner: TcpStream, release: Arc<Release> }
+struct Held<T> { inner: T, release: Arc<Release> }
 
-impl Drop for Held {
+impl<T> Drop for Held<T> {
     fn drop(&mut self) {
         let given = self.release.given.lock().unwrap();
         if !*given { println!("closing"); }
@@ -21,28 +21,28 @@ impl Drop for Held {
     }
 }
 
-impl Read for Held {
+impl<T: Read> Read for Held<T> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.inner.read(dst) }
 }
 
-impl TimedRead for Held {
-    fn read_timeout(&self, timeout: Duration) -> io::Result<()> { TimedRead::read_timeout(&self.inner, timeout) }
+impl<T: TimedRead> TimedRead for Held<T> {
+    fn read_timeout(&self, timeout: Duration) -> io::Result<()> { self.inner.read_timeout(timeout) }
 }
 
-impl Write for Held {
+impl<T: Write> Write for Held<T> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> { self.inner.write(bytes) }
     fn flush(&mut self) -> io::Result<()> { self.inner.flush() }
 }
 
-impl ClientTransport for Held {
-    type Writer = TcpStream;
+impl<T: ClientTransport> ClientTransport for Held<T> {
+    type Writer = T::Writer;
     fn configure(&self, timeout: Duration) -> io::Result<()> { self.inner.configure(timeout) }
     fn write_wait(&self, timeout: Duration) -> io::Result<()> { self.inner.write_wait(timeout) }
     fn try_upload(&mut self, bytes: &[u8]) -> io::Result<usize> { self.inner.try_upload(bytes) }
-    fn upload_writer(&self) -> io::Result<TcpStream> { self.inner.upload_writer() }
+    fn upload_writer(&self) -> io::Result<T::Writer> { self.inner.upload_writer() }
     fn unread(&self) -> io::Result<bool> { self.inner.unread() }
-    fn shutdown_write(&self) -> io::Result<()> { ClientTransport::shutdown_write(&self.inner) }
-    fn abort_upload(writer: &TcpStream) { TcpStream::abort_upload(writer); }
+    fn shutdown_write(&self) -> io::Result<()> { self.inner.shutdown_write() }
+    fn abort_upload(writer: &T::Writer) { T::abort_upload(writer); }
 }
 
 /// Counting bytes: a source of as many as the path says after a dash, or a destination that
@@ -116,25 +116,35 @@ fn send<T: ClientTransport>(pool: &ClientPool<T>, method: &str, path: &str) {
     }
 }
 
-pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
+/// The most connections, the times in milliseconds and whether to send again.
+fn options(args: &[String]) -> ClientPoolOptions {
     let number = |index: usize| args[index].parse::<u64>().unwrap();
     let limit = Duration::from_secs(2);
-    let options = ClientPoolOptions {
+    ClientPoolOptions {
         max_connections: number(0) as usize,
         idle_timeout: Duration::from_millis(number(1)),
         max_wait: Duration::from_millis(number(2)),
         send_idempotent_again: args.get(3).is_some_and(|word| word == "again"),
         client: ClientOptions { read_timeout: limit, write_timeout: limit, ..ClientOptions::default() },
-    };
+    }
+}
+
+pub fn run(port: &str, args: Vec<String>) -> io::Result<()> {
     let authority = format!("127.0.0.1:{port}");
     let peer = authority.clone();
+    run_over(&authority, &args, move || TcpStream::connect(&peer))
+}
+
+/// The same over the caller's transport.
+pub fn run_over<T: ClientTransport + Send>(authority: &str, args: &[String], open: impl Fn() -> io::Result<T> + Send + Sync + 'static) -> io::Result<()> {
+    let options = options(args);
     let release = Arc::new(Release::default());
     if args.get(3).is_some_and(|stream| stream == "held") {
         let held = release.clone();
-        let open = move || Ok(Held { inner: TcpStream::connect(&peer)?, release: held.clone() });
-        return serve(&ClientPool::new(&authority, options, open)?, &release);
+        let open = move || Ok(Held { inner: open()?, release: held.clone() });
+        return serve(&ClientPool::new(authority, options, open)?, &release);
     }
-    serve(&ClientPool::new(&authority, options, move || TcpStream::connect(&peer))?, &release)
+    serve(&ClientPool::new(authority, options, open)?, &release)
 }
 
 fn serve<T: ClientTransport + Send>(pool: &ClientPool<T>, release: &Release) -> io::Result<()> {

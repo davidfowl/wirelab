@@ -84,6 +84,22 @@ rattle_binary(
     deps = ["@rattle//library/std", ":http11"],
 )
 
+# It calls foreign code, so it has no verdict. src/tls/one-object.sh comes first.
+rattle_binary(
+    name = "tls_checks",
+    const_eval = True,
+    proved = False,
+    root = "checks/tls.rs",
+    rust_deps = [],
+    srcs = [
+        "checks/client_pool.rs",
+        "checks/hosts.rs",
+        "checks/tasks.rs",
+        "checks/tls.rs",
+    ],
+    deps = ["@rattle//library/std", ":http11", "//tls:http11_tls"],
+)
+
 rattle_binary(
     proofs = [],
     name = "client_example",

@@ -1,7 +1,7 @@
 //! One client for many hosts, driven by lines on standard input. tests/library/client_hosts.py
 //! is every host. They all are one port here.
 use crate::tasks::Tasks;
-use http11::{AsyncClientHosts, ClientConnect, ClientConnectOptions, ClientExchange, ClientFault, ClientHosts, ClientPoolError, ClientPoolOptions, ClientRequest};
+use http11::{AsyncClientHosts, ClientConnect, ClientConnectOptions, ClientExchange, ClientFault, ClientHosts, ClientPoolError, ClientPoolOptions, ClientRequest, ClientTransport};
 use std::io::{self, BufRead};
 use std::net::{IpAddr, Ipv4Addr, TcpStream};
 use std::sync::Arc;
@@ -19,7 +19,7 @@ fn word(error: ClientPoolError) -> &'static str {
 }
 
 // The port here, the most connections and the options.
-fn read(args: &[String]) -> (u16, usize, ClientPoolOptions) {
+pub fn read(args: &[String]) -> (u16, usize, ClientPoolOptions) {
     let number = |i: usize| args[i].parse::<u64>().unwrap();
     (number(0) as u16, number(1) as usize, ClientPoolOptions {
         max_connections: number(2) as usize, max_wait: Duration::from_millis(number(3)),
@@ -92,6 +92,10 @@ pub fn run(args: Vec<String>) -> io::Result<()> {
             TcpStream::connect(("127.0.0.1", port))
         }))
     })?);
+    drive(hosts)
+}
+
+pub fn drive<T: ClientTransport + Send + 'static>(hosts: Arc<ClientHosts<T>>) -> io::Result<()> {
     let mut running = Vec::new();
     for line in io::stdin().lock().lines() {
         let line = line?;

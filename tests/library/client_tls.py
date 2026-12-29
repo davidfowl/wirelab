@@ -411,6 +411,67 @@ def refusal(command, how):
         assert pool.raw.recv(100) == b"", "it stays open"
 
 
+def early(command, how):
+    """What a proxy adds to its answer is not from the server. We speak first, so it refuses."""
+    if how != "tunnel":
+        return SKIPPED
+    with bench(command, how) as pool:
+        pool.tell("send /1")
+        with pool.listener.accept()[0] as raw:
+            raw.settimeout(TIMEOUT)
+            assert raw.recv(4096).startswith(b"CONNECT ")
+            raw.sendall(b"HTTP/1.1 200 OK\r\n\r\n" + OK)
+            start = time.monotonic()
+            pool.says("/1 unopened")
+            assert time.monotonic() - start < 3, "it went on until the limit of the handshake"
+
+
+def full(command, how):
+    """Content that the caller has in memory meets a peer that does not read yet. It all arrives, and once."""
+    if command[-1] == "--async":  # It has a case of its own, client_pool.large.
+        return SKIPPED
+    with bench(command, how) as pool:
+        # Less than the content, so that a write has to wait.
+        pool.listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 16)
+        pool.tell("send /big")
+        only = pool.accept()
+        time.sleep(0.2)
+        while b"\r\n\r\n" not in only.data:
+            only.data += only.more()
+        head, _, body = only.data.partition(b"\r\n\r\n")
+        parts, size = [body], len(body)
+        while size < 4 << 20:
+            parts.append(only.more(65536))
+            size += len(parts[-1])
+        assert b"content-length: 4194304" in head.lower() and b"".join(parts) == bytes(4 << 20), "other content"
+        only.data = b""
+        only.answer(OK)
+        pool.says("/big 200")
+        pool.tell("send /2")
+        only.expect("/2")
+        pool.says("/2 200")
+
+
+def offered(command, how):
+    """Rattle encrypts content before it knows that the socket is full. It must send that once."""
+    if how != "tls" or "blood" in command[0] or len(command) > 1:
+        return SKIPPED
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(Bench.folder / "good.pem", Bench.folder / "good.key")
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        listener.settimeout(TIMEOUT)
+        client = subprocess.Popen([*command, "--full", str(listener.getsockname()[1]), str(Bench.folder / "root.pem")], stdout=subprocess.PIPE)
+        peer = Peer(listener.accept()[0], context)
+        assert client.stdout.readline() == b"full true\n"
+        content = bytearray()
+        while data := peer.recv(1 << 16):
+            content += data
+        peer.close()
+        assert client.wait(TIMEOUT) == 0
+        size = 32 << 20
+        assert content == (bytes(range(251)) * (size // 251 + 1))[:size], f"other content, {len(content)} bytes"
+
+
 def bare(command, how):
     """A program that asks for TLS and has no layer for it sends nothing."""
     if how != "tls" or "blood" not in command[0] or command[-1] == "--async":
@@ -437,14 +498,15 @@ def without_library(command, how):
             assert not pool.one("/2").peer.tls.session_reused, "it still has our library"
 
 
-COMMANDS = {"csharp": STREAMING["csharp"], "blood": ["tests/library/tls/blood/checks"]}
+COMMANDS = {"csharp": STREAMING["csharp"], "blood": ["tests/library/tls/blood/checks"],
+            "rattle": ["src/rattle/bazel-bin/tls_checks"]}
 # The same client on SslStream, for a machine that cannot load our library.
 COMMANDS["csharp-sslstream"] = ["env", "HTTP11_SSLSTREAM=1", *COMMANDS["csharp"]]
 COMMANDS["blood-async"] = [*COMMANDS["blood"], "--async"]
 # This pool dials by itself, and has no way to ask a proxy for a tunnel first.
 HOW = {"blood-async": ("tls",)}
 
-OWN = [without_library, bare, apart, refusal, key_update, idle_bytes, with_reply, tickets, silence, says_goodbye, cut_reply, changed]
+OWN = [without_library, early, full, offered, bare, apart, refusal, key_update, idle_bytes, with_reply, tickets, silence, says_goodbye, cut_reply, changed]
 
 
 def prepare(folder):

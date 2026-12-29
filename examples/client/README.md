@@ -62,7 +62,7 @@ The callback sees one buffered final at a time, including 4xx and 5xx responses.
 
 ## HTTPS
 
-C# and Blood have it, on Linux x64. Build [the library below them](../../src/tls) first. In C#, pass `ClientTls.To` to a pool, or put TLS on a tunnel through a proxy yourself:
+All three have it, on Linux x64. In Rattle it is an option. Build [the library below them](../../src/tls) first. In C#, pass `ClientTls.To` to a pool, or put TLS on a tunnel through a proxy yourself:
 
 ```csharp
 await using var pool = new ClientPool("api.test", ClientTls.To("api.test", 443));
@@ -84,7 +84,17 @@ provide { https.Https(tls) } {
 
 `main` provides `https.Library`. To go through a proxy, set `TlsOptions.tunnel` to a [tunnel handshake](#adding-fields-to-a-handshake) and dial the proxy in your `ClientOrigin`.
 
-The certificate and the name are always checked, against the system's roots or those in the `Roots` or `roots` option. A failed handshake is an [Unopened](../../spec/CLIENT-POOL.md#is-it-safe-to-send-again) failure of the pool: no request was sent. [What it does and does not do](../../spec/TLS.md).
+In Rattle, depend on [`//tls:http11_tls`](../../src/tls/README.md#how-does-rattle-use-it). Your program then calls foreign code and has [no verdict](../../spec/TLS.md#what-do-we-choose).
+
+```rust
+let to = ClientConnect::new("api.test", 443, ClientConnectOptions::default())?;
+let tls = ClientTls::new("api.test", None)?;   // Keep it. It remembers sessions.
+let pool = ClientPool::new("api.test", options, move || tls.over(to.open()?, Duration::from_secs(10)))?;
+```
+
+`over` takes any `TcpStream`. After a tunnel handshake, `into_transport` gives you the one below. `AsyncClientPool` has no TLS yet.
+
+The certificate and the name are always checked, against the system's roots or those you pass. A failed handshake is an [Unopened](../../spec/CLIENT-POOL.md#is-it-safe-to-send-again) failure of the pool: no request was sent. [What it does and does not do](../../spec/TLS.md).
 
 For many hosts at once, use [`Tls` in `ClientHostsOptions`, or `ClientHosts.secure`](../../spec/CLIENT-HOSTS.md#can-it-speak-https).
 

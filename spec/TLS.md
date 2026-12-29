@@ -1,6 +1,6 @@
 # How should the clients and servers do TLS?
 
-**The C# and Blood clients have it, on Linux x64.** Rattle's client and all servers still speak cleartext, and a proxy in front of a server ends TLS. The owner agreed to this plan on 29 December 2026. What is left is in the issues for [the clients](https://github.com/davidfowl/wirelab/issues/404), [the servers](https://github.com/davidfowl/wirelab/issues/410) and [the test data](https://github.com/davidfowl/wirelab/issues/409).
+**Our clients have it, on Linux x64.** In Rattle it is an option for the clients that block a thread. All servers still speak cleartext, and a proxy in front of a server ends TLS. The owner agreed to this plan on 29 December 2026. What is left is in the issues for [the clients](https://github.com/davidfowl/wirelab/issues/404), [the servers](https://github.com/davidfowl/wirelab/issues/410) and [the test data](https://github.com/davidfowl/wirelab/issues/409).
 
 ```csharp
 await using var pool = new ClientPool("api.test", ClientTls.To("api.test", 443));
@@ -28,7 +28,7 @@ The reasons for rustls, in the order of their weight:
 
 **Why not `SslStream` first in C#?** We proposed that at first, and [it is slow](#why-is-sslstream-slow). For a new connection it costs a server twice the CPU of rustls, and an idle one holds about nine times the memory. The price of rustls is a native library of ours for each platform, and a release of ours when it has a fix. The system's updates do not reach it.
 
-**Why is Rattle an option and not the default?** Its executable carries a proof. A program that calls foreign code gets [a weaker one](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#L43-L45): it covers the compiler's intermediate form and takes the library's contracts as axioms. A caller should choose that, and not get it from an update.
+**Why is Rattle an option and not the default?** Its executable carries a proof. A program that calls foreign code gets [a weaker one](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#L43-L45): it covers the compiler's intermediate form and takes the library's contracts as axioms. A caller should choose that, and not get it from an update. So TLS is [a crate of its own](../src/rattle/tls), which `http11` does not know. Our crate gives no contracts for the library, and a program that uses it has no verdict at all. The verdict of every program without it stays what it was.
 
 ## Can it tell an end from a cut?
 
@@ -173,11 +173,11 @@ More advisories in 2026 than before is true of every library here, since many pe
 
 ## What did we try, and what not?
 
-- Rattle's build can link [C and Rust libraries](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#L280). We read how and have not linked rustls yet. **If that fails, Rattle keeps the proxy.**
-- **The C# client** passes [the 43 cases](../conformance/tls), also as a Native AOT program, and [57 more](../tests/library/client_tls.py): every case of the [pool](CLIENT-POOL.md) again over TLS, and what may arrive on an idle connection, straight and through a CONNECT tunnel, with TLS 1.2 and 1.3. [With many hosts](CLIENT-HOSTS.md#can-it-speak-https) it passes 18 more. [Twenty altered builds](../evidence/check-client-tls.py) are each caught. Not tried: macOS, Windows, Arm, client certificates, and how long a ticket is kept.
-- **The Blood client** passes the same 43 cases. Its two pools pass 52 and 47 more, and [with many hosts](CLIENT-HOSTS.md#can-it-speak-https) 19 and 21. [Sixteen altered builds](../evidence/check-client-tls.py) are caught. TLS is [a layer below the client](../src/tls/README.md#how-does-blood-use-it). The pool that holds no thread for a request cannot go through a tunnel, with or without TLS.
+- **The Rattle client** passes the 43 cases, 54 more and [with many hosts](CLIENT-HOSTS.md#can-it-speak-https) 18. [Eleven altered builds](../evidence/check-client-tls.py) are caught. [How it links rustls](../src/tls/README.md#how-does-rattle-use-it). `AsyncClientPool` and `AsyncClientHosts` open TCP connections only, so they have no TLS yet.
+- **The C# client** passes [the 43 cases](../conformance/tls), also as a Native AOT program, and [60 more](../tests/library/client_tls.py): every case of the [pool](CLIENT-POOL.md) again over TLS, and what may arrive on an idle connection, straight and through a CONNECT tunnel, with TLS 1.2 and 1.3. [With many hosts](CLIENT-HOSTS.md#can-it-speak-https) it passes 18 more. [Twenty altered builds](../evidence/check-client-tls.py) are each caught. Not tried: macOS, Windows, Arm, client certificates, and how long a ticket is kept.
+- **The Blood client** passes the same 43 cases. Its two pools pass 55 and 47 more, and [with many hosts](CLIENT-HOSTS.md#can-it-speak-https) 19 and 21. [Sixteen altered builds](../evidence/check-client-tls.py) are caught. TLS is [a layer below the client](../src/tls/README.md#how-does-blood-use-it). The pool that holds no thread for a request cannot go through a tunnel, with or without TLS.
 - What TLS costs these clients is not measured. [The numbers above](#what-does-it-cost) are for the libraries alone.
-- **The same client on `SslStream`** passes the 43 cases, also as a Native AOT program, 55 more and 18 with many hosts. [Eleven altered builds](../evidence/check-client-tls.py) are caught.
+- **The same client on `SslStream`** passes the 43 cases, also as a Native AOT program, 58 more and 18 with many hosts. [Eleven altered builds](../evidence/check-client-tls.py) are caught.
 - To measure, C# called rustls through [a small C file](../bench/tls/csharp/rustls.c) on Linux x64. It is not a library.
 - `SslStream` on macOS or Windows, client certificates and OpenSSL 3.5 below .NET are not tried.
 - [43 cases for a client](../conformance/tls) try bad certificates, old versions, slow handshakes and cut connections. Small clients on rustls, OpenSSL, `SslStream` and Go pass them. The cases for a server are still to come ([#409](https://github.com/davidfowl/wirelab/issues/409)).

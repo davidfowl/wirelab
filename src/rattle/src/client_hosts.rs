@@ -1,4 +1,4 @@
-//! One client for many hosts, over cleartext HTTP. See spec/CLIENT-HOSTS.md.
+//! One client for many hosts, over the caller's transport. See spec/CLIENT-HOSTS.md.
 use crate::client_pool::Pooled;
 use crate::{target, ClientDownload, ClientPool, ClientPoolError, ClientPoolOptions, ClientRequest, ClientTransport, ClientUpload, PendingReply, Response};
 use std::io::{self, Write};
@@ -14,6 +14,8 @@ pub type Connector<T> = Box<dyn Fn() -> io::Result<T> + Send + Sync>;
 pub struct ClientHosts<T: ClientTransport = TcpStream> {
     hub: Arc<Hub<T>>,
     options: ClientPoolOptions,
+    // The port of an authority that names none.
+    usual: u16,
     connector: Box<dyn Fn(&str, u16) -> io::Result<Connector<T>> + Send + Sync>,
 }
 
@@ -176,7 +178,14 @@ impl<T: ClientTransport + 'static> ClientHosts<T> {
             places: Mutex::new(Places { taken: 0, waiting: Vec::new(), tickets: 0, closed: false }),
             drained: Condvar::new(),
         };
-        Ok(Self { hub: Arc::new(hub), options, connector: Box::new(connector) })
+        Ok(Self { hub: Arc::new(hub), options, usual: 80, connector: Box::new(connector) })
+    }
+
+    /// The port of an authority that names none. It is 80, and HTTPS wants 443 here. It is set
+    /// before the first request.
+    pub fn default_port(mut self, port: u16) -> Self {
+        self.usual = port;
+        self
     }
 
     /// Send a request to a host[:port], as `ClientPool::send` does. One that is not valid is `Refused`.
@@ -213,8 +222,8 @@ impl<T: ClientTransport + 'static> ClientHosts<T> {
     }
 
     fn visit(&self, authority: &str) -> Result<Visit<'_, T>, ClientPoolError> {
-        let (host, port) = split(authority).ok_or(ClientPoolError::Refused)?;
-        let name = spell(&host, port);
+        let (host, port) = split(authority, self.usual).ok_or(ClientPoolError::Refused)?;
+        let name = spell(&host, port, self.usual);
         self.hub.sweep();
         let mut known = self.hub.known.lock().unwrap();
         if known.closed { return Err(ClientPoolError::Closed); }
@@ -236,14 +245,14 @@ impl<T: ClientTransport> Drop for ClientHosts<T> {
     fn drop(&mut self) { self.hub.close(); }
 }
 
-// Two spellings are one host only if they differ in case or in a port that says 80.
-pub(crate) fn spell(host: &str, port: u16) -> String { if port == 80 { host.to_owned() } else { format!("{host}:{port}") } }
+// Two spellings are one host only if they differ in case or in saying the usual port.
+pub(crate) fn spell(host: &str, port: u16, usual: u16) -> String { if port == usual { host.to_owned() } else { format!("{host}:{port}") } }
 
-pub(crate) fn split(authority: &str) -> Option<(String, u16)> {
+pub(crate) fn split(authority: &str, usual: u16) -> Option<(String, u16)> {
     target::authority(authority, false)?;
     let host = authority.to_ascii_lowercase();
-    if host.ends_with(']') { return Some((host, 80)); }
-    let Some((name, port)) = host.rsplit_once(':') else { return Some((host, 80)); };
+    if host.ends_with(']') { return Some((host, usual)); }
+    let Some((name, port)) = host.rsplit_once(':') else { return Some((host, usual)); };
     let port = port.parse::<u16>().ok()?;
     if port == 0 { None } else { Some((name.to_owned(), port)) }
 }

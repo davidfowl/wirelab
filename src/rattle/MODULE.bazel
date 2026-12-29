@@ -1,2 +1,6 @@
 bazel_dep(name = "rattle")
 local_path_override(module_name = "rattle", path = "../../../.tools/rattle/rattle")
+
+# Only tls/ uses these two. They are the versions that Rattle has.
+bazel_dep(name = "rules_cc", version = "0.2.18")
+bazel_dep(name = "rules_rust", version = "0.74.0")

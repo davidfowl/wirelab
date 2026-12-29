@@ -332,8 +332,8 @@ impl AsyncClientHosts {
 
     /// The same for a request that streams its content, its reply or both.
     pub fn stream(&self, authority: &str, request: &ClientRequest<'_>, streams: ClientStreams) -> ClientExchange {
-        let Some((host, port)) = client_hosts::split(authority) else { return ClientExchange::refused(); };
-        self.front.stream(&client_hosts::spell(&host, port), Some((host, port)), request, streams)
+        let Some((host, port)) = client_hosts::split(authority, 80) else { return ClientExchange::refused(); };
+        self.front.stream(&client_hosts::spell(&host, port, 80), Some((host, port)), request, streams)
     }
 
     /// Hosts with a connection or a request right now.
@@ -760,7 +760,7 @@ impl Engine {
     // The origin that a request names, new or not. A pool has only one.
     fn find(&mut self, job: &mut Job) -> io::Result<usize> {
         let (Some((host, port)), Some(connector)) = (job.host.take(), self.connector.as_ref()) else { return Ok(0); };
-        let name = client_hosts::spell(&host, port);
+        let name = client_hosts::spell(&host, port, 80);
         if let Some(&index) = self.names.get(&name) { return Ok(index); }
         let mut target = connector(host.trim_start_matches('[').trim_end_matches(']'), port)?;
         target.share_lookups(self.lookups.clone(), self.most.saturating_mul(2));
