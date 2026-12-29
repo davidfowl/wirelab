@@ -331,7 +331,8 @@ fn fatal(viol: Vec<Viol>) -> bool {
     false
 }
 
-pub struct Found { name: str, text: str, id: u64, since: i64, w: World }
+// `round` is the part of the run that can repeat for ever, if that is what is wrong.
+pub struct Found { name: str, text: str, id: u64, since: i64, w: World, round: Vec<Ev> = [] }
 
 pub struct Outcome {
     found: Vec<Found>,
@@ -342,6 +343,8 @@ pub struct Outcome {
     parent: Vec<i64>,
     evs: Vec<Vec<Ev>>,
     finals: Vec<str>,
+    forever: bool = false,
+    grows: bool = false,   // a run without end had not come back to a known state
     alike: u64 = 0,   // processes' ids treated as interchangeable
     seen: Vec<str> = [],   // `sometimes` properties some state made true, and properties over marks that had marks to judge
 }
@@ -414,6 +417,7 @@ struct Item { w: World, id: u64 }
 // with one, orders them or compares one with a number ends the attempt. Then
 // the search starts again with ordinary numbers.
 pub fn explore(m: Model, max_states: u64) -> Outcome fails { Bad } {
+    if m.forever { return rounds(m, max_states)? }
     if m.reduce {
         if with_ids(m) is .Some(opaque) {
             let tried = try search(opaque, max_states)
@@ -560,10 +564,11 @@ pub fn report(m: Model, r: Outcome, full: bool, mut out: std.bytes.Bytes) -> boo
     if m.broken.len() > 0 { name = "$name [broken: ${std.text.join(m.broken, ", ")}]" }
     let verdict = if ok { "ok  " } else { "FAIL" }
     let expectation = if m.expect.len() > 0 { "expected to violate ${std.text.join(m.expect, ", ")}" } else { "expected to hold" }
-    let capped = if r.capped { "; STOPPED at the state limit" } else { "" }
+    let capped = if r.grows { "; STOPPED: a run with more than $LONG marks was still in new states, so something grows for ever: a counter, a queue or a moment somebody keeps" } else if r.capped { "; STOPPED at the state limit" } else { "" }
     out.push_str("$verdict $name\n")
     let alike = if r.alike > 0 { ", ${r.alike} interchangeable ids" } else { "" }
-    out.push_str("     ${r.states} states, ${r.runs} final states$alike; $expectation$capped\n")
+    let ending = if r.forever && r.runs == 0 { "runs for ever" } else { "${r.runs} final states" }
+    out.push_str("     ${r.states} states, $ending$alike; $expectation$capped\n")
     for pi in 0..m.prog.props.len() {
         let pr = m.prog.props[pi]
         if pr.kind == "deadline" && r.worst[pi] >= 0 {
@@ -597,6 +602,10 @@ pub fn report(m: Model, r: Outcome, full: bool, mut out: std.bytes.Bytes) -> boo
                 print_trace(m, trace_of(r, f.id), f.since, if full { 1000000000 } else { 60 }, true, mut out)
             } else if f.since >= 0 {
                 print_trace(m, trace_of(r, f.id), f.since, 0, false, mut out)
+            }
+            if f.round.len() > 0 && (!expected || full) {
+                out.push_str("    and then, over and over:\n")
+                print_trace(m, f.round, -1, 1000000000, true, mut out)
             }
         }
     }
@@ -651,7 +660,9 @@ priv fn sampled_with(m: Model, move rng: Rng, keep_events: bool, early: bool) ->
         if rest { break }
     }
     if r.last != 0 {
-        r.bad = check_state(m, w, r.last, mut worst)?
+        // The horizon ends a sampled run of a scenario that has no end. What is
+        // still owed then is no failure.
+        r.bad = check_state(m, w, if m.forever && r.last == 2 { 0 } else { r.last }, mut worst)?
         for v in leaks { r.bad.push(v.clone()) }
     }
     r.w = move w

@@ -60,6 +60,7 @@ sometimes NAME: expr                       -- true in some state of some run, in
 
 scenario "title" [with MUTANT, ...]
   let POLICY = expr     lag PROC D | D     delay CHAN D | D     horizon D     sample N
+  forever                                  -- no horizon: search until every run repeats
   spawn NAME(args)      for i in a..b
   expect holds | expect violates NAME, ...
 ```
@@ -76,6 +77,7 @@ Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for
 | [model.blood](../src/model.blood) | State, one process step, the scheduler, the seeded sampler |
 | [monitor.blood](../src/monitor.blood) | Monitors, and what the order of marks adds to a state |
 | [explore.blood](../src/explore.blood) | Properties, exhaustive search, sampled runs, the report |
+| [forever.blood](../src/forever.blood) | The search for scenarios without an end, and loops that starve a request |
 | [observe.blood](../src/observe.blood) | One run accounted for: waits, pools, queues, causes |
 | [otlp.blood](../src/otlp.blood) | One run as OpenTelemetry spans and metrics |
 | [main.blood](../src/main.blood) | Commands, and loading a file with the modules it uses |
@@ -86,7 +88,7 @@ Commands: `check`, `run`, `simulate`, `observe`, `explain` (the five answers for
 | --- | --- | --- |
 | `assert` in a process | Did this reply answer this request? | Protocol, framing |
 | `always NAME: expr` | Does this hold in every reachable state? | Safety |
-| `leads NAME: from a to b` | Is every `a` followed by its `b` before the run ends? | Liveness, up to the horizon |
+| `leads NAME: from a to b` | Is every `a` followed by its `b` before the run ends, or in every loop? | Liveness, up to the horizon or [for ever](#can-a-scenario-run-for-ever) |
 | `deadline NAME: from a to b within D` | And within `D`? Reports the worst case found. | Timeliness |
 | `deadline NAME: from a to b exactly D` | Does the first matching mark arrive exactly `D` later? | Timeliness |
 | `fair NAME: from a to b overtaken at most N` | How many later arrivals were served first? | Fairness |
@@ -153,7 +155,26 @@ monitor one_outcome(id)
 
 `check` fails a monitor with a state that no scenario of the file ever reaches. The fixed forms above are all small machines, and [a test](../src/vigil_tests.blood) writes eight of them both ways and compares the verdicts on 3,125 short runs.
 
-There is no unbounded "eventually". A fair scheduler can run a worker after ten seconds, so a liveness result without a number does not protect a one-second budget. Every run ends in quiet or at the `horizon`.
+A liveness result without a number does not protect a one-second budget, so prefer a `deadline`. A run ends in quiet or at the `horizon`, unless its scenario says [`forever`](#can-a-scenario-run-for-ever).
+
+### Can a scenario run for ever?
+
+Yes. A server's loop has no end, and a horizon cuts it off at a place nobody chose. With the line `forever` there is none:
+
+```
+$ bin/vigil check models/forever.vigil
+ok   a line for the worker
+     157 states, runs for ever; expected to hold
+     served_soon: worst case 6ms of 6ms allowed
+```
+
+States that differ only by a shift in time are one state. The search ends when every run is back in a state it has seen, and what held until then holds for ever.
+
+- **A request that is never served is a loop.** `leads` and a `hot` state fail when a run can come back to where it was with the same request waiting all the way round. The report shows the way there and then the part that repeats. Time must pass in the loop: at one instant everything that is ready runs before the clock moves, so nobody ready is passed over.
+- **`now` is a moment, not a number.** `now - since`, `now + 2` and comparing two moments work. Comparing one with a number, or putting one in a mark, is an error, because two states a shift apart would answer differently.
+- **What grows never repeats.** A counter, a queue without a bound or a moment that a waiting process keeps makes every state new. The check then stops and fails, and says so.
+- **Interchangeable processes and steps that commute are not merged here**, so a scenario costs more states than with a horizon.
+- **`run` and `simulate` still stop at the horizon.** What is owed at that point is no failure. `judge` reads a recording to its end as before.
 
 ## What can a model state?
 

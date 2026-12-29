@@ -4,7 +4,11 @@ namespace vigil
 @derive(std.Eq)
 // Id is a whole number that only tells interchangeable processes apart. The
 // exhaustive search makes them; a program cannot. See explore.
-pub enum Val { Int(i64), Bool(bool), Str(str), None, Tup(Vec<Val>), Id(i64) }
+//
+// At is a moment in a scenario that runs for ever. Such a scenario is searched
+// by how long ago things happened, so a moment can be compared with another or
+// taken from it, and nothing can ask which number it is.
+pub enum Val { Int(i64), Bool(bool), Str(str), None, Tup(Vec<Val>), Id(i64), At(i64) }
 
 pub enum Expr {
     Lit(Val),
@@ -147,6 +151,8 @@ pub struct Program {
     procs: Vec<Proc>,
     props: Vec<Prop>,
     scenarios: Vec<Scenario>,
+    counted: Vec<str> = [],   // marks some expression counts,
+    sought: Vec<str> = [],    // or asks for by its arguments
 }
 
 pub fn find(names: Vec<str>, name: str) -> i64 {
@@ -390,6 +396,7 @@ pub fn show(v: Val) -> str {
     match v {
         .Int(n) => "$n",
         .Id(n) => "$n",
+        .At(t) => "$t",
         .Bool(b) => if b { "true" } else { "false" },
         .Str(s) => {
             let out = std.bytes.Bytes.new()

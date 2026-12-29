@@ -617,6 +617,7 @@ fn judge(m: Model, src: str, mut out: std.bytes.Bytes) -> bool fails { Bad } {
         }
         // Judge with the policies of the scenario the trace came from.
         let model = Model.new(prog, if planned { scenario - 1 } else { 0 }, [], m.overrides)?
+        model.forever = false      // a recording has an end
         let jm = model.clone()
         jm.unit_ns = m.unit_ns
         jm.scale = m.scale
@@ -785,6 +786,7 @@ fn json(v: Val) -> str {
         .Bool(b) => if b { "true" } else { "false" },
         .Int(n) => "$n",
         .Id(n) => "$n",
+        .At(t) => "$t",
         .Tup(items) => "[${std.text.join([json(i) for i in items], ",")}]",
         .Str(s) => {
             let out = std.bytes.Bytes.new()

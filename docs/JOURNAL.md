@@ -11966,3 +11966,18 @@ A third mistake was worse. When two things happened at one instant, the search k
 the first order it met. A `never` rule could be broken in the other order, and the search
 said it held while sampling showed otherwise. No scenario of ours was hiding a failure:
 all give the same verdict with the three mistakes fixed.
+
+## 881 · What holds for ever?
+
+A server's loop has no end, and every search in [Vigil](../vigil) stopped at a horizon.
+States held the time on the clock, so a loop never came back to one. A scenario can now
+say [`forever`](../vigil/docs/language.md#can-a-scenario-run-for-ever). Its states hold how
+long ago things happened, and three clients that share a worker for ever have 157 of them.
+
+A request that is never served then has a shape: a loop that the run can repeat, with the
+request waiting all the way round. Without a line for the worker, the tool finds the 4 ms
+in which two clients hand it to each other and the third waits.
+
+The state had one more gap. `alive` and `stop` go by what a process was started with, and
+the state held only what its variables say now. Two processes that had overwritten theirs
+looked the same. No scenario of ours did that.

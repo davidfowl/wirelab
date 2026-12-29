@@ -639,8 +639,20 @@ pub fn parse_tree(path: str, tree: Tree) -> Program fails { Bad } {
             prog.procs.push(move proc)
         }
     }
+    for n in tree.top { asks(n, mut prog.counted, mut prog.sought) }
     lint(prog)?
     prog
+}
+
+// The marks named in `count(MARK)` and `seen(MARK, ...)`, wherever they stand.
+fn asks(n: Node, mut counted: Vec<str>, mut sought: Vec<str>) {
+    for i in 2..n.toks.len() {
+        if n.toks[i].kind != Tk.Id || n.toks[i - 1].text != "(" || n.toks[i - 2].kind != Tk.Id { continue }
+        let name = n.toks[i].text
+        if n.toks[i - 2].text == "count" && !counted.contains(name) { counted.push(name.clone()) }
+        if n.toks[i - 2].text == "seen" && !sought.contains(name) { sought.push(name.clone()) }
+    }
+    for kid in n.kids { asks(kid, mut counted, mut sought) }
 }
 
 // The static half of the five questions.

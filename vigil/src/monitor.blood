@@ -23,9 +23,10 @@ pub struct MState { name: str, line: u64, hot: bool, limit: Option<Expr>, exact:
 
 pub struct Monitor { params: Vec<str>, keep: Vec<Named>, states: Vec<MState> }
 
-struct Machine { key: Vec<Val>, at: u64, since: i64, vars: Vec<Val>, bad: Option<Viol> }
+// `entries` counts the times it entered a state.
+struct Machine { key: Vec<Val>, at: u64, since: i64, vars: Vec<Val>, bad: Option<Viol>, entries: u64 = 0 }
 
-pub struct Watched { all: Vec<Machine>, visited: Vec<bool>, moved: bool }
+pub struct Watched { all: Vec<Machine>, blank: Machine, visited: Vec<bool>, moved: bool }
 
 // ── reading one ──
 
@@ -322,6 +323,7 @@ fn read(m: Model, pr: Prop, mon: Monitor, mut c: Machine, blank: bool, mk: Mark)
             }
             for i in 0..mon.states.len() { if mon.states[i].name == r.to { c.at = i } }
             c.since = mk.t
+            c.entries = c.entries + 1
         }
         return true
     }
@@ -330,10 +332,10 @@ fn read(m: Model, pr: Prop, mon: Monitor, mut c: Machine, blank: bool, mk: Mark)
 
 // Read the marks from the first to the last.
 pub fn watch(m: Model, pr: Prop, mon: Monitor, marks: Vec<Mark>) -> Watched fails { Bad } {
-    let out = Watched { all: [], visited: [false for s in mon.states], moved: false }
     let vars: Vec<Val> = []
     for k in mon.keep { vars.push(cv(m, [], k.e)?) }
     let blank = Machine { key: [], at: 0, since: 0, vars: move vars, bad: .None }
+    let out = Watched { all: [], blank: blank.clone(), visited: [false for s in mon.states], moved: false }
     let one = mon.params.len() == 0
     out.visited[0] = true
     if one { out.all.push(blank.clone()) }
@@ -358,6 +360,7 @@ pub fn watch(m: Model, pr: Prop, mon: Monitor, marks: Vec<Mark>) -> Watched fail
         }
         if !one { let _ = read(m, pr, mon, mut blank, true, mk)? }
     }
+    out.blank = move blank
     out
 }
 
@@ -447,4 +450,152 @@ pub fn trespass(m: Model, pr: Prop, marks: Vec<Mark>) -> Option<Trespass> fails 
         else if open { return .Some(Trespass { at: i, scope: opened }) }
     }
     .None
+}
+
+// ── a run without end ──
+
+// What a property still needs of the past, by how long ago it was. Two states
+// that agree on this are judged alike from here on, whatever led to them.
+pub fn memory(m: Model, i: u64, pr: Prop, marks: Vec<Mark>, names: IdNames) -> Vec<str> {
+    let got = try remembered(m, i, pr, marks, names)
+    match got {
+        .Ok(lines) => {
+            let out = lines.clone()
+            out.sort()
+            out.dedup()
+            out
+        },
+        // The property itself reports this when it is asked.
+        .Err(_) => ["m$i !"],
+    }
+}
+
+fn remembered(m: Model, i: u64, pr: Prop, marks: Vec<Mark>, names: IdNames) -> Vec<str> fails { Bad } {
+    let out: Vec<str> = []
+    let now = names.now
+    if pr.mon is .Some(mon) {
+        let seen = watch(m, pr, mon, marks)?
+        let all = seen.all.clone()
+        all.push(seen.blank.clone())
+        for k in 0..all.len() {
+            let c = all[k]
+            let limit = allowed(m, mon.states[c.at])?
+            // How long it has been in a state matters only where that is limited.
+            let age = if limit < 0 { "" } else if now - c.since > limit { "late" } else { "${now - c.since}" }
+            let line = if c.bad is .Some(_) { "!" } else { "${c.at}@$age${written(Val.Tup(c.vars.clone()), names)}" }
+            let b = seen.blank
+            // A machine that is just as a new one would be need not be kept.
+            if k + 1 < all.len() && mon.params.len() > 0 && c.bad is .None && c.at == b.at && c.vars == b.vars && (limit < 0 || c.since == b.since) { continue }
+            out.push("m$i ${written(Val.Tup(c.key.clone()), names)} $line")
+        }
+        return out
+    }
+    if pr.kind == "never" {
+        if trespass(m, pr, marks)? is .Some(_) { out.push("n$i !") }
+        // The scope marks that count: the last with each arguments. Their order
+        // matters where one can close what another opened.
+        let k = marks.len()
+        let have: Vec<Vec<Val>> = []
+        let last: Vec<str> = []
+        while k > 0 {
+            k = k - 1
+            let mk = marks[k]
+            if mk.name != pr.b && !(pr.c != "" && mk.name == pr.c) { continue }
+            if have.contains(mk.args) { continue }
+            have.push(mk.args.clone())
+            if pr.scope == "between" { last.push(mark_text(mk)) } else { out.push("n$i ${mark_text(mk)}") }
+        }
+        if last.len() > 0 { out.push("n$i ${std.text.join(last, "<")}") }
+        return out
+    }
+    if pr.kind == "order" {
+        // For each first argument, what has been asked and not answered yet.
+        let groups: Vec<str> = []
+        let due: Vec<Vec<Vec<Val>>> = []
+        let broken: Vec<bool> = []
+        for mk in marks {
+            if mk.name != pr.a && mk.name != pr.b { continue }
+            let g = if mk.args.len() > 0 { show(mk.args[0]) } else { "" }
+            let at = find(groups, g)
+            if at < 0 { groups.push(move g); due.push([]); broken.push(false); at = groups.len().to_i64() - 1 }
+            let k = at.to_u64()
+            if broken[k] { continue }
+            if mk.name == pr.a { due[k].push(mk.args.clone()); continue }
+            if due[k].len() == 0 { broken[k] = true; continue }
+            let want = due[k][0].clone()
+            if mk.args.len() < want.len() || !same_all(m, prefix(mk.args, want.len()), want)? { broken[k] = true; continue }
+            due[k] = [due[k][j].clone() for j in 1..due[k].len()]
+        }
+        for k in 0..groups.len() {
+            if broken[k] { out.push("o$i ${groups[k]} !") }
+            else if due[k].len() > 0 { out.push("o$i ${groups[k]} ${std.text.join([show(Val.Tup(d.clone())) for d in due[k]], ">")}") }
+        }
+        return out
+    }
+    if !(pr.kind == "deadline" || pr.kind == "leads" || pr.kind == "fair") { return out }
+    let limit = if pr.kind == "deadline" { int(cv(m, [], pr.limit)?)? * m.scale } else { 0 }
+    for s in begun(m, pr, marks)? {
+        if ended_after(pr, marks, s.args, s.t) >= 0 { continue }
+        let key = show(Val.Tup(s.args.clone()))
+        if pr.kind == "leads" { out.push("d$i $key"); continue }
+        if pr.kind == "deadline" { out.push("d$i $key ${if now - s.t > limit { "late" } else { "${now - s.t}" }}"); continue }
+        // Who asked after it, and which of them have been served since.
+        let later: Vec<str> = []
+        for q in begun(m, pr, marks)? {
+            if q.t <= s.t || q.args == s.args { continue }
+            later.push("${show(Val.Tup(q.args.clone()))}${if ended_after(pr, marks, q.args, q.t) >= 0 { "+" } else { "" }}")
+        }
+        later.sort()
+        later.dedup()
+        out.push("d$i $key${if s.t == now { " now" } else { "" }} ${std.text.join(later, " ")}")
+    }
+    // An answer counts for a request made later in the same instant.
+    for q in marks { if q.name == pr.b && q.t == now { out.push("e$i ${mark_text(q)}") } }
+    out
+}
+
+// The first marks of a deadline, `leads` or `fair` that it asks about.
+fn begun(m: Model, pr: Prop, marks: Vec<Mark>) -> Vec<Mark> fails { Bad } {
+    let want: Vec<Val> = []
+    if pr.a_args is .Some(exprs) { for e in exprs { want.push(cv(m, [], e)?) } }
+    let out: Vec<Mark> = []
+    for s in marks {
+        if s.name != pr.a || (pr.a_args is .Some(_) && !same_all(m, s.args, want)?) { continue }
+        out.push(s.clone())
+    }
+    out
+}
+
+fn ended_after(pr: Prop, marks: Vec<Mark>, key: Vec<Val>, start: i64) -> i64 {
+    for q in marks { if q.name == pr.b && q.t >= start && q.args.len() >= key.len() && prefix(q.args, key.len()) == key { return q.t } }
+    -1
+}
+
+// Something the run has yet to do: `prop` waits for it. `n` changes when it is
+// done, so the same `n` later means that it never was in between.
+pub struct Owed { prop: u64, what: str, n: u64 }
+
+pub fn owed(m: Model, marks: Vec<Mark>) -> Vec<Owed> fails { Bad } {
+    let out: Vec<Owed> = []
+    for i in 0..m.prog.props.len() {
+        let pr = m.prog.props[i]
+        if pr.mon is .Some(mon) {
+            for c in watch(m, pr, mon, marks)?.all {
+                let s = mon.states[c.at]
+                if s.hot && s.limit is .None && c.bad is .None { out.push(Owed { prop: i, what: "${called(pr, c)} stays in ${s.name}", n: c.entries }) }
+            }
+        } else if pr.kind == "leads" {
+            for s in begun(m, pr, marks)? {
+                if ended_after(pr, marks, s.args, s.t) >= 0 { continue }
+                let what = "${mark_text(s)} is never followed by ${pr.b}${shown_key(s.args)}"
+                let known = false
+                for o in out { if o.prop == i && o.what == what { known = true } }
+                if known { continue }
+                let n: u64 = 0
+                for q in marks { if q.name == pr.b && q.args.len() >= s.args.len() && prefix(q.args, s.args.len()) == s.args { n = n + 1 } }
+                out.push(Owed { prop: i, what: move what, n })
+            }
+        }
+    }
+    out
 }

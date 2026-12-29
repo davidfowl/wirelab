@@ -1,0 +1,246 @@
+// A scenario that says `forever` has no horizon.
+//
+// Two of its states are one when they differ only by a shift in time: every
+// wait, message and moment is as long ago or as far ahead, and every property
+// remembers the same of the past. What can happen from one can happen from the
+// other. A system in a steady loop then has finitely many states, and the
+// search ends when it has seen them all. If memory or a counter grows without
+// bound there is no such end, and the state limit says so.
+//
+// No single state shows that something never happens. A loop does: a run that
+// can come back to where it was, with a request that waited all the way round,
+// can do so for ever. Time must pass in the loop. At one instant everything
+// that can run does run before the clock moves, so a loop with time in it
+// passes nobody over who was ready.
+namespace vigil
+
+// A run with this many marks that is still in new states is taken to grow for
+// ever. Each state costs more the longer its past, so going on would take long
+// and end at the state limit.
+const LONG: u64 = 400
+
+struct Edge { from: u64, to: u64, timed: bool, evs: Vec<Ev>, owes: Vec<Owed> }
+
+// Processes that have ended cannot be seen by anyone.
+fn swept(move w: World) -> World {
+    let live: Vec<Proclet> = []
+    for p in w.procs { if p.status != 2 { live.push(p.clone()) } }
+    w.procs = move live
+    w
+}
+
+pub fn rounds(model: Model, max_states: u64) -> Outcome fails { Bad } {
+    let m = model.clone()
+    m.horizon = 4000000000000000000
+    // Skipping an order could put off for ever, round a loop, what it skipped.
+    m.reduce = false
+    let r = Outcome { found: [], states: 0, runs: 0, worst: [-1 for p in m.prog.props], capped: false, parent: [-1], evs: [[]], finals: [], forever: true }
+    let w0 = initial(m)?
+    witness(m, w0, mut r.seen)?
+    let seen: Map<str, u64> = Map.new()
+    seen.insert(key(m, w0), 0)
+    let node: Vec<u64> = [0]         // each state's place in the tree of traces
+    let edges: Vec<Edge> = []
+    let ends: Vec<u64> = []          // states where a run can end
+    let level: Vec<Item> = [Item { w: move w0, id: 0 }]
+    while level.len() > 0 && !r.capped {
+        let next: Vec<Item> = []
+        for item in move level {
+            if r.capped { continue }
+            let id = item.id
+            let before = owed(m, item.w.marks)?
+            let since = item.w.now
+            match successors(m, move item.w)? {
+                .Quiet(w) => {
+                    r.runs = r.runs + 1
+                    ends.push(id)
+                    let bad = check_state(m, w, 1, mut r.worst)?
+                    record(mut r, bad, node[id], w)
+                },
+                .Horizon(_) => fail Bad { msg: "the clock ran out" },
+                .Next(worlds) => {
+                    for stepped in move worlds {
+                        if r.capped { continue }
+                        // Judge the step before asking whether its state is known:
+                        // another way here may have taken another time.
+                        let bad = check_state(m, stepped, 0, mut r.worst)?
+                        witness(m, stepped, mut r.seen)?
+                        let over = fatal(stepped.viol)
+                        let w2 = swept(stepped.clone())
+                        let k = key(m, w2)
+                        let known = seen.lookup(k)
+                        let news = false
+                        for v in bad { if !r.names().contains(v.name) { news = true } }
+                        let at: u64 = 0
+                        if known is .None || news {
+                            at = r.parent.len()
+                            r.parent.push(node[id].to_i64())
+                            r.evs.push(w2.ev.clone())
+                            record(mut r, bad, at, stepped)
+                        }
+                        // A failed assertion or a broken hold ends the run.
+                        if over { ends.push(id); continue }
+                        let owes: Vec<Owed> = []
+                        for o in owed(m, w2.marks)? {
+                            for b in before { if b.prop == o.prop && b.what == o.what && b.n == o.n { owes.push(o.clone()) } }
+                        }
+                        let to: u64 = 0
+                        if known is .Some(old) { to = old } else {
+                            to = node.len()
+                            node.push(at)
+                            seen.insert(move k, to)
+                        }
+                        edges.push(Edge { from: id, to, timed: w2.now > since, evs: w2.ev.clone(), owes: move owes })
+                        if known is .Some(_) { continue }
+                        if w2.marks.len() > LONG { r.capped = true; r.grows = true; continue }
+                        if node.len() >= max_states { r.capped = true; continue }
+                        next.push(Item { w: move w2, id: to })
+                    }
+                },
+            }
+        }
+        level = move next
+    }
+    r.states = node.len()
+    starved(m, mut r, node, edges)
+    if !r.capped { frozen(mut r, node, edges, ends) }
+    r
+}
+
+// Which states can be reached from which: the group of each, so that two are
+// in one group when each can reach the other, going only along these edges.
+fn groups(states: u64, edges: Vec<Edge>, use: Vec<u64>) -> Vec<u64> {
+    let out: Vec<Vec<u64>> = [[] for i in 0..states]
+    let back: Vec<Vec<u64>> = [[] for i in 0..states]
+    for e in use { out[edges[e].from].push(edges[e].to); back[edges[e].to].push(edges[e].from) }
+    // Kosaraju's algorithm, without recursion: the order in which a walk
+    // forwards leaves the states, then walks backwards in the reverse order.
+    let seen: Vec<bool> = [false for i in 0..states]
+    let left: Vec<u64> = []
+    for root in 0..states {
+        if seen[root] { continue }
+        seen[root] = true
+        let path: Vec<u64> = [root]
+        let step: Vec<u64> = [0]
+        while path.len() > 0 {
+            let top = path.len() - 1
+            let at = path[top]
+            if step[top] < out[at].len() {
+                let to = out[at][step[top]]
+                step[top] = step[top] + 1
+                if !seen[to] { seen[to] = true; path.push(to); step.push(0) }
+            } else {
+                left.push(at)
+                let _ = path.pop() ?? 0
+                let _ = step.pop() ?? 0
+            }
+        }
+    }
+    let group: Vec<u64> = [states for i in 0..states]
+    let i = left.len()
+    while i > 0 {
+        i = i - 1
+        if group[left[i]] != states { continue }
+        let todo: Vec<u64> = [left[i]]
+        group[left[i]] = left[i]
+        while todo.len() > 0 {
+            let at = todo.pop() ?? 0
+            for from in back[at] { if group[from] == states { group[from] = left[i]; todo.push(from) } }
+        }
+    }
+    group
+}
+
+// The shortest way from one state to another along these edges.
+fn way(states: u64, edges: Vec<Edge>, use: Vec<u64>, from: u64, to: u64) -> Vec<u64> {
+    let by: Vec<i64> = [-1 for i in 0..states]
+    let seen: Vec<bool> = [false for i in 0..states]
+    let out: Vec<Vec<u64>> = [[] for i in 0..states]
+    for e in use { out[edges[e].from].push(e) }
+    seen[from] = true
+    let level: Vec<u64> = [from]
+    while level.len() > 0 && !seen[to] {
+        let next: Vec<u64> = []
+        for at in level {
+            for e in out[at] {
+                let t = edges[e].to
+                if !seen[t] { seen[t] = true; by[t] = e.to_i64(); next.push(t) }
+            }
+        }
+        level = move next
+    }
+    let path: Vec<u64> = []
+    let at = to
+    while at != from && by[at] >= 0 {
+        path.push(by[at].to_u64())
+        at = edges[by[at].to_u64()].from
+    }
+    path.reverse()
+    path
+}
+
+// A loop in which time passes and something owed is never done.
+fn starved(m: Model, mut r: Outcome, node: Vec<u64>, edges: Vec<Edge>) {
+    let whats: Vec<Owed> = []
+    let on: Vec<Vec<u64>> = []
+    let at: Map<str, u64> = Map.new()
+    for e in 0..edges.len() {
+        for o in edges[e].owes {
+            let id = "${o.prop} ${o.what}"
+            match at.lookup(id) {
+                .Some(i) => on[i].push(e),
+                .None => { at.insert(move id, whats.len()); whats.push(o.clone()); on.push([e]) },
+            }
+        }
+    }
+    for i in 0..whats.len() {
+        let name = m.prog.props[whats[i].prop].name.clone()
+        if r.names().contains(name) { continue }
+        let group = groups(node.len(), edges, on[i])
+        for e in on[i] {
+            let edge = edges[e]
+            if !edge.timed || group[edge.from] != group[edge.to] { continue }
+            let ring: Vec<u64> = [e]
+            for k in way(node.len(), edges, on[i], edge.to, edge.from) { ring.push(k) }
+            // The events of the loop, each step moved to follow the one before.
+            let evs: Vec<Ev> = []
+            let start = edge.evs[0].t
+            let clock = start
+            for k in ring {
+                let base: i64 = -1
+                for ev in edges[k].evs {
+                    if base < 0 { base = ev.t }
+                    let moved = ev.clone()
+                    moved.t = clock + ev.t - base
+                    evs.push(move moved)
+                }
+                for ev in edges[k].evs { clock = clock + ev.dt }
+            }
+            r.found.push(Found { name, text: "${whats[i].what}: from ${fmt(m, start)} on, the same ${fmt(m, clock - start)} can repeat for ever", id: node[edge.from], since: -1, w: World.empty(), round: move evs })
+            break
+        }
+    }
+}
+
+// A state from which the clock can never move again, though processes run on.
+fn frozen(mut r: Outcome, node: Vec<u64>, edges: Vec<Edge>, ends: Vec<u64>) {
+    let free: Vec<bool> = [false for n in node]
+    let back: Vec<Vec<u64>> = [[] for n in node]
+    let todo: Vec<u64> = []
+    for e in ends { if !free[e] { free[e] = true; todo.push(e) } }
+    for e in edges {
+        back[e.to].push(e.from)
+        if e.timed && !free[e.from] { free[e.from] = true; todo.push(e.from) }
+    }
+    while todo.len() > 0 {
+        let at = todo.pop() ?? 0
+        for from in back[at] { if !free[from] { free[from] = true; todo.push(from) } }
+    }
+    for i in 0..node.len() {
+        if free[i] { continue }
+        if !r.names().contains("stuck") {
+            r.found.push(Found { name: "stuck", text: "from here processes run on and no time can ever pass", id: node[i], since: -1, w: World.empty() })
+        }
+        return
+    }
+}

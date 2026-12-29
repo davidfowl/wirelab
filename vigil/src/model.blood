@@ -86,11 +86,13 @@ pub struct Model {
     unit_ns: i64,     // judge: nanoseconds per trace unit; 0 when exploring
     reduce: bool,     // skip orders that cannot differ
     index: u64,       // which scenario of the file this is, from 0
+    forever: bool = false,       // the scenario has no end: states are compared by how long ago things happened
     alike: Vec<Vec<i64>> = [],   // sets of ids whose processes differ in nothing else
 }
 
 // The model told two ids apart, so their processes are not interchangeable.
 const APART: str = "(tells interchangeable ids apart)"
+const CLOCK: str = "a scenario that runs for ever can ask how long ago a moment was (`now - t`) or which of two came first, not what the clock says"
 
 fn is_id(m: Model, n: i64) -> bool {
     for set in m.alike { if set.contains(n) { return true } }
@@ -105,11 +107,28 @@ fn holds_id(v: Val) -> bool {
     }
 }
 
+fn holds_time(v: Val) -> bool {
+    match v {
+        .At(_) => true,
+        .Tup(items) => { for i in items { if holds_time(i) { return true } }; false },
+        _ => false,
+    }
+}
+
+// A moment, as `since` takes it.
+fn moment(m: Model, v: Val) -> i64 fails { Bad } {
+    if v is .At(t) { return t }
+    if m.forever { fail Bad { msg: "${show(v)} is not a moment: `since` takes a value that `now` gave" } }
+    int(v)?
+}
+
 // Equality, except that an id may be compared only with an id. Comparing one
 // with a number it could be is a way to tell it from the others.
 fn same(m: Model, a: Val, b: Val) -> bool fails { Bad } {
     if a is .Id(x) { if b is .Int(y) { return same_id(m, x, y)? } }
     if a is .Int(x) { if b is .Id(y) { return same_id(m, y, x)? } }
+    if a is .At(_) { if b is .Int(_) { fail Bad { msg: CLOCK } } }
+    if a is .Int(_) { if b is .At(_) { fail Bad { msg: CLOCK } } }
     if a is .Tup(s) { if b is .Tup(t) { return same_all(m, s, t)? } }
     a == b
 }
@@ -131,6 +150,7 @@ pub fn truth(v: Val) -> bool {
         .Bool(b) => b,
         .Int(n) => n != 0,
         .Id(_) => true,      // 0 is never made an id
+        .At(_) => true,
         .None => false,
         .Str(s) => s.len() > 0,
         .Tup(items) => items.len() > 0,
@@ -141,6 +161,7 @@ pub fn int(v: Val) -> i64 fails { Bad } {
     match v {
         .Int(n) => n,
         .Id(_) => fail Bad { msg: APART },
+        .At(_) => fail Bad { msg: CLOCK },
         _ => fail Bad { msg: "${show(v)} is not a number" },
     }
 }
@@ -150,6 +171,8 @@ fn less(a: Val, b: Val) -> bool fails { Bad } {
     if a is .Int(x) {
         if b is .Int(y) { return x < y }
     }
+    if a is .At(x) { if b is .At(y) { return x < y } }
+    if holds_time(a) || holds_time(b) { fail Bad { msg: CLOCK } }
     show(a) < show(b)
 }
 
@@ -242,7 +265,7 @@ fn map_arg(m: Model, fname: str, args: Vec<Expr>) -> u64 fails { Bad } {
 pub fn ev(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, e: Expr) -> Val fails { Bad } {
     match e {
         .Lit(v) => v.clone(),
-        .Now => .Int(w.now),
+        .Now => if m.forever { .At(w.now) } else { .Int(w.now) },
         .Broken(n) => .Bool(m.broken.contains(n)),
         .Name(n) => {
             // The innermost binding wins.
@@ -293,6 +316,7 @@ pub fn ev(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, e: Expr) ->
                     }
                 }
             }
+            if holds_time(l) || holds_time(r) { return on_times(op, l, r)? }
             let p = int(l)?
             let q = int(r)?
             if op == "+" { .Int(p + q) }
@@ -345,6 +369,27 @@ pub fn ev(m: Model, w: World, pid: i64, loc: Vec<Val>, x: Vec<Bind>, e: Expr) ->
             .Bool(!some)
         },
     }
+}
+
+// What can be done with moments. Moving every one of them by the same amount
+// must change no answer: that is what lets two states that differ by a shift
+// in time be one.
+fn on_times(op: str, l: Val, r: Val) -> Val fails { Bad } {
+    if l is .At(a) {
+        if r is .At(b) {
+            if op == "-" { return .Int(a - b) }
+            if op == "<" { return .Bool(a < b) }
+            if op == "<=" { return .Bool(a <= b) }
+            if op == ">" { return .Bool(a > b) }
+            if op == ">=" { return .Bool(a >= b) }
+        }
+        if r is .Int(d) {
+            if op == "+" { return .At(a + d) }
+            if op == "-" { return .At(a - d) }
+        }
+    }
+    if l is .Int(d) { if r is .At(b) { if op == "+" { return .At(d + b) } } }
+    fail Bad { msg: CLOCK }
 }
 
 fn text(v: Val, f: str) -> str fails { Bad } {
@@ -605,6 +650,8 @@ fn scenario_lines(mut m: Model, nodes: Vec<Node>, x: Vec<Bind>) -> () fails { Ba
             for i in 0..m.prog.chans.len() { if m.prog.chans[i].name == name { at = i.to_i64() } }
             if at < 0 { fail p.bad("$name is not a declared chan") }
             m.delay[at.to_u64()] = spans(m, x, p.durations()?)?
+        } else if head == "forever" {
+            m.forever = true
         } else if head == "horizon" {
             m.horizon = int(cv(m, x, p.expr()?)?)?
         } else if head == "sample" {
@@ -648,7 +695,7 @@ fn scenario_lines(mut m: Model, nodes: Vec<Node>, x: Vec<Bind>) -> () fails { Ba
                 while p.eat(",") { m.expect.push(p.ident()?) }
             }
         } else {
-            fail p.bad("a scenario has let, lag, delay, horizon, sample, spawn, for and expect; found '$head'")
+            fail p.bad("a scenario has let, lag, delay, horizon, forever, sample, spawn, for and expect; found '$head'")
         }
         p.end()?
     }
@@ -948,6 +995,7 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                 w.touched = true
                 let vals: Vec<Val> = []
                 for a in args { vals.push(pv(m, w, pid, a)?) }
+                if m.forever { for v in vals { if holds_time(v) { fail Bad { msg: CLOCK } } } }
                 let shown = if vals.len() > 0 { show(Val.Tup(vals.clone())) } else { "" }
                 w.marks.push(Mark { name: name.clone(), args: move vals, t: w.now })
                 note(mut w, who, "mark $name$shown")
@@ -1060,7 +1108,7 @@ fn run(m: Model, move w: World, pid: u64, mut out: Vec<World>, budget: i64, mut 
                 for arm in wt.arms {
                     if arm.kind == ArmKind.Timer {
                         let base = match arm.since {
-                            .Some(s) => int(pv(m, w, pid, s)?)?,
+                            .Some(s) => moment(m, pv(m, w, pid, s)?)?,
                             .None => w.now,
                         }
                         due = base + int(pv(m, w, pid, arm.e)?)?
@@ -1478,7 +1526,8 @@ fn advance(m: Model, move w: World) -> Step fails { Bad } {
 // ── the canonical form of a state ──
 
 // What to write for each id. Without interchangeable ids there is nothing in it.
-struct IdNames { ids: Vec<i64>, text: Vec<str> }
+// And the time a state is seen from, which matters to a scenario that runs for ever.
+struct IdNames { ids: Vec<i64>, text: Vec<str>, now: i64 = 0 }
 
 fn IdNames.of(n: IdNames, id: i64) -> str {
     for i in 0..n.ids.len() { if n.ids[i] == id { return n.text[i].clone() } }
@@ -1488,6 +1537,7 @@ fn IdNames.of(n: IdNames, id: i64) -> str {
 fn written(v: Val, names: IdNames) -> str {
     match v {
         .Id(n) => names.of(n),
+        .At(t) => "${names.now - t} ago",
         .Tup(items) => "(${std.text.join([written(i, names) for i in items], ", ")})",
         _ => show(v),
     }
@@ -1512,12 +1562,20 @@ fn rewritten(name: str, names: IdNames) -> str {
     out.to_str() ?? ""
 }
 
+fn in_line(m: Model, p: Proclet) -> bool {
+    for arm in wait_of(m, p).arms { if arm.kind == ArmKind.Take && m.fifo[arm.pool] { return true } }
+    false
+}
+
 // Everything in a state that can mention an id, one text for each thing. The
 // first letter says what it is, and the order carries no meaning.
 fn pieces(m: Model, w: World, names: IdNames) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..w.procs.len() {
         let p = w.procs[i]
+        // Nothing can see a process that has ended. In a run without end there
+        // are ever more of them.
+        if m.forever && p.status == 2 { continue }
         let s = std.bytes.Bytes.new()
         s.push_str("a")
         s.push_u64(p.kind)
@@ -1525,17 +1583,28 @@ fn pieces(m: Model, w: World, names: IdNames) -> Vec<str> {
         s.push_u64(p.pc)
         s.push_str(",")
         s.push_u64(p.status.to_u64())
-        for t in [p.wake, p.entered, p.due] { s.push_str(","); s.push_i64(t) }
+        if m.forever {
+            for t in [p.wake, p.due] { s.push_str(","); if t < 0 { s.push_str("-") } else { s.push_i64(t - w.now) } }
+        } else {
+            for t in [p.wake, p.entered, p.due] { s.push_str(","); s.push_i64(t) }
+        }
         for v in p.loc { s.push_str(";"); s.push_str(written(v, names)) }
+        // `alive` and `stop` go by what it was started with, which its own
+        // variables no longer say once it has assigned one of them.
+        for k in 0..p.args.len() {
+            if k < p.loc.len() && p.loc[k] != p.args[k] { s.push_str("!$k="); s.push_str(written(p.args[k], names)) }
+        }
         s.push_str("/")
         for h in p.holds { s.push_i64(h); s.push_str(",") }
         // Where it stands in line, if it waits for a pool that serves in order.
         if p.status == 1 {
-            let queued = false
-            for arm in wait_of(m, p).arms { if arm.kind == ArmKind.Take && m.fifo[arm.pool] { queued = true } }
-            if queued {
+            if in_line(m, p) {
                 let ahead: u64 = 0
-                for q in w.procs { if q.status == 1 && q.entered == p.entered && q.seq < p.seq { ahead = ahead + 1 } }
+                for q in w.procs {
+                    if q.status != 1 { continue }
+                    // Without `entered` in the state, it is everyone who came before that counts.
+                    if (q.entered == p.entered && q.seq < p.seq) || (m.forever && q.entered < p.entered && in_line(m, q)) { ahead = ahead + 1 }
+                }
                 s.push_str("#")
                 s.push_u64(ahead)
             }
@@ -1546,12 +1615,30 @@ fn pieces(m: Model, w: World, names: IdNames) -> Vec<str> {
         let s = std.bytes.Bytes.new()
         s.push_str("c")
         s.push_str(rewritten(c.name, names))
-        for msg in c.q { s.push_str("@"); s.push_i64(msg.at); s.push_str(written(msg.v, names)) }
+        for msg in c.q { s.push_str("@"); s.push_i64(if !m.forever { msg.at } else if msg.at > w.now { msg.at - w.now } else { 0 }); s.push_str(written(msg.v, names)) }
         out.push(s.to_str() ?? "")
     }
     for i in 0..w.glob.len() { out.push("g$i=${written(w.glob[i], names)}") }
     for i in 0..w.maps.len() {
         for entry in w.maps[i] { out.push("h$i ${written(entry.k, names)}=${written(entry.v, names)}") }
+    }
+    if m.forever {
+        // Of the past, only what a property or an expression can still tell.
+        for i in 0..m.prog.props.len() {
+            for line in memory(m, i, m.prog.props[i], w.marks, names) { out.push(line.clone()) }
+        }
+        for name in m.prog.counted {
+            let n: u64 = 0
+            for mk in w.marks { if mk.name == name { n = n + 1 } }
+            if n > 0 { out.push("k$name $n") }
+        }
+        for mk in w.marks {
+            if !m.prog.sought.contains(mk.name) { continue }
+            let line = "s${mark_text(mk)}"
+            if !out.contains(line) { out.push(move line) }
+        }
+        out.sort()
+        return out
     }
     for mk in w.marks { out.push("k${mk.name}${written(Val.Tup(mk.args.clone()), names)}@${mk.t}") }
     for i in 0..m.prog.props.len() {
@@ -1567,11 +1654,11 @@ fn pieces(m: Model, w: World, names: IdNames) -> Vec<str> {
 // not, the search visits both, which costs time and loses nothing: every
 // choice here is a renaming, so different names never join different states.
 fn canonical(m: Model, w: World) -> IdNames {
-    let names = IdNames { ids: [], text: [] }
+    let names = IdNames { ids: [], text: [], now: w.now }
     for set in m.alike {
         let about: Vec<str> = []
         for id in set {
-            let only = IdNames { ids: [], text: [] }
+            let only = IdNames { ids: [], text: [], now: w.now }
             for other in m.alike { for n in other { only.ids.push(n); only.text.push(if n == id { "\u{1}" } else { "?" }) } }
             about.push(std.text.join([p.clone() for p in pieces(m, w, only) if p.contains("\u{1}")], "|"))
         }
@@ -1595,7 +1682,7 @@ fn canonical(m: Model, w: World) -> IdNames {
 pub fn key(m: Model, w: World) -> str {
     let names = canonical(m, w)
     let b = std.bytes.Bytes.new()
-    b.push_i64(w.now)
+    if !m.forever { b.push_i64(w.now) }
     for f in w.free { b.push_str(","); b.push_i64(f) }
     for p in pieces(m, w, names) { b.push_str("|"); b.push_str(p) }
     b.to_str() ?? ""

@@ -34,7 +34,7 @@ test "every scenario of every model meets its expectation" {
         let files: Vec<str> = [
             "models/shutdown.vigil", "models/retry.vigil", "models/lease.vigil", "models/jobs.vigil", "models/framing.vigil", "models/idle.vigil",
             "std/supervisor.vigil", "models/restart.vigil", "std/crash.vigil", "models/crash.vigil", "std/cpu.vigil", "std/event_loop.vigil", "std/http.vigil", "std/thread_per_connection.vigil",
-            "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil",
+            "models/forever.vigil", "models/clocks.vigil", "models/continue.vigil", "models/credit.vigil",
             "models/ninth.vigil", "models/os.vigil", "models/reuse.vigil", "models/slow.vigil", "models/tour.vigil", "models/turns.vigil",
             "models/classics/contract.vigil", "models/classics/detector.vigil", "models/classics/diehard.vigil",
             "models/classics/fischer.vigil", "models/classics/peterson.vigil", "models/classics/queue.vigil",
@@ -44,7 +44,7 @@ test "every scenario of every model meets its expectation" {
         let text = out.to_str()?
         assert !text.contains("UNEXPECTED")
         assert !text.contains("FAIL")
-        assert text.split("\nok  ").len() == 94
+        assert text.split("\nok  ").len() == 98
     }
 }
 
@@ -1514,6 +1514,141 @@ test "an answer recorded before its request is out of order" {
     // So is an answer on a connection that never asked.
     assert !judge(m, "trace \"t\"\n  asked(1, 1) 0\n  got(2, 1) 1\n", mut out)?
     assert out.to_str()?.contains("got(2, 1) at 1.0ms has no asked before it")
+}
+
+// ── runs without end ──
+
+fn endless(src: str, limit: u64) -> Outcome fails { Bad } { explore(Model.new(parse("test", src)?, 0, [], [])?, limit)? }
+
+test "a system in a steady loop is searched to the end without a horizon, and a loop that serves nobody is found" {
+    provide { std.sys.Host } {
+        let prog = load("models/forever.vigil")?
+        let line = explore(Model.new(prog, 0, [], [])?, 400000)?
+        assert !line.capped
+        assert line.names().len() == 0
+        assert line.runs == 0
+        // Two clients before it, 2 ms each, and its own 2 ms.
+        assert line.worst[prop_at(prog, "served_soon")] == 6
+        let none = Model.new(prog, 2, [], [])?
+        let r = explore(none, 400000)?
+        assert r.names() == ["everyone_is_served", "served_soon"]
+        for f in r.found {
+            if f.name != "everyone_is_served" { continue }
+            // The loop takes time, serves others and does not serve the one that waits.
+            let took: i64 = 0
+            let served: u64 = 0
+            for e in f.round { took = took + e.dt; if e.kind == "mark" && e.obj == "served" { served = served + 1 } }
+            assert took == 4
+            assert served == 2
+            assert f.text.contains("the same 4ms can repeat for ever")
+        }
+        // A sampled run stops at a horizon, and what is owed then is no failure.
+        assert sampled(Model.new(prog, 0, [], [])?, 5, false, false)?.bad.len() == 0
+    }
+}
+
+test "a scenario that ends gives the same verdicts searched by the clock and by how long ago" {
+    provide { std.sys.Host } {
+        let compared: u64 = 0
+        for path in SMALL {
+            let prog = load(path)?
+            for i in 0..prog.scenarios.len() {
+                let clock = Model.new(prog, i, [], [])?
+                if clock.sample > 0 || clock.forever { continue }
+                clock.reduce = false
+                let a = explore(clock, 20000)?
+                if a.capped || a.names().contains("unfinished") { continue }
+                let since = clock.clone()
+                since.forever = true
+                let tried = try explore(since, 20000)
+                match tried {
+                    // Some keep the time in a way that a run without end cannot.
+                    .Err(e) => { assert e.msg == CLOCK },
+                    .Ok(b) => {
+                        if b.names().contains("error") && !a.names().contains("error") { continue }
+                        assert (if a.names() == b.names() && a.worst == b.worst && b.states <= a.states { "" } else { "$path ${clock.name}: [${std.text.join(a.names(), ",")}] by the clock, [${std.text.join(b.names(), ",")}] by age; ${a.states} and ${b.states} states" }) == ""
+                        compared = compared + 1
+                    },
+                }
+            }
+        }
+        assert compared > 50
+    }
+}
+
+test "what a property can still tell apart is not merged: an age, a memory, a count" {
+    // After its first pause A is in one place whichever it took. Only the deadline knows.
+    let age = "proc A\n  loop\n    mark asked(1)\n    choose d in {1ms, 3ms}\n    sleep d\n    d = 0\n    sleep 2ms\n    mark got(1)\nPROP\nscenario \"s\"\n  forever\n  spawn A\n"
+    assert endless(age.replace("PROP", "deadline p: from asked to got within 4ms"), 1000)?.names() == ["p"]
+    assert endless(age.replace("PROP", "deadline p: from asked to got within 5ms"), 1000)?.names().len() == 0
+    assert endless(age.replace("PROP", "deadline p: from asked to got exactly 3ms"), 1000)?.names() == ["p"]
+    assert endless(age.replace("PROP", "monitor p(id)\n  state idle\n    on asked(id) -> waiting\n  state waiting within 4ms\n    on got(id) -> idle"), 1000)?.names() == ["p"]
+    // Which mark was made is forgotten by the process and remembered by the property.
+    let past = "proc A\n  choose x in {1, 2}\n  if x == 2\n    mark shut\n  else\n    mark other\n  x = 0\n  loop\n    sleep 1ms\n    mark used\nPROP\nscenario \"s\"\n  forever\n  spawn A\n"
+    for prop in ["never p: used after shut", "never p: used before other", "never p: used between shut and other", "always p: count(shut) == 0 or count(used) == 0", "always p: not (seen(shut) and seen(used))", "order p: from other to used", "monitor p\n  state a\n    on shut -> b\n  state b\n    on used -> fail \"x\""] {
+        let r = endless(past.replace("PROP", prop), 1000)?
+        assert (if r.names() == ["p"] { "" } else { "$prop gives [${std.text.join(r.names(), ",")}]" }) == ""
+    }
+}
+
+test "a run without end can ask how long ago, and not what time it is" {
+    let src = "proc A daemon\n  loop\n    at = now\n    sleep 2ms\n    CHECK\nscenario \"s\"\n  forever\n  spawn A\n"
+    for good in ["assert now - at == 2 \"two\"", "assert at < now and at + 2 == now \"later\"", "assert at != none \"set\""] {
+        let r = endless(src.replace("CHECK", good), 1000)?
+        assert !r.capped
+        assert r.names().len() == 0
+    }
+    for bad in ["assert now < 5000 \"early\"", "assert at == 0 \"start\"", "at = now * 2", "at = str(now)", "mark told(now)", "sleep now"] {
+        let r = endless(src.replace("CHECK", bad), 1000)?
+        assert (if r.names() == ["error"] { "" } else { "$bad gives [${std.text.join(r.names(), ",")}]" }) == ""
+        assert r.found[0].text.contains("not what the clock says")
+    }
+    let wait = "proc A daemon\n  loop\n    at = now\n    sleep 1ms\n    wait more\n      owner a\n      holds nothing\n      within 3ms since at\n    assert now - at == 3 \"three\"\nscenario \"s\"\n  forever\n  spawn A\n"
+    assert endless(wait, 1000)?.names().len() == 0
+}
+
+test "a run without end that never repeats fails and says that something grows, and one where time stops is stuck" {
+    let grows = "var n = 0\nproc A daemon\n  loop\n    n = n + 1\n    mark tick_tock\n    sleep 1ms\nscenario \"s\"\n  forever\n  spawn A\n"
+    let text = checked(grows, opts("check", []))?
+    assert text.starts_with("fails\n")
+    assert text.contains("something grows for ever")
+    let spins = "proc A daemon\n  sleep 1ms\n  loop\n    yield\nscenario \"s\"\n  forever\n  spawn A\n"
+    let r = endless(spins, 1000)?
+    assert r.names() == ["stuck"]
+    assert r.found[0].text.contains("no time can ever pass")
+    // One that spins among others who move the clock is passed over by no one: time still comes.
+    assert endless(spins.replace("    yield", "    sleep 1ms"), 1000)?.names().len() == 0
+}
+
+test "being served once a round is not waiting for ever, though it waits again whenever anyone looks" {
+    // In every state between steps id 1 has asked and has no answer yet.
+    let src = "proc A daemon\n  mark asked(1)\n  loop\n    sleep 1ms\n    mark got(1)\n    sleep 0ms\n    mark asked(1)\nleads p: from asked to got\nmonitor q(id)\n  state idle\n    on asked(id) -> waiting\n  state waiting hot\n    on got(id) -> idle\nscenario \"s\"\n  forever\n  spawn A\n"
+    assert endless(src, 1000)?.names().len() == 0
+    let joined = src.replace("    sleep 0ms\n", "")
+    assert endless(joined.replace("leads p: from asked to got\n", ""), 1000)?.names().len() == 0
+    assert endless(src.replace("    mark got(1)\n", "    mark got(2)\n"), 1000)?.names() == ["p", "q"]
+}
+
+test "a loop at one instant starves nobody, a line keeps its order, and messages in transit close" {
+    // A may run again and again before B does. The clock waits for both, so B is never passed over for ever.
+    let spin = "proc A daemon\n  loop\n    choose x in {0, 1}\n    if x == 0\n      yield\n    else\n      sleep 1ms\nproc B daemon\n  loop\n    mark asked(1)\n    yield\n    mark got(1)\n    sleep 1ms\nleads p: from asked to got\nscenario \"s\"\n  forever\n  spawn A\n  spawn B\n"
+    let r = endless(spin, 2000)?
+    assert !r.capped
+    assert r.names().len() == 0
+    // Who came first is all that differs between the two runs once both are in line.
+    let line = "pool slot = 1 fifo\nproc W(id) daemon\n  wait turn\n    owner w\n    holds nothing\n    on take slot\n    forever \"in line\"\n  assert id == 1 or count(got) == 1 \"one goes first\"\n  mark got(id)\n  give slot\nproc M\n  wait first\n    owner m\n    holds nothing\n    on take slot\n    forever \"free\"\n  choose k in {1, 2}\n  spawn W(k)\n  sleep 1ms\n  spawn W(3 - k)\n  k = 0\n  sleep 1ms\n  give slot\nscenario \"s\"\n  forever\n  spawn M\n"
+    assert endless(line, 2000)?.names() == ["assert"]
+    let ping = "chan c[] delay 1ms | 3ms\nproc A(me, to) daemon\n  loop\n    wait ball\n      owner a\n      holds nothing\n      on recv c[me] as x\n      forever \"none yet\"\n    mark got(me)\n    send c[to] <- 0\nproc S\n  send c[1] <- 0\nscenario \"s\"\n  forever\n  spawn A(1, 2)\n  spawn A(2, 1)\n  spawn S\n"
+    let game = endless(ping, 2000)?
+    assert !game.capped
+    assert game.names().len() == 0
+    // And the messages do arrive, however long each was under way.
+    assert endless(ping.replace("proc S\n", "always p: not seen(got, 2)\nproc S\n"), 2000)?.names() == ["p"]
+}
+
+test "what a process was started with counts after it has changed its variables" {
+    let src = "proc A(id) daemon\n  id = 0\n  sleep 5ms\nproc M\n  choose k in {1, 2}\n  spawn A(k)\n  k = 0\n  sleep 1ms\n  assert alive(A, 2) == 0 \"no second\"\nscenario \"s\"\n  spawn M\n"
+    assert names_of(src, [])? == ["assert"]
 }
 
 // ── stamps that cannot be ordered, and what a recorder saw of the state ──

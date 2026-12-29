@@ -1,0 +1,63 @@
+-- Three clients that never stop asking, and one worker. Is everyone served?
+--
+-- No run of this ends, so nothing here says "by the end of the run". The
+-- search closes instead: after a while every run is back in a state it has been
+-- in, a little later on the clock, and what holds until then holds for ever.
+--
+-- With a line for the worker each client waits for at most the two before it.
+-- Without one, two clients can hand the worker to each other for ever while the
+-- third waits. No single state shows that. The loop does.
+
+tick 1ms
+
+policy work = 2ms
+policy think = 1ms
+
+pool worker = 1 fifo when not broken no_line
+
+mutant no_line "whoever is ready first gets the worker"
+mutant no_pause "a client that was served holds on to the worker and goes again"
+
+proc Client(id) daemon
+  loop
+    mark asked(id)
+    wait turn
+      owner worker
+      holds nothing
+      on take worker
+      forever "waits in line"
+    if broken no_pause and id == 1
+      loop
+        sleep work "is being served, again"
+    sleep work "is being served"
+    mark served(id)
+    give worker
+    sleep think "reads the answer"
+
+leads    everyone_is_served: from asked to served
+deadline served_soon:        from asked to served within 3 * work
+fair     in_turn:            from asked to served overtaken at most 2
+
+scenario "a line for the worker"
+  forever
+  for i in 1..3
+    spawn Client(i)
+  expect holds
+
+scenario "no line, and two clients: each gives way while it reads" with no_line
+  forever
+  for i in 1..2
+    spawn Client(i)
+  expect holds
+
+scenario "no line, and three clients" with no_line
+  forever
+  for i in 1..3
+    spawn Client(i)
+  expect violates everyone_is_served, served_soon
+
+scenario "the worker is never given back" with no_pause
+  forever
+  for i in 1..2
+    spawn Client(i)
+  expect violates everyone_is_served, served_soon
