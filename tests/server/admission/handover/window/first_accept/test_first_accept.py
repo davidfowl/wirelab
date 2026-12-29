@@ -5,7 +5,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from . import replay
+from . import replay, vacancy
 
 
 def rows(name):
@@ -72,6 +72,26 @@ class First(unittest.TestCase):
         event[-1] = first - 1
         with self.assertRaisesRegex(ValueError, "reused occupied place"):
             replay.audit(row)
+
+    def test_vacancy_order(self):
+        # Add a synthetic release to the archived trace. Its true time
+        # was not recorded. Test the bounds and accounting only.
+        row = rows("first")[1]
+        for event in row["events"]:
+            if event[0] == "A":
+                event.append(0)
+        waiter = row["trace"]["waiter"]
+        first = min(c["sends"][-1] for c in row["trace"]["clients"])
+        accept = next(e for e in row["events"] if e[0] == "A" and e[3] == waiter["port"])
+        accept[-1] = (first + accept[-2]) // 2
+        parts = vacancy.account(row)
+        self.assertEqual(parts["total"], waiter["received"] - waiter["start"])
+        self.assertEqual(parts["total"], sum(parts[name] for name in
+                         ("occupied", "free_to_accept", "accept_to_worker", "worker_to_receipt")))
+        for invalid in (first - 1, accept[-2] + 1):
+            accept[-1] = invalid
+            with self.assertRaisesRegex(ValueError, "unordered clock"):
+                vacancy.account(row)
 
     def test_causality(self):
         row = rows("first")[1]

@@ -20,7 +20,87 @@ check. Time every split waiter from connection attempt to verified reply
 even when all eight places are protected. Both ordinary and timed split
 runs must finish in strictly less than a second.
 
-### Which delay can a faster server change?
+## What changed in the #303 trial?
+
+[819e2e5d](https://github.com/davidfowl/wirelab/commit/819e2e5d) is the server release candidate. [ea389156](https://github.com/davidfowl/wirelab/commit/ea389156) adds the trial to that source. **The trial remains unqualified.** Both builds missed both split deadlines during other builds on this host. The one-second checks still start at the connection attempt and include the entire verified reply.
+
+With a quiet queue of eight new clients, the full 512-place listener used to retire 64 owners before its first accept. The trial fills each place before it can retire another. A departure cancels a pending observation even if a new client makes the table full again. [Vigil](../../../../../spec/vigil/refill_notice.vigil) checks the watcher and the worker separately. It also checks eight turns with no processing or scheduling delay. The 50 ms recheck counts toward the next 100 ms interval, so eight idealized turns take 850 ms. All three deliberate mistakes fail.
+
+| First qualification on a shared host | Release candidate | Trial |
+|---|---:|---:|
+| Total passing checks | 4 / 14 | 12 / 14 |
+| Retirements for 1 arrival at 24 places | 3 | 1 |
+| Retirements for 3 arrivals at 16 places | 4 | 3 |
+| Retirements for 8 arrivals at 512 places | 64 | 8 |
+| Retirements for 65 arrivals at 512 places | 128 | 65 |
+| Last of 8 arrivals at 8 places | 1,238.971 ms | 870.421 ms |
+| Returning owner reused its connection | No | Yes |
+| Quiet case, second waiter | 154.228 ms | 658.992 ms |
+| Split waiter, ordinary / timed | 1,358.892 / 1,253.742 ms | 1,268.286 / 1,472.122 ms |
+
+The tradeoff is visible in the quiet case. An owner already idle when a reply made room gets at least 600 ms from the start of that idle period. A waiting client can pay for that protection. The [native and Lean comparison](watch/boundary.py) checked 300 assertions over 75 timestamp triples. Changing the cutoff to include equality failed.
+
+The release candidate also had an unexpected announced close at 8/6 and missed the 8/7 deadline. All eight trial bursts had exactly one retirement per arrival and a verified second GET on every remaining connection. The crowded, full and paired workloads passed on both builds. Timing on this shared host cannot establish a speed ranking.
+
+### Where did the split waiter spend its time?
+
+Eight owners each got 41 replies, sending the first byte of the next GET with every request except the last. All eight slots remained occupied. In a separate [diagnostic](first_accept/vacancy.py) on the trial the earliest final suffix started at 1,552.302 ms. The first slot became free at 1,552.852 ms. Accept took another 0.018 ms, the worker started 0.032 ms later, and the waiter verified the reply at 1,553.540 ms. Keeping just the measured client sleeps and first follow-up start gave a lower bound of 1,116.519 ms.
+
+A separate control preserved **all 328 owner replies** at each capacity. At eight places the release candidate and trial took 1,580.270 and 1,595.511 ms. At nine they took 3.735 and 5.750 ms. The spare place is diagnostic only. It cannot qualify the eight-place listener.
+
+[First.splitFloor](first_accept/First.lean) proves a conditional bound. With 39 actual pauses of at least 31 ms on every connection and a head start of at most 200 ms, no slot can turn over before 39 × 31 − 200 = 1,009 ms. This assumes all eight owners keep their place through the final suffix. Neither faster dispatch nor removing all exchange costs suffices on that schedule. The theorem makes no assumption that the OS always oversleeps.
+
+### What did the server spend on equal work?
+
+Each [fixed-work run](first_accept/capture.py) kept 16 clients on eight places for 128 verified GETs per client, seed 1, with the server on CPU 1 and the driver on CPU 0. Every run reached 2,048 replies. The final release-candidate run failed because a retry hid a lost GET on a reused socket. A recovered reply still counts as a loss.
+
+| Build in run order | Server CPU ms | Driver CPU ms | Admission p99 ms | Peak KiB | Lost GETs |
+|---|---:|---:|---:|---:|---:|
+| Release candidate | 317.930 | 617.013 | 684.51 | 2,788 | 0 |
+| Trial | 274.085 | 636.301 | 576.04 | 2,764 | 0 |
+| Trial | 283.497 | 692.293 | 519.61 | 2,744 | 0 |
+| Release candidate | 593.157 | 1,074.107 | 556.82 | 2,788 | 1 |
+
+The trial used less server CPU in these two pairs. Client CPU and the release candidate varied substantially. This does not establish a repeatable CPU improvement.
+
+### Reproduce the diagnostics
+
+From the root on Linux with the project tools, two available CPUs numbered 0 and 1 and permission to use a network namespace, run the following. Both timed commands exit unsuccessfully on a missed deadline. Run them separately so a failure cannot hide a later result.
+
+```sh
+source env.sh
+(cd examples/blood && blood build -o hello)
+trial=tests.server.admission.handover.window
+work=$(mktemp -d)
+python3 -B -m "$trial.first_accept.build" "$work" vacancy
+python3 tools/netns.py taskset -c 0,1 python3 -Bu -m "$trial.qualify" examples/blood/hello
+python3 tools/netns.py taskset -c 0,1 python3 -Bu -m "$trial.first_accept.vacancy" \
+  "$work/vacancy/examples/blood/probe" --ordinary examples/blood/hello
+lean -DwarningAsError=true tests/server/admission/handover/window/first_accept/First.lean
+python3 -B -m unittest "$trial.first_accept.test_first_accept"
+```
+
+The ordinary build has no hooks. The diagnostic uses a disposable copy and records the clock under the table lock on the transition from zero vacant slots to one. The successful accept includes this timestamp. The replay requires that the waiter is next after all eight owners and that the vacancy lies between the earliest final suffix and the start of that accept. Recorded timing includes instrumentation costs. For the baseline comparison pass a separate build of 819e2e5d to the same qualifier and as the ordinary binary.
+
+For the equal-work comparison, set `BASE` to the absolute path of that separate ordinary 819e2e5d binary. Keep the exit status as well as the output.
+
+```sh
+python3 tools/netns.py taskset -c 0,1 python3 -Bu - "$BASE" <<'PY'
+from pathlib import Path
+import sys
+from tests.server.admission.handover.window.first_accept.capture import sample
+
+base, trial = Path(sys.argv[1]), Path("examples/blood/hello").resolve()
+failed = False
+for binary in (base, trial, trial, base):
+    row = sample(binary, "cost", 8, "plain")
+    print({key: value for key, value in row.items() if key not in ("clients", "events")})
+    failed |= not row["passed"]
+raise SystemExit(int(failed))
+PY
+```
+
+## Which delay can a faster server change?
 
 [Replay](first_accept/replay.py) reports nanoseconds. Keep each owner's
 first follow-up start and 39 measured sleeps. Drop all exchange costs and

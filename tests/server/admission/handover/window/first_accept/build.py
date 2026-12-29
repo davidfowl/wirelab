@@ -9,7 +9,7 @@ from ..watch.observe import with_output
 change = probe.change
 
 
-def instrument(dest):
+def instrument(dest, *, vacancy=False):
     app = dest / probe.HELLO / "main.blood"
     main = change(app.read_text(), """        if options.max_connections_per_address == 0 {
             wire.listen(options, app)?
@@ -41,8 +41,12 @@ def instrument(dest):
         path.write_text(source)
 
     path = lib / "room.blood"
-    source = with_output(path.read_text(), ["guard_watch", "guard_open", "keep_for_workers",
-                                            "keep_watch", "accept_clients"])
+    source = path.read_text()
+    writers = ["guard_watch", "guard_open", "keep_for_workers", "keep_watch", "accept_clients"]
+    if "priv fn accept_some(" in source:
+        # The #303 trial can accept from the middle of a retirement turn.
+        writers.extend(["make_room", "accept_some"])
+    source = with_output(source, writers)
     source = change(source, "        let accepted = listener.socket.with", """        let took = std.sys.Clock.now()
         let accepted = listener.socket.with""")
     source = change(source, "        let watched = try watch(mut state.poll, peer, place)", r"""        let remote = match PeerAddress.lookup(peer) {
@@ -52,13 +56,25 @@ def instrument(dest):
         }
         std.sys.Stdio.write_out("A $place $now $remote $took\n") ?? ()
         let watched = try watch(mut state.poll, peer, place)""")
+    if vacancy:
+        # The first vacancy in the table, even when the watch later pops
+        # a different place. Keep output off the release path.
+        source = change(source, "    strays: Vec<Guest>,", "    freed: u64 = 0,\n    strays: Vec<Guest>,")
+        source = change(source, "    leave_place(listener, place)", """    leave_place(listener, place)
+    if table.vacant.len() == 1 { table.freed = std.sys.Clock.now() }""")
+        source = change(source, "let free: Option<u64> = listener.room.table.with { table => try table.vacant.pop() }",
+                        """let (free, freed) = listener.room.table.with { table =>
+            let slot: Option<u64> = try table.vacant.pop()
+            (slot, table.freed)
+        }""")
+        source = change(source, "$remote $took", "$remote $took $freed")
     path.write_text(source)
 
 
-def build(dest, traced):
+def build(dest, traced, *, vacancy=False):
     probe.prepare(dest, ROOT)
     if traced:
-        instrument(dest)
+        instrument(dest, vacancy=vacancy)
     binary = probe.compile_example(dest)
     print(dest.name, sha256(binary.read_bytes()).hexdigest(), flush=True)
 
@@ -66,6 +82,6 @@ def build(dest, traced):
 if __name__ == "__main__":
     work = Path(sys.argv[1]).resolve()
     for name in sys.argv[2:] or ("trace", "plain"):
-        if name not in ("trace", "plain"):
+        if name not in ("trace", "plain", "vacancy"):
             raise ValueError(name)
-        build(work / name, name == "trace")
+        build(work / name, name != "plain", vacancy=name == "vacancy")

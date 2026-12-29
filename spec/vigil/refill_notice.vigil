@@ -8,6 +8,7 @@ policy target = 1000ms
 var departures = 0
 
 mutant inherit "carry the old queue observation across a refill"
+mutant stale "announce a close after the only waiter took another place"
 mutant extra "add the grace period to every full scan interval"
 
 proc Change()
@@ -21,6 +22,15 @@ proc Watch()
     sleep grace
   mark retired(1)
 
+-- The worker checked its own socket and found no next request.
+-- A different peer has freed a place while the worker was off CPU.
+proc Reply()
+  mark checked(1)
+  seen = departures
+  sleep grace
+  if seen == departures or broken stale
+    mark announced(1)
+
 proc Burst()
   mark start(1)
   sleep interval
@@ -33,12 +43,22 @@ proc Burst()
     sleep grace
   mark served(1)
 
+finally one: count(checked) == 0 or departures + count(announced) == 1
 always fresh: count(retired) == 0 or departures == 0 or now >= grace + grace
 deadline prompt: from start to served within target - 1ms
 
 scenario "a vacancy and immediate refill replace the first waiter"
   spawn Watch()
   spawn Change()
+  expect holds
+
+scenario "a worker cannot promise its place to an already admitted client"
+  spawn Reply()
+  spawn Change()
+  expect holds
+
+scenario "a worker can promise its place while the waiter remains"
+  spawn Reply()
   expect holds
 
 scenario "eight arrivals each need one turn with no other delays"

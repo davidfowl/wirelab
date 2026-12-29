@@ -202,7 +202,9 @@ In Blood and Rattle a silent connection [needs no worker](#who-waits-for-a-quiet
 
 Before [#270](https://github.com/davidfowl/wirelab/issues/270) every Rattle connection held a thread, and one thread more than the limit looked for new clients.
 
-In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In Blood, [the worker with the watch](../src/blood/room.blood) does the same and looks again 50 ms later. It closes the longest waiting first, and checks each for unread bytes. Until December 2026 each Blood worker decided for its own connection, which took more care to avoid closing two for one client.
+In C#, [one task](../src/csharp/IdleSlots.cs) looks every 100 ms while the listener is full. In the [#303 trial](../tests/server/admission/handover/window/) for Blood, [the worker with the watch](../src/blood/room.blood) confirms demand after 50 ms. It checks the oldest eligible socket for unread bytes, closes at most one, then tries to fill that place before looking for another waiter. Each turn stops after an eighth of the eligible owners or 64 places, whichever is smaller, with a minimum of one if any qualify. Under continuing demand the 50 ms confirmation counts toward the next 100 ms interval.
+
+Why confirm the queue again? In [#303](https://github.com/davidfowl/wirelab/issues/303), eight arrivals at a full 512-place listener cost 64 idle peers their connections. Even checking that the table is still full can mislead a worker. A different client may have left and the waiter may already have taken its place. The trial counts departures under the table lock. A changed count cancels an old observation, including a worker's pending offer of a final reply. [Vigil](vigil/refill_notice.vigil) checks both cases and an eight-arrival burst with no scheduling delays.
 
 ### How many requests may a connection carry?
 
@@ -226,7 +228,7 @@ All three listeners now do that first ([#264](https://github.com/davidfowl/wirel
 4. The request is complete and its reply has not started.
 5. Nobody else is already making room. A reply can hold that claim for at most 100 ms, so a client that never reads its last reply cannot block the queue.
 
-While replies keep making room, a silent peer keeps its slot for one second instead of 100 ms. If no reply made room in the last 100 ms, the shorter limit applies as before. Silent peers cannot hold a full listener either way.
+While replies keep making room, a silent peer keeps its slot for one second instead of 100 ms. After 100 ms without progress the shorter limit applies again, with one exception in the Blood trial. If the oldest eligible peer was already idle at the last handover, the watcher waits until that peer has been idle for at least 600 ms. This gives a [returning owner](vigil/return_window.vigil) time to send another request. The watcher cannot skip ahead to a younger peer.
 
 | | Who looks for a waiting client | Who gives a reply the first chance |
 |---|---|---|
@@ -248,6 +250,10 @@ The [measurements](../tests/server/admission/handover/) include the costs. The m
 One arrival can now end more connections than one watcher batch in a rare case. If the selected connections take over 100 ms to leave, a finished reply may announce one more close in each further 100 ms. That peer loses its connection but no request.
 
 A peer that has been silent for a second can still send as we close.
+
+### Can the ninth client always get a reply in a second?
+
+No. The [split request test](../tests/server/admission/handover/window/) gives eight owners eight slots. Each sends the first byte of its next request before pausing. None is idle. There are 39 pauses before the last suffix and the waiter starts about 200 ms after the owners. At 30 ms per pause, the waiter has just 30 ms left for **all** other work. With 31 ms per pause and at most a 200 ms head start, [Lean proves](../tests/server/admission/handover/window/first_accept/First.lean) the waiter needs at least 1,009 ms even if exchanges cost nothing. The fixed one-second test still counts that as a miss.
 
 ### What if the next GET arrives during selection?
 
