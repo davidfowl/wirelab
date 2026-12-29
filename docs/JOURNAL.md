@@ -11876,7 +11876,32 @@ Vigil now fails a property over marks that had nothing to compare in any
 scenario of its file, and names the mark it waited for. No other scenario had
 one. We know that only because we asked.
 
-## 874 · When is a limit too small for what it guards?
+## 874 · How often must you look at the clock?
+
+Rattle looked twice for every header line: how long may I wait, and did it come
+in time? Both questions are about a read. But a browser's thirteen lines arrive in one,
+and for the other twelve there was nothing to wait for. Without them
+[a request costs 8% to 11% less CPU](../bench/scale/README.md#why-does-native-rattle-need-more-cpu-on-amd).
+
+Our first version changed the function that a proof follows through the
+compiled server, and would have cost the proof. The second asks one line earlier
+and leaves that function as it was.
+
+One old check disagreed, and it was right to. It breaks the reader on purpose, and
+expected the next line of framing to catch the mistake in 12 of 30 cases. Those extra looks at the clock had been a second guard that nobody had
+planned. Now one check stands alone, and [the test](../tests/library/rattle/README.md#why-the-altered-build-fails-30-cases) says so.
+
+## 875 · Why did we test with 64 workers?
+
+Because once a silent client held one. Then we changed that, and nobody told the
+soak. Native Rattle ran for four hours and failed it: 99 MiB at the peak, where
+66 were planned. Each of 64 workers kept about 1 MiB of small freed blocks.
+
+With the 8 workers that we ship, [the same traffic](../bench/soak/README.md#does-quiet-memory-level-off)
+gave as many replies and left 7 MiB. Blood answered 1.7 times as many for less
+than half the CPU. The test had been measuring a server that nobody should run.
+
+## 876 · When is a limit too small for what it guards?
 
 Our clients gave the framing of all chunks 1 MiB together, so that a peer can't send
 us a gigabyte of framing around nothing. That was plenty while content ended at 16 MiB.
@@ -11890,7 +11915,7 @@ because the compiled method no longer had the shape it expected. An altered clie
 that kept only the low 32 bits of a length answered `200` with five bytes, where
 4 GiB and five were promised.
 
-## 875 · What did widening the clients leave behind?
+## 877 · What did widening the clients leave behind?
 
 Once the clients could read more than 2 GiB, the C# server could not say how long
 such a reply is. Its proxy hid that by sending chunks. [A file or a stream can now
@@ -11898,3 +11923,19 @@ have any length](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file) in C#, 
 could in Blood and Rattle, and the proof of the count that each write is taken from
 reads 64 bits. No test had sent a file above 8 MiB from any of the three. One now
 sends more than 4 GiB, mostly holes, so it takes seconds and almost no disk.
+
+A size line for a chunk had doubled from 16 bytes to 32 as well. The method that
+writes numbers now makes room for 64 bits, and a chunk of the C# server borrowed it.
+The test that found this is from the change that made the line small in the first place.
+
+## 878 · Can one loop serve every host?
+
+A request that waited for one of many hosts held a thread in Blood and Rattle, because
+[the client for many hosts](../spec/CLIENT-HOSTS.md) was built on the pools that block.
+The pools with a loop had one host each. [The loop now serves many](../spec/CLIENT-HOSTS.md#how-do-they-differ),
+and a pool is the same loop with one host that never goes away.
+
+Hosts share more than connections. A lookup cannot be stopped, so a name that never
+gets an answer keeps a thread after its request gave up. With names from outside
+that adds up. Rattle limits those threads, and Blood drops a name that nobody waits
+for any more. Without that, two names that hung held up a third that had an answer.

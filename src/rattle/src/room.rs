@@ -539,7 +539,7 @@ impl<'a, T: TimedRead> Intake<'a, T> {
     // Wait a moment for bytes on their way. If no other worker is free, or
     // this visit has waited enough, let the connection wait without a worker.
     fn fill_socket(&mut self) -> io::Result<&[u8]> {
-        self.input(&mut |reader| reader.fill_buf().map(|data| data.len()))?;
+        if !self.phase.at_hand() { self.input(&mut |reader| reader.fill_buf().map(|data| data.len()))?; }
         Ok(self.phase.reader.buffer())
     }
 
