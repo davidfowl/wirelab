@@ -6,8 +6,9 @@ namespace wire
 /// without the fields in res. A folder, a pipe, a range outside the file or
 /// any other failure gives a 500.
 ///
-/// On Linux the kernel sends the file and the server never reads it. A slow
-/// client holds no worker. If the file shrinks while it is sent, the reply
+/// On Linux the kernel sends the file and the server does not read it, except
+/// that up to 8 KiB is copied to go out with the head. A slow client holds no
+/// worker. If the file shrinks while it is sent, the reply
 /// ends short and the connection closes.
 pub struct FileReply {
     pub path: str,
@@ -24,6 +25,8 @@ priv struct FilePart {
 }
 
 priv const FILE_BLOCK_BYTES: u64 = 65536
+// Up to here one copy costs less than a second packet (bench/scale/README.md).
+priv const FILE_WITH_HEAD_BYTES: u64 = 8192
 
 priv fn close_file(mut visit: Visit) needs { std.sys.Fs } {
     let held = std.mem.replace<Option<std.os.Fd>>(mut visit.file, .None)
@@ -95,9 +98,35 @@ priv fn send_some(peer: std.os.Fd, file: std.os.Fd, part: FilePart, mut copies: 
     .Some(std.sys.Net.send_vectored2(peer, block.view_of(), b"")?)
 }
 
+// Short content goes out in the same write as the head, so the client wakes up once.
+// What the socket does not take stays in rest, for send_file.
+priv fn send_with_head(peer: std.os.Fd, file: std.os.Fd, mut rest: Unsent, until: u64, mut block: std.bytes.Bytes) needs { std.sys.Net, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(start) = rest.part else { return () }
+    if rest.sent != 0 || start.left == 0 || start.left > FILE_WITH_HEAD_BYTES { return () }
+    require_time(until)?
+    // Without content the head goes alone, and send_file reports the file.
+    if (std.sys.Fs.read_at(file, start.at, start.left, mut block) ?? 0) == 0 { return () }
+    let head = rest.first.len()
+    match (try std.sys.Net.send_vectored2(peer, rest.first.view_of(), block.view_of())) {
+        .Ok(count) => {
+            if count == 0 { fail std.sys.io_of(std.os.EIO, "") }
+            if count < head { rest.sent = count } else {
+                rest.sent = head
+                let part = start
+                part.at += count - head
+                part.left -= count - head
+                rest.part = .Some(part)
+            }
+        },
+        .Err(error) => { if !(error.kind is .WouldBlock) { fail error } },
+    }
+}
+
 // Slow means that the reply should wait without this worker, as in deliver.
 priv fn send_file(peer: std.os.Fd, file: std.os.Fd, mut rest: Unsent, until: u64, listener: Option<view Acceptor>, place: u64, most: u64) -> PiecesEnd
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let block = std.bytes.Bytes.new()
+    send_with_head(peer, file, mut rest, until, mut block)?
     let .Some(start) = rest.part else { return .Broken }
     let part = start
     let head = rest.first.len()
@@ -111,7 +140,6 @@ priv fn send_file(peer: std.os.Fd, file: std.os.Fd, mut rest: Unsent, until: u64
         sent = head
         rest.sent = head
     }
-    let block = std.bytes.Bytes.new()
     let copies = false
     let patience = if part.left == start.left { UPLOAD_GLANCE_NS } else { 0 }
     let taken: u64 = 0

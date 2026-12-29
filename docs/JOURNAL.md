@@ -11741,3 +11741,13 @@ Rattle showed nothing. With [a browser's header lines](../bench/scale/README.md#
 it saves 3% to 4% of CPU, and CI now runs that case for every server.
 The first trial of it also misled us. It gave C# 44 µs per request
 because .NET was still compiling. Warmed up it takes about 15.
+
+## 863 · What if the network layer lacks the call we want?
+
+Blood has no `MSG_MORE`, so the head of a file reply always left alone.
+For small files a copy does the same job: up to 8 KiB now goes out in
+one write with the head, for [13% to 20% less CPU](../bench/scale/README.md#what-does-one-packet-for-head-and-file-save).
+Two deliberate breaks of that write passed at first, because no test
+filled the socket with small replies. A new one does. It also led us to
+an older flaw: a test sometimes counted 41 open files instead of 40,
+because a client can finish reading just before the server closes the file.

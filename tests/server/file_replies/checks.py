@@ -49,12 +49,12 @@ def held(process, file):
     return count
 
 
-def given_back(process, file, after):
+def given_back(process, file, after, slow=0):
     # C# and Rattle keep one open to share. Blood is given a path each time.
-    kept = process.kept
+    kept = process.kept + slow
     limit = time.monotonic() + 3
     while (count := held(process, file)) != kept:
-        assert time.monotonic() < limit, f"{after}: {count - kept} files left open"
+        assert time.monotonic() < limit, f"{after}: {count - process.kept} files left open instead of {slow}" if slow else f"{after}: {count - kept} files left open"
         time.sleep(.01)
 
 
@@ -145,7 +145,8 @@ def slow(process, file):
             peer.sendall(request(b"GET", target(b"part", 0, SMALL)))
             response(reader, 200, DATA[:SMALL])
         assert time.monotonic() - start < .5, "a small reply waited"
-    assert held(process, file) == process.kept + 40, "the slow clients should still have their files"
+    # The last small reply can reach us just before its file closes.
+    given_back(process, file, "small replies", slow=len(peers))
     given_back(process, file, "write deadline")
     for peer in peers:
         peer.close()
@@ -174,6 +175,16 @@ def late(process, file):
     given_back(process, file, "late handler")
 
 
+def crowded(*_):
+    """Small parts for a client that reads late, so that writes end anywhere in a head or a part."""
+    parts = [(turn * 7919, 7800 + turn % 193) for turn in range(900)]
+    with connect(4096) as peer, peer.makefile("rb") as reader:
+        peer.sendall(b"".join(request(b"GET", target(b"part", *part)) for part in parts))
+        time.sleep(.2)
+        for offset, length in parts:
+            response(reader, 200, DATA[offset:offset + length])
+
+
 def together(*_):
     """Many clients on one shared file, each with its own place in it."""
     def client(number):
@@ -186,30 +197,39 @@ def together(*_):
         list(pool.map(client, range(24)))
 
 
-CASES = whole, framing, refused, shrinks, slow, leaves, late, missing, together
+CASES = whole, framing, crowded, refused, shrinks, slow, leaves, late, missing, together
 
 
-def without_copy(program, file, joined):
-    """The kernel does the work. The server reads none of the file itself, and
-    says with the head that the file follows, so that both can share a packet."""
+def traced(program, file, length):
+    """The server's calls on the file, and those that send a head, for one reply."""
     with tempfile.NamedTemporaryFile() as log:
         with server([*program, str(PORT), str(file)], PORT) as process:
             trace = subprocess.Popen(["strace", "-f", "-y", "-qq", "-e", "trace=sendfile,pread64,sendto,sendmsg", "-o", log.name, "-p", str(process.pid)],
                                      stderr=subprocess.DEVNULL)
             time.sleep(1)
             with connect() as peer, peer.makefile("rb") as reader:
-                peer.sendall(request(b"GET", target(b"part", 0, len(DATA))))
-                response(reader, 200, DATA)
+                peer.sendall(request(b"GET", target(b"part", 0, length)))
+                response(reader, 200, DATA[:length])
             trace.terminate()
             trace.wait()
         # .NET reads its own files too.
         trace = Path(log.name).read_text().splitlines()
         lines = [line for line in trace if f"<{file}>" in line]
         heads = [line for line in trace if '"HTTP/1.1 200 ' in line and "Content-Length: 0" not in line]
+    return lines, heads
+
+
+def without_copy(program, file, more):
+    """The kernel does the work. The server reads none of a large file itself.
+    A small one shares a packet with the head. C# and Rattle say with the head
+    that more follows. Blood reads the small file and sends both in one call."""
+    lines, heads = traced(program, file, len(DATA))
     assert any("sendfile(" in line for line in lines), "sendfile was not used"
     assert not any("pread64(" in line for line in lines), "the server read the file"
-    if joined:
-        assert heads and all("MSG_MORE" in line for line in heads), f"the head left alone: {heads}"
+    if not more:
+        _, heads = traced(program, file, SMALL)
+    joined = [line for line in heads if ("MSG_MORE" if more else f"iov_len={SMALL}}}") in line]
+    assert heads and joined == heads, f"the head left alone: {heads}"
 
 
 def main():
@@ -228,8 +248,7 @@ def main():
                     given_back(process, file, case.__name__)
                 assert process.poll() is None
             print(f"{'copied' if mode else 'kernel'}: {len(cases)} cases passed", flush=True)
-        # Blood has no such call in the network layer that its tests can replace.
-        without_copy(program, file, joined=name != "Blood")
+        without_copy(program, file, more=name != "Blood")
     print("sendfile used, and the file never read into the process")
 
 

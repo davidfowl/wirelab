@@ -908,6 +908,16 @@ One local round had pointed the other way, with nginx cheaper without `sendfile`
 
 CPU was lower in 35 of the 36 pairs up to 64 KiB, and in 3 of 6 at 1 MiB for each server. C# replies per second at 64 KiB fell by 3%, which we cannot explain. The table above is from before this change.
 
+**Blood copies up to 8 KiB into the write that carries the head**, because its network layer has no `MSG_MORE`. The kernel still sends larger files itself. Same machine and method, six rounds:
+
+| File | Blood CPU µs, before → after | Blood replies/s | From memory, CPU µs |
+|---|---:|---:|---:|
+| 1 KiB | 22.4 → 18.0 | 42,850 → 51,258 | 14.3 |
+| 4 KiB | 21.4 → 18.2 | 44,586 → 50,172 | 14.5 |
+| 8 KiB | 22.2 → 19.4 | 42,690 → 48,414 | 15.3 |
+
+Both figures were better in every round. With no limit on the copy, 12 KiB gained 2%, 16 KiB was even and 64 KiB cost 17% more CPU.
+
 **On hosted machines it narrows the gap at 64 KiB and does not close it.** The run above was repeated at 5666acc6 ([trials](sendfile-5666acc6/)). GitHub picks the machines, so only three models came up in both runs. nginx and Blood did not change and serve as the control. Medians at 64 KiB, CPU µs per reply from a file, one figure per machine:
 
 | 64 KiB from a file | | nginx | Blood | Rattle | C# |
