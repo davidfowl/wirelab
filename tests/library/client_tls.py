@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 import queue
 import select
+import shutil
 import socket
 import ssl
 import subprocess
@@ -240,6 +241,11 @@ def with_reply(command, how):
                 pool.says("/2 200")
 
 
+def resumes(command):
+    """SslStream could resume for another client too, so there we turned it off."""
+    return "HTTP11_SSLSTREAM=1" not in command
+
+
 def tickets(command, how):
     """Tickets that come late, after the request, are not a reply. The next connection resumes with one."""
     for version in VERSIONS:
@@ -256,7 +262,7 @@ def tickets(command, how):
             new = pool.accept()
             new.expect("/4")
             pool.says("/4 200")
-            assert new.peer.tls.session_reused, f"{version}: a full handshake again"
+            assert new.peer.tls.session_reused == resumes(command), f"{version}: a full handshake again"
             pool.nobody()
         with bench(command, how, version) as pool:
             assert not pool.one("/1").peer.tls.session_reused, "resumed for another pool"
@@ -387,7 +393,7 @@ def apart(command, how):
                 Connection(peer, Counter()).expect("/")
                 resumed.append(peer.tls.session_reused)
             assert client.wait(TIMEOUT) == 0
-        assert resumed == [False, True, False, False], f"{version}: resumed {resumed}"
+        assert resumed == [False, resumes(command), False, False], f"{version}: resumed {resumed}"
 
 
 def refusal(command, how):
@@ -399,7 +405,8 @@ def refusal(command, how):
             pool.accept()
             raise AssertionError("took an expired certificate")
         except ssl.SSLError as error:
-            assert "CERTIFICATE_EXPIRED" in str(error).upper().replace(" ", "_"), error
+            # SslStream says only that it refuses.
+            assert ("CERTIFICATE_EXPIRED" if resumes(command) else "ALERT_HANDSHAKE_FAILURE") in str(error).upper().replace(" ", "_"), error
         pool.says("/1 unopened")
         assert pool.raw.recv(100) == b"", "it stays open"
 
@@ -417,12 +424,27 @@ def bare(command, how):
         assert client.communicate(timeout=TIMEOUT)[0] == b"refused\n"
 
 
+def without_library(command, how):
+    """C# takes SslStream by itself if our library is not beside the program."""
+    if command[0] != "dotnet":
+        return SKIPPED
+    program = Path(command[-1])
+    with tempfile.TemporaryDirectory() as folder:
+        shutil.copytree(program.parent, folder, dirs_exist_ok=True, ignore=shutil.ignore_patterns("libhttp11_tls*"))
+        with bench([*command[:-1], str(Path(folder) / program.name)], how) as pool:
+            pool.one("/1").peer.close()
+            time.sleep(0.05)
+            assert not pool.one("/2").peer.tls.session_reused, "it still has our library"
+
+
 COMMANDS = {"csharp": STREAMING["csharp"], "blood": ["tests/library/tls/blood/checks"]}
+# The same client on SslStream, for a machine that cannot load our library.
+COMMANDS["csharp-sslstream"] = ["env", "HTTP11_SSLSTREAM=1", *COMMANDS["csharp"]]
 COMMANDS["blood-async"] = [*COMMANDS["blood"], "--async"]
 # This pool dials by itself, and has no way to ask a proxy for a tunnel first.
 HOW = {"blood-async": ("tls",)}
 
-OWN = [bare, apart, refusal, key_update, idle_bytes, with_reply, tickets, silence, says_goodbye, cut_reply, changed]
+OWN = [without_library, bare, apart, refusal, key_update, idle_bytes, with_reply, tickets, silence, says_goodbye, cut_reply, changed]
 
 
 def prepare(folder):

@@ -20,7 +20,7 @@ cargo test --release
 
 ## How does C# use it?
 
-Build your program after the library. A copy of `libhttp11_tls.so` goes beside it, also for Native AOT. [How to call it](../../examples/client/README.md#https).
+Build your program after the library. A copy of `libhttp11_tls.so` goes beside it, also for Native AOT. [How to call it](../../examples/client/README.md#https). Without it the client takes [`SslStream`](../../spec/TLS.md#what-if-our-library-cannot-load).
 
 ## How does Blood use it?
 

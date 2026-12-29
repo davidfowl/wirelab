@@ -1,6 +1,6 @@
 """Check that client_tls.py and client_hosts_tls.py in tests/library reject a client that breaks a rule of spec/TLS.md.
 
-    python3 evidence/check-client-tls.py [csharp|rust|blood...]
+    python3 evidence/check-client-tls.py [csharp|rust|blood|sslstream...]
 
 Each change is made in a copy of a client or of the Rust library below it, and must fail the
 named case. It needs cargo and takes about four minutes."""
@@ -20,11 +20,16 @@ from conformance.tls.run import check
 from tests.library import client_hosts, client_hosts_tls, client_pool, client_tls
 
 FOLDERS, STEPS, COMMAND = importlib.import_module("evidence.check-client-pool").BUILDS["csharp"]
+SYSTEM = "src/csharp/SystemTls.cs"
 SHARP, CONNECTION, RUST = "src/csharp/ClientTls.cs", "src/csharp/ClientConnection.cs", "src/tls/src/lib.rs"
 # What is broken, the case that must fail, the file, its text and the altered text. A case that
 # is text names cases of conformance/tls. The others are functions of client_tls.py.
 HOSTS = "src/csharp/ClientHosts.cs"
 BLOOD_FOLDERS = ("src/blood", "src/tls", "tests/library/blood", "tests/library/tls/blood")
+
+
+def of_pool(case):
+    return lambda command, how: how == "tls" and case(command)
 
 
 def of_hosts(name):
@@ -52,6 +57,21 @@ SHARP_CHANGES = [
     ("check every host for the same name", HOST_CHECK, HOSTS, "await plain(cancellation), host, cancellation)", "await plain(cancellation), \"a.test\", cancellation)"),
     ("take 80 for the usual port", HOST_AGAIN, HOSTS, "tls == null ? 80 : 443", "80"),
 ]
+# The same client on SslStream.
+SYSTEM_CHANGES = [
+    ("take a cut for the end", client_tls.cut_reply, SYSTEM, "if (count == 0 && below.Ended)", "if (count < 0)"),
+    ("end without a close message", client_tls.says_goodbye, SYSTEM, "await tls.ShutdownAsync().WaitAsync(CloseTimeout);", "await Task.Yield();"),
+    ("ignore part of a record", client_tls.idle_bytes, SYSTEM, " && head == 0 && left == 0;", ";"),
+    ("look only for a part of a record", client_tls.idle_bytes, SYSTEM, "return below.Quiet && !watch.IsCompleted &&", "return (below.Quiet || watch.IsCompleted) &&"),
+    ("leave a failed connection open", client_tls.idle_bytes, SYSTEM, "        catch (Exception) { }\n        try { await tls", "        catch (IOException) { }\n        try { await tls"),
+    ("miss the limit of an exchange", of_pool(client_pool.mute), SYSTEM, "cancellationToken.CanBeCanceled ? cancellationToken : resumed", "cancellationToken"),
+    ("take a name that is only in the subject", "subject", SYSTEM, "leaf.MatchesHostname(host, allowCommonName: false)", "leaf.MatchesHostname(host)"),
+    ("take a short key", "1024", SYSTEM, "key is not { KeySize: < 2048 }", "key is not { KeySize: < 512 }"),
+    ("offer no protocol", "HTTP/2", SYSTEM, "[SslApplicationProtocol.Http11]", "[SslApplicationProtocol.Http2, SslApplicationProtocol.Http11]"),
+    # Resuming is not caught here: with suites of our own SslStream does not do it on Linux.
+    ("take any trusted certificate", HOST_CHECK, SYSTEM, "errors == SslPolicyErrors.None && Fits(host, certificate, chain)", "(errors & SslPolicyErrors.RemoteCertificateChainErrors) == 0"),
+    ("have no fallback", client_tls.without_library, SHARP, "catch (DllNotFoundException) { }", "catch (EntryPointNotFoundException) { }"),
+]
 RUST_CHANGES = [
     ("only TLS 1.3", "only TLS 1.2", RUST, "&[&rustls::version::TLS13, &rustls::version::TLS12]", "&[&rustls::version::TLS13]"),
     ("offer HTTP/2", "HTTP/2", RUST, 'vec![b"http/1.1".to_vec()]', 'vec![b"h2".to_vec(), b"http/1.1".to_vec()]'),
@@ -65,10 +85,6 @@ RUST_CHANGES = [
     # One store for all clients is not caught, because rustls also refuses a session whose client
     # had another verifier. client_tls.apart shows that the two together hold.
 ]
-
-
-def of_pool(case):
-    return lambda command, how: how == "tls" and case(command)
 
 
 BLOOD, CLIENT, ASYNC = "src/tls/blood/tls.blood", "src/blood/connection.blood", "src/blood/async_pool.blood"
@@ -108,7 +124,7 @@ def fails(command, case, folder):
     return []
 
 
-def run(changes, certificates, blood=False):
+def run(changes, certificates, blood=False, variant=""):
     missed = 0
     with tempfile.TemporaryDirectory(prefix="tls.") as folder:
         copy = Path(folder)
@@ -125,6 +141,8 @@ def run(changes, certificates, blood=False):
             command, steps = [str(copy / "tests/library/tls/blood/adapter")], [("tests/library/tls/blood", ["blood", "build", "-o", "adapter"])]
             if changes is ASYNC_CHANGES:
                 command.append("--async")
+        elif variant:
+            command = ["env", "HTTP11_SSLSTREAM=1", *command]
         # Its own folder, so that the library in the checkout stays the unaltered one.
         target = ROOT / "src/tls/target/altered"
 
@@ -160,13 +178,14 @@ def run(changes, certificates, blood=False):
 
 
 def main():
-    with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(3) as pool:
+    with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(4) as pool:
         certificates = make(folder)
         client_tls.prepare(certificates)
         client_hosts_tls.prepare(certificates / "hosts")
         half = (len(SHARP_CHANGES) + 1) // 2
         parts = {"csharp": [(SHARP_CHANGES[:half],), (SHARP_CHANGES[half:],)], "rust": [(RUST_CHANGES,)],
-                 "blood": [(BLOOD_CHANGES, True), (ASYNC_CHANGES, True)]}
+                 "blood": [(BLOOD_CHANGES, True), (ASYNC_CHANGES, True)],
+                 "sslstream": [(SYSTEM_CHANGES[:6], False, "sslstream"), (SYSTEM_CHANGES[6:-1], False, "sslstream"), (SYSTEM_CHANGES[-1:],)]}
         wanted = [part for name in sys.argv[1:] or parts for part in parts[name]]
         missed = sum(pool.map(lambda part: run(part[0], certificates, *part[1:]), wanted))
     raise SystemExit(f"{missed} changes were missed" if missed else 0)

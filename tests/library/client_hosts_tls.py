@@ -25,7 +25,7 @@ class Bench(client_hosts.Bench):
     folder = None
 
     def __init__(self, command, version=None, bare=False, **options):
-        self.bare = bare
+        self.bare, self.resumes = bare, client_tls.resumes(command)
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(self.folder / "hosts.pem", self.folder / "hosts.key")
         self.context.sni_callback = lambda tls, name, _: self.named.__setitem__(tls, name)
@@ -67,7 +67,7 @@ def wrong(b):
     for i, host in enumerate(("h.test", "x.a.test", "127.0.0.2", "[::2]", "h.test")):
         b.fails(f"w{i}", host, "unopened")
         b.until(lambda: len(b.refused) == i + 1, "it did not say why")
-        assert "BAD_CERTIFICATE" in str(b.refused[-1]).upper().replace(" ", "_"), b.refused[-1]
+        assert ("BAD_CERTIFICATE" if b.resumes else "ALERT_HANDSHAKE_FAILURE") in str(b.refused[-1]).upper().replace(" ", "_"), b.refused[-1]
     assert b.pools() == 1
     b.ask("2", "b.test")
 
@@ -89,7 +89,7 @@ def sessions(b):
     time.sleep(0.05)
     assert not b.ask("c", "c.test").resumed, "resumed for another host"
     for host in ("a.test", "b.test"):
-        assert b.ask(f"s{host}", host).resumed, f"{host}: a full handshake again"
+        assert b.ask(f"s{host}", host).resumed == b.resumes, f"{host}: a full handshake again"
 
 
 for version in VERSIONS:

@@ -90,7 +90,7 @@ SLOW = {
     "evidence/check-proxy-client.py": 300,
     "evidence/check-client-hosts.py": 400,
     "evidence/check-client-large.py": 300,
-    "evidence/check-client-tls.py": 240,
+    "evidence/check-client-tls.py": 300,
     "evidence/check-fuzz-clients.py": 600,
     "evidence/check-upload-trailers.py": 538,
     "evidence/check-quiet-connections.py": 517,

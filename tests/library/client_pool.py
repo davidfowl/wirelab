@@ -1062,7 +1062,7 @@ OWN = {"async": [THREADS, ("a request the client refuses at once", refused_early
 
 def own_cases(name):
     if not name.endswith("-async"):
-        return CASES + STREAMS + OWN.get(name, [])
+        return CASES + STREAMS + OWN.get(name.removesuffix("-sslstream"), [])
     return [case for case in CASES if case[1] not in (*HELD, refused)] + STREAMS + OWN["async"]
 
 

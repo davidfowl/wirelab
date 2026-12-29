@@ -13,6 +13,9 @@ public sealed record ClientTlsOptions
 {
     /// <summary>Certificates in PEM to trust instead of the system's.</summary>
     public string? Roots { get; init; }
+    /// <summary>Use <see cref="System.Net.Security.SslStream"/> even if our library is there, for example
+    /// where the system's own cryptography is required. It is slower and resumes no sessions.</summary>
+    public bool UseSslStream { get; init; }
 }
 
 /// <summary>TLS failed. During the handshake that means that no request was sent.</summary>
@@ -20,21 +23,38 @@ public sealed class ClientTlsException(string message, Exception? inner = null) 
 
 /// <summary>TLS for the connections to one host. The certificate and the name are always checked.
 /// Sessions are resumed only by connections from the same instance. See spec/TLS.md.</summary>
-/// <remarks>It needs the native library of src/tls beside the program.</remarks>
+/// <remarks>It uses the native library of src/tls, and SslStream if that is not beside the program.</remarks>
 public sealed class ClientTls
 {
-    readonly TlsNative.Client client;
+    // One of the two is null.
+    readonly TlsNative.Client? client;
+    readonly SystemTls? system;
+    readonly string? name;
 
     /// <param name="host">The host name or IP address that the certificate must be for.</param>
     /// <param name="options">Without them the system's roots count.</param>
     public ClientTls(string host, ClientTlsOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(host);
-        client = TlsNative.Client.Create(host, options?.Roots);
+        name = host;
+        (client, system) = Create(host, options ?? new());
     }
 
     // For ClientHosts. Every host has its own sessions, but they share the roots and a limit.
-    internal ClientTls(ClientTlsOptions options) => client = TlsNative.Client.Create(null, options.Roots);
+    internal ClientTls(ClientTlsOptions options) => (client, system) = Create(null, options);
+
+    static (TlsNative.Client?, SystemTls?) Create(string? host, ClientTlsOptions options)
+    {
+        if (!options.UseSslStream)
+        {
+            try { return (TlsNative.Client.Create(host, options.Roots), null); }
+            catch (DllNotFoundException) { } // Any other failure is one to report.
+        }
+        return (null, new(host, options.Roots));
+    }
+
+    /// <summary>Whether this one uses SslStream.</summary>
+    public bool UsesSslStream => system != null;
 
     /// <summary>As <see cref="ClientConnect.To"/>, with TLS on each connection. Its token bounds the
     /// handshake too.</summary>
@@ -60,7 +80,7 @@ public sealed class ClientTls
         TlsStream? stream = null;
         try
         {
-            stream = new TlsStream(transport, TlsNative.Connection.Create(client, host));
+            stream = system?.Over(transport, host ?? name!) ?? new NativeTlsStream(transport, TlsNative.Connection.Create(client!, host));
             await stream.ShakeAsync(cancellationToken);
             return stream;
         }
@@ -73,15 +93,54 @@ public sealed class ClientTls
     }
 }
 
+/// <summary>What a client needs besides reading and writing. A read of 0 bytes is the end that the
+/// peer announced, and a cut is an exception.</summary>
+abstract class TlsStream(Stream transport) : Stream
+{
+    // What an idle connection may bring besides content, such as tickets.
+    protected const int MaxIdle = 1 << 16;
+    protected static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(1);
+
+    internal abstract ValueTask ShakeAsync(CancellationToken cancellation);
+
+    /// <summary>Whether it is possible to ask <see cref="Quiet"/>.</summary>
+    internal bool Checkable => SocketBelow(transport) != null;
+
+    /// <summary>Whether the peer has sent nothing since the last reply. Tickets are taken in and do not
+    /// count. Part of a record does. Nobody else may read meanwhile.</summary>
+    internal abstract bool Quiet();
+
+    protected static Socket? SocketBelow(Stream stream) => stream switch
+    {
+        NetworkStream network => network.Socket,
+        PrefixedStream { Rest: { } inner } => SocketBelow(inner),
+        _ => null
+    };
+
+    public override bool CanSeek => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public abstract override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default);
+    public abstract override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default);
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer, offset, count, default).GetAwaiter().GetResult();
+    public override void Write(byte[] buffer, int offset, int count) => WriteAsync(buffer, offset, count, default).GetAwaiter().GetResult();
+    public override void Flush() => FlushAsync(default).GetAwaiter().GetResult();
+}
+
 /// <summary>Moves bytes between a transport and the native library. One read and one write may run
 /// at once. The library does not wait, so it is only called under a lock that is held briefly.</summary>
-sealed class TlsStream(Stream transport, TlsNative.Connection connection) : Stream
+sealed class NativeTlsStream(Stream transport, TlsNative.Connection connection) : TlsStream(transport)
 {
+    // The base class keeps one too, for its own question.
+    readonly Stream transport = transport;
     // The largest record: a head, 2^14 bytes and what TLS 1.2 may add (RFC 5246 section 6.2.3).
     const int Record = 5 + (1 << 14) + 2048;
-    // What an idle connection may bring besides content, such as tickets.
-    const int MaxIdle = 1 << 16;
-    static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(1);
 
     readonly Lock gate = new();
     readonly SemaphoreSlim writing = new(1);
@@ -92,7 +151,7 @@ sealed class TlsStream(Stream transport, TlsNative.Connection connection) : Stre
     bool broken;
     int disposed;
 
-    internal async ValueTask ShakeAsync(CancellationToken cancellation)
+    internal override async ValueTask ShakeAsync(CancellationToken cancellation)
     {
         while (true)
         {
@@ -216,19 +275,7 @@ sealed class TlsStream(Stream transport, TlsNative.Connection connection) : Stre
         finally { writing.Release(); }
     }
 
-    /// <summary>Whether it is possible to ask <see cref="Quiet"/>.</summary>
-    internal bool Checkable => SocketBelow(transport) != null;
-
-    static Socket? SocketBelow(Stream stream) => stream switch
-    {
-        NetworkStream network => network.Socket,
-        PrefixedStream { Rest: { } inner } => SocketBelow(inner),
-        TlsStream or _ => null
-    };
-
-    /// <summary>Whether the peer has sent nothing since the last reply. Tickets are taken in and do not
-    /// count. Part of a record does. Nobody else may read meanwhile.</summary>
-    internal bool Quiet()
+    internal override bool Quiet()
     {
         if (SocketBelow(transport) is not { } socket) return false;
         var buffer = ArrayPool<byte>.Shared.Rent(Record);
@@ -287,18 +334,6 @@ sealed class TlsStream(Stream transport, TlsNative.Connection connection) : Stre
 
     public override bool CanRead => disposed == 0;
     public override bool CanWrite => disposed == 0;
-    public override bool CanSeek => false;
-    public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-    public override void SetLength(long value) => throw new NotSupportedException();
-    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-        WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-    public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer, offset, count, default).GetAwaiter().GetResult();
-    public override void Write(byte[] buffer, int offset, int count) => WriteAsync(buffer, offset, count, default).GetAwaiter().GetResult();
-    public override void Flush() => FlushAsync(default).GetAwaiter().GetResult();
 }
 
 /// <summary>The functions of src/tls/src/lib.rs. Nothing outside this class passes it a pointer.</summary>

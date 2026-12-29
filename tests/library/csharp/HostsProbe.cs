@@ -8,7 +8,7 @@ static class HostsProbe
     {
         var hosts = new ClientHosts(new()
         {
-            Tls = roots == null ? null : new() { Roots = await File.ReadAllTextAsync(roots) },
+            Tls = roots == null ? null : TlsProbe.Trust(await File.ReadAllTextAsync(roots)),
             MaxConnections = most,
             Host = new() { MaxConnections = each, WaitTimeout = TimeSpan.FromMilliseconds(waitMs), IdleTimeout = TimeSpan.FromMilliseconds(idleMs) },
             Open = async (host, at, cancellation) =>

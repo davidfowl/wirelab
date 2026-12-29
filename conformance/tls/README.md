@@ -19,7 +19,7 @@ It needs Python 3 and the `openssl` program. The client is started once for each
 | [go](go/main.go) | `crypto/tls` of Go 1.27 | 43 |
 | [csharp](csharp/Program.cs) | `SslStream` of .NET 11 | 43 |
 | [rust](rust/src/main.rs) | rustls 0.23 with aws-lc, [the library we chose](../../spec/TLS.md) | 43 |
-| [Our C# client](../../src/csharp/ClientTls.cs) | The same rustls | 43 |
+| [Our C# client](../../src/csharp/ClientTls.cs) | The same rustls, or [`SslStream`](../../src/csharp/SystemTls.cs) | 43 |
 | [Our Blood client](../../src/tls/blood/tls.blood) | The same rustls | 43 |
 
 The first four are small clients made for the kit. Rattle [has no TLS yet](https://github.com/davidfowl/wirelab/issues/404).

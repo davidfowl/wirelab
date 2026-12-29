@@ -17,7 +17,7 @@ We do not write TLS or cryptography ourselves.
 | **Blood** | [rustls](https://github.com/rustls/rustls) with aws-lc, in the process, through [the same library](../src/tls) | The same |
 | **Rattle** | rustls with aws-lc, in the process, as an option you turn on | The same. Without the option a proxy ends TLS, as today |
 
-**Why a library of ours and not rustls-ffi?** We measured with rustls-ffi and planned to use it. Its interface is wide, may change, and had [an advisory](https://rustsec.org/advisories/RUSTSEC-2026-0413.html) of its own. We need twelve functions, and written in Rust they can hold our policy once for every language.
+**Why a library of ours and not rustls-ffi?** We measured with rustls-ffi and planned to use it. Its interface is wide, may change, and had [an advisory](https://rustsec.org/advisories/RUSTSEC-2026-0413.html) of its own. We need thirteen functions, and written in Rust they can hold our policy once for every language.
 
 The reasons for rustls, in the order of their weight:
 
@@ -41,7 +41,7 @@ A reply with no length ends when the connection ends. Anyone on the path can cut
 | `TlsBufferSession` (.NET 11) | `Closed` | `NeedMoreData` |
 | **`SslStream`** | A read of 0 bytes | **A read of 0 bytes** |
 
-`SslStream` gives both the same answer. But our stream sits below it and knows whether the transport ended first. If `SslStream` reports an end and our stream has not seen one, the close message came. The [test program](../bench/tls/csharp/Program.cs) shows the difference. Our clients use rustls, where a cut is an error by itself.
+`SslStream` gives both the same answer. But our stream sits below it and knows whether the transport ended first. If `SslStream` reports an end and our stream has not seen one, the close message came. The [test program](../bench/tls/csharp/Program.cs) shows the difference, and [the fallback in C#](#what-if-our-library-cannot-load) does this. With rustls a cut is an error by itself.
 
 ## Which policy?
 
@@ -69,6 +69,20 @@ Rules of ours that TLS adds to:
 - **Two connections are the same only if their TLS settings are.** A pool never hands a connection made with one set of roots, name or client certificate to a request that asks for another. That matters for [a proxy](PROXY.md).
 - **Idle bytes are looked for above TLS.** A ticket or new keys may arrive on an idle connection and are not a reply. Content, a close message and part of a record are reasons not to use it again. `ClientTls` does this. For cleartext the pools ask the socket.
 - **The time limits stay outside.** A library never waits by itself. It gets bytes and gives bytes, so our deadlines and shutdown stay what they are.
+
+## What if our library cannot load?
+
+Then the C# client uses `SslStream`, with the same policy. It does so by itself if `libhttp11_tls` is not beside the program. `UseSslStream = true` asks for it, for example where the system's own cryptography is required, and `ClientTls.UsesSslStream` says which one it is. A library that is there and fails is an error, and no reason to change.
+
+[A stream below `SslStream`](../src/csharp/SystemTls.cs) adds what it does not say: that the connection was cut, and that an idle connection brought content or part of a record. The client also refuses a name that is only in the subject and an RSA key below 2048 bits, and downloads no certificates.
+
+Three things are different:
+
+- **It resumes no sessions.** `SslStream` keeps them for the process and not for one client, so an equal client could get them.
+- **Its alert says less.** A server learns that the client refuses the certificate, and not why.
+- **It is slower.** See [the numbers](#why-is-sslstream-slow). The system's updates fix it, though, and not a release of ours.
+
+On Windows the cipher suites are the system's, because .NET cannot choose them there. We have tried it on Linux only.
 
 ## What does it cost?
 
@@ -160,10 +174,10 @@ More advisories in 2026 than before is true of every library here, since many pe
 ## What did we try, and what not?
 
 - Rattle's build can link [C and Rust libraries](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#L280). We read how and have not linked rustls yet. **If that fails, Rattle keeps the proxy.**
-- **The C# client** passes [the 43 cases](../conformance/tls), also as a Native AOT program, and [55 more](../tests/library/client_tls.py): every case of the [pool](CLIENT-POOL.md) again over TLS, and what may arrive on an idle connection, straight and through a CONNECT tunnel, with TLS 1.2 and 1.3. [With many hosts](CLIENT-HOSTS.md#can-it-speak-https) it passes 18 more. [Twenty altered builds](../evidence/check-client-tls.py) are each caught. Not tried: macOS, Windows, Arm, client certificates, and how long a ticket is kept.
+- **The C# client** passes [the 43 cases](../conformance/tls), also as a Native AOT program, and [57 more](../tests/library/client_tls.py): every case of the [pool](CLIENT-POOL.md) again over TLS, and what may arrive on an idle connection, straight and through a CONNECT tunnel, with TLS 1.2 and 1.3. [With many hosts](CLIENT-HOSTS.md#can-it-speak-https) it passes 18 more. [Twenty altered builds](../evidence/check-client-tls.py) are each caught. Not tried: macOS, Windows, Arm, client certificates, and how long a ticket is kept.
 - **The Blood client** passes the same 43 cases. Its two pools pass 52 and 47 more, and [with many hosts](CLIENT-HOSTS.md#can-it-speak-https) 19 and 21. [Sixteen altered builds](../evidence/check-client-tls.py) are caught. TLS is [a layer below the client](../src/tls/README.md#how-does-blood-use-it). The pool that holds no thread for a request cannot go through a tunnel, with or without TLS.
 - What TLS costs these clients is not measured. [The numbers above](#what-does-it-cost) are for the libraries alone.
-- **`SslStream` as the fallback in C# is not written.** Without our library `ClientTls` throws `DllNotFoundException`.
+- **The same client on `SslStream`** passes the 43 cases, also as a Native AOT program, 55 more and 18 with many hosts. [Eleven altered builds](../evidence/check-client-tls.py) are caught.
 - To measure, C# called rustls through [a small C file](../bench/tls/csharp/rustls.c) on Linux x64. It is not a library.
-- `SslStream` with Native AOT, client certificates and OpenSSL 3.5 below .NET are not tried.
+- `SslStream` on macOS or Windows, client certificates and OpenSSL 3.5 below .NET are not tried.
 - [43 cases for a client](../conformance/tls) try bad certificates, old versions, slow handshakes and cut connections. Small clients on rustls, OpenSSL, `SslStream` and Go pass them. The cases for a server are still to come ([#409](https://github.com/davidfowl/wirelab/issues/409)).

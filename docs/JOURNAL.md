@@ -12158,3 +12158,18 @@ begins, and the layer takes the entry before the handshake. No entry means no ha
 
 A program can still forget the layer. The client for many hosts turns `secure` on by itself, and
 an altered build that does not sends cleartext to a test that waits for it.
+
+## 896 · Can `SslStream` keep the same promises?
+
+It is [the fallback](../spec/TLS.md#what-if-our-library-cannot-load) for a machine that cannot load
+our library. Two of our promises are about things that it does not say. A cut looks like an end,
+and an idle connection gives no sign of content.
+
+Both can be seen from below. Our stream under it knows whether the transport ended, and where a
+record ends. To ask whether an idle connection is quiet, we begin a read of nothing. `SslStream`
+takes in any ticket and comes back for more, and there our stream makes it wait. If it waits
+between two records, the connection is quiet. If anything else happens, it is not used again.
+
+The shared cases found two mistakes. Closing after a changed record threw an exception we had not
+listed, and the socket stayed open. Now no failure of the goodbye keeps it. And a read that began
+without a token reported a timeout as a broken connection.

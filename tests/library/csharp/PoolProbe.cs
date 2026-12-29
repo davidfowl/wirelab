@@ -10,7 +10,7 @@ static class PoolProbe
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // "tls ROOTS" and "tunnel ROOTS" come last. A tunnel starts with CONNECT to the same port.
         bool tunnel = stream is [.., "tunnel", _];
-        var tls = tunnel || stream is [.., "tls", _] ? new ClientTls("origin.test", new() { Roots = File.ReadAllText(stream[^1]) }) : null;
+        var tls = tunnel || stream is [.., "tls", _] ? new ClientTls("origin.test", TlsProbe.Trust(File.ReadAllText(stream[^1]))) : null;
         if (tls != null) stream = stream[..^2];
         await using var pool = new ClientPool($"127.0.0.1:{port}", async cancellation =>
         {
