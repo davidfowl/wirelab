@@ -902,7 +902,23 @@ One local round had pointed the other way, with nginx cheaper without `sendfile`
 | 64 KiB | 18.4 → 16.6 | 42,033 → 40,743 | 19.7 → 15.9 | 64,396 → 75,545 |
 | 1 MiB | 318 → 324 | 4,468 → 4,466 | 293 → 304 | 5,725 → 5,719 |
 
-CPU was lower in 35 of the 36 pairs up to 64 KiB, and in 3 of 6 at 1 MiB for each server. C# replies per second at 64 KiB fell by 3%, which we cannot explain. The table above is from before this change. Whether it closes the gap on the EPYC 7763 is not measured yet.
+CPU was lower in 35 of the 36 pairs up to 64 KiB, and in 3 of 6 at 1 MiB for each server. C# replies per second at 64 KiB fell by 3%, which we cannot explain. The table above is from before this change.
+
+**On hosted machines it narrows the gap at 64 KiB and does not close it.** The run above was repeated at 5666acc6 ([trials](sendfile-5666acc6/)). GitHub picks the machines, so only three models came up in both runs. nginx and Blood did not change and serve as the control. Medians at 64 KiB, CPU µs per reply from a file, one figure per machine:
+
+| 64 KiB from a file | | nginx | Blood | Rattle | C# |
+|---|---|---:|---:|---:|---:|
+| AMD EPYC 7763 | before | 48.8, 48.9 | 61.9, 61.8 | 61.2, 61.3 | 83.8, 85.2 |
+| | after | 48.5 | 60.4 | 50.7 | 64.9 |
+| AMD EPYC 9V74 | before | 25.6, 25.9 | 40.4, 40.4 | 39.4, 39.5 | 30.7, 35.7 |
+| | after | 25.3, 24.7, 26.9 | 39.6, 40.1, 40.7 | 33.9, 34.2, 34.1 | 30.4, 30.7, 28.7 |
+| AMD EPYC 9V45 | before | 21.7 | 29.2 | 28.9 | 27.2 |
+| | after | 23.7 | 31.0 | 26.7 | 23.6 |
+
+- **Rattle** takes 13% to 17% less CPU on the EPYC 7763 and 9V74, and **C#** 23% less on the EPYC 7763. C# on the 9V74 varied too much before to give a figure. On the 9V45 both fell although the control rose, with one machine per run.
+- **Against nginx after the change**, on all six machines: Rattle used 1.04 to 1.43 times its CPU and C# 0.97 to 1.43. C# on the EPYC 7763 now serves more than nginx in every round, 1.10 to 1.15 times.
+- **Against memory:** a file still costs C# up to twice as much on the EPYC 7763. On an Intel Xeon 6975P-C both servers were 1% to 4% cheaper from a file.
+- **At 1 MiB** the medians of C# and Rattle moved by less than nginx's own on the 7763 and 9V45, so there is no gain to claim.
 
 ### Why is native Rattle slow on one processor?
 
