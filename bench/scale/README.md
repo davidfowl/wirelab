@@ -1742,7 +1742,7 @@ taskset -c 1-3 python tools/netns.py python -m bench.scale.c17_trial \
 
 A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 29 December 2026 ([trials](ci-4884ec8d/)), on an Intel Xeon 6973P-C, an AMD EPYC 9V45 and an AMD EPYC 7763 with four CPUs each. Since [the last one](#all-servers-at-c82c42b1-on-three-other-processors) Rattle waits again after a read that ends early ([#434](https://github.com/davidfowl/wirelab/issues/434)), Blood hands on the rest of a batch ([#433](https://github.com/davidfowl/wirelab/issues/433)) and C# ends its grace period on a thread of its own.
 
-- **The fixes cost at most 4% on the EPYC 9V45,** where nginx, which did not change, moved as much. The run at 6cfa5836 had two of these processors. CPU per request, medians of five rounds, on those two and now:
+- **The fixes cost at most 5% on the EPYC 9V45,** where nginx, which did not change, moved as much. The run at 6cfa5836 had two of these processors. CPU per request, medians of five rounds, on those two and now:
 
 | EPYC 9V45, µs | nginx | Rattle | Blood | C# | C17 |
 |---|---:|---:|---:|---:|---:|
