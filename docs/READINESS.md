@@ -273,6 +273,13 @@ For every publicly documented bug, record a separate result for C#, Blood, nativ
 
 ### What has passed so far?
 
+[Four hours with the 8 workers we ship](../bench/soak/README.md#does-quiet-memory-level-off)
+at `2c46ec75` did not pass. All 324.8 million checked replies matched and C# met
+every limit. Blood kept some small GETs waiting for two seconds, and Rattle let
+some slow request heads live twice their limit. Both are fixed and the run is to
+be repeated ([#433](https://github.com/davidfowl/wirelab/issues/433),
+[#434](https://github.com/davidfowl/wirelab/issues/434)).
+
 In [four more hours](../bench/soak/README.md#does-quiet-memory-level-off) at
 `f35315b7`, with native Rattle and one glibc pool for Blood, all 445.3 million
 checked replies matched. Blood's quiet memory ended level. Rattle exceeded its

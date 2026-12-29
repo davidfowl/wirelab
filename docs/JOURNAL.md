@@ -12209,3 +12209,24 @@ has a case for that now.
 
 One altered build was first caught for the wrong reason. The script had kept a library from the
 change before it. The message gave it away, and not the word "caught".
+
+## 899 · What do four hours with eight workers show?
+
+Two bugs that 64 workers had hidden. We used to give the soak a worker for each client, so one
+was always free. With the eight that we ship every reply was still right, but some took too long.
+
+In Blood a worker takes several requests at once. If the first one blocked and nobody else was
+free, the watchdog left the others where they were and let later ones go ahead. A small GET then
+waited up to two seconds.
+
+In Rattle a request head that is late may be late because of us, so it gets more time, once. It
+got its whole limit again. A client that sends a byte at a time could have it for the asking.
+Our first try could not reproduce this. The byte has to arrive just as the time is up,
+and on our own machine the client was always a little too slow. A smaller gap between the bytes
+showed it.
+
+Now the batch is queued first, and a late head gets only the time that it can have waited for us.
+
+The test for the batch found a third bug, in Rattle. It stops the server for a moment, so that
+several requests are there when it goes on. Linux ends a waiting read when that happens. Rattle
+took this for a client that had left and dropped the upload. Now it reads again.

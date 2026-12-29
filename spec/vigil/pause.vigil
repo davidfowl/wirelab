@@ -1,0 +1,59 @@
+-- A read may end because the process was stopped and goes on, and not because
+-- of the client. The server reads again, and the deadline does not move.
+tick 1ms
+
+policy limit = 20ms       -- for a body
+
+mutant gone "a read that was interrupted counts as a lost client"
+mutant renewed "each new read gets the whole time again"
+
+chan bytes[]
+
+proc Server(id)
+  mark begun(id)
+  until = now + limit
+  loop
+    left = until - now
+    if left <= 0
+      mark over(id, "late")
+      done
+    if broken renewed
+      left = limit
+    wait body
+      owner client
+      holds nothing
+      on recv bytes[id] as what
+        if what == "body"
+          mark over(id, "read")
+          done
+        if broken gone
+          mark over(id, "lost")
+          done
+      within left
+        mark over(id, "late")
+        done
+
+proc Client(id, pauses, gap, sends)
+  spawn Server(id)
+  for n in 1..pauses
+    sleep gap
+    send bytes[id] <- "pause"
+  if sends
+    send bytes[id] <- "body"
+
+deadline in_time: from begun to over within 20ms
+finally nobody_lost: not seen(over, 1, "lost")
+
+scenario "two pauses, and then the body"
+  spawn Client(1, 2, 5ms, true)
+
+scenario "a pause ends the upload" with gone
+  spawn Client(1, 2, 5ms, true)
+  expect violates nobody_lost
+
+scenario "pauses and no body"
+  spawn Client(1, 3, 6ms, false)
+
+scenario "pauses renew the deadline" with renewed
+  spawn Client(1, 3, 6ms, false)
+  expect violates in_time

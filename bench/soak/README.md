@@ -100,6 +100,30 @@ The first hour, at ef9522b3 on 28 December 2026 ([periods](hours/)). Every reply
 
 Rattle's rows are means of ten periods and Blood's of the last three of eight. Fewer workers cost Rattle some delay when 16 uploads of 4 MiB arrive at once. `hour.py` now uses the shipped number, and the documented 1 MiB per worker as Rattle's plan. `--workers 64` repeats the old runs. The [ten-minute soak](run.py) and the experiments built on it keep 64.
 
+**Four hours with 8 workers, at 2c46ec75 on 29 December** ([periods](hours/), [run](https://github.com/davidfowl/wirelab/actions/runs/52458067591)). All 324.8 million replies were right. **Blood and Rattle failed it.**
+
+| | Checked replies | Slowest small GET | Quiet memory, mean of each hour, MiB | Peak, MiB | Planned | Limits missed |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| C# | 216.4 million | 280 ms | 64.7, 66.7, 66.5, 68.0 | 138 | 176 | none |
+| Blood, 8 workers | 45.0 million | 2.05 s | 7.5, 7.5, 7.5, 7.6 | 35.7 | 40.1 | a small GET over 2 s in 49 of 480 periods, two slow heads |
+| Native Rattle, 8 workers | 63.4 million | 107 ms | 9.6, 11.1, 11.6, 11.7 | 45.4 | 41.3 | about one slow head in seven, peak |
+
+- **Blood: a small GET could wait two seconds.** With 64 workers one was always free, so no earlier run could show it. The watchdog left the rest of a batch where it was while later requests went ahead ([#433](https://github.com/davidfowl/wirelab/issues/433), [the rule](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection)).
+- **Rattle: a head that arrives byte by byte could last twice its limit.** It needs a byte to arrive just as the time is up ([#434](https://github.com/davidfowl/wirelab/issues/434)).
+- **Rattle's peak went 4 MiB over its plan.** It rose in small steps for three hours. We changed the plan and [what we tell people to allow](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need), not the server: 6 MiB more, whatever the number of workers.
+- **Both bugs are fixed.** Each has a test that fails without its fix. This run has not been repeated yet.
+
+**An hour beside Go, at 819e2e5d** ([periods](hours/)), our first release candidate. It has the same two bugs. The servers ran on different machines, so do not compare their counts or times.
+
+| | Checked replies | Slowest small GET | Quiet memory, mean of each quarter, MiB | Peak, MiB | Limits missed |
+| --- | ---: | ---: | --- | ---: | --- |
+| C# | 55.2 million | 312 ms | 59.1, 59.7, 59.8, 60.6 | 129 | none |
+| Blood, 8 workers | 20.9 million | 2.03 s | 7.6, 7.9, 8.2, 8.4 | 35.8 | a small GET over 2 s in 10 of 120 periods, two slow heads |
+| Native Rattle, 8 workers | 11.5 million | 66 ms | 9.0, 10.5, 10.9, 11.5 | 42.8 | slow heads, peak |
+| Go | 22.7 million | 85 ms | 12.0, 11.7, 11.7, 11.8 | 106 | none. It has no memory plan of ours |
+
+At rest Blood holds less than Go, Rattle about the same and C# five times as much. At its peak C# needs a little more than Go, and Blood and Rattle less than half.
+
 ### Why does Blood grow?
 
 **It is not a leak. glibc keeps freed memory in separate pools for the threads, and `MALLOC_ARENA_MAX=1` stops the growth.** After every 8 seconds of traffic we waited until the server was quiet and [counted](pools/) what it had allocated and not freed. Resident MiB, with 64 workers and up to three servers at once on one 4-core machine:

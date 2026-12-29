@@ -11,6 +11,8 @@ import re
 import subprocess
 
 INPUT = "http11::phase::impl-Phase-T-2::input"
+# Calls Phase::input again after a pause of the process, and hands on its result.
+AGAIN = "http11::phase::impl-Phase-T-2::through_pauses"
 BUDGET = "http11::phase::impl-Budget::remaining"
 ELAPSED = "std::time::instant::impl-Instant::elapsed"
 MINIMUM = "core::lang::rust::integers::impl-u64::min"
@@ -381,7 +383,8 @@ def paths(code):
 def check_call_sites(binary, table):
     """Find every server function that reads a connection, and who reads through Phase::input."""
     inputs = {pc for pc, (_, name) in table.items() if name == INPUT}
-    callers = {pc: set() for pc in inputs}
+    again = {pc for pc, (_, name) in table.items() if name == AGAIN}
+    callers = {pc: set() for pc in inputs | again}
     for pc, (size, name) in table.items():
         if not name.startswith("http11::"):
             continue
@@ -390,11 +393,14 @@ def check_call_sites(binary, table):
             "--stop-address=" + hex(pc + size), binary], text=True)
         for target in re.findall(r"\b(?:call|jmp)\s+([0-9a-f]+)\s+<", listing):
             target = int(target, 16)
-            if target in inputs and name != INPUT:
+            if target in callers and name not in (INPUT, AGAIN + ".thunk"):
                 callers[target].add(name)
             elif target in table and READS.fullmatch(table[target][1]):
                 require(READERS.fullmatch(name), f"Unexpected reader {name}")
-    require(len(inputs) == 2 and all(any("Intake" in name for name in names) for names in callers.values()),
+    # The compiler may keep that step as a function or put it into its callers.
+    beyond = {name for pc in again for name in callers[pc]}
+    reached = [callers[pc] | (beyond if AGAIN in callers[pc] else set()) for pc in inputs]
+    require(len(inputs) == 2 and all(any("Intake" in name for name in names) for names in reached),
             "Expected a caller for both Phase::input bodies")
 
 

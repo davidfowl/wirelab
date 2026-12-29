@@ -25,7 +25,7 @@ pub(super) trait Source: BufRead {
 
 impl<T: TimedRead> Source for Phase<'_, T> {
     fn extend(&mut self, seconds: u64) { Phase::extend(self, seconds); }
-    fn direct(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.input(&mut |reader| reader.read(dst)) }
+    fn direct(&mut self, dst: &mut [u8]) -> io::Result<usize> { self.through_pauses(&mut |reader| reader.read(dst)) }
     fn holds(&self) -> bool { !self.reader.buffer().is_empty() }
 }
 

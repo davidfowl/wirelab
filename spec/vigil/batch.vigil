@@ -1,0 +1,70 @@
+-- #433. One worker finds several requests at once and serves the first. If that
+-- one blocks and every other worker is busy, the watchdog gets what is left.
+-- Those requests came first, so later ones must not go before them.
+tick 1ms
+
+policy blocking = 20ms    -- how long a handler may hold its worker
+
+pool worker = 2 fifo      -- the queue for a worker is served in the order it was joined
+
+mutant left "the watchdog queues later requests, and leaves the batch until a worker is idle"
+
+var waiting = 0           -- requests in the queue
+
+proc Request(id, length)
+  mark came("all", id)
+  waiting = waiting + 1
+  wait worker_free
+    owner listener
+    holds nothing
+    on take worker
+    forever "every worker may be busy"
+  waiting = waiting - 1
+  mark started("all", id)
+  sleep length
+  give worker
+  mark served(id)
+
+-- The rest of the batch, which the watchdog has found.
+proc Rest(id)
+  mark came("all", id)
+  if broken left
+    wait idle
+      owner watchdog
+      holds nothing
+      on when free(worker) > 0 and waiting == 0
+      forever "while requests keep coming, no worker is idle"
+  wait worker_free
+    owner listener
+    holds nothing
+    on take worker
+    forever "every worker may be busy"
+  mark started("all", id)
+  give worker
+  mark served(id)
+
+order first_come: from came to started
+
+sometimes nobody_free: free(worker) == 0 and waiting > 0
+
+-- 1 and 2 hold both workers, 2 as the first of a batch with 3 and 4.
+-- 5 and 6 come later and would hold a worker as well.
+proc Traffic()
+  spawn Request(1, 5ms)
+  sleep 1ms
+  spawn Request(2, blocking)
+  sleep 1ms
+  spawn Rest(3)
+  sleep 1ms
+  spawn Rest(4)
+  sleep 1ms
+  spawn Request(5, blocking)
+  sleep 1ms
+  spawn Request(6, blocking)
+
+scenario "a batch whose first request blocks"
+  spawn Traffic()
+
+scenario "later requests go before the batch" with left
+  spawn Traffic()
+  expect violates first_come

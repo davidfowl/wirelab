@@ -749,7 +749,7 @@ fn read_long<T: ClientTransport>(reader: &mut phase::Phase<'_, T>, size: usize, 
             body.resize(to, 0);
         }
         let end = body.len().min(size - LAST);
-        let count = reader.input(&mut |inner| inner.get_mut().read(&mut body[filled..end])).ok()?;
+        let count = reader.through_pauses(&mut |inner| inner.get_mut().read(&mut body[filled..end])).ok()?;
         if count == 0 || count > end - filled { return None; }
         filled += count;
     }

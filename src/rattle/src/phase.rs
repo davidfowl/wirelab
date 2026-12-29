@@ -142,7 +142,7 @@ impl<T: TimedRead> BufRead for Phase<'_, T> {
     fn consume(&mut self, count: usize) { self.reader.consume(count); }
 
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        if !self.at_hand() { self.input(&mut |reader| reader.fill_buf().map(|data| data.len()))?; }
+        if !self.at_hand() { self.through_pauses(&mut |reader| reader.fill_buf().map(|data| data.len()))?; }
         Ok(self.reader.buffer())
     }
 }
@@ -157,8 +157,23 @@ impl<T: TimedRead> Phase<'_, T> {
         here
     }
 
+    /// One read, also when the process is stopped and goes on. Linux ends a
+    /// read with a timeout then (signal(7)), and nobody has failed. The next
+    /// try has the time that is left. Only a read that began can be tried
+    /// again, so `armed` tells it from a timeout that could not be set.
+    #[inline(always)]
+    pub(super) fn through_pauses(&mut self, read: Input<'_, T>) -> io::Result<usize> {
+        loop {
+            match self.input(read) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted && self.armed != 0 => self.read_error = None,
+                result => return result,
+            }
+        }
+    }
+
     /// One read under this phase's deadline. Returns the bytes at hand.
-    pub(super) fn input(&mut self, read: Input<'_, T>) -> io::Result<usize> {
+    /// verification/refill.py reads its compiled form. Call `through_pauses`.
+    fn input(&mut self, read: Input<'_, T>) -> io::Result<usize> {
         // RFC 9112 §9.5 leaves duration and policy local. A fresh timeout
         // per refill lets a slow peer renew the budget indefinitely.
         // CVE-2018-12122, evidence/CASES.md and lean/PhaseClock.lean.
@@ -210,6 +225,7 @@ pub fn finish_output(socket: &mut TcpStream, budget: Duration) {
         let left = budget.saturating_sub(start.elapsed());
         if left.is_zero() || socket.set_read_timeout(Some(left)).is_err() { break; }
         match socket.read(&mut discard) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Ok(0) | Err(_) => break,
             Ok(_) => {}
         }

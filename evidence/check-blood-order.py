@@ -28,14 +28,17 @@ TRIALS = {
 def build(work, name, actions):
     shutil.copyfile(ROOT / "workspace.blood", work / "workspace.blood")
     for member in MEMBERS:
-        (work / member).mkdir(parents=True)
-        sources = sorted((ROOT / member).glob("[!.]*.blood"))
+        # A package may name a folder of sources, as src/tls does.
+        sources = sorted(source for source in (ROOT / member).rglob("*.blood")
+                         if not any(part.startswith(".") for part in source.relative_to(ROOT).parts))
         if name == "late-file" and member == LIBRARY:
             late = ROOT / member / "request_once.blood"
             sources.remove(late)
             sources.append(late)
         for source in sources:
-            shutil.copyfile(source, work / member / source.name)
+            copy = work / source.relative_to(ROOT)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, copy)
 
     package = work / LIBRARY
     for action in actions:

@@ -1,0 +1,75 @@
+-- #434. A request head has a deadline. If bytes wait for a worker when it
+-- passes, the delay may be ours, so the head gets time back, once. It gets the
+-- time since a worker last had it, and not its whole limit again.
+tick 1ms
+
+policy limit = 20ms       -- for a whole head
+policy least = 2ms        -- given back at least, to read what has arrived
+
+pool worker = 1 fifo
+
+mutant whole "a late head gets its whole limit again"
+mutant strict "a late head gets nothing back"
+
+-- Sends a byte every `gap`. The head is whole after `last` of them.
+proc Head(id, gap, last)
+  mark begun(id)
+  until = now + limit
+  parked = now
+  late = false
+  ended = false
+  for n in 1..last
+    if not ended
+      sleep gap
+      wait worker_free
+        owner listener
+        holds nothing
+        on take worker
+        forever "every worker may be busy"
+      if now >= until
+        if late or broken strict
+          ended = true
+        else
+          late = true
+          waited = now - parked
+          if broken whole
+            waited = limit
+          if waited < least
+            waited = least
+          until = now + waited
+      parked = now
+      give worker
+  if ended
+    mark refused(id)
+  mark over(id)
+
+proc Busy(length)
+  wait worker_free
+    owner listener
+    holds nothing
+    on take worker
+    forever "every worker may be busy"
+  sleep length
+  give worker
+
+-- The limit, and what the server itself was late.
+deadline in_time: from begun to over within 32ms
+finally the_quick_one: not seen(refused, "quick")
+
+-- A byte every 4 ms, for ever as far as the server can tell.
+scenario "a head that arrives byte by byte"
+  spawn Head("slow", 4ms, 12)
+
+scenario "a head that arrives byte by byte, with its whole limit given back" with whole
+  spawn Head("slow", 4ms, 12)
+  expect violates in_time
+
+-- Its two bytes are there in time. The only worker comes later.
+scenario "a head in time and a busy worker"
+  spawn Head("quick", 5ms, 2)
+  spawn Busy(25ms)
+
+scenario "a head in time and a busy worker, with nothing given back" with strict
+  spawn Head("quick", 5ms, 2)
+  spawn Busy(25ms)
+  expect violates the_quick_one

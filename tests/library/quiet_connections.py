@@ -122,6 +122,49 @@ def last_worker(process, port):
     return f"{len(peers)} requests at once with one worker free"
 
 
+def same_batch(process, port, rounds=8):
+    """Requests that arrive with one that blocks go before a later one (#433)."""
+    for _ in range(rounds):
+        busy = occupy(port, WORKERS - 1)
+        peers = [connect(port) for _ in range(WORKERS)]
+        # Fast requests, so that one worker expects to serve a whole batch.
+        for _ in range(30):
+            for peer in peers:
+                peer.sendall(GET)
+            for peer in peers:
+                answered(peer)
+        blocks, later = connect(port), connect(port)
+        time.sleep(.02)
+        process.send_signal(signal.SIGSTOP)
+        blocks.sendall(UPLOAD[:-3])
+        for peer in peers:
+            peer.sendall(GET)
+        process.send_signal(signal.SIGCONT)
+        time.sleep(.05)
+        # Now nobody is free. This one would keep the next worker, too.
+        later.sendall(UPLOAD[:-3])
+        time.sleep(.05)
+        release(busy[:1])
+        for peer in peers:
+            answered(peer, 2)
+        release([*busy[1:], blocks, later])
+        close([*busy, *peers, blocks, later])
+    return f"{rounds * len(peers)} requests before later ones that block"
+
+
+def paused(process, port):
+    """Linux ends a read when the process stops and goes on. Nobody has left."""
+    for _ in range(3):
+        busy = occupy(port)
+        process.send_signal(signal.SIGSTOP)
+        time.sleep(.05)
+        process.send_signal(signal.SIGCONT)
+        time.sleep(.05)
+        release(busy)
+        close(busy)
+    return f"{3 * WORKERS} uploads outlast a pause of the process"
+
+
 def next_request(process, port):
     """Requests that follow the last reply at once, on many connections."""
     # Two sets, as before the limit rose to 1,000 (#350).
@@ -246,7 +289,7 @@ def check(name, only=None):
     port = EXAMPLES[name][1]
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     resource.setrlimit(resource.RLIMIT_NOFILE, (min(hard, max(soft, 4096)), hard))
-    for limits, checks in (([], (many, last_worker, next_request, quota, timeout_calls, no_worker_needed, late_worker)), ([str(WORKERS + 1)], (full_and_waiting,))):
+    for limits, checks in (([], (many, last_worker, same_batch, paused, next_request, quota, timeout_calls, no_worker_needed, late_worker)), ([str(WORKERS + 1)], (full_and_waiting,))):
         checks = [one for one in checks if only in (None, one)]
         if not checks:
             continue

@@ -40,11 +40,10 @@ if __name__ == "__main__":
     run("room.rs", "{ return self.phase.first_byte(slot); }",
         "{ let _ = self.phase.first_byte(slot); return Ok(true); }",
         ("eof_ends_session", "read_error_ends_session", "host_timeout_ends_session"))
-    run("room.rs", "if error.kind() == io::ErrorKind::Interrupted {\n                self.read_error = None;",
-        "if error.kind() == io::ErrorKind::Interrupted {",
+    run("phase.rs", "io::ErrorKind::Interrupted && self.armed != 0 => self.read_error = None,", "io::ErrorKind::Interrupted => {}",
         ("interrupted_read_preserves_syntax_rejection", "a_moved_wait_keeps_its_deadline"))
-    run("room.rs", "if error.kind() == io::ErrorKind::Interrupted {\n                self.read_error = None;",
-        "if false {\n                self.read_error = None;",
+    run("phase.rs", "io::ErrorKind::Interrupted && self.armed != 0 => self.read_error = None,",
+        "io::ErrorKind::Interrupted && false => {}",
         ("interrupted_read_retries", "repeated_interrupts_retry",
          "interrupted_read_preserves_syntax_rejection", "a_moved_wait_keeps_its_deadline"))
     run("room.rs", "Some(earlier) => { *budget = earlier; true }", "Some(_) => true,",

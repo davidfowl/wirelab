@@ -422,6 +422,12 @@ priv fn keep_for_workers(listener: Acceptor, options: ServerOptions, control: Sh
     let state = move watch
     listener.room.guarding.store(true, .SeqCst)
     defer { listener.room.guarding.store(false, .SeqCst) }
+    // The rest of the last worker's batch came first. Left here, it would
+    // wait until a worker is idle, and every later request would overtake it.
+    while pop_due(mut state) is .Some(guest) {
+        let_go(mut state, mut guest)
+        send_job(listener, .Serve(move guest))
+    }
     while listener.room.free.load(.SeqCst) <= 0 {
         if std.tasks.scope_cancelled() || !keep_watch(listener, options, control, mut state) {
             close_watch(listener, move state)

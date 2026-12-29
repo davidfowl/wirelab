@@ -18,6 +18,7 @@ PERIODS = 120
 WORKERS = {"C#": run.WORKERS, "Blood": 8, "Rattle": 8}
 # "How much memory does a server need?" in spec/CONNECTIONS.md.
 RATTLE_KIB_PER_WORKER = 1024
+RATTLE_KIB_BESIDES = 6 * 1024
 PEERS = {
     "Kestrel": ["dotnet", str(run.HERE / "peers/kestrel/bin/Release/net11.0/Kestrel.dll")],
     "Go": [str(run.HERE / "peers/go/soak")],
@@ -44,7 +45,7 @@ def main():
     run.SERVERS.update(PEERS)
     # Both runtimes add threads as they need them.
     run.POOL_THREADS.update(dict.fromkeys(PEERS, run.WORKERS))
-    run.PLAN_KIB = {**run.PLAN_KIB, "Rattle": lambda empty: empty + run.WORKERS * RATTLE_KIB_PER_WORKER + (run.BUDGET >> 10),
+    run.PLAN_KIB = {**run.PLAN_KIB, "Rattle": lambda empty: empty + RATTLE_KIB_BESIDES + run.WORKERS * RATTLE_KIB_PER_WORKER + (run.BUDGET >> 10),
                      **dict.fromkeys(PEERS, lambda empty: math.inf)}
     print(f"{args.server} with {run.WORKERS} {'workers' if args.server in ('Blood', 'Rattle') else 'connections'}", flush=True)
     if args.server == "Rattle" and not Path(run.SERVERS["Rattle"][0]).with_suffix(".verdict").exists():

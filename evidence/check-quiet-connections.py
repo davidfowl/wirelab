@@ -24,8 +24,9 @@ RATTLE = {
     "give up a client whose request waits": (
         "if readable(&guest.socket, 0) { guest.since = NEVER; continue; }", "", quiet.full_and_waiting),
     "keep the worker": (
-        "                slot.part(&self.budget);\n            }\n            break Err(error);",
-        "                continue;\n            }\n            break Err(error);", quiet.many),
+        "self.patience = PROMPT_NANOS;\n        let first", "self.patience = u64::MAX;\n        let first", quiet.many),
+    "lose a read that a pause of the process ended": (
+        "src/phase.rs", "io::ErrorKind::Interrupted && self.armed != 0 => self.read_error = None,", "io::ErrorKind::Interrupted && false => {}", quiet.paused),
     # The value is right, so only the number of calls shows it (#367).
     "set a read timeout that the socket has": (
         "src/phase.rs", "if self.armed != wait {", "{", quiet.timeout_calls),
@@ -56,12 +57,17 @@ BLOOD = {
     "keep the worker": (
         "idle", "            .None => break,\n        }\n    }\n    if rx.len() != 0 {",
         "            .None => { if !poll_before(peer, false, until)? { break } },\n        }\n    }\n    if rx.len() != 0 {", quiet.many),
+    "leave the rest of a batch with the watchdog": (
+        "room", "    while pop_due(mut state) is .Some(guest) {\n        let_go(mut state, mut guest)",
+        "    while false && pop_due(mut state) is .Some(guest) {\n        let_go(mut state, mut guest)", quiet.same_batch),
     # A request can arrive after a worker's last look and before it returns
     # the connection. The pause makes that common. The test must still pass.
     "return a connection slowly": ("room", *PAUSE, quiet.next_request),
     "return a connection slowly and forget its request": (
         "room", *PAUSE, "        if news { table.news[place] = true }\n", "", quiet.next_request),
 }
+
+DRIP = ROOM, "room.now().saturating_sub(self.sat).max(LATE_LEAST)", "u64::MAX"
 
 
 def blood(work, change):
@@ -94,8 +100,8 @@ def rattle(work, change):
     return lambda port, *limit: [str(work / "handler"), "--occupied", port, *limit]
 
 
-def timeouts(change):
-    """Run the unit test for the remembered timeouts. Returns its complaint."""
+def unit(test, change):
+    """Run one unit test. Returns its complaint."""
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         shutil.copytree(ROOT / "src/rattle/src", work / "src")
@@ -105,11 +111,11 @@ def timeouts(change):
             assert text.count(old) == 1, f"the original text moved: {old}"
             (work / file).write_text(text.replace(old, new))
         subprocess.run([*RUSTC, "--test", "src/lib.rs", "-o", "tests"], cwd=work, check=True)
-        run = subprocess.run([work / "tests", "a_waiting_connection_keeps_the_timeouts_it_has"],
+        run = subprocess.run([work / "tests", test],
                              capture_output=True, text=True, timeout=60)
         assert "running 1 test" in run.stdout, run.stdout
         return None if run.returncode == 0 else next(
-            line for line in run.stdout.splitlines() if line.startswith("closed before"))
+            line for line in run.stdout.splitlines() if line.startswith(("closed before", "a head with")))
 
 
 def complaint(name, build, change):
@@ -137,8 +143,11 @@ for name in sys.argv[1:] or SUITES:
         assert error, f"missed: {title}"
         print(f"{name}: caught {title}: {error}", flush=True)
     if name == "rattle":
-        assert (error := timeouts(None)) is None, error
-        for title, change in TIMEOUTS.items():
-            error = timeouts(change)
+        remembers, drips = "a_waiting_connection_keeps_the_timeouts_it_has", "a_dripping_head_gets_its_time_once"
+        for test in (remembers, drips):
+            assert (error := unit(test, None)) is None, error
+        for title, (test, change) in {**{title: (remembers, it) for title, it in TIMEOUTS.items()},
+                                      "give a late head its whole time again": (drips, DRIP)}.items():
+            error = unit(test, change)
             assert error, f"missed: {title}"
             print(f"rattle: caught {title}: {error}", flush=True)

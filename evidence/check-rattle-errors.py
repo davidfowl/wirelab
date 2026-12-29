@@ -63,21 +63,36 @@ def scripted(binary, changed):
              for errno in (11, 4, 110, 5)
              for tick in (NANOS - 1, NANOS, NANOS + 1)]
     differences = 0
-    for case, actual, diagnostic in zip(cases, result.stdout.splitlines(), result.stderr.splitlines(), strict=True):
+    diagnostics = iter(result.stderr.splitlines())
+    for case, actual in zip(cases, result.stdout.splitlines(), strict=True):
         mode, op, errno, tick = case
-        sample = f"phase,{op},{errno},{NANOS},{tick},{max(0, NANOS - tick)}"
-        if diagnostic != sample:
-            raise AssertionError(f"{case}: expected {sample}, saw {diagnostic!r}")
-        expired = op == "read" and tick >= NANOS
+        samples = [f"phase,{op},{errno},{NANOS},{tick},{max(0, NANOS - tick)}"]
+        # Only an interrupted read that is in time is tried again, and the
+        # deadline ends that try.
+        again = op == "read" and errno == 4 and tick < NANOS
+        if again:
+            samples.append(f"phase,read,11,{NANOS},{NANOS},0")
+        # Without the look at the clock after a failure, an interrupted read
+        # that is late is tried again too. The look before the try stops it.
+        late = changed and op == "read" and errno == 4 and tick >= NANOS
+        if late:
+            samples.append(f"phase,before,0,{NANOS},{tick},0")
+        for sample in samples:
+            diagnostic = next(diagnostics, None)
+            if diagnostic != sample:
+                raise AssertionError(f"{case}: expected {sample}, saw {diagnostic!r}")
+        expired = op == "read" and (tick >= NANOS or again)
         expected = "BodyTimeout" if expired else "TransportFailed"
         prefix = f"{mode},{op},{errno},{tick},"
         if actual == prefix + expected:
             continue
-        if not (changed and expired and actual == prefix + "TransportFailed"):
+        if not (changed and expired and not late and actual == prefix + "TransportFailed"):
             raise AssertionError(f"{case}: expected {expected}, saw {actual!r}")
         differences += 1
-    if changed and differences != 24:
-        raise AssertionError(f"expected 24 late read errors to change, saw {differences}")
+    if extra := list(diagnostics):
+        raise AssertionError(f"unexpected reads: {extra}")
+    if changed and differences != 21:
+        raise AssertionError(f"expected 21 late read errors to change, saw {differences}")
     print(f"{len(cases)} controlled failures, {differences} misclassifications", flush=True)
 
 

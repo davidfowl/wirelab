@@ -25,6 +25,8 @@ use super::shutdown::linux;
 // While last replies make room, a connection must have waited this long
 // before it is closed without a word.
 const QUIET_MILLIS: u64 = 1000;
+// The least that a late head gets back, to read what has arrived.
+const LATE_LEAST: u64 = 100_000_000;
 // A held client gives finished replies this long to make room first.
 const GRACE_MILLIS: u64 = 50;
 const MILLI: u64 = 1_000_000;
@@ -118,6 +120,8 @@ pub(super) struct Guest {
     used: usize,
     began: u64,
     since: u64,
+    // When a worker last let go of it.
+    sat: u64,
     // When the keeper acts. NEVER once unread bytes wait for a worker.
     deadline: u64,
     watched: bool,
@@ -394,15 +398,8 @@ impl<T: TimedRead> Phase<'_, T> {
         }
         // Readiness is only a hint, so a resumed wait is capped as well.
         self.patience = PROMPT_NANOS;
-        let first = loop {
-            let error = match self.fill_buf() {
-                Ok(data) => break Ok(!data.is_empty()),
-                Err(error) => error,
-            };
-            if error.kind() == io::ErrorKind::Interrupted {
-                self.read_error = None;
-                continue;
-            }
+        let first = self.fill_buf().map(|data| !data.is_empty());
+        if let Err(error) = &first {
             // Linux reports SO_RCVTIMEO expiry as EAGAIN. An error arming the
             // timeout never sets timed_out, and a late return has expired.
             if self.timed_out && !self.expired && error.kind() == io::ErrorKind::WouldBlock {
@@ -410,8 +407,7 @@ impl<T: TimedRead> Phase<'_, T> {
                 self.read_error = None;
                 slot.part(&self.budget);
             }
-            break Err(error);
-        };
+        }
         self.patience = u64::MAX;
         first
     }
@@ -555,22 +551,18 @@ impl<'a, T: TimedRead> Intake<'a, T> {
                         || std::mem::take(&mut self.earned) && ready(socket, 1);
                     if !there { return Err(self.part(slot)); }
                     self.phase.ready = true;
-                    return self.phase.input(read);
+                    return self.phase.through_pauses(read);
                 }
                 self.phase.patience = self.patience;
-                let count = loop {
-                    let error = match self.phase.input(read) {
-                        Ok(count) => break Some(count),
+                let count = 'read: {
+                    let error = match self.phase.through_pauses(read) {
+                        Ok(count) => break 'read Some(count),
                         Err(error) => error,
                     };
-                    if error.kind() == io::ErrorKind::Interrupted {
-                        self.phase.read_error = None;
-                        continue;
-                    }
                     if self.phase.timed_out && !self.phase.expired && error.kind() == io::ErrorKind::WouldBlock {
                         self.phase.timed_out = false;
                         self.phase.read_error = None;
-                        break None;
+                        break 'read None;
                     }
                     return Err(error);
                 };
@@ -580,7 +572,7 @@ impl<'a, T: TimedRead> Intake<'a, T> {
                 return Ok(count);
             }
         }
-        self.phase.input(read)
+        self.phase.through_pauses(read)
     }
 }
 
@@ -629,7 +621,10 @@ impl Guest {
         let mut late = self.late;
         if !late && !self.over && budget.as_ref().is_some_and(|it| it.remaining() == 0) {
             budget = Some(Budget::start(match self.upload.as_ref().map(|it| &it.stage) {
-                None => room.rules.header_timeout,
+                // What came in time is in the socket already. So give back only
+                // the time since a worker last had it. A head that arrives byte
+                // by byte would otherwise get twice its limit (#434).
+                None => Duration::from_nanos(room.now().saturating_sub(self.sat).max(LATE_LEAST)).min(room.rules.header_timeout),
                 Some(Stage::Body(..) | Stage::Pieces(..)) => room.rules.body_timeout,
                 Some(Stage::Reply(_)) => room.rules.write_timeout,
             }));
@@ -678,7 +673,7 @@ impl Record {
         let (since, late) = if begun { (NEVER, slot.late) } else { (slot.since.get(), false) };
         Guest {
             socket, second: self.second, lease: self.lease, budget: slot.budget.take(),
-            kept, upload, timers: slot.timers.take(), over: false, late, used: slot.used.get(), began: slot.began, since,
+            kept, upload, timers: slot.timers.take(), over: false, late, used: slot.used.get(), began: slot.began, since, sat: 0,
             deadline: NEVER, watched: self.watched, closing: false,
         }
     }
@@ -856,6 +851,7 @@ impl Room {
         #[cfg(test)]
         compare_timeouts(&guest);
         let now = self.now();
+        guest.sat = now;
         let mut inside = self.inside.lock().unwrap();
         if inside.stopping && guest.upload.is_none() {
             if !guest.kept.is_empty() { inside.cancelled += 1; }
@@ -1140,7 +1136,7 @@ impl Room {
 
 fn fresh(socket: TcpStream, second: Option<TcpStream>, lease: AddressLease, now: u64) -> Guest {
     Guest {
-        socket: Link::Bare(socket), second, lease, budget: None, kept: Vec::new(), upload: None, timers: Timers::default(), over: false, late: false, used: 0, began: now, since: now,
+        socket: Link::Bare(socket), second, lease, budget: None, kept: Vec::new(), upload: None, timers: Timers::default(), over: false, late: false, used: 0, began: now, since: now, sat: now,
         deadline: NEVER, watched: false, closing: false,
     }
 }
@@ -1187,6 +1183,49 @@ fn a_claim_belongs_to_one_worker_and_lapses() {
     assert_eq!(patience(0, 50 * ms), IDLE_MILLIS);
     assert_eq!(patience(5000 * ms, 5100 * ms - 1), QUIET_MILLIS);
     assert_eq!(patience(5000 * ms, 5100 * ms), IDLE_MILLIS);
+}
+
+#[cfg(test)]
+#[test]
+fn a_dripping_head_gets_its_time_once() {
+    use std::io::{Read, Write};
+    // One worker, always busy, so a byte of the head waits when its time is up.
+    let limit = Duration::from_secs(1);
+    let options = super::ServerOptions { workers: 1, header_timeout: limit, ..super::ServerOptions::default() };
+    let server = super::Server::bind("127.0.0.1:0", options).unwrap();
+    let address = server.listener.local_addr().unwrap();
+    let over = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let graceful = server.graceful(Duration::from_secs(5)).unwrap();
+        let control = graceful.shutdown_handle();
+        scope.spawn(move || graceful.serve(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            super::Response::text(200, "ok")
+        }).unwrap());
+        let over = &over;
+        for _ in 0..3 {
+            scope.spawn(move || while !over.load(ORDER) {
+                let mut client = TcpStream::connect(address).unwrap();
+                client.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap();
+                let _ = client.read_to_end(&mut Vec::new());
+            });
+        }
+        let mut client = TcpStream::connect(address).unwrap();
+        client.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        client.write_all(b"GET / HTTP/1.1\r\nX: ").unwrap();
+        let start = Instant::now();
+        while start.elapsed() < 3 * limit {
+            if client.write_all(b"x").is_err() { break; }
+            match client.read(&mut [0; 64]) {
+                Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+                _ => break,
+            }
+        }
+        let took = start.elapsed();
+        over.store(true, ORDER);
+        control.stop().unwrap();
+        assert!(took >= limit && took < limit * 8 / 5, "a head with a limit of {limit:?} lasted {took:?}");
+    });
 }
 
 #[cfg(test)]
