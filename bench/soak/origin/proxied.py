@@ -1,6 +1,7 @@
 """Run one paced window through private nginx. Reconcile every steady attempt."""
 import argparse
 import asyncio
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -90,6 +91,22 @@ class Traffic(paced.Paced):
             await asyncio.sleep(1)
 
 
+@contextmanager
+def recorded_edge(nginx, origin, result):
+    """Keep the Linux log descriptor through worker exit and temporary directory cleanup."""
+    result["origin_port"] = origin
+    reader = None
+    try:
+        with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, flag, log):
+            reader = log.open("rb")
+            yield port, flag, log
+    finally:
+        if reader is not None:
+            with reader:
+                text = reader.read().decode("ascii")
+            result.update(attempt_log=text, log_rows=text.count("\n"))
+
+
 def measure(name, nginx, rate, seconds, output):
     if rate <= 0 or rate % run.STEADY or seconds < 3:
         raise ValueError("use a positive rate divisible by 20 and at least three seconds")
@@ -105,7 +122,7 @@ def measure(name, nginx, rate, seconds, output):
         offers = []
         try:
             with admission.origin_server(name, WORKERS, run.BUDGET, connections=result["connections"]) as (origin, pid):
-                with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
+                with recorded_edge(nginx, origin, result) as (port, _, log):
                     traffic = Traffic(port, 0, rate, record)
                     observed = result["recovery"] = dict(baseline=asyncio.run(recovery.baseline(pid, origin)))
                     asyncio.run(traffic.run(seconds))
@@ -124,12 +141,12 @@ def measure(name, nginx, rate, seconds, output):
                                   cut=traffic.cut, resets=traffic.reset)
                     try:
                         asyncio.run(capacity.logged(log, row["attempted"]))
-                        result["proxy"] = attempts.check_log(log.read_text(), origin, row)
                     except TimeoutError:
                         traffic.errors.append("missing steady log rows")
-                    except ValueError as error:
-                        traffic.errors.append(str(error))
-                    result["log_rows"] = log.read_text().count("\n")
+                try:
+                    result["proxy"] = attempts.check_log(result["attempt_log"], origin, row)
+                except ValueError as error:
+                    traffic.errors.append(str(error))
                 result["free"] = int(asyncio.run(asyncio.wait_for(run.ask(origin, b"/free"), 2)))
             result["drained"] = True
         finally:

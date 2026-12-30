@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from ..run import BUDGET, SLOWEST
-from . import demand, recovery, replay, settings
+from . import attempts, demand, recovery, replay, settings
 
 
 def windows(row):
@@ -43,13 +43,21 @@ def windows(row):
                    start_lag_p99_ns=replay.percentile(lag), due_to_check_p99_ns=replay.percentile(latency))
 
 
-def reconcile(row, summary):
+def reconcile(row, summary, issues):
     timing = replay.check(row)
     for key in (*demand.COUNTS, "start_lag_p99_ns", "due_to_check_p99_ns"):
         if summary[key] != row[key] or type(summary[key]) is not type(row[key]):
             raise ValueError(f"driver disagrees on {key}")
     if any(demand.count(summary["timing"], key) != value for key, value in timing.items()):
         raise ValueError("driver timing mismatch")
+    duration = demand.SECONDS * demand.PERIODS
+    if row["seconds"] != duration:
+        issues.append(f"expected {demand.PERIODS} continuous windows of {demand.SECONDS} seconds")
+    if row["seconds"] < duration and "attempt_log" not in summary and "origin_port" not in summary:
+        # Earlier short trials have only live counts. Keep their timing reports.
+        issues.append("no retained nginx attempt log")
+    else:
+        attempts.check_log(summary.get("attempt_log"), summary.get("origin_port"), row)
     proxy = summary.get("proxy")
     if (not isinstance(proxy, dict) or demand.count(summary, "log_rows") != row["attempted"] or
             any(demand.count(proxy, key) != row[key] for key in ("checked", "refused"))):
@@ -64,10 +72,8 @@ def score(path, rate):
     row = record["offers"]
     if row["period"] != 0:
         raise ValueError("expected one schedule starting at period zero")
-    timing = reconcile(row, summary)
     issues, reports = [], []
-    if row["seconds"] != demand.SECONDS * demand.PERIODS:
-        issues.append(f"expected {demand.PERIODS} continuous windows of {demand.SECONDS} seconds")
+    timing = reconcile(row, summary, issues)
     if any(key not in summary or type(summary[key]) is not type(value) or summary[key] != value
            for key, value in settings(record["server"]).items()):
         issues.append("missing or different worker or connection settings")

@@ -25,10 +25,28 @@ def uninterrupted():
     return row
 
 
+def nginx_lines(row):
+    # Lane order deliberately differs from the order in which offers were due.
+    downloads = (0, 1, 16384, 16385, 1000000)
+    for index, lane in enumerate(row["lanes"]):
+        for sweep, (ordinal, outcome, _, _) in enumerate(lane["turns"]):
+            if outcome == "skipped":
+                continue
+            slot = (index + sweep) % 20
+            request = "GET /echo"
+            if 14 <= slot < 17:
+                request = f"GET /bytes/{downloads[(sweep + slot) % 5]}"
+            elif slot >= 17:
+                request = "POST /sum"
+            status = 503 if outcome == "refused" else 200
+            yield f"{ordinal} {request} PASSED 127.0.0.1:8000 {status} {status}\n"
+
+
 def summary(row):
     result = {key: row[key] for key in (*demand.COUNTS, "start_lag_p99_ns", "due_to_check_p99_ns")}
     return dict(result, server="C#", connections=64, workers=None, nginx="a" * 64, template="b" * 64, drained=True,
                 recovery=settled(row["seconds"]), timing=replay.check(row), free=33554432, log_rows=row["attempted"],
+                origin_port=8000, attempt_log="".join(nginx_lines(row)),
                 proxy=dict(checked=row["checked"], refused=row["refused"]),
                 errors=["missed scheduled steady offers"] if row["skipped"] else [],
                 burst_checked=16, burst_refused=0, cut=18, resets=100)
@@ -85,6 +103,47 @@ class Continuous(TestCase):
                 result["log_rows"] -= 1
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.review(row, result)
+
+    @patch.object(demand, "PERIODS", 1)
+    def test_replay_requires_individual_attempts_even_when_the_summary_matches(self):
+        row = uninterrupted()
+        result = summary(row)
+        self.assertEqual(self.review(row, result), [])
+        log = result["attempt_log"]
+        first, second, rest = log.split("\n", 2)
+        for name, changed in (
+            ("missing offer", second + "\n" + rest),
+            ("duplicate replaces offer", (first + "\n") * 2 + rest),
+            ("wrong route", log.replace("GET /echo", "GET /sum", 1)),
+            ("wrong upstream status", log.replace("200 200", "503 200", 1)),
+            ("partial line", log.rstrip()),
+        ):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.review(row, dict(result, attempt_log=changed))
+        for change in (dict(origin_port=8001), dict(origin_port="8000"), dict(attempt_log=None)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.review(row, dict(result, **change))
+        for key in ("attempt_log", "origin_port"):
+            incomplete = result.copy()
+            del incomplete[key]
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                self.review(row, incomplete)
+
+    @patch.object(demand, "PERIODS", 1)
+    def test_refusal_belongs_to_one_upload(self):
+        row = uninterrupted()
+        lane = row["lanes"][17]
+        lane["turns"][0][1] = "refused"
+        for counts in (row, lane):
+            counts["checked"] -= 1
+            counts["refused"] = 1
+        result = summary(row)
+        self.assertEqual(self.review(row, result), [])
+        # Offers 17 and 37 are both POST /sum. Swapping their statuses
+        # preserves the proxy's totals, including those for this lane.
+        lane["turns"][0][1], lane["turns"][1][1] = "checked", "refused"
+        with self.assertRaises(ValueError):
+            self.review(row, result)
 
     @patch.object(demand, "PERIODS", 1)
     def test_traffic_cannot_hide_a_failed_driver_or_incomplete_shutdown(self):

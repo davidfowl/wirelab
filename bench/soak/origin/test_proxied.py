@@ -1,6 +1,9 @@
-"""Check both HTTP legs of a proxied offer with in-memory replies."""
+"""Check proxied offers and the retained nginx log without opening sockets."""
 import asyncio
-from unittest import IsolatedAsyncioTestCase
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, Mock, patch
 
 from bench.soak import run
@@ -18,6 +21,47 @@ INVALID = (AssertionError, ValueError)
 def reply(status, body, fields):
     line = b"200 OK" if status == 200 else b"503 Service Unavailable"
     return b"HTTP/1.1 %s\r\nContent-Length: %d\r\n%s\r\n%s" % (line, len(body), fields, body)
+
+
+class RecordedEdge(TestCase):
+    first = "7 GET /echo PASSED 127.0.0.1:8000 200 200\n"
+    last = "4 POST /sum PASSED 127.0.0.1:8000 503 503\n"
+
+    @contextmanager
+    def edge(self, nginx, origin, *, template):
+        with TemporaryDirectory() as directory:
+            log = Path(directory) / "attempts.log"
+            log.touch()
+            try:
+                yield 9000, None, log
+            finally:
+                # The final worker writes just before the directory disappears.
+                with log.open("ab") as stream:
+                    stream.write(self.last.encode("ascii"))
+
+    def test_capture_includes_worker_shutdown(self):
+        result = {}
+        with patch.object(proxied.trial, "edge", self.edge):
+            with proxied.recorded_edge(Path("nginx"), 8000, result) as (port, _, log):
+                self.assertEqual(port, 9000)
+                log.write_bytes(self.first.encode("ascii"))
+        self.assertFalse(log.exists())
+        self.assertEqual(result["origin_port"], 8000)
+        self.assertEqual(result["attempt_log"], self.first + self.last)
+        self.assertEqual(result["log_rows"], 2)
+
+    def test_failed_run_retains_partial_row_and_propagates_error(self):
+        result = {}
+        self.last = "4 POST /sum"
+        with patch.object(proxied.trial, "edge", self.edge):
+            with self.assertRaisesRegex(RuntimeError, "traffic failed"):
+                with proxied.recorded_edge(Path("nginx"), 8000, result) as (_, _, log):
+                    log.write_bytes(self.first.encode("ascii"))
+                    raise RuntimeError("traffic failed")
+        self.assertFalse(log.exists())
+        self.assertEqual(result["origin_port"], 8000)
+        self.assertEqual(result["attempt_log"], self.first + self.last)
+        self.assertEqual(result["log_rows"], 1)
 
 
 class Proxied(IsolatedAsyncioTestCase):

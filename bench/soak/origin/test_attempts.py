@@ -58,6 +58,19 @@ class Attempts(TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 attempts.check_log(text, 8000, window())
 
+    def test_report_both_missing_ids_even_on_failed_lanes(self):
+        offers = window()
+        for index in (18, 19):
+            offers["lanes"][index]["turns"][-1][1] = "failed"
+        offers["failed"] = 2
+        log = LOG.replace(line(39), "").replace(line(38), "")
+        with self.assertRaisesRegex(ValueError, r"missing \[38, 39\]"):
+            attempts.check_log(log, 8000, offers)
+
+    def test_same_total_identifies_the_replaced_offer_and_duplicate(self):
+        with self.assertRaisesRegex(ValueError, r"missing \[1\], duplicate \[2\]"):
+            attempts.check_log(LOG.removesuffix(line(1)) + line(2), 8000, window())
+
     def test_route_and_both_statuses(self):
         for before, after in (
             ("POST /sum", "GET /sum"),

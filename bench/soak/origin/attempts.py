@@ -5,12 +5,25 @@ from .replay import LANES
 
 def check_log(text, origin, offers):
     """The caller checks the schedule and counters with replay.check first."""
+    if not isinstance(text, str) or type(origin) is not int or not 1 <= origin <= 65535:
+        raise ValueError("invalid nginx log or origin port")
     observed = {}
+    duplicates = set()
     for line in text.splitlines(keepends=True):
         key, _, fields = line.partition(" ")
+        if not key.isascii() or not key.isdecimal() or len(key) > 1 and key.startswith("0"):
+            raise ValueError("invalid nginx offer ID")
         if key in observed:
-            raise ValueError(f"duplicate nginx offer {key}")
+            duplicates.add(int(key))
         observed[key] = fields
+
+    if duplicates or len(observed) != offers["attempted"] or offers["failed"]:
+        expected = {ordinal for lane in offers["lanes"] for ordinal, outcome, _, _ in lane["turns"]
+                    if outcome not in ("skipped", "unattempted")}
+        actual = set(map(int, observed))
+        if duplicates or actual != expected:
+            raise ValueError(f"nginx offers: missing {sorted(expected - actual)}, "
+                             f"duplicate {sorted(duplicates)}, unexpected {sorted(actual - expected)}")
 
     counts = dict(checked=0, refused=0)
     for lane in offers["lanes"]:
