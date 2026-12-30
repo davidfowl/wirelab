@@ -1,0 +1,16 @@
+-- slots SHA-256 1cbb6890f69b626a80403315f76996c1bcbad414253b146db3ceb054d93bc2e2
+
+trace "connection budget"
+  from scenario 1 seed 0
+  observes first, second, hosted, refused, draining, cancelled, shortfall, stopped, finished, failed_bind
+  expect holds
+  first(3) 1
+  second(1) 2
+  hosted(0) 3
+  refused(0) 4
+  draining(0) 5
+  cancelled(1) 6
+  shortfall(1) 7
+  stopped(3) 8
+  finished(5) 9
+  failed_bind(5) 10

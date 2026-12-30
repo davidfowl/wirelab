@@ -1,0 +1,81 @@
+namespace slot_host
+
+priv struct Probe {
+    held: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+    release: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+    hosted: std.sync.WaitFlag = std.sync.WaitFlag.new(),
+}
+
+impl wire.Handler for Probe {
+    fn handle(app: Probe, req: wire.Request, mut res: wire.Response) {
+        if std.bytes.eq(req.path.view_of(), b"/held") {
+            app.held.notify_all()
+            assert app.release.wait_cancel(.None)
+        }
+        if std.bytes.eq(req.path.view_of(), b"/hosted") { app.hosted.notify_all() }
+        res.status = 204
+    }
+}
+
+priv fn check(ok: bool) { assert ok }
+
+priv fn mark(name: str, slots: wire.RequestBodyBudget) needs { std.sys.Stdio } {
+    let .Some(free) = slots.available_connections() else { return }
+    std.sys.Stdio.write_out("$name $free\n") ?? ()
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 3 { return 2 }
+        let active = std.num.parse_u32(args[0]) ?? 0
+        let refused = std.num.parse_u32(args[1]) ?? 0
+        let spare = std.num.parse_u32(args[2]) ?? 0
+        let slots = wire.RequestBodyBudget.new(134217728).limit_connections(5)
+        let first = wire.ServerOptions { port: 18771, workers: 1, connections: 2 }
+        let second = wire.ServerOptions { port: 18772, workers: 1, connections: 2 }
+        let third = wire.ServerOptions { port: 18773, workers: 1, connections: 2 }
+        let server = slots.protocol(first.clone())?
+        let app = Probe {}
+        let a = wire.Shutdown.new()
+        let b = wire.Shutdown.new()
+        scope {
+            let left = fork { try slots.listen_gracefully(first, app, a, 10000) }
+            check(a.wait_bound())
+            mark("first", slots)
+            check(app.held.wait_cancel(.None))
+
+            let right = fork { try slots.listen_gracefully(second, app, b, 10000) }
+            check(b.wait_bound())
+            mark("second", slots)
+
+            let hosted = fork { try server.serve_connection(std.os.from_raw(active.to_i32()), app, { => true }) }
+            check(app.hosted.wait_cancel(.None))
+            mark("hosted", slots)
+            let extra = try server.serve_connection(std.os.from_raw(refused.to_i32()), app, { => true })
+            check(extra is .Err(e) && e.kind is .WouldBlock)
+            mark("refused", slots)
+
+            a.stop()
+            check(a.wait_draining())
+            mark("draining", slots)
+            check(std.tasks.Task.join_ok(move hosted) is .Ok(_))
+            mark("cancelled", slots)
+
+            // The host still owns its original descriptor and queued client.
+            let short = try slots.listen_on(std.os.from_raw(spare.to_i32()), third, app)
+            check(short is .Err(e) && e.kind is .WouldBlock)
+            mark("shortfall", slots)
+            b.stop()
+            check(std.tasks.Task.join_ok(move right) is .Ok(.Drained))
+            mark("stopped", slots)
+            app.release.notify_all()
+            check(std.tasks.Task.join_ok(move left) is .Ok(.Drained))
+            mark("finished", slots)
+        }
+        let bind = try slots.listen(third, app)
+        assert bind is .Err(e) && e.kind == std.sys.io_of(std.os.EADDRINUSE, "").kind
+        mark("failed_bind", slots)
+        0
+    }
+}

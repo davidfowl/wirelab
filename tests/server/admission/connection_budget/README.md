@@ -1,19 +1,22 @@
 # Who owns the five connection slots?
 
-[Two TCP listeners and one hosted stream](Program.cs) exercise the public .NET 11 API against a shared [connection budget](../../../../spec/CONNECTIONS.md#what-if-two-generations-need-the-same-connection-slots). Both listeners serve a GET. The first handler waits for the host to release it. This makes the overlap observable without relying on sleep durations.
+The [C#](Program.cs) and [Blood](blood/main.blood) probes each start two TCP listeners and one hosted connection against a shared [connection budget](../../../../spec/CONNECTIONS.md#what-if-two-generations-need-the-same-connection-slots). Both listeners serve a GET. The first handler waits for the host to release it. This makes the overlap observable without relying on sleep durations.
 
 | Event | Free | What the host can observe |
 |---|---:|---|
 | Start A, then B | 3 → 1 | Each listener reserves two slots, even with only one peer. |
-| Start a hosted read | 0 | The last slot is usable. |
-| Try a second stream | 0 | Refusal leaves the stream untouched and open. |
+| Admit a hosted peer | 0 | The last slot is usable. |
+| Try a second peer | 0 | Neither implementation grants HTTP service. |
 | Start draining A | 0 | Its handler is still running. |
-| Cancel the hosted read | 1 | Its one slot returns. The host still owns the stream. |
+| End the hosted call | 1 | Exactly one slot returns. |
 | Try a third listener | 1 | The host can still accept the queued peer itself. |
 | Stop B, then let A finish | 3 → 5 | Each listener returns two slots. |
 | Bind an occupied port | 5 | The failed startup returns the full charge. |
 
-The probe also checks that ordinary hosted EOF returns capacity and leaves the stream open. [The recording](../../../../spec/vigil/traces/connection_budget.trace) includes the hashes of the .NET 11.0.1 assemblies run on Linux x86-64. Ticks order observations. They measure neither latency nor fairness.
+The two recordings on Linux x86-64 include the binary hashes. Ticks order observations. They measure neither latency nor fairness.
+
+* [C# on .NET 11.0.1](../../../../spec/vigil/traces/connection_budget.trace) borrows the stream. Refusal leaves it untouched and open. The host cancels an outstanding read. A separate EOF check verifies that normal return also preserves ownership.
+* [Blood 0.0.19](../../../../spec/vigil/traces/connection_budget_blood.trace) takes the descriptor. Refusal closes the moved peer without sending a response. The [driver](blood/drive.py) closes the active client after a 204 to end the hosted read. The same `cancelled` mark records the slot returning. For the listener shortfall, the driver retains the original listening socket and accepts the queued peer after Blood declines the inherited copy. One worker serves each two-slot pool.
 
 ## Repeat from the repository root
 
@@ -25,6 +28,6 @@ python -B tests/server/admission/connection_budget/check.py --controls
 bash spec/vigil/check.sh
 ```
 
-Pass `--trace PATH` to save a new judged recording. The control builds a separate copy charging one slot for a two-slot listener. It must fail at the first count with four slots free instead of three. A build failure or a timeout never counts as detection.
+Use `--server blood` or `--server csharp` with `--trace PATH` to save one judged recording. Blood uses a private Linux network namespace for its fixed ports. The control builds a separate copy charging one slot for a two-slot listener. It must fail at the first count with four slots free instead of three. A build failure or a timeout never counts as detection.
 
 [Lean](../../../../lean/ConnectionBudget.lean) assumes atomic steps and checks the capacity bound for arbitrary histories. [Vigil](../../../../spec/vigil/connection_budget.vigil) checks this schedule and catches early release, partial admission, missing rollback and reading after refusal. The [replay tests](../../../../spec/vigil/check.py) change three balances and swap two equal observations. The native checks exercise a single ordering. They do not verify the .NET runtime or bound memory held by application code.

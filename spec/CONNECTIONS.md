@@ -968,7 +968,9 @@ Reserve the whole listener pool atomically before binding or accepting. A separa
 
 This gives each started listener its full share and keeps the shared counter off the accept path. Idle slots stay with that listener. Revisit sharing idle capacity if a required workload loses service for that reason. Kernel queues, open descriptors, buffered bytes and callbacks that outlive a connection need separate limits.
 
-[C#](../src/csharp/ConnectionBudget.cs) opts in per options object. [Lean](../lean/ConnectionBudget.lean) proves the inequalities for histories of atomic reservations with local slot limits and one release per finished owner. [Vigil](vigil/connection_budget.vigil) checks a [live five-slot example](../tests/server/admission/connection_budget/) and four broken policies. The checks cover the participating owners in one process. Hosts must arrange limits for other processes and any other transports.
+[C#](../src/csharp/ConnectionBudget.cs) opts in per options object and leaves borrowed streams open. [Blood](../src/blood/README.md#how-many-connections-can-several-listeners-own) opts in on the shared request body budget. A Blood listener reserves `connections`, including parked peers, even with fewer workers. Refusal closes a moved descriptor and returns `EAGAIN`. The host retains its original listening socket and queue.
+
+[Lean](../lean/ConnectionBudget.lean) proves the inequalities for histories of atomic reservations with local slot limits and one release per finished owner. [Vigil](vigil/connection_budget.vigil) checks a [live five-slot example](../tests/server/admission/connection_budget/) and four broken policies. The checks cover the participating owners in one process. Hosts must arrange limits for other processes and any other transports.
 
 ### Does returning the charge return the memory?
 

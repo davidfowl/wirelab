@@ -6,6 +6,8 @@ namespace wire
 pub struct RequestBodyBudget {
     priv capacity: u64,
     priv free: std.sync.Semaphore,
+    priv limited: bool = false,
+    priv connections: std.sync.Semaphore = std.sync.Semaphore.new(0),
     /// Shared by all users of this budget. Disabled by default.
     pub pressure: AdmissionPressure = AdmissionPressure {},
 }
@@ -24,6 +26,29 @@ pub fn RequestBodyBudget.capacity(budget: view RequestBodyBudget) -> u64 { budge
 
 /// Bytes free at this moment. Another connection may change it before you act.
 pub fn RequestBodyBudget.available(budget: view RequestBodyBudget) -> u64 { budget.free.available_permits() }
+
+/// Reserve a whole listener pool or one hosted peer before admission.
+/// Zero refuses all owners. Omit this call for independent pools.
+pub fn RequestBodyBudget.limit_connections(move budget: RequestBodyBudget, capacity: u64) -> RequestBodyBudget {
+    budget.limited = true
+    budget.connections = std.sync.Semaphore.new(capacity)
+    move budget
+}
+
+/// Free slots at this instant, or None if the host set no shared limit.
+pub fn RequestBodyBudget.available_connections(budget: view RequestBodyBudget) -> Option<u64> {
+    if budget.limited { .Some(budget.connections.available_permits()) } else { .None }
+}
+
+// #450, spec/CONNECTIONS.md. A listener reserves its entire pool including
+// parked connections. An accept never competes with another listener here.
+priv fn reserve_connections(budget: view RequestBodyBudget, count: u64) -> bool {
+    !budget.limited || count == 0 || budget.connections.try_acquire(count)
+}
+
+priv fn return_connections(budget: view RequestBodyBudget, count: u64) {
+    if budget.limited && count != 0 { budget.connections.release(count) }
+}
 
 pub struct ServerOptions {
     pub port: u16 = 8080,
@@ -81,6 +106,11 @@ pub fn RequestBodyBudget.listen<H: ?Discard + Handler + std.Shareable>(budget: v
 /// Bind or adopt a listener with a host-supplied peer lookup.
 pub fn RequestBodyBudget.listen_with_addresses<H: ?Discard + Handler + std.Shareable>(budget: view RequestBodyBudget, move inherited: Option<std.os.Fd>, options: ServerOptions, app: H) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, PeerAddress } fails { std.sys.IoError } {
     errdefer { Handler.listener_ended(app, .Failed) }
+    if !reserve_connections(budget, options.connections.to_u64()) {
+        if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+        fail std.sys.io_of(std.os.EAGAIN, "connections")
+    }
+    defer { return_connections(budget, options.connections.to_u64()) }
     let listener = prepare_listener(move inherited, options, budget.capacity, 1)?
     serve_forever(move listener, options, app, budget)
     Handler.listener_ended(app, .Stopped)
@@ -169,11 +199,18 @@ pub fn RequestBodyBudget.protocol(budget: view RequestBodyBudget, move options: 
 /// Consume a connected descriptor. Net writes are direct on TCP. For a
 /// buffered provider, flush must commit pending output before returning true.
 pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(server: ServerProtocol, move peer: std.os.Fd, app: H, flush: () -> bool) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    // The descriptor moves to us even on refusal. Keep an admitted slot
+    // until both the output drain and the descriptor close have finished.
+    let budget = server.shared ?? server.own
+    if !reserve_connections(budget, 1) {
+        std.sys.Net.close(move peer) ?? ()
+        fail std.sys.io_of(std.os.EAGAIN, "connections")
+    }
+    defer { return_connections(budget, 1) }
     defer { std.sys.Net.close(move peer) ?? () }
     std.sys.Net.set_nonblocking(peer, true)?
     defer { finish_output(peer, server.options.drain_timeout_ms) ?? () }
-    let budget = server.shared ?? server.own
-    // The host owns this connection's slot, so nothing here can give it up.
+    // A hosted connection has no listener pool to return to.
     let visit = Visit { used: 0, began: std.sys.Clock.now(), since: 0, until: 0 }
     defer {
         let Visit { file, .. } = move visit

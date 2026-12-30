@@ -345,6 +345,22 @@ budget.listen(options, app)?
 
 The pinned compiler refuses a function that serves connections and also forks itself to add workers. Fork a separate function for each worker, as the [test hosts](../../tests/library/blood/body_budget.blood) do.
 
+### How many connections can several listeners own?
+
+Give all listeners and hosted protocols in the same process one [shared budget](../../spec/CONNECTIONS.md#what-if-two-generations-need-the-same-connection-slots). Set the connection limit before sharing the budget.
+
+```blood
+let budget = wire.RequestBodyBudget.new(134217728).limit_connections(100)
+let options = wire.ServerOptions { workers: 4, connections: 80 }
+budget.listen(options, app)?
+```
+
+This listener reserves 80 slots including parked peers, leaving 20 for other owners. Each `serve_connection` through `budget.protocol(...)` takes one until the descriptor closes. A stop signal leaves the pool charged while the listener drains. Allow room for both generations when replacing a listener.
+
+A shortfall returns `EAGAIN` before a bind, accept or HTTP read. Blood closes any descriptor moved into the call. Keep the original listening descriptor and pass a separate copy to `listen_on`. [The live check](../../tests/server/admission/connection_budget/) shows the host can still accept a queued client after a refusal.
+
+`budget.available_connections()` reports a snapshot or `.None` when the shared limit is off. An explicit limit of zero refuses every owner. The connection count, buffered request bytes and runtime thread limits apply independently. Use `limit_connections` on the result of `with_pressure` to keep the same hard limit when pressure readings expire.
+
 ### How much memory should a deployment allow?
 
 Allow 512 KiB per worker, plus the body budget. [How we measured it](../../spec/CONNECTIONS.md#how-much-memory-does-a-server-need). Buffered request bodies over 256 KiB go back to the system after the exchange. A response body that you build in `res.body` stays with the worker thread, so use `res.stream` for large ones.

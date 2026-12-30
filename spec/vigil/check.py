@@ -800,12 +800,14 @@ def overload_listener():
 
 
 def connection_budget():
-    """C# listeners and hosted streams share slots through drain, cancellation and bind failure."""
+    """C# and Blood share slots through drain, hosted exit and failed bind."""
     model = HERE / "connection_budget.vigil"
-    trace = HERE / "traces/connection_budget.trace"
-    ok, text = judge(model, trace, "ms")
-    assert ok and "every property holds" in text and "a run of the scenario" in text, text
-    recorded = trace.read_text()
+    recorded = (HERE / "traces/connection_budget.trace").read_text()
+    for file in ("connection_budget.trace", "connection_budget_blood.trace"):
+        trace = HERE / "traces" / file
+        ok, text = judge(model, trace, "ms")
+        assert ok and "every property holds" in text and "a run of the scenario" in text, text
+        assert trace.read_text().split("\n\n", 1)[1] == recorded.split("\n\n", 1)[1]
     for before, after, rule in [("draining(0)", "draining(2)", "held"),
                                 ("shortfall(1)", "shortfall(0)", "whole"),
                                 ("failed_bind(5)", "failed_bind(3)", "rollback")]:

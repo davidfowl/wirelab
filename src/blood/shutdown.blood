@@ -456,6 +456,13 @@ priv fn RequestBodyBudget.run_gracefully<H: ?Discard + Handler + std.Shareable>(
         if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
         fail std.sys.io_of(std.os.EINVAL, "startup")
     }
+    // #450. Refuse before bind or adoption. The deferred refund runs after
+    // the room joins and listener.release() closes any remaining peers.
+    if !reserve_connections(budget, options.connections.to_u64()) {
+        if move inherited is .Some(fd) { std.sys.Net.close(move fd) ?? () }
+        fail std.sys.io_of(std.os.EAGAIN, "connections")
+    }
+    defer { return_connections(budget, options.connections.to_u64()) }
     let listener = prepare_listener(move inherited, options, budget.capacity, grace_ms)?
     if control.startup_ms is .Some(ms) { control.start_until.store(deadline(ms), .SeqCst) }
     defer { listener.release() }

@@ -12432,3 +12432,19 @@ inspect each report. Staging six existing RC1 build trees locally checked
 44 .NET, eight Blood and 14 Rattle files including the reports. We reused
 the saved reports without running the servers again. The next hosted
 candidate still needs a download check and independent review.
+
+## 914 · Does a parked peer count as a connection?
+
+[Yes](../tests/server/admission/connection_budget/). Each Blood listener
+had one worker and two connection slots. Two such listeners and one
+hosted peer filled a shared budget of five. Draining the first listener
+returned nothing until its last handler finished. The host could still
+accept its queued peer after a third listener was refused.
+
+Putting a borrowed counter in ServerOptions failed Blood's lifetime
+checks. The existing host-owned request budget now offers an optional
+connection limit. Its users share the same upload credit. A moved
+descriptor closes on refusal, while the C# caller keeps its stream.
+[Vigil](../spec/vigil/traces/connection_budget_blood.trace) matched the
+same ten balances in both libraries. An altered Blood listener that
+reserved one worker instead of two slots failed the first observation.

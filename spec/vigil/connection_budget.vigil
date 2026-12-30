@@ -1,4 +1,4 @@
--- #448. Two C# listeners and hosted streams share one ConnectionBudget.
+-- #448 and #450. Two listeners and hosted connections share five slots.
 -- Ticks order the test's observations of available slots, not elapsed time.
 tick 1ms
 policy ordinal = 1ms
@@ -59,7 +59,7 @@ proc Hosted()
       mark refused(free(slots))
       done
   mark hosted(free(slots))
-  sleep 3 * ordinal "until the host cancels the read"
+  sleep 3 * ordinal "until the host cancels or the peer closes"
   give all
   mark cancelled(free(slots))
 

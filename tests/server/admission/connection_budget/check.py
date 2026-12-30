@@ -1,9 +1,10 @@
-"""Judge a fresh C# shared-slot recording and optionally test an undercharged build."""
+"""Judge C# and Blood shared-slot recordings and optionally test an undercharged build."""
 import argparse
 import hashlib
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -11,7 +12,7 @@ ROOT = HERE.parents[3]
 MODEL = ROOT / "spec/vigil/connection_budget.vigil"
 
 
-def probe(project):
+def csharp_probe(project):
     subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q"],
                    cwd=project, check=True, timeout=120)
     output = project / "bin/Release/net11.0"
@@ -20,7 +21,23 @@ def probe(project):
     return output, result
 
 
-def check(work, args):
+def judge(work, live, files, trace_path):
+    if live.returncode:
+        raise RuntimeError(live.stderr + live.stdout)
+    trace = work / "live.trace"
+    hashes = [f"-- {file.name} SHA-256 {hashlib.sha256(file.read_bytes()).hexdigest()}"
+              for file in files]
+    trace.write_text("\n".join(hashes) + "\n\n" + live.stdout)
+    judged = subprocess.run([ROOT / "vigil/bin/vigil", "judge", MODEL, trace, "--unit", "ms"],
+                            text=True, capture_output=True, timeout=30)
+    if judged.returncode or not all(s in judged.stdout for s in ("a run of the scenario", "every property holds")):
+        raise RuntimeError(judged.stderr + judged.stdout)
+    print(judged.stdout.strip())
+    if trace_path:
+        shutil.copy(trace, trace_path)
+
+
+def check_csharp(work, args):
     for name in ("global.json", "Directory.Build.props"):
         shutil.copy(ROOT / name, work)
     project = work / HERE.relative_to(ROOT)
@@ -29,21 +46,8 @@ def check(work, args):
         shutil.copytree(ROOT / target.relative_to(work), target,
                         ignore=shutil.ignore_patterns("bin", "obj", "__pycache__"))
 
-    output, live = probe(project)
-    if live.returncode:
-        raise RuntimeError(live.stderr + live.stdout)
-    trace = work / "live.trace"
-    hashes = [f"-- {dll} SHA-256 {hashlib.sha256((output / dll).read_bytes()).hexdigest()}"
-              for dll in ("Probe.dll", "Http11.dll")]
-    trace.write_text("\n".join(hashes) + "\n\n" + live.stdout)
-    judged = subprocess.run([ROOT / "vigil/bin/vigil", "judge", MODEL, trace, "--unit", "ms"],
-                            text=True, capture_output=True, timeout=30)
-    if judged.returncode or not all(s in judged.stdout for s in ("a run of the scenario", "every property holds")):
-        raise RuntimeError(judged.stderr + judged.stdout)
-    print(judged.stdout.strip())
-    if args.trace:
-        shutil.copy(trace, args.trace)
-
+    output, live = csharp_probe(project)
+    judge(work, live, [output / "Probe.dll", output / "Http11.dll"], args.trace)
     if args.controls:
         server = sources / "Server.cs"
         original = server.read_text()
@@ -51,15 +55,49 @@ def check(work, args):
         if original.count(charge) != 2:
             raise ValueError("Expected immediate and graceful listener reservations")
         server.write_text(original.replace(charge, "settings.ConnectionBudget?.Reserve(1)"))
-        _, broken = probe(project)
+        _, broken = csharp_probe(project)
         if not broken.returncode or "InvalidDataException: first expected 3 free slots, got 4" not in broken.stderr:
             raise AssertionError("Expected a one-slot undercharge\n" + broken.stderr + broken.stdout)
         print("Caught a listener reserving one slot for a two-slot pool.")
+
+
+def blood_probe(project):
+    binary = project / "slots"
+    subprocess.run(["blood", "build", "-o", binary], cwd=project, check=True, timeout=300)
+    return subprocess.run([sys.executable, "-B", ROOT / "tools/netns.py", sys.executable,
+                           "-B", project / "drive.py", binary],
+                          text=True, capture_output=True, timeout=30)
+
+
+def check_blood(work, args):
+    project = (HERE / "blood").relative_to(ROOT)
+    for path in (Path("src/blood"), project):
+        shutil.copytree(ROOT / path, work / path, ignore=shutil.ignore_patterns(".blood", "bin", "wire", "slots"))
+    (work / "workspace.blood").write_text(f'Workspace {{ members: ["src/blood", "{project}"] }}\n')
+    probe = work / project
+    judge(work, blood_probe(probe), [probe / "slots"], args.trace)
+    if args.controls:
+        server = work / "src/blood/shutdown.blood"
+        original = server.read_text()
+        charge = "reserve_connections(budget, options.connections.to_u64())"
+        if original.count(charge) != 1:
+            raise ValueError("Expected one graceful listener reservation")
+        server.write_text(original.replace(charge, "reserve_connections(budget, 1)"))
+        broken = blood_probe(probe)
+        if not broken.returncode or "AssertionError: first expected 3 free slots, got 4" not in broken.stderr:
+            raise AssertionError("Expected a one-slot undercharge\n" + broken.stderr + broken.stdout)
+        print("Caught a Blood listener reserving one slot for a two-slot pool.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trace", type=Path, help="save the judged recording and build hashes")
     parser.add_argument("--controls", action="store_true", help="also build and reject an altered server")
-    with tempfile.TemporaryDirectory() as directory:
-        check(Path(directory), parser.parse_args())
+    parser.add_argument("--server", choices=("csharp", "blood"), help="run only this server")
+    args = parser.parse_args()
+    if args.trace and not args.server:
+        parser.error("select one --server when saving a trace")
+    for language, check in (("csharp", check_csharp), ("blood", check_blood)):
+        if not args.server or args.server == language:
+            with tempfile.TemporaryDirectory() as directory:
+                check(Path(directory), args)
