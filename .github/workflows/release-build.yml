@@ -84,3 +84,23 @@ jobs:
           else
             echo "No record of ${REVISION:0:8}."
           fi
+
+      - name: Check shared upload limits on the first retained adapter
+        id: limits
+        timeout-minutes: 3
+        env:
+          DOTNET_PROCESSOR_COUNT: 4
+        run: |
+          source env.sh
+          python3 -B -m evidence.server_build.limits --language ${{ matrix.language }} \
+            --revision "$REVISION" --root "$RUNNER_TEMP/kept" \
+            --output "$RUNNER_TEMP/limits-${{ matrix.language }}.json"
+
+      - name: Keep shared limits observations even on failure
+        if: always() && steps.limits.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: limits-${{ matrix.language }}
+          path: ${{ runner.temp }}/limits-${{ matrix.language }}.json
+          if-no-files-found: error
+          retention-days: 30
