@@ -12703,3 +12703,14 @@ and after each upload with a trailer count of zero, one or three.
 The count tells us whether a field disappeared. It would also pass
 if a handler received three copies of the wrong field. To check field
 identity, the application must expose the actual names and values.
+
+## 933 · Who got the other 127 replies?
+
+All 144 clients finished their 41 requests in the [RC4 pressure check](../evidence/server_build/b0365fd0/#did-clients-keep-their-original-connections-under-pressure).
+Four of them changed connections. Counting a closing reply on the
+original socket left 5,777 replies there and 127 on replacements.
+
+A client can be busy across a connection change. To see whether an
+original socket also made progress when a waiter arrived, we needed
+a verified reply on that socket on each side of the waiter's start.
+Even that observation leaves the server's queue depth unknown.

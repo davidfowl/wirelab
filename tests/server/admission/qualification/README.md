@@ -139,3 +139,39 @@ reviewer `native` replayed all three earlier failures and confirmed that
 a 49,152 KiB settling sample passes while 49,153 KiB fails. The trace
 cannot prove completeness of sampling. Removing a nonmaximum intermediate
 sample can leave the recorded maximum unchanged.
+
+## Which socket finished the work?
+
+The [retained build check](retained.py) runs the whole-GET workload
+once per first archived example. Use C#'s default 128 slots and set
+Blood and native Rattle to eight each. Each client gets one initial
+reply, sends the next GET immediately and requests 30 ms pauses between
+the remaining GETs. A separate client joins after a 200 ms delay.
+
+Keep the [announced reconnect rule](REUSE.md). Each existing client
+must have a verified initial reply before the waiter starts and a send
+after it starts. Also require a verified reply on the **original socket**
+on both sides of that start. A replacement cannot establish that overlap.
+The [offline control](test_retained.py) gives both clients 41 replies
+but only one original connection crosses the waiter's arrival.
+
+For this [whole-request schedule](../../../../spec/CONNECTIONS.md#what-waits-when-the-listener-is-full)
+check the waiter against one second end to end using nanoseconds.
+A rounded 1,000 ms can fall on either side of the threshold. Count
+the closing reply on the old connection, even on the last request.
+In `closing_replies` the keys are zero-based client indices and the
+values are one-based reply numbers. Subtract the first close number
+from 41 to count the replacements' replies for that client.
+
+Follow the [archive naming instructions](../../../../evidence/server_build/#can-each-client-reuse-a-connection-to-each-server).
+The [RC4 run](../../../../evidence/server_build/b0365fd0/#did-clients-keep-their-original-connections-under-pressure)
+used two CPUs and a new output path. The release workflow does not
+automatically run this timing check.
+
+```sh
+source env.sh
+export DOTNET_PROCESSOR_COUNT=2
+unset BLOOD_EXAMPLE RATTLE_EXAMPLE
+python3 -B tools/netns.py taskset -c 0,1 python3 -B -m tests.server.admission.qualification.retained \
+  --revision "$revision" --archives "$archives" --output "$archives/busy.jsonl"
+```

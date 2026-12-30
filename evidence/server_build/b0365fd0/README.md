@@ -94,6 +94,44 @@ client applications, proxies and the actual deployment path outside
 the run. [Interoperability #8](https://github.com/davidfowl/wirelab/issues/8)
 remains open.
 
+## Did clients keep their original connections under pressure?
+
+**140 of 144 did for all 41 requests.** Every original connection
+carried a verified reply both before and after the new client's
+connection attempt began. Four clients received a complete reply
+announcing close, observed EOF and reconnected. No client repeated a
+request. All 5,904 incumbent GETs and three new GETs received the
+expected reply. [Results by server](busy.jsonl).
+
+| Example | Original sockets with 41 replies | Original replies | Replacement replies | New client, ms | Incumbent p99, ms | Server CPU, ms | Peak RSS, KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| C# | 126/128 | 5,185 | 63 | 7.039 | 61.264 | 856.9 | 42,500 |
+| Blood | 7/8 | 296 | 32 | 12.049 | 3.088 | 45.2 | 2,752 |
+| Native Rattle | 7/8 | 296 | 32 | 12.331 | 1.941 | 23.1 | 1,588 |
+
+C# announced close on replies 10 and 9 on two different connections.
+That left 31 and 32 requests for their replacements. Blood and Rattle
+each announced close on reply 9. The waiter clock includes connection
+setup through verification. Incumbent p99 covers send attempt to
+verified reply, before any reconnect. Server CPU spans the workload.
+Peak RSS includes startup. The loads differ by a factor of 16 in client
+count. These times cannot rank the implementations.
+
+On 30 December 2026 [harness dc6b79f8](https://github.com/davidfowl/wirelab/commit/dc6b79f82c9649bd788adbee1b3b8f212d293b7b)
+ran the [whole-GET workload](../../../tests/server/admission/qualification/#which-socket-finished-the-work)
+once per first archived example. The driver and server shared CPUs 0
+and 1 on Linux loopback. These client observations cannot establish
+the server's slot ownership or queue depth. Sustained progress remains
+open under [#4](https://github.com/davidfowl/wirelab/issues/4).
+
+**Runner status.** All three rows passed. The enclosing shell reported
+exit 1 after printing the results. In the same execution environment
+`set -e; exit 0` alone also reported 1. Without the explicit exit,
+`set -e; true` succeeded. We kept the nonzero status and did not repeat
+traffic. Codex reviewer `rc4_pair_audit` independently recomputed
+the counts from the closing reply numbers.
+Only the live check saw the per-request timestamps and response bytes.
+
 ## Did the first adapters return shared upload credit?
 
 All three passed [nine shared upload checks each](limits/) on the
