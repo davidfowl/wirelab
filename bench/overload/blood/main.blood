@@ -1,0 +1,68 @@
+namespace overload_bench
+
+@derive(Copy)
+enum Route { Ok, Echo }
+
+impl wire.ProjectedHandler for Route {
+    fn prepare_text(route: Self) -> Option<str> {
+        if route is .Ok { .Some("ok") } else { .None }
+    }
+
+    fn handle(_route: Self, _req: wire.ProjectedRequest, mut res: wire.Response) {
+        res.echo_body = true
+    }
+}
+
+// Keep parsing and acknowledgments in both arms. Only the adaptive arm
+// publishes the server process measurements to its listener.
+priv fn commands(budget: wire.RequestBodyBudget, adaptive: bool) -> bool
+    needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.io.TooLong } {
+    std.sys.Stdio.write_out("ready\n")?
+    let input = std.io.StdinLineReader.new(std.io.Options.bounded(128))
+    loop {
+        let .Some(line) = input.next_line()? else { return true }
+        if line == "missing" {
+            if adaptive { budget.pressure.unavailable() }
+        } else {
+            let fields = std.text.split_whitespace(line)
+            if fields.len() != 3 || fields[0] != "pair" { return false }
+            let cpu = std.num.parse_u32(fields[1]) ?? return false
+            let memory = std.num.parse_u32(fields[2]) ?? return false
+            if adaptive { budget.pressure.publish(cpu, memory) }
+        }
+        std.sys.Stdio.write_out("$line\n")?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 1 || (args[0] != "fixed" && args[0] != "adaptive") { return 2 }
+        let adaptive = args[0] == "adaptive"
+        let capacity: u64 = 8 * 1024 * 1024
+        let budget = if adaptive {
+            let .Some(pressure) = wire.AdmissionPressure.new(600, 800, 950, 3, 600) else { return 2 }
+            wire.RequestBodyBudget.with_pressure(capacity, move pressure)
+        } else { wire.RequestBodyBudget.new(capacity) }
+        let .Some(app) = wire.endpoints<Route>([
+            wire.Endpoint<Route> { method: "GET", path: "/", handler: .Ok },
+            wire.Endpoint<Route> { method: "POST", path: "/", handler: .Echo },
+        ], 0) else { return 2 }
+        let options = wire.ServerOptions {
+            port: 18761, workers: 8, connections: 8, backlog: 128,
+            max_requests: 1000, max_body_bytes: 1024 * 1024,
+        }
+        let stop = wire.Shutdown.new()
+        scope {
+            let serving = fork { try budget.listen_gracefully(options, app, stop, 2000) }
+            let ok = false
+            if stop.wait_bound() {
+                let result: Option<bool> = try commands(budget, adaptive)
+                ok = result ?? false
+            }
+            stop.stop()
+            let response = std.tasks.Task.join_ok(move serving)
+            if ok && response is .Ok(.Drained) && budget.available() == capacity { 0u8 } else { 1u8 }
+        }
+    }
+}
