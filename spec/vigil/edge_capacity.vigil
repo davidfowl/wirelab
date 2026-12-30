@@ -1,0 +1,82 @@
+-- #479. Two nginx workers share one cap on active requests. Each holds
+-- its initial requests as a group. Try every split with both workers busy.
+-- The proposed cap sums steady, slow, stalled, reset and burst lanes.
+-- Immediate means no waiting for capacity. No network latency is modeled.
+tick 1ms
+policy capacity = 20 + 6 + 6 + 8 + 16
+pool places = capacity
+
+mutant extra "forward the overflow GET without a free place"
+mutant lost "finish the forwarded GET without returning its place"
+
+proc Other(n)
+  wait initial
+    owner edge
+    holds nothing
+    on take places n
+    within 0ms
+      done
+  wait overflow
+    owner driver
+    holds places * n
+    on when seen(decided, capacity + 1)
+    forever "the driver probes the full edge before releasing a holder"
+  give places
+  mark released(free(places))
+  wait second_probe
+    owner driver
+    holds places * (n - 1)
+    on when seen(decided, capacity + 2)
+    forever "the remaining holders finish after the next GET"
+  give all
+
+proc Probing(n)
+  wait initial
+    owner edge
+    holds nothing
+    on take places n
+    within 0ms
+      done
+  for id in (capacity + 1)..(capacity + 2)
+    wait ready
+      owner other_worker
+      holds places * n
+      on when free(places) == id - capacity - 1
+      forever "both groups fill the cap, then one request finishes"
+    mark requested(id)
+    wait admit
+      owner edge
+      holds places * n
+      on take places
+        mark upstream(id, free(places))
+        if not broken lost
+          give places
+      within 0ms
+        if broken extra
+          mark upstream(id, free(places))
+        else
+          mark refused(id)
+    mark decided(id)
+  give places n
+
+proc Driver()
+  choose first in 1..(capacity - 1)
+  spawn Other(first)
+  spawn Probing(capacity - first)
+
+deadline immediate: from requested to decided exactly 0ms
+finally local: count(refused) == 1 and seen(refused, capacity + 1) and count(upstream) == 1
+finally reused: seen(released, 1) and seen(upstream, capacity + 2, 0)
+finally returned: free(places) == capacity
+
+scenario "one returned place admits a new GET before the other holders finish"
+  spawn Driver()
+  expect holds
+
+scenario "the full edge sends the next GET upstream" with extra
+  spawn Driver()
+  expect violates local
+
+scenario "the GET keeps its place after completion" with lost
+  spawn Driver()
+  expect violates returned, leak

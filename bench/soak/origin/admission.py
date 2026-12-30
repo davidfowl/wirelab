@@ -1,6 +1,7 @@
 """Check one busy and one successful fixed upload through a private nginx."""
 import argparse
 import asyncio
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -102,26 +103,32 @@ def check_attempts(lines):
         raise ValueError("expected fresh connections")
 
 
-def check(name, nginx, row):
+@contextmanager
+def origin_server(name, workers, capacity):
     if name == "Rattle":
         run.require_native()
     origin = trial.free_port()
-    command = [*run.SERVERS[name], str(origin), str(WORKERS), str(CAPACITY)]
+    command = [*run.SERVERS[name], str(origin), str(workers), str(capacity)]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
         try:
             trial.wait_ready(child, origin)
-            with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
-                try:
-                    asyncio.run(asyncio.wait_for(sequence(origin, port, row), timeout=10))
-                finally:
-                    row["proxy"] = attempts(log, origin)
-                check_attempts(row["proxy"])
+            yield origin
             output, _ = child.communicate(timeout=10)
             if child.returncode or output != b"stopped\n":
                 raise ValueError("origin did not drain")
-            row["drained"] = True
         finally:
             trial.stop(child)
+
+
+def check(name, nginx, row):
+    with origin_server(name, WORKERS, CAPACITY) as origin:
+        with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
+            try:
+                asyncio.run(asyncio.wait_for(sequence(origin, port, row), timeout=10))
+            finally:
+                row["proxy"] = attempts(log, origin)
+            check_attempts(row["proxy"])
+    row["drained"] = True
 
 
 if __name__ == "__main__":

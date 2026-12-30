@@ -1,0 +1,31 @@
+# A single origin shared by two workers. Private loopback rehearsal only.
+worker_processes 2;
+daemon off;
+error_log stderr crit;
+pid nginx.pid;
+events { worker_connections 256; }
+http {
+    limit_conn_zone $server_name zone=origin:64k;
+    log_format result '$pid $request_method $request_uri $limit_conn_status $upstream_addr $upstream_status $status';
+    access_log attempts.log result;
+    server {
+        listen 127.0.0.1:EDGE_PORT reuseport;
+        server_name wirelab.test;
+        client_max_body_size 4m;
+        location ~ ^/(sum|echo|bytes/[0-9]+)$ {
+            limit_conn origin 56;
+            limit_conn_status 503;
+            error_page 503 = @busy;
+            proxy_intercept_errors off;
+            proxy_next_upstream off;
+            proxy_http_version 1.1;
+            proxy_set_header Expect "";
+            proxy_set_header Connection close;
+            proxy_request_buffering off;
+            proxy_buffering off;
+            proxy_pass http://127.0.0.1:ORIGIN_PORT;
+        }
+        location @busy { return 503 "busy\n"; }
+        location / { return 404; }
+    }
+}
