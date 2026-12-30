@@ -1,5 +1,10 @@
 # Which server passed the suite?
 
+[**Server RC6 at 1b9c934e**](1b9c934e/) passed all three strict jobs
+and 3,908 schedules on each of six builds. Independent archive review,
+all nine direct pairs in both profiles and the nginx fallback rehearsal
+passed. Hold production release pending the [remaining decisions](../../docs/READINESS.md#production-exit-criteria).
+
 [**Server RC5 at e204023f**](e204023f/) is on hold. All three strict
 jobs stopped when an offline replay ran out of results for the fourth
 admission trial. No paired builds ran. The corrected replay passed

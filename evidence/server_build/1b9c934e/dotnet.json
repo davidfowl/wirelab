@@ -1,0 +1,43 @@
+{
+  "revision": "1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7",
+  "language": "dotnet",
+  "roots": 2,
+  "files": {
+    "Checks.deps.json": "5dc414b0237137f1f0ebfc4796c5ae3a1b44aef4ae40de599896dea1b0898a42",
+    "Checks.dll": "e10a1d16715344f0ac516bdbb6b1e89924f87ab0f2aca9990e3c686738aea8bc",
+    "Checks.pdb": "c32051de8ed450084b30acac97de264ef656975fdcb542e4e414019f7e317851",
+    "Checks.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9",
+    "Example.deps.json": "65ef444aa238896d90996278a4b01c6736a2b5863226b62c0cb9b8378ca9d6f8",
+    "Example.dll": "b02b92ca18fac4bddd29aa4fc1e5511bff37e841b5e395fe4734c7a30d981329",
+    "Example.pdb": "a67358b195232acd653be1e8032c5f1184731445535180f1123b49637527d6fd",
+    "Example.runtimeconfig.json": "27ea569245f6e51a2e12e76a1ad32ca9b4f77620bc24cd7ab6df52b118c2fee3",
+    "Http11.deps.json": "529b5855a764570757d90348f3232e740c409d0029a1509fd3f50c360a549dee",
+    "Http11.dll": "e131bb654b7bdf79a376e633994fc2666f819fe48bd2e55177cb5a0ad5fa4487",
+    "Http11.pdb": "7c58c4ee86c99f768be6d8892e914e03f119de30e107d6328b9baeb271053e7f",
+    "Store.deps.json": "fbfcec30b3bd28507d4c86bb139169ee723ae264e756e0e3c4266328dc7b6579",
+    "Store.dll": "52e15c17b689d657b886db496b8740f9937f6a13d442bb19b3803ba41040b227",
+    "Store.pdb": "768d4287bd8d80035f6b51c73e5e94b9236df6526bd64c746e73b1e728117f07",
+    "Store.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+  },
+  "serverChecks": {
+    "schedules": {
+      "server": 297,
+      "storage": 28,
+      "stream": 11,
+      "admission": 4,
+      "pressure": 10,
+      "shutdown": 24,
+      "requestBodies": 48,
+      "serverHandoffs": 3486
+    },
+    "inputs": {
+      "project.json": "ee5c7c889bdc82b9505a488c9dd17b91ec0bdf69660d9472161ae15966fe8c07",
+      "cases.json": "27c647ec5e39467b1d31912a9ab0228bd6a2524409b22290e556132667a1baf3",
+      "suite.py": "ca83923add0999f843bb5778f2b7a19246f74b5be6c461e8efc789cfa4221c57",
+      "run.py": "657abe55203569dfe4b99a1ddc5b26279fb6593505e57fb4463bc3dba9186c39",
+      "request_body.py": "c37b6259c3401bcd1f367bb00c26836d16fd7e85bdfa96f31365feeecd692efb",
+      "server_handoff.py": "26f3ef4252758d01c9ff7de90eddf3291ff8db36121dfd603a1d37a1aef24a93",
+      "shutdown.py": "c5d8e37ca2acf32a3fd8252fb2d9f10a62ceadc6ff32c0a896bae321a0accf02"
+    }
+  }
+}

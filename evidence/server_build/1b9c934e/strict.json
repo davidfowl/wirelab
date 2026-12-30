@@ -1,0 +1,26 @@
+{
+  "revision": "1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7",
+  "workflow": "1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7",
+  "run": 52798558364,
+  "attempt": 1,
+  "parts": [
+    {
+      "archive": "verify-1-1.zip",
+      "sha256": "9b6db77a79576b4feb584abf6548c6398da465c3cd0c8dc2c6389c863a86d248",
+      "script": "45761cdfde559dab26ac2e2656c9e196bfee73185a454dd073fe303b5f13865a",
+      "rattle": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0"
+    },
+    {
+      "archive": "verify-2-1.zip",
+      "sha256": "328cecbdd00fb29410c7462268a98fde48324838983ab20183deda74fd2bfeca",
+      "script": "cb1720ebf119568754130b363aa662bac3634e67ba70fa3ea0e18bf7526a3d05",
+      "rattle": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0"
+    },
+    {
+      "archive": "verify-3-1.zip",
+      "sha256": "c6fa51beef8a1ca3a46ec2a114fe98399a8a64681ffb53e3dfbce7f817e010e0",
+      "script": "3437cf8f2b96fd1dc0f3c5d64168a30c73d5e5ea38beb1865fc1ef4e447ff3ce",
+      "rattle": "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0"
+    }
+  ]
+}

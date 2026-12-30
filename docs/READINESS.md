@@ -245,10 +245,15 @@ and independent rebuild checks remain blockers even if load tests pass.
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
-[RC5 at e204023f](../evidence/server_build/e204023f/) stopped in an
-offline replay on all three machines. No release artifacts were built.
-Follow [#482](https://github.com/davidfowl/wirelab/issues/482) for the
-next strict verification and the decision on paired builds.
+[RC6 at 1b9c934e](../evidence/server_build/1b9c934e/) passed all three
+strict jobs and 3,908 schedules on each of six builds. Independent archive
+review confirmed the results. The [local waiter checks](../evidence/server_build/1b9c934e/#when-did-the-next-request-finish)
+and [nginx fallback](../evidence/server_build/1b9c934e/#did-nginx-stop-forwarding-after-an-outage)
+passed. Keep production on hold. The first C# waiter miss remains unexplained,
+[Blood teardown](https://github.com/davidfowl/wirelab/issues/436) is open
+and no sustained run has qualified the four-vCPU, 512 MiB origin behind nginx.
+A reviewer still needs to approve the contracts, proof scope and rollout
+for that deployment.
 
 **Servers come first. Qualify one build for one deployment.** Record the revision, native artifact hashes, runtime, configuration, threat model and deployment limits. Every row needs a pass on that candidate. An unexplained failure, an inconclusive result or missing evidence keeps the decision open. Evidence from another build stays with that build.
 
