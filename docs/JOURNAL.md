@@ -12372,3 +12372,16 @@ Replaying captured bytes lets us give each reader the same input.
 It cannot tell us how a live origin would react to that client's request
 or how an intermediary would split the bytes. Keep the direct, proxy and
 replay results separate.
+
+## 910 · How many checks did a release candidate actually pass?
+
+[The RC2 review](../evidence/server_build/75667cb5/review/) found 75
+untested rows alongside 59,613 successful schedules. All 75 belonged to
+three narrow client fixtures. Every full adapter ran every listed profile,
+read mode and probe. Count by adapter before interpreting a total.
+
+A separate clean run stopped at a test socket that lacked an option used
+by the C# server. The 42 admission and pressure schedules reproduced
+on the archived servers could all pass without compiling that simulation.
+For the next candidate, keep the full verification result alongside the
+artifact checks. A later correction belongs to the build that contains it.

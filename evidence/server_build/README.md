@@ -1,8 +1,10 @@
 # Which server passed the suite?
 
-[**Server RC2 at 75667cb5**](75667cb5/) passed them on each of six builds
-too, with all nine pairings and Blood's checks when full. It is on hold for
-RC1's unexplained shutdown miss and an independent review.
+[**Server RC2 at 75667cb5**](75667cb5/) passed 3,908 schedules on
+each of six builds and all nine pairings. The [independent review](75667cb5/review/)
+confirmed all 42 selected admission and pressure schedules. Hold release.
+The clean-machine verification stopped at a C# simulation build error,
+and RC1's shutdown miss remains unexplained.
 
 [**Server RC1 at 819e2e5d**](819e2e5d/) passed 3,908 schedules on
 each of six builds and all nine client/server pairings. Release is on
