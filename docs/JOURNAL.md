@@ -12612,3 +12612,18 @@ successful replies would miss a connection stuck to the wrong version.
 The reusable check matches each GET to its upstream address. The
 [Vigil rule](../spec/vigil/route_switch.vigil) lets either origin answer
 a request spanning the switch, once. The new route must take the next one.
+
+## 926 · The port was free while the writers were still busy
+
+[RC3 answered on RC4's port](../bench/rollout/overlap/drain/) while
+each RC4 writer still had over 3.7 MB queued and an upload was waiting
+for its body. On all three servers, the uploader could wait for the new
+GET before finishing the POST. Both writers then finished in reverse
+order. A supervisor that waited for drain before starting RC3 would
+have made the GET depend on the POST that was waiting for it.
+
+The price of this order is overlap. For C# we sampled 73,428 KiB RSS
+in one process and 38,624 KiB in the other. The samples can share pages
+and miss a peak. We also observed one refused connection before each
+rebind. A deployment that promises uninterrupted acceptance needs to
+keep the listener available across that gap.

@@ -1,5 +1,9 @@
 # Can a replacement answer before its predecessor exits?
 
+[All three archived servers](drain/) also answered on a rebound port
+while the outgoing process held an upload and two blocked writers.
+That schedule deliberately observes a refusal between binds.
+
 **Yes. One client needed it to.** A accepts an upload and sends
 `100 Continue`. The uploader needs the result of a second GET before
 it can send the body. That GET is waiting in the supervisor's TCP queue.

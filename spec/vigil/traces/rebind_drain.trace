@@ -1,0 +1,48 @@
+-- #463. Ticks index observations. Elapsed times are in results.jsonl.
+trace "dotnet same-port rollback"
+  from scenario 1 seed 0
+  observes grant, blocked, draining, refused, bound, answered, uploaded, written, drained
+  expect holds
+  grant 0
+  blocked(1) 1
+  blocked(2) 2
+  draining 3
+  refused 4
+  bound 5
+  answered 6
+  uploaded 7
+  written(2) 8
+  written(1) 9
+  drained 10
+
+trace "blood same-port rollback"
+  from scenario 1 seed 0
+  observes grant, blocked, draining, refused, bound, answered, uploaded, written, drained
+  expect holds
+  grant 0
+  blocked(1) 1
+  blocked(2) 2
+  draining 3
+  refused 4
+  bound 5
+  answered 6
+  uploaded 7
+  written(2) 8
+  written(1) 9
+  drained 10
+
+trace "rattle same-port rollback"
+  from scenario 1 seed 0
+  observes grant, blocked, draining, refused, bound, answered, uploaded, written, drained
+  expect holds
+  grant 0
+  blocked(1) 1
+  blocked(2) 2
+  draining 3
+  refused 4
+  bound 5
+  answered 6
+  uploaded 7
+  written(2) 8
+  written(1) 9
+  drained 10

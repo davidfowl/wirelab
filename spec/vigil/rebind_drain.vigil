@@ -1,0 +1,69 @@
+-- #463. RC4 stops accepting with three clients on their original sockets.
+-- Ticks order observations only. The driver checks process and socket identity,
+-- bytes and EOF. Each blocked writer has queued a 16 MiB reply.
+tick 1ms
+policy writers = 2
+
+mutant wait_exit "wait for RC4 to exit before RC3 answers the GET"
+mutant early "report drain while the first writer still owes a reply"
+
+proc Replacement()
+  sleep 1ms
+  mark bound                   -- RC3 is ready on the same port
+  if broken wait_exit
+    wait old_exit
+      owner supervisor
+      holds nothing
+      on when seen(drained)
+      forever "the supervisor waits for RC4 to finish"
+  sleep 1ms
+  mark answered                -- complete GET from RC3
+
+proc Original()
+  mark grant                   -- RC4 sent 100 Continue
+  for id in 1..writers
+    sleep 1ms
+    mark blocked(id)
+  sleep 1ms
+  mark draining
+  sleep 1ms
+  mark refused                 -- a new connection was refused
+  spawn Replacement()
+  wait body
+    owner uploader
+    holds nothing
+    on when seen(answered)
+    forever "the uploader needs the GET result before sending its body"
+  sleep 1ms
+  mark uploaded                -- complete POST echo and EOF
+  for id in 1..writers
+    if broken early and id == writers
+      sleep 1ms
+      mark drained
+    sleep 1ms
+    mark written(writers + 1 - id)  -- verified reply, EOF and host report
+  if not broken early
+    sleep 1ms
+    mark drained               -- RC4 stopped without dispatching a successor
+
+always queued: (not seen(blocked, 1) or seen(grant)) and (not seen(blocked, 2) or seen(blocked, 1))
+always occupied: not seen(draining) or seen(blocked, 2)
+always rebind: count(draining) >= count(refused) and count(refused) >= count(bound) and count(bound) >= count(answered)
+always overlap: count(answered) >= count(uploaded)
+always release: (not seen(written, 2) or seen(uploaded)) and (not seen(written, 1) or seen(written, 2))
+always settled: not seen(drained) or (seen(uploaded) and seen(written, 1) and seen(written, 2))
+finally setup: count(grant) == 1 and count(blocked) == writers and count(draining) == 1 and count(refused) == 1
+finally served: count(bound) == 1 and count(answered) == 1
+finally finished: count(uploaded) == 1 and count(written) == writers and count(drained) == 1
+
+scenario "RC3 answers on the same port while RC4 drains three clients"
+  spawn Original()
+  expect holds
+
+scenario "the withheld upload and RC3 wait for each other" with wait_exit
+  spawn Original()
+  expect violates stuck, served, finished
+
+scenario "the last writer is still blocked at drain" with early
+  spawn Original()
+  expect violates settled
