@@ -12385,3 +12385,17 @@ by the C# server. The 42 admission and pressure schedules reproduced
 on the archived servers could all pass without compiling that simulation.
 For the next candidate, keep the full verification result alongside the
 artifact checks. A later correction belongs to the build that contains it.
+
+## 911 · Can a connection cost memory without a worker?
+
+[Yes, even when every socket is quiet](../bench/connection_ceiling/rattle/).
+Eight native Rattle workers served 512 peers. All 512 got a reply before
+sampling and another on the same socket afterwards. The increase over
+a warmed empty listener was 628–640 KiB. Count that growth when sizing
+from an empty baseline.
+
+For busy handlers we held the worker pool constant at 162. Adding 128
+requests with a full head, full trailers and a paused reply cost about
+648–668 KiB per extra request. That includes memory used as workers get
+busy. Adding the whole measurement to the existing worker estimate would
+count some pages twice. The longer mixed-traffic run still matters.
