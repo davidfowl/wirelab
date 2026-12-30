@@ -19,6 +19,7 @@ done
 "$vigil" judge idle_retry.vigil traces/idle_retry_common.trace --unit ns
 "$vigil" judge idle_race.vigil traces/idle_race.trace --unit ns
 "$vigil" judge pacing.vigil traces/pacing.trace --unit ns
+"$vigil" judge service.vigil traces/service.trace --unit ns
 "$vigil" judge wave_progress.vigil traces/wave_progress.trace --unit ns
 "$vigil" judge reply_progress.vigil traces/reply_progress.trace --unit ns
 for trace in writer_retry writer_retry_blood writer_retry_csharp; do

@@ -1,0 +1,46 @@
+trace "paced service"
+  from scenario 1 seed 0
+  observes start, pair, offer, lane, callbacks, checked, probe, missing, grant, denied, finish
+  start(1) 147884020
+  pair(1, 950, 0) 149457687
+  offer(1) 149464838
+  offer(2) 149495784
+  offer(3) 149505148
+  offer(4) 149512328
+  offer(5) 149519629
+  offer(6) 149526359
+  offer(7) 149532498
+  offer(8) 149539659
+  lane(1, 200, 0) 163188391
+  lane(2, 200, 0) 163243603
+  lane(3, 200, 0) 163715290
+  lane(4, 200, 0) 163737313
+  lane(5, 200, 0) 166068930
+  lane(6, 200, 0) 166084143
+  lane(7, 200, 0) 166094188
+  lane(8, 200, 0) 171915285
+  callbacks(8, 0, 8, 8) 172296429
+  checked(1) 172372080
+  start(2) 193457959
+  pair(2, 600, 0) 193566971
+  probe(1, 200, 0, 1) 221919595
+  checked(2) 221923811
+  start(3) 221949629
+  pair(3, 600, 0) 221988216
+  probe(2, 200, 0, 1) 230963568
+  checked(3) 230967213
+  start(4) 231219226
+  pair(4, 600, 0) 231269901
+  probe(3, 200, 0, 0) 231785373
+  checked(4) 231787336
+  start(5) 231839643
+  pair(5, 800, 0) 231927563
+  probe(4, 200, 1, 0) 234695576
+  checked(5) 234697539
+  missing() 235725639
+  grant(100) 239477447
+  start(6) 239601310
+  pair(6, 950, 950) 239731402
+  denied(503, 0) 240880692
+  finish(200) 242800410
+  checked(6) 242803325
