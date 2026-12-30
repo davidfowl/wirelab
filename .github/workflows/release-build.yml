@@ -152,7 +152,7 @@ jobs:
       - name: Install .NET 11
         run: scripts/setup-dotnet.sh
 
-      - name: Fetch this run's candidate ZIPs and GitHub digests
+      - name: Fetch this run's candidate and load ZIPs and GitHub digests
         id: archives
         env:
           GH_TOKEN: ${{ github.token }}
@@ -161,15 +161,16 @@ jobs:
           mkdir "$archives"
           api="repos/$GITHUB_REPOSITORY/actions"
           gh api --paginate "$api/runs/$GITHUB_RUN_ID/artifacts" > "$RUNNER_TEMP/artifacts.json"
-          for language in dotnet blood rattle; do
-            artifact=$(jq -sc --arg name "candidate-$language" '
+          for name in candidate-{dotnet,blood,rattle} load-{dotnet,blood,rattle}; do
+            file=${name#candidate-}
+            artifact=$(jq -sc --arg name "$name" '
               [.[].artifacts[] | select(.name == $name and .expired == false)]
               | if length == 1 then .[0] else error("expected one " + $name) end
             ' "$RUNNER_TEMP/artifacts.json")
             id=$(jq -er '.id | numbers' <<< "$artifact")
             jq -er '.digest | capture("^sha256:(?<hex>[0-9a-f]{64})$").hex' \
-              <<< "$artifact" > "$archives/$language.sha256"
-            gh api "$api/artifacts/$id/zip" > "$archives/$language.zip"
+              <<< "$artifact" > "$archives/$file.sha256"
+            gh api "$api/artifacts/$id/zip" > "$archives/$file.zip"
           done
 
       - name: Check the pair harness
@@ -204,3 +205,17 @@ jobs:
           python3 -B -m unittest evidence.server_build.test_download evidence.server_build.test_writer
           python3 -B -m evidence.server_build.writer --revision "$REVISION" \
             --archives "$RUNNER_TEMP/archives"
+
+      - name: Verify both load apps against each downloaded candidate
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: |
+          archives="$RUNNER_TEMP/archives"
+          for language in dotnet blood rattle; do
+            python3 -B -m evidence.server_build.download "$archives/$language.zip" \
+              --revision "$REVISION" --language "$language" --digest "$(< "$archives/$language.sha256")" \
+              > /dev/null
+            unzip -p "$archives/$language.zip" "$language.json" > "$archives/$language.json"
+            python3 -B -m evidence.server_build.soak --language "$language" --revision "$REVISION" \
+              --record "$archives/$language.json" --verify "$archives/load-$language.zip" \
+              --digest "$(< "$archives/load-$language.sha256")" --harness "$GITHUB_SHA"
+          done

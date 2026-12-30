@@ -84,7 +84,9 @@ Each staged copy must pass the [same route checks](../../bench/soak/rattle/route
 for echo, downloads, fixed and chunked uploads, shared credit, reuse
 and clean drain. These checks add no schedules to the 3,908 above.
 A failed check stops the job. When available, the failure record
-names the completed roots and the exception type.
+names the completed roots and the exception type. An interrupted
+job may leave no record. The pairs job downloads all six ZIPs and
+checks each load app against its matching candidate.
 
 ### Check a load ZIP offline
 
