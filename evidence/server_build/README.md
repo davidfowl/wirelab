@@ -2,9 +2,10 @@
 
 [**Server RC4 at b0365fd0**](b0365fd0/) is on hold. All six builds
 passed 3,908 schedules each. All three examples passed the
-[nginx fallback rehearsal](b0365fd0/rollback/). Strict verification
-stopped because only one runner was assigned to build the Blood
-policy tool that all three needed.
+[nginx fallback rehearsal](b0365fd0/rollback/). [Strict verification](b0365fd0/#where-did-strict-verification-stop)
+failed in parts 1 and 2. Part 3 passed. Only its runner built the Blood
+policy tool all three needed. Require the [Rattle admission fix](https://github.com/davidfowl/wirelab/issues/478)
+in the next candidate.
 
 [**Server RC3 at 36afed90**](36afed90/) is on hold. All six builds
 passed the server suite. All nine pairs passed the counted proxy
