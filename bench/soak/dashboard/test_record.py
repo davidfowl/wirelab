@@ -12,12 +12,16 @@ import zipfile
 from . import record, report
 
 
-def bundle(server="C#", count=20, **changes):
+def bundle(server="C#", count=20, legacy=False, **changes):
     with Path(record.__file__).parents[1].joinpath("results.csv").open() as stream:
         rows = [row for row in csv.DictReader(stream) if row["server"] == server][:count]
+    if not legacy:
+        for row in rows:
+            row.update(active_ns=31_000_000_000, server_cpu_ns=32_000_000_000, client_cpu_ns=7_000_000_000,
+                       before_settle_kib=80000, steady_count=20, steady_min=10, steady_max=20)
     rows[-1].update(changes)
     text = io.StringIO()
-    writer = csv.DictWriter(text, record.FIELDS)
+    writer = csv.DictWriter(text, record.BASE_FIELDS if legacy else record.FIELDS)
     writer.writeheader()
     writer.writerows(rows)
     buf = io.BytesIO()
@@ -49,6 +53,32 @@ class Evidence(unittest.TestCase):
                                peak_kib=200000, quiet_kib=160000).items():
             with self.subTest(key=key):
                 self.assertEqual(replay(**{key: value})["status"], "fail")
+
+    def test_resources_and_progress(self):
+        baseline = replay()
+        self.assertEqual(baseline["metrics"]["active_ns"], 620_000_000_000)
+        self.assertEqual(baseline["metrics"]["server_cpu_ns"], 640_000_000_000)
+        self.assertEqual(baseline["metrics"]["client_cpu_ns"], 140_000_000_000)
+        for change, fewest in ((dict(steady_count=19), None), (dict(steady_min=0), 0)):
+            lane = replay(**change)
+            self.assertEqual(lane["metrics"]["served"], baseline["metrics"]["served"])
+            self.assertEqual(lane["metrics"]["steady_min"], fewest)
+            self.assertEqual((lane["status"], lane["reasons"]), ("fail", ["steady client progress"]))
+        ceiling = baseline["rows"][0]["ceiling_kib"]
+        self.assertEqual(replay(before_settle_kib=ceiling)["status"], "pass")
+        self.assertEqual(replay(before_settle_kib=ceiling + 1)["reasons"], ["peak RSS"])
+        for change in (dict(steady_max=9), dict(served=1), dict(active_ns=0), dict(server_cpu_ns="")):
+            self.assertEqual(replay(**change)["status"], "incomplete")
+
+    def test_legacy_evidence_cannot_pass_as_current(self):
+        self.assertEqual(replay(legacy=True)["status"], "incomplete")
+        artifact, data = bundle(legacy=True)
+        lane = record.lane("csharp", job(), artifact, False, lambda _: data)
+        self.assertEqual(len(lane["rows"]), 20)
+        self.assertEqual(lane["reasons"], ["profile needs review"])
+        old = dict(metrics=dict(served=1000))
+        lines = report.resource_table(dict(lanes=dict(csharp=old, blood=old)))
+        self.assertIn("| C# | — | — | — | — |", lines)
 
     def test_threads(self):
         rows = replay()["rows"]
@@ -171,10 +201,13 @@ class Evidence(unittest.TestCase):
             for text in ("17-1", "17-2", "All seven criteria remain open", "missing or expired CSV"):
                 self.assertIn(text, page)
             self.assertIn("| Periods | Checked replies | Errors |", page)
+            self.assertEqual(rows[2]["server_cpu_ns"], "640000000000")
+            self.assertEqual(rows[3]["steady_min"], "")
+            self.assertIn("| C# | 620.00 s | 640.00 s | 140.00 s | 10 |", page)
             served = int(rows[2]["served"])
             self.assertIn(f"| **PASS** | 20/20 | {served:,} | 0 |", page)
             self.assertIn("missing or expired CSV | 0/20 | — | — |", page)
-            self.assertIn(f"| Native Rattle | [Local runs only]({report.BASE}/tree/main/bench/soak/rattle)"
+            self.assertIn(f"| Native Rattle | [Separate runs]({report.BASE}/tree/main/bench/soak/rattle)"
                           " | — | — | — | — | — | — | — |", page)
             self.check_readiness(page)
 

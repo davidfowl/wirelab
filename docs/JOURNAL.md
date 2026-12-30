@@ -12639,3 +12639,17 @@ All three returned the credit and admitted a fresh upload. We now keep
 the readings beside the paired builds and check the hashes on replay.
 That lets a reviewer distinguish a change in the observer from a change
 in the program being measured.
+
+## 928 · One client can do another's share
+
+Three [offline controls](../bench/soak/test_nightly.py) each served
+208 requests and refused eight. In one, a client completed twice its
+share and a second completed none. In another, the second client's
+report was missing. The nightly job failed both, but the CSV used to
+look the same in all three cases.
+
+We now keep the number of reporting clients and the range of replies
+per client. A reviewer can replay the decision after the job log
+expires. The [dashboard](../bench/soak/dashboard/) also keeps separate
+CPU clocks for the server and driver. A client can reconnect, so
+progress on the original connection still needs its own evidence.

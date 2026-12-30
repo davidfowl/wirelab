@@ -9,8 +9,8 @@ import subprocess
 import zipfile
 import zlib
 
-from ..nightly import FIELDS, PERIODS
-from ..run import BUDGET, GROWTH, PLAN_KIB, SLOWEST, staying
+from ..nightly import BASE_FIELDS, FIELDS, PERIODS
+from ..run import BUDGET, GROWTH, PLAN_KIB, SLOWEST, STEADY, staying
 
 REPO = "davidfowl/wirelab"
 LANES = {"csharp": "C#", "blood": "Blood"}
@@ -22,8 +22,9 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #397: every steady client must progress even without resource columns.
 # #417: the Blood adapter now grants its library file access. Traffic is unchanged.
 # #433: C#'s extra pool threads fail only if they stay for three periods.
-# Same 20 x 30 seconds, CSV, budgets and toolchains. Rattle is local only.
-REVIEWED = "0b9b8ad9c8e7748885472d74ae21c6152bbd4f1c767e2f911d873d6052e3e083"
+# #465: same workload and budgets, including the pre-settle RSS reading.
+# Nightly evidence now keeps process clocks and steady-client progress.
+REVIEWED = "6d15eb5f3c091b2e4ce3a76220c6ff788cddfde6effb7560d41e453259febd19"
 PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
                  "scripts/setup-dotnet.sh")
@@ -41,14 +42,15 @@ def samples(server, archive, digest):
         if z.namelist() != ["periods.csv"] or z.infolist()[0].file_size > 32768:
             raise ValueError("unexpected archive")
         reader = csv.reader(io.StringIO(z.read("periods.csv").decode("ascii")), strict=True)
-        if tuple(next(reader, ())) != FIELDS:
+        fields = tuple(next(reader, ()))
+        if fields not in (BASE_FIELDS, FIELDS):
             raise ValueError("unexpected columns")
         rows = []
         for cells in reader:
-            if len(cells) != len(FIELDS) or cells[0] != server or len(rows) >= PERIODS:
+            if len(cells) != len(fields) or cells[0] != server or len(rows) >= PERIODS:
                 raise ValueError("unexpected lane or row")
             row = {}
-            for key, value in zip(FIELDS[1:], cells[1:]):
+            for key, value in zip(fields[1:], cells[1:]):
                 latency = key.endswith("_ms")
                 if not re.fullmatch(r"[0-9]{1,16}(?:\.[0-9]{1,2})?" if latency else r"[0-9]{1,16}", value):
                     raise ValueError("invalid number")
@@ -60,7 +62,7 @@ def samples(server, archive, digest):
 
 
 def measure(server, rows):
-    """Replay the CSV-visible limits. Only the job sees shutdown, unrounded times and individual client progress."""
+    """Replay the CSV-visible limits. Only the job sees shutdown, unrounded times and individual sockets."""
     first = rows[0]
     half = PERIODS // 2
     before = max(r["quiet_kib"] for r in rows[:half])
@@ -68,18 +70,28 @@ def measure(server, rows):
     ceiling = PLAN_KIB[server](first["empty_kib"])
     if not before or any(r["ceiling_kib"] != ceiling or r["empty_kib"] != first["empty_kib"] for r in rows):
         raise ValueError("inconsistent memory baseline")
+    for row in rows:
+        if not all(row[k] for k in ("active_ns", "server_cpu_ns", "client_cpu_ns", "before_settle_kib")):
+            raise ValueError("missing resource reading")
+        low, high = row["steady_min"], row["steady_max"]
+        if low > high or high + max(0, row["steady_count"] - 1) * low > row["served"]:
+            raise ValueError("inconsistent steady client replies")
     metrics = dict(
+        active_ns=sum(r["active_ns"] for r in rows),
+        server_cpu_ns=sum(r["server_cpu_ns"] for r in rows),
+        client_cpu_ns=sum(r["client_cpu_ns"] for r in rows),
+        steady_min=min(r["steady_min"] for r in rows) if all(r["steady_count"] == STEADY for r in rows) else None,
         served=sum(r["served"] for r in rows),
         errors=sum(r["errors"] for r in rows),
         p99=max(r["p99_ms"] for r in rows),
         slowest=max(r["slowest_ms"] for r in rows),
-        # Match run.soak. Nightly jobs omit the optional pre-settle sample.
-        peak=max(max(r["peak_kib"], r["quiet_kib"]) for r in rows) / 1024,
+        peak=max(max(r["peak_kib"], r["quiet_kib"], r["before_settle_kib"]) for r in rows) / 1024,
         ceiling=ceiling / 1024,
         growth=round((after / before - 1) * 100, 4),
     )
     metrics["rate"] = round(metrics["served"] / (PERIODS * 30), 2)
     checks = {
+        "steady client progress": not metrics["steady_min"],
         "traffic errors": metrics["errors"] > 0,
         "slow GET": metrics["slowest"] > SLOWEST * 1000,
         "peak RSS": metrics["peak"] > metrics["ceiling"],
@@ -111,6 +123,8 @@ def lane(key, job, artifact, compatible, download):
         elif not compatible:
             data["reasons"].append("profile needs review")
         else:
+            if "steady_count" not in data["rows"][0]:
+                raise ValueError("missing nightly resource columns")
             data["metrics"], data["reasons"] = measure(server, data["rows"])
             if data["reasons"] or traffic == "failure":
                 data["status"] = "fail"

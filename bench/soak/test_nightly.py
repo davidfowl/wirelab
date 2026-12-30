@@ -1,5 +1,6 @@
 """Offline CI contract checks. No sockets, builds or timed workloads."""
 import csv
+from itertools import count
 from pathlib import Path
 import tempfile
 import unittest
@@ -15,16 +16,20 @@ class Nightly(unittest.TestCase):
         self.path = Path(folder.name) / "periods.csv"
 
     def samples(self, name):
+        # The historical CSV predates the nightly resource and progress columns.
+        extra = dict(active_ns=30_000_000_000, server_cpu_ns=10_000_000_000, client_cpu_ns=5_000_000_000,
+                     before_settle_kib=60000, steady_count=20, steady_min=10, steady_max=20)
         with (Path(__file__).parent / "results.csv").open() as stream:
-            return [{k: v if k == "server" else float(v) for k, v in row.items()}
+            return [{k: v if k == "server" else float(v) for k, v in row.items()} | extra
                     for row in csv.DictReader(stream) if row["server"] == name]
 
     def test_independent_verdicts(self):
         for name, missed in (("C#", []), ("Blood", ["simulated miss"])):
             rows = self.samples(name)
 
-            def replay(server, periods, seconds, record):
+            def replay(server, periods, seconds, record, *, resources):
                 self.assertEqual((server, periods, seconds), (name, 20, 30))
+                self.assertIs(resources, True)
                 for row in rows:
                     record(row)
                 return rows, missed
@@ -42,7 +47,9 @@ class Nightly(unittest.TestCase):
         # compensates for a missing result or a peer with no successes.
         healthy = [10] * 20
         short = [20] + [10] * 18
-        for name, counts, verdict in (("all", healthy, 0), ("missing", short, 1), ("zero", short + [0], 1)):
+        for name, counts, progress, verdict in (("all", healthy, (20, 10, 10), 0),
+                                                ("missing", short, (19, 10, 20), 1),
+                                                ("zero", short + [0], (20, 0, 20), 1)):
             periods = iter(range(20))
 
             def traffic(instance, seconds):
@@ -55,18 +62,29 @@ class Nightly(unittest.TestCase):
             with (self.subTest(name=name), patch.object(run, "socket"), patch.object(run, "asyncio"),
                   patch.object(run.subprocess, "Popen") as start, patch.object(run, "ask", lambda *_: b""),
                   patch.object(run, "memory", return_value=3000), patch.object(run, "quiet", return_value=settled),
+                  patch.object(run, "process_clock") as clock,
+                  patch.object(run.time, "monotonic_ns", side_effect=count(step=20)),
+                  patch.object(run.time, "process_time_ns", side_effect=count(step=3)),
                   patch.object(run.Traffic, "run", traffic)):
+                clock.return_value.side_effect = count(step=7)
                 child = start.return_value
                 child.communicate.return_value = ("stopped\n", None)
                 child.returncode = 0
                 path = self.path.with_name(name + ".csv")
                 result = nightly.run("C#", path)
+                clock.assert_called_once_with(child.pid)
                 with path.open() as stream:
                     reader = csv.DictReader(stream)
                     self.assertEqual(reader.fieldnames, fields)
                     rows = list(reader)
                 self.assertEqual([int(row["period"]) for row in rows], list(range(20)))
                 self.assertEqual({(row["served"], row["refused"]) for row in rows}, {("208", "8")})
+                for period, row in enumerate(rows):
+                    self.assertEqual((int(row["steady_count"]), int(row["steady_min"]), int(row["steady_max"])),
+                                     progress if period == 9 else (20, 10, 10))
+                    self.assertEqual((int(row["active_ns"]), int(row["server_cpu_ns"]),
+                                      int(row["client_cpu_ns"]), int(row["before_settle_kib"])),
+                                     (20, 7, 3, 3000))
                 self.assertEqual(result, verdict)
 
     def test_threads_that_stay(self):
@@ -83,7 +101,7 @@ class Nightly(unittest.TestCase):
         self.assertEqual(verdicts("Blood", [12, 13]), [None, 13])
 
     def test_partial_capture_fails_and_preserves_first_period(self):
-        def interrupt(server, periods, seconds, record):
+        def interrupt(server, periods, seconds, record, *, resources):
             record(self.samples(server)[0])
             raise TimeoutError
 
@@ -96,7 +114,7 @@ class Nightly(unittest.TestCase):
             nightly.run("C#", self.path)
 
     def test_bad_sample(self):
-        def invalid(server, periods, seconds, record):
+        def invalid(server, periods, seconds, record, *, resources):
             record(dict(self.samples(server)[0], served="invalid"))
 
         with patch.object(nightly, "soak", invalid), self.assertRaises(ValueError):
@@ -104,8 +122,9 @@ class Nightly(unittest.TestCase):
         self.assertNotIn("invalid", self.path.read_text())
 
     def test_wrong_lane_or_period(self):
-        for index, change in enumerate((dict(server="C#"), dict(period=2), dict(p99_ms=float("nan")))):
-            def invalid(server, periods, seconds, record):
+        for index, change in enumerate((dict(server="C#"), dict(period=2), dict(p99_ms=float("nan")),
+                                        dict(server_cpu_ns=float("inf")), dict(steady_count="20"))):
+            def invalid(server, periods, seconds, record, *, resources):
                 record(dict(self.samples(server)[0], **change))
 
             with self.subTest(change=change), patch.object(nightly, "soak", invalid):
@@ -113,7 +132,7 @@ class Nightly(unittest.TestCase):
                     nightly.run("Blood", self.path.with_name(f"{index}.csv"))
 
     def test_duplicate(self):
-        def duplicate(server, periods, seconds, record):
+        def duplicate(server, periods, seconds, record, *, resources):
             first = self.samples(server)[0]
             record(first)
             record(first)

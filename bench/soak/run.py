@@ -335,10 +335,9 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic
                 # never a refusal or an unrelated burst upload.
                 row.update(active_ns=wall_ns, server_cpu_ns=server_ns, client_cpu_ns=client_ns,
                            before_settle_kib=before_settle,
-                           steady_min=min(traffic.completed, default=0),
+                           steady_count=len(traffic.completed), steady_min=min(traffic.completed, default=0),
                            steady_max=max(traffic.completed, default=0))
-            # #397. The nightly CSV omits the resource columns. It still
-            # needs a checked reply from every steady client in every period.
+            # #397. Require progress even when resource columns are disabled.
             if len(traffic.completed) != STEADY or not all(traffic.completed):
                 missed.append(f"period {period}: missing steady client progress")
             rows.append(row)

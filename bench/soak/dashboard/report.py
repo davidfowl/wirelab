@@ -8,7 +8,8 @@ from .record import LANES, PERIODS, REPO
 
 BASE = f"https://github.com/{REPO}"
 HOME = BASE + "/tree/soak-history"
-METRICS = ("served", "rate", "errors", "p99", "slowest", "peak", "ceiling", "growth")
+METRICS = ("served", "rate", "errors", "p99", "slowest", "peak", "ceiling", "growth",
+           "active_ns", "server_cpu_ns", "client_cpu_ns", "steady_min")
 WINDOW = 30
 
 
@@ -54,6 +55,23 @@ def quiet_table(items):
     return lines + [""]
 
 
+def resource_table(item):
+    lines = ["### Active time and client progress", "",
+             "| Server | Elapsed | Server CPU | Driver CPU | Fewest replies per steady client in any period |",
+             "|---|---:|---:|---:|---:|"]
+    for key, name in LANES.items():
+        metrics = item["lanes"][key]["metrics"]
+        if not metrics or "active_ns" not in metrics:
+            lines.append(f"| {name} | — | — | — | — |")
+            continue
+        clocks = " | ".join(f"{metrics[k] / 1e9:.2f} s" for k in ("active_ns", "server_cpu_ns", "client_cpu_ns"))
+        fewest = metrics["steady_min"] if metrics["steady_min"] is not None else "Incomplete count"
+        lines.append(f"| {name} | {clocks} | {fewest} |")
+    return lines + ["", "Times include outstanding work and exclude recovery pauses. "
+                    "CPU sums all threads in each process. Steady clients may reconnect. "
+                    "Earlier attempts lack these measurements.", ""]
+
+
 def movement(series):
     current = series[-1]
     if current["status"] == "incomplete":
@@ -75,7 +93,8 @@ def export(folder, items):
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(["started_utc", "run", "attempt", "event", "sha", "profile", "server",
                          "job", "traffic", "status", "reasons", "periods", "served", "served_per_busy_s",
-                         "errors", "worst_p99_ms", "slowest_ms", "peak_mib", "ceiling_mib", "growth_pct"])
+                         "errors", "worst_p99_ms", "slowest_ms", "peak_mib", "ceiling_mib", "growth_pct",
+                         "active_ns", "server_cpu_ns", "client_cpu_ns", "steady_min"])
         for i in items:
             for key, name in LANES.items():
                 lane = i["lanes"][key]
@@ -167,11 +186,12 @@ def build(folder):
         if lane["job"]:
             name = f'[{name}]({BASE}/actions/runs/{latest["run"]}/job/{lane["job"]})'
         header.append(f'| {name} | {verdict(lane)} | {len(lane["rows"])}/20 | {detail} |')
-    header += [f"| Native Rattle | [Local runs only]({BASE}/tree/main/bench/soak/rattle) | — | — | — | — | — | — | — |", "",
+    header += [f"| Native Rattle | [Separate runs]({BASE}/tree/main/bench/soak/rattle) | — | — | — | — | — | — | — |", "",
                "Each job runs 20 × 30 s on loopback. Checked replies count successful requests, "
                "excluding refusals and interrupted attempts. A pass requires all checks including shutdown. "
                "Wrong replies, any unrecovered request credit, a small GET over 2 s or quiet RSS growth "
                "above 10% fail the check. Missing evidence cannot pass.", ""]
+    header += resource_table(latest)
     header += ["### Quiet memory after traffic", "",
                "Early growth compares the first reading with the higher of periods 2 and 3. "
                "The flag uses exact KiB. Only the comparison of the two half-run maxima "

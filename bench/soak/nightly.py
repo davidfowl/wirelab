@@ -6,9 +6,11 @@ from pathlib import Path
 
 from .run import SERVERS, soak
 
-FIELDS = ("server", "period", "served", "refused", "cut", "reset", "errors",
-          "p50_ms", "p99_ms", "slowest_ms", "empty_kib", "quiet_kib", "peak_kib",
-          "ceiling_kib", "free", "sockets", "threads")
+BASE_FIELDS = ("server", "period", "served", "refused", "cut", "reset", "errors",
+               "p50_ms", "p99_ms", "slowest_ms", "empty_kib", "quiet_kib", "peak_kib",
+               "ceiling_kib", "free", "sockets", "threads")
+FIELDS = BASE_FIELDS + ("active_ns", "server_cpu_ns", "client_cpu_ns", "before_settle_kib",
+                        "steady_count", "steady_min", "steady_max")
 PERIODS = 20
 
 
@@ -29,7 +31,7 @@ def run(server, path):
             stream.flush()
             count += 1
 
-        rows, missed = soak(server, PERIODS, 30, record)
+        rows, missed = soak(server, PERIODS, 30, record, resources=True)
     if count != PERIODS or len(rows) != PERIODS:
         raise ValueError("incomplete soak")
     print(f"{server} completed {count} periods with {len(missed)} missed limits")

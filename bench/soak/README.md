@@ -188,10 +188,12 @@ a steady client. A client can reconnect. The check therefore says nothing
 about progress on any one connection. [Two controls](progress/) show why
 the total alone cannot establish this.
 
-This requirement applies with and without `--resources`. That flag adds
-the steady minimum and maximum to the local CSV. The nightly CSV retains
-its original columns. The job verdict also covers individual client
-progress. Older passes cannot establish this from their CSV alone.
+This requirement applies with and without `--resources`. The nightly
+driver now enables these readings. It saves the steady client count,
+minimum and maximum, both process CPU times, active duration and RSS
+before settling. The [dashboard](dashboard/#how-much-cpu-did-each-process-use)
+checks all 20 results were present and the minimum was positive.
+Older CSVs cannot establish this.
 
 Each lane has a worker, so a slow reply never means waiting for a free one. [The limits](https://github.com/davidfowl/wirelab/issues/42) were posted before the long run. One of them changed after the first trials, and the issue says why.
 
