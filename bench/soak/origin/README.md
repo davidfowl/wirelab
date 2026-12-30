@@ -94,6 +94,66 @@ and two serial offers. It catches counting a 100 as admission or
 success. Its ticks order events. The model has no measured delays
 or connection to build traces.
 
+## Can two nginx workers share one request limit?
+
+**Yes, for this sequence.** The [driver](../run.py) has 20 steady,
+6 slow, 6 stalled and 8 disconnecting lanes plus 16 burst uploads.
+Try one place per lane for one wave. The [configuration](capacity.conf.in)
+shares 56 places by the configured server name across both workers.
+It permits a 4 MiB body, disables upstream reuse and retries, and
+refuses overflow without queuing for a place. This is a proposed
+profile for one origin. The libraries keep their own fixed limits.
+
+| #471 application | Uploads by nginx worker | GET at 56 | GET at 55 | Uploads checked | Final credit |
+|---|---:|---:|---:|---:|---:|
+| C# | 27 + 29 | Local 503 | 200 | 56 | 32 MiB |
+| Blood | 25 + 31 | Local 503 | 200 | 56 | 32 MiB |
+| Native Rattle | 24 + 32 | Local 503 | 200 | 56 | 32 MiB |
+
+The [check](capacity.py) sends one byte of each two-byte upload.
+A direct credit query must show 112 bytes in use before and after
+the refused GET. The nginx log must show zero upstream attempts for
+that GET. Complete one upload, check its length and checksum, close
+the client and observe 110 bytes in use. A fresh GET must now reach
+the origin once and return the exact body before any other upload
+finishes. Verify the other 55 replies, all 58 log entries and shutdown.
+
+**Why close the client explicitly?** On 30 December 2026 all three
+[first runs](capacity-before-close.jsonl) at [2cff241a](https://github.com/davidfowl/wirelab/commit/2cff241a9b02be01f53e2567535c7aa8f9340081)
+exited 1 waiting one second for the second log entry. They read EOF
+but left the client write side open. nginx can [finish sending and
+keep reading](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/ngx_http_request.c#L3773-L3831).
+The final row count includes cleanup. None reached the replacement GET.
+The [corrected harness](https://github.com/davidfowl/wirelab/commit/c8f2ade89b2bb5fce2b5ca2776efd7d532a91374)
+closed each completed client before waiting for the log. Each
+[run](capacity.jsonl) exited 0 once on private loopback with the same
+timeouts, nginx 1.31.12 and [application hashes](../arrivals/SHA256SUMS).
+We reviewed nginx's [refusal and recovery test](https://github.com/nginx/nginx-tests/blob/a4a6bbd1163ea0dc833ef5d22dcbe635c505833b/limit_conn.t#L93-L101)
+without running its Perl suite. A log entry alone cannot establish
+[release of a place](https://github.com/nginx/nginx/blob/52f869bc2629281372a8cf5756881d467afec23b/src/http/modules/ngx_http_limit_conn_module.c#L395-L413).
+
+**Scope.** [nginx starts counting after headers](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html).
+The [listener](../../../spec/CONNECTIONS.md#can-one-address-take-all-the-slots)
+also owns sockets before headers and during teardown. This cap leaves
+no guaranteed number of free sockets. It does not bound the kernel
+backlog, direct management traffic, bytes or wait time. A local 503
+would count as a missed steady offer. This was a functional rehearsal
+on earlier binaries. RC4 and sustained load remain unqualified.
+
+[Vigil](../../../spec/vigil/edge_capacity.vigil) model checked all 55
+splits with both workers active, grouping their initial uploads.
+It caught forwarding an extra request and losing the returned place.
+The model checks ordering and ownership without network timing or a
+connection to build traces. With the same prerequisites as above, run
+
+```sh
+python3 -B -m unittest bench.soak.origin.test_capacity
+vigil/bin/vigil check spec/vigil/edge_capacity.vigil
+for server in 'C#' Blood Rattle; do
+  python3 -B tools/netns.py python3 -B -m bench.soak.origin.capacity "$server" "$nginx"
+done
+```
+
 ## Proposed limits
 
 | Per origin | Decision |
