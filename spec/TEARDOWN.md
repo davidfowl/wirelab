@@ -391,6 +391,30 @@ The extractor resolves the receiver, fields, branch targets and normal await con
 
 Yes. [One function](../src/blood/request_body.blood) samples cancellation and the clock after a successful body read, before the server publishes bytes or trailers or dispatches a buffered request. A tie is late and counts as a body timeout. Blood handlers have no deadline of their own, so only the body budget applies. [36 schedules and six altered builds](../tests/library/README.md#late-body-reads-in-blood) test this. No proof connects it to the compiled code. For the separate budgets used to send 100 Continue, see [write completion](#what-if-the-last-write-succeeds-too-late).
 
+### How does a Rattle listener sample cancellation?
+
+A streaming handler has already read `abc`. The transport returns `d`.
+Before the reader publishes that result, the host calls stop. An admitted
+request may finish during grace. If the host's cancellation signal has
+already been set when the worker checks it, the read fails, the destination
+stays unchanged, and the handler keeps only `abc`. The same decision
+applies to a refill that would finish a trailer section. In either case
+a pipelined GET must stay outside the stopped listener.
+
+The [listener](../src/rattle/src/shutdown.rs) sets one sticky flag at
+forced cancellation. The [body phase](../src/rattle/src/phase.rs) samples
+it on success after checking the transport result and deadline. This
+keeps the listener lock off the refill path. Data brought in by an earlier
+successful read is already authorized. An independent worker check can
+also prevent buffered dispatch. Checking only whether that handler ran
+would miss the streaming case.
+
+See the [two orders on a real listener](../tests/library/rattle/#what-if-the-listener-stops-after-a-successful-read)
+and [Vigil model](vigil/read_cancel.vigil). This rule concerns observable
+cancellation. The check does not promise that the monitor sets the flag
+at a particular wall-clock instant. A caller-owned transport without a
+listener has no such signal.
+
 ### Can the correct remaining time give the wrong answer?
 
 Yes, if it was correct **before** the read. The [native Rattle reader](../src/rattle/src/phase.rs) computes the remaining budget twice. Its first result caps the socket wait. Its second decides whether the caller can see the result. Bytes that an earlier read brought in time wait for nothing, so the parser takes them without asking again, as Blood's does. Bytes of a late read stay refused, though they are in the same buffer. [A scenario](vigil/at_hand.vigil) states the rule, and [a test](../evidence/check-rattle-startup.py) catches three altered readers. The [clock contract](../src/rattle/clock/src/lib.rt) can validate the calculation for either sample.

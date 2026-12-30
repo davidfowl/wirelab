@@ -2,6 +2,98 @@
 
 A handler pulls the next body bytes. The transport returns valid data exactly at the deadline. Can the handler see it? Our [local policy](../../../spec/TEARDOWN.md#can-the-correct-remaining-time-give-the-wrong-answer) says no. The socket can stay silent even if the handler already received the data.
 
+## What if the listener stops after a successful read?
+
+[The probe](cancel_reads.rs) uses a real loopback connection and the
+public shutdown handle. [A temporary gate](cancel_gate.rs) pauses the
+worker after a successful body refill, before it samples cancellation.
+The test calls stop, then either releases the worker during a ten-second
+grace period or waits for actual cancellation with a ten-millisecond
+grace period. The signal determines the order. Neither duration is a
+production setting.
+
+| Last refill | Earlier delivery | During grace | After cancellation |
+|---|---|---|---|
+| Fixed-length final byte | `abc` | Return `d` | Read fails, destination untouched |
+| Final LF of the trailer section | `abcd` | EOF with `X-End: yes` | Read fails, no trailers |
+| One-byte buffered body after 100 | None | Handler receives `d` | Handler never starts |
+
+The peer offers a second GET with the suffix. Neither order may start
+that GET. The handler even tries to return 200 after a failed pull. An
+expired request must send no final response. The client can see EOF or a
+reset. A second read after failure must also fail without copying data.
+
+Run the [native driver](../../../evidence/check-rattle-read.py) after
+the bootstrap below from a Linux host that supports private loopback.
+
+```sh
+python3 -B evidence/check-rattle-read.py --cancel
+vigil/bin/vigil check spec/vigil/read_cancel.vigil
+vigil/bin/vigil mutants spec/vigil/read_cancel.vigil
+python3 -B -c 'from spec.vigil.check import read_cancel; read_cancel()'
+```
+
+The [instrumentation](cancel_reads.py) exists only in two temporary
+builds. One omits the cancellation sample. The separate dispatch check
+should still protect buffered requests. The two streaming cases must
+distinguish the altered build from the ordinary one.
+
+### Results on the successor
+
+At [b2c45d07](https://github.com/davidfowl/wirelab/tree/b2c45d076d5247d165ebad39ee7044f0c7a1501f)
+all six observations matched [the scenario](../../../spec/vigil/read_cancel.vigil).
+The control delivered the final byte and trailers in the two cancelled
+streaming cases. Both buffered observations still matched. Closing the
+connection and blocking the next request failed to distinguish the builds.
+Use the handoff to the handler as the observation point.
+
+| Native observation | Matching schedules | Instrumented verdict SHA-256 |
+|---|---:|---|
+| [Listener](../../../spec/vigil/traces/read_cancel_listener.csv) | 6/6 | `9849652a83f7f5193f3190108bbcefe29bf25eed59234e46c86640f163d80a72` |
+| [Sample omitted](../../../spec/vigil/traces/read_cancel_omitted.csv) | 4/6 | `11487190d9fe7a57e3990ca92f0e8ec52e14f69c04a7f28b3d0d5e64271376a9` |
+
+Rows record the path, cancellation at release, prefix length, delivery,
+trailer count, handler entry and successor entry. A successful trailer
+read delivers EOF. For buffered requests delivery means handler entry.
+[Vigil replay](../../../spec/vigil/check.py) checks both the properties
+and the ordered marks. The marks summarize these controlled schedules.
+They do not measure elapsed time.
+
+We generated and audited a fresh Bazel action graph and reused native
+dependencies and the pinned compiler on Linux x86-64. The first harness
+with static synchronization objects failed to compile. The recorded
+version gives each temporary listener its own gate. No gate is present
+in the shipping library.
+
+[Lean's publication rule](../../../lean/ReadPublication.lean) gives the
+copy and rejection results assuming a guard with the stated semantics.
+[The binary check](../../../evidence/check-refill.py) accepted the
+deadline paths of the ordinary hello verdict and rejected the stale
+sample. It checks the clock inside `Phase::input`. The new cancellation
+branch after that call is exercised by native tests. Lean does not
+extract that atomic load or prove that the runtime signals on time.
+A new pull from bytes already authorized by an earlier read, cancellation
+after the sample and caller-owned transports are outside this experiment.
+
+### Regression checks on the same sources
+
+* The ordinary handler adapter (SHA-256
+  `9550ed5233f28fb144910a3554d4dced0eb37dcc8244e1f292b6a04b05b9a5bc`)
+  reported 24/24 shutdown cases and restarts. The outer shell reported
+  exit 1 with empty stderr, even on a zero-exit print control. We repeated
+  only this check with direct process status capture. Exit 0, 24/24,
+  empty stderr and the same executable hash. Run
+  `python3 tools/netns.py python3 conformance/run.py shutdown -- src/rattle/bazel-bin/handler_checks --shutdown`.
+* The 45 controlled deadline cases below gave zero violations on
+  `c93154cc38aebf396375a5da8a3ced10d67b276507628dd1c500fa059788ff07`
+  and the expected 30 on the stale-clock control
+  `19571588229cd3a063ffb19acac783ef979a3ad26f45ea5dd9ecdfaa9f6c6e34`.
+* Codex reviewer `cancel460_review` reproduced the Lean 4.19
+  RequestEnd and ReadPublication checks and all 12 Vigil expectations
+  in a separate copy. All four model mutations were detected. The review
+  covered the server diff from 99df56f1 to b2c45d07 and the same scenario.
+  The reviewer did not rerun the native programs.
+
 ## Reproduce the native check
 
 From the repository root with the [native toolchain](../../../scripts/setup-toolchains.sh) installed, run

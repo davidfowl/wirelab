@@ -12536,3 +12536,21 @@ for arbitrary remaining charges. Vigil ties the order to those six
 runs. We can stop testing these splits until a change affects ownership
 or the observations. A process can still retain its buffers after
 returning a reservation.
+
+## 921 · Closing the connection can hide a wrong result
+
+A reader has delivered `abc` and the socket returns `d`. The listener
+stops. During grace the handler should still get `d`. Once cancellation
+has been signalled at the publication check, it should keep only `abc`.
+
+[Both versions of the Rattle probe](../tests/library/rattle/#results-on-the-successor)
+closed the cancelled connection without a final reply. Neither started a
+second request. Even the buffered handler test passed with the sample
+removed, thanks to a separate dispatch check. Only the streaming handler
+showed the difference. It received the last byte or a completed trailer
+section on the altered build.
+
+Keep both observations in future adapters. Record what the application
+saw and what reached the wire. A single flag shared with the listener
+lets the new reader check cancellation without locking around each read.
+The deadline proof still checks a different decision.

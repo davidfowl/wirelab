@@ -27,6 +27,7 @@ HTTP leaves these to the server. Each has a [Vigil scenario](../spec/vigil/READM
 
 | Rule | Scenario | Checked against a build |
 | --- | --- | --- |
+| A listener honours a successful body refill during grace and withholds it on forced cancellation | [read_cancel](../spec/vigil/read_cancel.vigil), [Lean publication](../lean/ReadPublication.lean) | [Rattle body, trailer and buffered dispatch](../tests/library/rattle/#what-if-the-listener-stops-after-a-successful-read) |
 | A reader stops by its deadline, on the server's clock | [clocks](../vigil/models/clocks.vigil) | [27 recorded .NET trials](../tests/server/shutdown/reader_clock/README.md) |
 | At shutdown, work in hand finishes or its client is told | [shutdown](../vigil/models/shutdown.vigil) | [Five recorded stops each of C17, Blood, C# and Rattle, and five controls each](../tests/server/shutdown/vigil/README.md) |
 | Requests that came first are not left behind when a handler blocks | [batch](../spec/vigil/batch.vigil) | [A test that blocks the first of a batch, and a control](../tests/library/quiet_connections.py) in Blood, not `vigil judge` |
