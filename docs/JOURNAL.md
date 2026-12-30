@@ -12741,3 +12741,16 @@ the [new step](https://github.com/davidfowl/wirelab/commit/3d1dc7a0e18c3d432ff18
 passed locally with the same library hash as the manual check. The
 proof still covers only selected compiled paths. Its result depends
 on both the library bytes and the revision of the proof and reader.
+
+## 936 · Who has to move first?
+
+The server reads one byte and the client waits for its acknowledgement.
+Buffering the whole upload before replying would leave both waiting.
+The [model](../spec/vigil/duplex_ack.vigil) catches that cycle.
+
+In [12 direct exchanges](../comparison/duplex/) Go and Node each saw
+the first reply byte while the last upload byte was still in application
+code. The next GET used the original connection every time. The clients
+also checked the response trailer itself. In the other direction the
+handler reports only the number of request trailers. Both observations
+can change when a proxy owns the connection to the server.

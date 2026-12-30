@@ -4,6 +4,7 @@ The standalone HTTP/1.1 servers and clients live in [src](../src). This director
 
 - [Feature parity](PARITY.md) compares the public APIs and runs two Early Hints through four clients.
 - [Http11Probe and HTTP Arena](VALIDATION.md) compares two published checks with our consumer tests and the protocol rules behind them.
+- [Duplex uploads](duplex/) check whether Go and Node can wait for the first reply byte before finishing an upload, then reuse the connection.
 - [CONNECT through nginx](connect) checks distinct destinations and a closing 200 for all nine pairs.
 - [Upgrade through nginx and Go](upgrade) checks whether replies survive a client half-close after two pipelined requests.
 - [Production HTTP engines](boundary) covers trailers, pipelined reads and writes, HEAD, 205 and 304 on Kestrel, Go, Node, nginx and the three project libraries.
