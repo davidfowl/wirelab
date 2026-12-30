@@ -43,6 +43,15 @@ rattle_binary(
 
 rattle_binary(
     proofs = [],
+    name = "connection_budget",
+    proved = True,
+    root = "examples/connection_budget.rs",
+    srcs = ["examples/connection_budget.rs"],
+    deps = ["@rattle//library/std", ":http11"],
+)
+
+rattle_binary(
+    proofs = [],
     name = "duplex_progress",
     proved = True,
     root = "checks/duplex_progress.rs",

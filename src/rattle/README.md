@@ -47,7 +47,7 @@ modes on a listener passed between processes.
 
 Set `ServerOptions.max_connections_per_address` to a positive number to limit sockets per IPv4 address or IPv6 /64. For example, `hello 8080 2` admits two connections from one address. The default is zero (disabled). Leave it disabled behind a shared proxy unless the proxy itself is the intended unit. Only the TCP peer counts. The listener ignores forwarding headers.
 
-Ordinary and graceful listeners, including inherited listeners, count from acceptance through teardown. Each server instance has its own counters. An excess connection gets one nonblocking attempt at a 503 response and closes without retiring another idle peer. Hosts calling `serve_connection`, `serve_transport` or their streaming counterparts handle admission themselves. See the [connection policy](../../spec/CONNECTIONS.md).
+Ordinary and graceful listeners, including inherited listeners, count from acceptance through teardown. Each server instance has its own counters. An excess connection gets one nonblocking attempt at a 503 response and closes without retiring another idle peer. Hosts calling `serve_connection`, `serve_transport` or their streaming counterparts handle per-address admission themselves. See the [connection policy](../../spec/CONNECTIONS.md).
 
 ## Reading a request as it arrives
 
@@ -93,6 +93,43 @@ Return this from a streaming handler. The server calls the callback with what ha
 - The final reply may use `pieces`. It cannot be another `receive` or `duplex`.
 
 [Tests](../../tests/library/received.py).
+
+## Sharing connection slots
+
+To run two generations of a listener alongside a host supplying its own
+transports, clone one budget into all three sets of options.
+
+```rust
+use http11::{ConnectionBudget, ServerOptions};
+
+let slots = ConnectionBudget::new(5);
+let options = || ServerOptions {
+    workers: 1,
+    max_connections: 2,
+    connection_budget: Some(slots.clone()),
+    ..ServerOptions::default()
+};
+```
+
+Each listener reserves two slots at startup. A parked connection still
+occupies a slot. Both listeners together leave one slot for a hosted call.
+Use `slots.free()` for observation only. The default `None` leaves these
+limits independent.
+
+* A bind or inherited listener returns `WouldBlock` if the whole pool cannot
+  fit. The reservation follows the listener through graceful shutdown.
+  Dropping the server returns the slots even if a shutdown handle survives.
+  A concurrent second `serve` on a budgeted ordinary listener also gets
+  `WouldBlock`. One reservation covers one pool.
+* Every `Server::serve_connection*` and `ServerProtocol::serve_transport*`
+  call reserves one more slot until its transport is dropped. On refusal
+  the call returns `None` before HTTP I/O. It drops a moved transport and
+  leaves a borrowed socket with its owner. Other failures can also return
+  `None`.
+
+See the [running example](examples/connection_budget.rs) and
+[shared checks](../../tests/server/admission/connection_budget/).
+The kernel backlog and buffered request bytes have separate limits.
 
 ## Sharing a buffered request budget
 

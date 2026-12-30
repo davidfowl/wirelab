@@ -970,6 +970,8 @@ This gives each started listener its full share and keeps the shared counter off
 
 [C#](../src/csharp/ConnectionBudget.cs) opts in per options object and leaves borrowed streams open. [Blood](../src/blood/README.md#how-many-connections-can-several-listeners-own) opts in on the shared request body budget. A Blood listener reserves `connections`, including parked peers, even with fewer workers. Refusal closes a moved descriptor and returns `EAGAIN`. The host retains its original listening socket and queue.
 
+[Native Rattle](../src/rattle/README.md#sharing-connection-slots) attaches the reservation to the server. A graceful stop keeps it until the workers have joined. A retained shutdown handle carries no slots. An ordinary listener with a shared budget admits only one serving pool at a time. Listener shortfall returns `WouldBlock`. A hosted call returns `None` before HTTP I/O on shortfall, dropping a moved transport. The normal path drops the reader and its transport before refunding the slot.
+
 [Lean](../lean/ConnectionBudget.lean) proves the inequalities for histories of atomic reservations with local slot limits and one release per finished owner. [Vigil](vigil/connection_budget.vigil) checks a [live five-slot example](../tests/server/admission/connection_budget/) and four broken policies. The checks cover the participating owners in one process. Hosts must arrange limits for other processes and any other transports.
 
 ### Does returning the charge return the memory?

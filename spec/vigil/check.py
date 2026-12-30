@@ -800,10 +800,10 @@ def overload_listener():
 
 
 def connection_budget():
-    """C# and Blood share slots through drain, hosted exit and failed bind."""
+    """C#, Blood and native Rattle share slots through drain, hosted exit and failed bind."""
     model = HERE / "connection_budget.vigil"
     recorded = (HERE / "traces/connection_budget.trace").read_text()
-    for file in ("connection_budget.trace", "connection_budget_blood.trace"):
+    for file in ("connection_budget.trace", "connection_budget_blood.trace", "connection_budget_rattle.trace"):
         trace = HERE / "traces" / file
         ok, text = judge(model, trace, "ms")
         assert ok and "every property holds" in text and "a run of the scenario" in text, text

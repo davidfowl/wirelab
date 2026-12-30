@@ -187,7 +187,8 @@ impl GracefulServer {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a nonblocking listener"));
         }
         let protocol = ServerProtocol::new(options)?;
-        Self::new(Server::new(listener, protocol), grace, true, preparation)
+        let lease = protocol.reserve_listener()?;
+        Self::new(Server::new(listener, protocol, lease), grace, true, preparation)
     }
 
     fn new(server: Server, grace: Duration, inherited: bool, preparation: Option<Duration>) -> io::Result<Self> {

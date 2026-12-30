@@ -12461,3 +12461,18 @@ Fixed admission won both sustained comparisons on useful work and CPU.
 Keep it as the default across all three servers. A different workload
 would have to show resource savings without sacrificing useful service
 or stable recovery to change that choice.
+
+## 916 · Which owner should return the slots?
+
+[Native Rattle](../tests/server/admission/connection_budget/) now holds
+a listener's reservation on the server. Returning it when shutdown starts
+would be too early for a busy handler. Waiting for the last shutdown handle
+would keep a finished listener's slots unavailable. The probe keeps both
+handles and sees all five slots back after the workers join.
+
+The [hosted transport](../src/rattle/examples/connection_budget.rs) checks
+the balance in its destructor. No slot is free during teardown. One is free
+after the host returns. All ten marks agree with C# and Blood. Charging
+one slot per worker instead of two per listener failed at the first mark.
+The [Lean bound](../lean/ConnectionBudget.lean) assumes each owner returns
+its charge once. This run checks one order of those events.

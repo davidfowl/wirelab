@@ -1,0 +1,17 @@
+-- connection_budget SHA-256 06923b037ef2828d345587da230c77c2afd6a7fe9677bbac4e04d5bd8dfd40b1
+-- connection_budget.verdict SHA-256 06923b037ef2828d345587da230c77c2afd6a7fe9677bbac4e04d5bd8dfd40b1
+
+trace "connection budget"
+  from scenario 1 seed 0
+  observes first, second, hosted, refused, draining, cancelled, shortfall, stopped, finished, failed_bind
+  expect holds
+  first(3) 1
+  second(1) 2
+  hosted(0) 3
+  refused(0) 4
+  draining(0) 5
+  cancelled(1) 6
+  shortfall(1) 7
+  stopped(3) 8
+  finished(5) 9
+  failed_bind(5) 10

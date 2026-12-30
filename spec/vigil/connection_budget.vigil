@@ -1,4 +1,4 @@
--- #448 and #450. Two listeners and hosted connections share five slots.
+-- #448, #450 and #452. Two listeners and hosted connections share five slots.
 -- Ticks order the test's observations of available slots, not elapsed time.
 tick 1ms
 policy ordinal = 1ms

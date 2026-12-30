@@ -977,6 +977,35 @@ impl RequestBodyBudget {
     pub fn available(&self) -> usize { self.shared.available.load(Ordering::Relaxed) }
 }
 
+/// One hard limit for participating listeners and hosted transports.
+/// Clone the handle into every ServerOptions in the same resource domain.
+#[derive(Clone)]
+pub struct ConnectionBudget {
+    available: Arc<AtomicUsize>,
+}
+
+impl ConnectionBudget {
+    pub fn new(capacity: usize) -> Self {
+        Self { available: Arc::new(AtomicUsize::new(capacity)) }
+    }
+
+    /// Diagnostic snapshot. Only a successful reservation grants slots.
+    pub fn free(&self) -> usize { self.available.load(Ordering::Relaxed) }
+}
+
+// spec/CONNECTIONS.md, shared slots (#452). The owner can move from a
+// bound Server into GracefulServer. A ShutdownHandle never owns the lease.
+struct ConnectionLease {
+    budget: ConnectionBudget,
+    count: usize,
+}
+
+impl Drop for ConnectionLease {
+    fn drop(&mut self) {
+        self.budget.available.fetch_add(self.count, Ordering::Relaxed);
+    }
+}
+
 pub struct ServerOptions {
     /// Optional reports for finished exchanges and listeners. No idle events.
     pub observer: Option<Arc<dyn ExchangeObserver>>,
@@ -986,6 +1015,9 @@ pub struct ServerOptions {
     /// Open connections, at least one per worker. A quiet one needs no
     /// thread. A graceful listener uses two descriptors for each.
     pub max_connections: usize,
+    /// Reserve max_connections at listener setup, or one per hosted
+    /// connection before HTTP I/O. None leaves admission to the host.
+    pub connection_budget: Option<ConnectionBudget>,
     /// Concurrent sockets per peer IPv4 address or IPv6 /64 on this listener.
     /// Zero disables the limit. Hosts supplying connections own admission.
     pub max_connections_per_address: usize,
@@ -1043,6 +1075,7 @@ impl Default for ServerOptions {
             observer: None,
             workers: phase::DEFAULT_WORKERS,
             max_connections: phase::DEFAULT_CONNECTIONS,
+            connection_budget: None,
             max_connections_per_address: 0,
             accept_retry_delay: Duration::from_millis(phase::ACCEPT_BACKOFF_MS),
             max_requests: MAX_REQUESTS,
@@ -1135,6 +1168,9 @@ pub struct Server {
     listener: TcpListener,
     addresses: Arc<phase::AddressLimit>,
     protocol: ServerProtocol,
+    pool_available: AtomicUsize,
+    // Last to drop, after the listener and its protocol.
+    _lease: Option<ConnectionLease>,
 }
 
 impl Server {
@@ -1144,14 +1180,15 @@ impl Server {
 
     fn bind_listener(address: &str, options: ServerOptions) -> io::Result<Self> {
         let protocol = ServerProtocol::new(options)?;
+        let lease = protocol.reserve_listener()?;
         let listener = TcpListener::bind(address)?;
         shutdown::lengthen_queue(&listener);
-        Ok(Self::new(listener, protocol))
+        Ok(Self::new(listener, protocol, lease))
     }
 
-    fn new(listener: TcpListener, protocol: ServerProtocol) -> Self {
+    fn new(listener: TcpListener, protocol: ServerProtocol, lease: Option<ConnectionLease>) -> Self {
         let addresses = Arc::new(phase::AddressLimit::new(protocol.options.max_connections_per_address));
-        Self { listener, addresses, protocol }
+        Self { listener, addresses, protocol, pool_available: AtomicUsize::new(1), _lease: lease }
     }
 
     /// Share the handler across workers. RFC 9112 §9.3.2 orders responses
@@ -1192,6 +1229,11 @@ impl Server {
     }
 
     fn run_listener(&self, serve: &(impl Fn(Visit<'_>) -> (Option<()>, Option<room::Link>) + Sync)) -> io::Result<()> {
+        // Each concurrent serve(&self) would start its own room. A single
+        // listener reservation covers exactly one room, even during startup.
+        let _pool = if self._lease.is_some() {
+            Some(Reservation::take(&self.pool_available, 1).ok_or(io::ErrorKind::WouldBlock)?)
+        } else { None };
         self.listener.set_nonblocking(true)?;
         let room = Room::new(self.rules(), false)?;
         let run = |index: usize| room.work(index, &self.listener, &self.addresses, false,
@@ -1220,11 +1262,13 @@ impl Server {
     }
 
     pub fn serve_connection(&self, socket: TcpStream, mut handler: impl FnMut(Request) -> Response) -> Option<()> {
+        let _lease = self.protocol.reserve_connections(1).ok()?;
         self.drive(Visit { socket: room::Link::Bare(socket), slot: None }, true, |request, _| handler(request), None).0
     }
 
     pub fn serve_connection_streaming(&self, socket: TcpStream,
         handler: impl FnMut(Request, &mut RequestBody<'_>) -> Response) -> Option<()> {
+        let _lease = self.protocol.reserve_connections(1).ok()?;
         self.drive(Visit { socket: room::Link::Bare(socket), slot: None }, false, handler, None).0
     }
 
@@ -1284,29 +1328,52 @@ impl ServerProtocol {
         Ok(Self { options, private_available })
     }
 
+    fn reserve_listener(&self) -> io::Result<Option<ConnectionLease>> {
+        // A parked peer still owns a connection. Charge slots, not workers.
+        self.reserve_connections(self.options.max_connections)
+    }
+
+    fn reserve_connections(&self, count: usize) -> io::Result<Option<ConnectionLease>> {
+        let Some(budget) = &self.options.connection_budget else { return Ok(None); };
+        // Only the count is shared. No connection state is published here.
+        budget.available.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+            |free| free.checked_sub(count)).map_err(|_| io::ErrorKind::WouldBlock)?;
+        Ok(Some(ConnectionLease { budget: budget.clone(), count }))
+    }
+
     /// Consume one transport. The transport's Drop owns final teardown.
+    /// All hosted variants return None on a slot shortfall without HTTP I/O.
+    /// Declare the reader after the lease so teardown precedes the refund.
     pub fn serve_transport<T: ServerTransport>(&self, transport: T, mut handler: impl FnMut(Request) -> Response)
         -> Option<()> {
-        self.session(&mut BufReader::new(transport), true, Capture::Full,
+        let _lease = self.reserve_connections(1).ok()?;
+        let mut reader = BufReader::new(transport);
+        self.session(&mut reader, true, Capture::Full,
             &mut |request, _, _, _| Some(handler(request)), None, None)
     }
 
     /// Like serve_selected, on one caller-supplied transport.
     pub fn serve_transport_selected<T: ServerTransport>(&self, transport: T, plan: &HeaderSelection,
         mut handler: impl FnMut(SelectedRequest<'_>) -> Response) -> Option<()> {
-        self.session(&mut BufReader::new(transport), true, Capture::Headers(plan),
+        let _lease = self.reserve_connections(1).ok()?;
+        let mut reader = BufReader::new(transport);
+        self.session(&mut reader, true, Capture::Headers(plan),
             &mut |request, _, matched, _| Some(handler(SelectedRequest::new(matched.names()?, request))), None, None)
     }
 
     /// Apply a shared table to one hosted connection.
     pub fn serve_transport_endpoints<T: ServerTransport>(&self, transport: T, endpoints: &Endpoints) -> Option<()> {
-        self.session(&mut BufReader::new(transport), true, Capture::Routes(endpoints),
+        let _lease = self.reserve_connections(1).ok()?;
+        let mut reader = BufReader::new(transport);
+        self.session(&mut reader, true, Capture::Routes(endpoints),
             &mut |request, body, matched, field| matched.dispatch(request, body, field), None, None)
     }
 
     pub fn serve_transport_streaming<T: ServerTransport>(&self, transport: T,
         mut handler: impl FnMut(Request, &mut RequestBody<'_, T>) -> Response) -> Option<()> {
-        self.session(&mut BufReader::new(transport), false, Capture::Full,
+        let _lease = self.reserve_connections(1).ok()?;
+        let mut reader = BufReader::new(transport);
+        self.session(&mut reader, false, Capture::Full,
             &mut |request, body, _, _| Some(handler(request, body)), None, None)
     }
 

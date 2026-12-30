@@ -1,6 +1,7 @@
-"""Judge C# and Blood shared-slot recordings and optionally test an undercharged build."""
+"""Judge shared-slot recordings from all three servers and optionally test an undercharged build."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -89,15 +90,53 @@ def check_blood(work, args):
         print("Caught a Blood listener reserving one slot for a two-slot pool.")
 
 
+def build_rattle(project, work):
+    cache = Path(os.environ["XDG_CACHE_HOME"]) / "bazel"
+    subprocess.run(["bazel", f"--output_user_root={cache}", f"--output_base={work / 'out'}",
+                    "--batch", "build", "--lockfile_mode=error", "--remote_download_outputs=all",
+                    ":connection_budget"], cwd=project, check=True)
+    return project / "bazel-bin/connection_budget"
+
+
+def rattle_probe(binary):
+    verdict = binary.with_suffix(".verdict")
+    if binary.samefile(verdict) or binary.read_bytes() != verdict.read_bytes():
+        raise ValueError("Expected a separate matching Rattle verdict")
+    return subprocess.run([sys.executable, "-B", ROOT / "tools/netns.py", binary],
+                          text=True, capture_output=True, timeout=30)
+
+
+def check_rattle(work, args):
+    # Keep MODULE.bazel's relative toolchain path and mutate only the private copy.
+    project = work / "repo/src/rattle"
+    shutil.copytree(ROOT / "src/rattle", project, ignore=shutil.ignore_patterns("bazel-*"))
+    tools = work / ".tools"
+    tools.mkdir()
+    (tools / "rattle").symlink_to((ROOT.parent / ".tools/rattle").resolve(strict=True))
+    binary = build_rattle(project, work)
+    judge(work, rattle_probe(binary), [binary, binary.with_suffix(".verdict")], args.trace)
+    if args.controls:
+        server = project / "src/lib.rs"
+        original = server.read_text()
+        charge = "self.reserve_connections(self.options.max_connections)"
+        if original.count(charge) != 1:
+            raise ValueError("Expected one listener pool reservation")
+        server.write_text(original.replace(charge, "self.reserve_connections(1)"))
+        broken = rattle_probe(build_rattle(project, work))
+        if not broken.returncode or "first expected 3 free slots, got 4" not in broken.stderr:
+            raise AssertionError("Expected a one-slot undercharge\n" + broken.stderr + broken.stdout)
+        print("Caught a Rattle listener reserving one slot for a two-slot pool.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trace", type=Path, help="save the judged recording and build hashes")
     parser.add_argument("--controls", action="store_true", help="also build and reject an altered server")
-    parser.add_argument("--server", choices=("csharp", "blood"), help="run only this server")
+    parser.add_argument("--server", choices=("csharp", "blood", "rattle"), help="run only this server")
     args = parser.parse_args()
     if args.trace and not args.server:
         parser.error("select one --server when saving a trace")
-    for language, check in (("csharp", check_csharp), ("blood", check_blood)):
+    for language, check in (("csharp", check_csharp), ("blood", check_blood), ("rattle", check_rattle)):
         if not args.server or args.server == language:
             with tempfile.TemporaryDirectory() as directory:
                 check(Path(directory), args)
