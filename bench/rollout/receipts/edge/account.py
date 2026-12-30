@@ -1,4 +1,8 @@
 """Match one edge attempt and, for POST, one application receipt to each reply."""
+from io import StringIO
+import json
+from pathlib import Path
+
 from ..replay import require
 from ...run import CLIENTS, PAUSE
 
@@ -25,7 +29,7 @@ def reconcile(lines, requests, ports):
     return len(connections)
 
 
-def replay(result, trace=None):
+def replay(result, trace=None, label=""):
     """Each peer alternates GET and POST. Per-generation counts encode its route history."""
     require("failure" not in result, "failed run")
     rows = result["generations"]
@@ -49,7 +53,7 @@ def replay(result, trace=None):
             require(set(row["overlap"]) == {"retiring", "serving"}, "missing resource reading")
             if trace:
                 # Observe two clients whose preceding POSTs were checked independently.
-                print(f'trace "replacement {index}"\n  from scenario 1 seed 0', file=trace)
+                print(f'trace "{label}replacement {index}"\n  from scenario 1 seed 0', file=trace)
                 print("  observes ready, switched, witness, retired\n  expect holds\n  ready 0\n  switched 1", file=trace)
                 for step, peer in enumerate(sorted((0, 1), key=times.__getitem__), 2):
                     print(f"  witness({peer + 1}) {step}", file=trace)
@@ -68,3 +72,17 @@ def replay(result, trace=None):
         posts += len(expected)
     require(served == result["attempts"], "edge total")
     return dict(replies=served, posts=posts, first_gets=result["connections"])
+
+
+def recordings():
+    """Render the checked records in a stable order for Vigil."""
+    out = StringIO()
+    for lang, name in (("dotnet", "C#"), ("blood", "Blood"), ("rattle", "Rattle")):
+        result = json.loads(Path(__file__).with_name(lang + ".json").read_text())
+        require(result["server"] == name, "wrong application")
+        replay(result, out, label=lang + " ")
+    return out.getvalue().rstrip() + "\n"
+
+
+if __name__ == "__main__":
+    print(recordings(), end="")

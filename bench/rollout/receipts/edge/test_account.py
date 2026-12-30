@@ -1,30 +1,37 @@
 """Offline controls for the edge log, application receipts and retirement order."""
 from io import StringIO
+from pathlib import Path
 import unittest
 
-from .account import CLIENTS, SWAPS, reconcile, replay
+from .account import CLIENTS, SWAPS, reconcile, recordings, replay
+
+
+class Saved(unittest.TestCase):
+    def test_vigil_marks_match_all_saved_receipts(self):
+        trace = Path(__file__).resolve().parents[4] / "spec/vigil/traces/receipt_switch.trace"
+        self.assertEqual(recordings(), trace.read_text())
 
 
 class EdgeLog(unittest.TestCase):
     def setUp(self):
         self.ports = (8101, 8102)
-        self.requests = {"a": (0, 1, "GET", 0, 2), "b": (0, 2, "POST", 1, 8),
-                         "c": (1, 1, "GET", 2, 2)}
-        self.lines = ["a 11 1 GET 127.0.0.1:8101 200 200 2",
-                      "b 11 2 POST 127.0.0.1:8102 200 200 8",
-                      "c 12 1 GET 127.0.0.1:8101 200 200 2"]
+        self.requests = {"1": (0, 1, "GET", 0, 5), "25": (0, 2, "POST", 1, 9),
+                         "f2": ("f2", 1, "GET", 2, 6)}
+        self.lines = ["1 11 1 GET 127.0.0.1:8101 200 200 5",
+                      "25 11 2 POST 127.0.0.1:8102 200 200 9",
+                      "f2 12 1 GET 127.0.0.1:8101 200 200 6"]
 
     def test_unordered_attempts(self):
         self.assertEqual(reconcile(reversed(self.lines), self.requests, self.ports), 2)
 
     def test_retry_hidden_by_success(self):
-        self.lines[1] = "b 11 2 POST 127.0.0.1:8101, 127.0.0.1:8102 502, 200 200 8"
+        self.lines[1] = "25 11 2 POST 127.0.0.1:8101, 127.0.0.1:8102 502, 200 200 9"
         with self.assertRaisesRegex(ValueError, "one upstream attempt"):
             reconcile(self.lines, self.requests, self.ports)
 
     def test_success_on_wrong_connection_or_route(self):
         for old, new, reason in (("11", "13", "reconnect"), ("8102", "8101", "wrong origin"),
-                                 ("POST", "GET", "sequence or method"), ("b ", "a ", "duplicate")):
+                                 ("POST", "GET", "sequence or method"), ("25 ", "1 ", "duplicate")):
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
                 lines = self.lines.copy()
                 lines[1] = lines[1].replace(old, new)
@@ -45,8 +52,8 @@ class Rollout(unittest.TestCase):
                        for role in ("serving", "retiring")} if index else {}
             self.rows.append(dict(
                 version="on"[index % 2], drained=True, ready=switch - 10_000, switch=switch,
-                fresh=switch + 1000, witness=[switch + 2000 + i for i in range(CLIENTS)],
-                stop=switch + 1_210_000, exit=switch + 1_220_000, overlap=overlap,
+                fresh=switch + 1000, witness=[switch + 60_000 + i for i in range(CLIENTS)],
+                stop=switch + 1_270_000, exit=switch + 1_280_000, overlap=overlap,
                 sent=[prior] * CLIENTS, done=[prior] * CLIENTS, counts=[count] * CLIENTS,
                 posts=list(range(seq * CLIENTS + 1, (seq + 1) * CLIENTS + 1)), calls=count * CLIENTS + 2))
         self.result = dict(generations=self.rows, connections=CLIENTS + SWAPS + 1,
@@ -66,6 +73,12 @@ class Rollout(unittest.TestCase):
 
     def test_missing_receipt(self):
         self.rows[1]["posts"].pop()
+        with self.assertRaisesRegex(ValueError, "application receipts"):
+            replay(self.result)
+
+    def test_receipts_cannot_move_between_two_runs_of_the_same_version(self):
+        first, second = self.rows[0]["posts"], self.rows[2]["posts"]
+        first[0], second[0] = second[0], first[0]
         with self.assertRaisesRegex(ValueError, "application receipts"):
             replay(self.result)
 

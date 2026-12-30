@@ -12653,3 +12653,17 @@ per client. A reviewer can replay the decision after the job log
 expires. The [dashboard](../bench/soak/dashboard/) also keeps separate
 CPU clocks for the server and driver. A client can reconnect, so
 progress on the original connection still needs its own evidence.
+
+## 929 · Wait for the last client to change versions
+
+A fresh GET from the replacement proves one route works. It says
+nothing about an earlier POST on another connection. In the [nginx
+rehearsal](../bench/rollout/receipts/edge/), we knew all 24 clients
+and each waited for its reply before sending again. We could therefore
+wait for a new POST reply on each connection before retiring the old
+server. All 16,417 receipts matched across 60 changes of process.
+
+The cost was running both versions together. We sampled 136 threads
+across the two Blood processes. A public service also has clients
+that go quiet. Waiting for them to send again could take forever.
+The proxy needs to track the work it already sent to the old process.

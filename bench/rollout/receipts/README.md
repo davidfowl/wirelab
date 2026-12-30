@@ -11,6 +11,11 @@ GET reply, even though all 120 queued readiness requests succeeded.
 Each library had one pass and one miss. Keep deployment open under
 [#273](https://github.com/davidfowl/wirelab/issues/273).
 
+In a [separate trial with nginx holding the client connections](edge/),
+all 135 first GETs received replies. That supervisor knew every client
+and waited for each to use the replacement before stopping the previous
+process. The seven losses above still count for the original supervisor.
+
 ## What the client could see
 
 [The relay](control.py) primes two live connections with a GET each.

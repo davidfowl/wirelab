@@ -1,0 +1,599 @@
+trace "dotnet replacement 1"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 2"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 3"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "dotnet replacement 4"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "dotnet replacement 5"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 6"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 7"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "dotnet replacement 8"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 9"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "dotnet replacement 10"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "dotnet replacement 11"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 12"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 13"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 14"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 15"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 16"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 17"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "dotnet replacement 18"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "dotnet replacement 19"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "dotnet replacement 20"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "blood replacement 1"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "blood replacement 2"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "blood replacement 3"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "blood replacement 4"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "blood replacement 5"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "blood replacement 6"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "blood replacement 7"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "blood replacement 8"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "blood replacement 9"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "blood replacement 10"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "blood replacement 11"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "blood replacement 12"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "blood replacement 13"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "blood replacement 14"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "blood replacement 15"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "blood replacement 16"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "blood replacement 17"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "blood replacement 18"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "blood replacement 19"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "blood replacement 20"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "rattle replacement 1"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "rattle replacement 2"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "rattle replacement 3"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "rattle replacement 4"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "rattle replacement 5"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "rattle replacement 6"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "rattle replacement 7"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "rattle replacement 8"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "rattle replacement 9"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "rattle replacement 10"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "rattle replacement 11"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "rattle replacement 12"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "rattle replacement 13"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "rattle replacement 14"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "rattle replacement 15"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "rattle replacement 16"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "rattle replacement 17"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(2) 2
+  witness(1) 3
+  retired 4
+
+trace "rattle replacement 18"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "rattle replacement 19"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4
+
+trace "rattle replacement 20"
+  from scenario 1 seed 0
+  observes ready, switched, witness, retired
+  expect holds
+  ready 0
+  switched 1
+  witness(1) 2
+  witness(2) 3
+  retired 4

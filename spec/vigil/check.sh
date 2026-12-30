@@ -27,6 +27,7 @@ for trace in writer_retry writer_retry_blood writer_retry_csharp; do
 done
 "$vigil" judge rebind_drain.vigil traces/rebind_drain.trace --unit ms
 "$vigil" judge route_switch.vigil traces/route_switch.trace --unit ms
+"$vigil" judge receipt_switch.vigil traces/receipt_switch.trace --unit ms
 "$vigil" judge previous_peer.vigil traces/previous_peer.trace --unit ms
 # The vectors a function gives for the inputs its file lists.
 "$vigil" vectors "$core/models/framing.vigil" --fn body_len | diff vectors/body_len.jsonl -
