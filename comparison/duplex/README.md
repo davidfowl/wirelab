@@ -45,7 +45,46 @@ acknowledgement after each byte. The [raw socket check](../../tests/library/dupl
 also holds back the last byte of a trailer section and pipelines the
 next request. Here the clients decide how to frame bytes and wait for
 the whole response before the GET. An intermediary can buffer either
-direction. The nginx deployment path remains untested by these cases.
+direction. The [nginx comparison](#what-changed-behind-nginx) checks one configuration.
+
+## What changed behind nginx?
+
+**All 12 POSTs returned 200. Only six exchanges passed.** On the same
+day, [harness df3c9000](https://github.com/davidfowl/wirelab/tree/df3c90003c53468e793404af6efbf3672a883bec/comparison/duplex)
+used the same clients and archives through a fresh nginx 1.31.12
+worker per case. [The configuration](nginx.conf.in) uses HTTP/1.1,
+turns off request and response buffering, disables upstream retries and
+enables response trailers. The [record](nginx-b0365fd0.json) includes
+the nginx and template hashes. The driver exited 1. No retries.
+
+| What the client saw | Fixed length | Chunked with a request trailer |
+|---|---:|---:|
+| Continue and the first acknowledgement | 6/6 | 6/6 |
+| Exact response body | 6/6 | 0/6 |
+| Response trailer checked | 6/6 | Not reached |
+| Same downstream connection and a 204 from the origin | 6/6 | Not attempted |
+
+Each Go failure printed `complete: remaining body "bend:0", read error <nil>`
+after the initial `a`. The handler reported zero request trailers where
+one was expected. Each Node failure printed `complete wrong reply body`.
+Node did not print the actual count. Both clients stopped at the body
+check, before checking the response trailer or issuing the GET.
+The [log check](proxy.py) also failed on the missing GET. It checks
+the selected upstream address before recording the connection number,
+request number, method, path, upstream status and downstream status.
+The connection number identifies the client side of nginx only.
+
+This agrees with the [previous proxy comparison](../proxies/#ordinary-requests).
+[proxy_pass_trailers](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass_trailers)
+controls trailers coming **from** the upstream. An application behind
+this configuration cannot rely on a trailer reaching the origin.
+[RFC 9110 §6.5](https://www.rfc-editor.org/rfc/rfc9110#section-6.5)
+warns that intermediaries can discard trailers. Put required data in the
+request body or choose a path that preserves it and demonstrate that
+behavior. Keep the failed rows when qualifying the application.
+
+This comparison checks a routing choice on loopback. It does not
+measure the four-vCPU, 512 MiB origin budget in [#9](https://github.com/davidfowl/wirelab/issues/9).
 
 The [Vigil model](../../spec/vigil/duplex_ack.vigil) explores a two-byte
 upload without timeouts or transport failures. Waiting to flush until
@@ -66,6 +105,11 @@ python3 -B -m unittest comparison.duplex.test_run
 python3 -B tools/netns.py python3 -B -m comparison.duplex.run \
   --archives "$archives" --revision "$revision" --output duplex.json
 ```
+
+To check an intermediary, run the same command with
+`--nginx "$nginx"` and a different output file. Set `nginx` to the
+absolute path of the trusted local binary. Check the observer separately
+with `python3 -B -m unittest comparison.duplex.test_proxy`.
 
 Use a new output file. The [driver](run.py) allows 15 seconds per
 client and Go also sets a ten-second context deadline. These bound the

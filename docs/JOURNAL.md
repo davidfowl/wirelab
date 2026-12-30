@@ -12754,3 +12754,17 @@ code. The next GET used the original connection every time. The clients
 also checked the response trailer itself. In the other direction the
 handler reports only the number of request trailers. Both observations
 can change when a proxy owns the connection to the server.
+
+## 937 · Every POST returned 200. Half the exchanges failed.
+
+In the [nginx comparison](../comparison/duplex/#what-changed-behind-nginx)
+both clients saw the first acknowledgement before finishing the upload.
+All six fixed uploads also returned the expected response trailer.
+But the Go client saw the application count zero request trailers on
+all three servers. The direct exchanges had counted one. Node also
+rejected the response body and did not print the count.
+
+A setting that forwards response trailers says nothing about request
+trailers. A status counter would have missed this distinction entirely.
+For a deployment behind nginx, put any required upload metadata where
+the selected proxy path has demonstrated it reaches the handler.
