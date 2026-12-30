@@ -79,6 +79,14 @@ async def logged(log, count):
             await asyncio.sleep(.001)
 
 
+async def release(i, peer, row):
+    peer.writer.write(b"x")
+    await admission.finish(peer, bytes([i]) + b"x", 200, [])
+    # nginx can half-close the reply and wait for our FIN before logging.
+    peer.close()
+    row["checked"] += 1
+
+
 async def sequence(origin, port, log, row):
     holders = [run.Peer(port) for _ in range(LIMIT)]
     observer = run.Peer(origin)
@@ -89,11 +97,6 @@ async def sequence(origin, port, log, row):
                           b"Content-Length: 2\r\n\r\n" % i + bytes([i]))
         await peer.writer.drain()
 
-    async def release(i, peer):
-        peer.writer.write(b"x")
-        await admission.finish(peer, bytes([i]) + b"x", 200, [])
-        row["checked"] += 1
-
     try:
         await credit(observer, 0, row)
         await asyncio.gather(*(hold(i, peer) for i, peer in enumerate(holders)))
@@ -101,13 +104,13 @@ async def sequence(origin, port, log, row):
         await probe(port, b"?busy", 503, b"busy\n", row)
         await logged(log, 1)
         await credit(observer, LIMIT, row)
-        await release(0, holders[0])
+        await release(0, holders[0], row)
         await logged(log, 2)
         await credit(observer, LIMIT - 1, row)
         await probe(port, b"?fresh", 200, b"?fresh", row)
         await logged(log, 3)
         await credit(observer, LIMIT - 1, row)
-        await asyncio.gather(*(release(i, holders[i]) for i in range(1, LIMIT)))
+        await asyncio.gather(*(release(i, holders[i], row) for i in range(1, LIMIT)))
         await logged(log, LIMIT + 2)
         await credit(observer, 0, row)
     finally:

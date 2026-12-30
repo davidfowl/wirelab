@@ -1,7 +1,10 @@
 """Replay the nginx connection limit and the release of one holder offline."""
-from unittest import TestCase
+import asyncio
+from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest.mock import AsyncMock, Mock
 
-from .capacity import check_log
+from bench.soak import run
+from .capacity import check_log, release
 
 UPSTREAM = "127.0.0.1:8000"
 BUSY = "41 GET /echo?busy REJECTED - - 503\n"
@@ -55,3 +58,17 @@ class Capacity(TestCase):
         ):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 check_log(text, 8000)
+
+
+class Teardown(IsolatedAsyncioTestCase):
+    async def test_close_client_after_checking_upload(self):
+        peer = run.Peer(None)
+        peer.writer = writer = Mock(drain=AsyncMock())
+        peer.reader = asyncio.StreamReader()
+        body = b"2 %d" % run.checksum(bytes([0]) + b"x")
+        peer.reader.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+        peer.reader.feed_eof()
+        row = {"checked": 0}
+        await release(0, peer, row)
+        writer.close.assert_called_once()
+        self.assertEqual(row["checked"], 1)
