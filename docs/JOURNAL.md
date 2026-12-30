@@ -12781,3 +12781,16 @@ before traffic. It also scores service against the number of requests
 that were due. At 6,000 offers a 99% total could conceal 60 refusals
 on one client's 300 turns. A separate per-client floor catches that.
 Neither check supplies the missing measurement on separate machines.
+
+## 939 · Who said the client could send the upload?
+
+Each of the three origins had zero upload credit when nginx sent
+the client a 100. The origin returned 503. After credit came back,
+a new request with the same body got the same 100 and then a 200
+with the right checksum.
+
+The [two-leg check](../bench/soak/origin/#can-nginx-send-100-when-the-origin-is-full)
+changes how we count a refusal. Check the upstream attempt and the
+final client response together. Count a success only after checking
+the body. Keep the existing direct check for a refusal before 100
+when the client talks to the origin itself.

@@ -40,6 +40,59 @@ Count latency through connection setup. Keep the origin's management
 queries separate from application traffic. A quiet client at the edge
 may still leave an upstream connection idle in nginx.
 
+## Can nginx send 100 when the origin is full?
+
+**Yes.** On C#, Blood and native Rattle a downstream client saw
+`100 Continue` twice. The first upload ended in 503, the second in
+200. Each had exactly one upstream attempt. All three origins drained.
+[Records](admission.jsonl) include both final statuses from the nginx
+log, in upstream then downstream order.
+
+| Step | Client sees | Free origin upload credit |
+|---|---|---:|
+| Start | | 4 MiB |
+| Direct chunked upload sends one of eight bytes | 100 | 0 |
+| Fixed eight-byte POST through nginx | 100 then 503, empty body | 0 |
+| Direct upload finishes | 200, length and checksum match | 4 MiB |
+| Identical new POST through nginx | 100 then 200, length and checksum match | 4 MiB |
+
+The [configuration](nginx.conf.in) removes `Expect` on the upstream
+leg. The client can start sending without the origin granting any
+credit. [RFC 9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1)
+describes the roles of proxies and origins. For this profile, count
+the first proxied offer as a refusal and the second as checked. A local
+nginx 503 with no upstream attempt cannot establish an origin refusal.
+The [direct driver](../run.py) expects a refusal before 100. Keep that
+check on direct connections.
+
+On 30 December 2026 [80e4975e](https://github.com/davidfowl/wirelab/commit/80e4975eb8fc0aabf3c21b0e7d8998b2687c49a7)
+ran the [check](admission.py) once per [earlier adapter](../arrivals/SHA256SUMS)
+with nginx 1.31.12, eight workers and the minimum 4 MiB budget.
+Each exited 0. Each direct credit query checked the response body.
+The proxy used fresh connections. Only the direct holder was chunked.
+These are functional observations on the #471 programs. They cannot
+qualify RC4, establish the instant of origin admission or measure load.
+
+With the [soak applications](../progress/#repeat) built, set `nginx`
+to the executable and run from the repository root.
+
+```sh
+source env.sh
+export DOTNET_PROCESSOR_COUNT=2
+for server in 'C#' Blood Rattle; do
+  python3 -B tools/netns.py python3 -B -m bench.soak.origin.admission "$server" "$nginx"
+done
+python3 -B -m unittest bench.soak.origin.test_admission
+vigil/bin/vigil check spec/vigil/proxy_continue.vigil
+```
+
+[Offline controls](test_admission.py) reject incomplete replies,
+incorrect bodies and missing or mismatched upstream attempts.
+[Vigil](../../../spec/vigil/proxy_continue.vigil) models one holder
+and two serial offers. It catches counting a 100 as admission or
+success. Its ticks order events. The model has no measured delays
+or connection to build traces.
+
 ## Proposed limits
 
 | Per origin | Decision |
