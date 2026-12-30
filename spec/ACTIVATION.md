@@ -65,8 +65,17 @@ the supervisor waited for the previous worker's graceful exit. No
 other worker could reach that origin, no forced exit timer was set
 and upstream retries were off. The [Vigil model](vigil/origin_retirement.vigil)
 catches retiring on the first new GET and treating an abnormal exit as
-success. A multi-worker deployment needs evidence for every retiring
-worker, including generations still draining from earlier reloads.
+success.
+
+With [two nginx workers per generation](../bench/rollout/receipts/reload/workers/),
+the first clean exit preceded the last by at least five seconds in
+all six switches. A GET reached the replacement while the previous
+origin still had an unfinished POST. Track worker identities for
+each generation. Two exit notices about one worker cannot release
+the other. [Vigil](vigil/worker_retirement.vigil) checks the rule
+with either worker holding the POST. This supervisor allows only
+one reload at a time. If reloads overlap, retain every earlier
+generation that can still reach the origin.
 
 ## What happens to an endpoint limit during replacement?
 

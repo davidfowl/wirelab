@@ -8,6 +8,10 @@ connection. The supervisor waited for the old worker to finish, then
 stopped the old origin. Only then did the POST client read its complete
 reply. Each POST left one receipt in the original process.
 
+With [two workers per generation](workers/), one old worker exited
+more than five seconds before the other. Only the last exit allowed
+the supervisor to stop the origin.
+
 The [earlier policy](../edge/) waited for every client to use the new
 origin. Here the supervisor never asks a client for confirmation. The
 trade-off is how long both processes must stay available.
