@@ -142,10 +142,8 @@ def names(fields):
     return [(line.split(":", 1)[0].lower(), line.split(":", 1)[1].strip()) for line in fields]
 
 
-def sent(p, data, *expected, start=None, reply=OK):
-    """Send one request and compare the head that the origin gets, whatever the case of the names."""
-    client = p.client(data)
-    origin = p.origin()
+def check_forwarded(p, origin, expected, start):
+    """Compare all fields, ignoring name case and preserving the order of repeats."""
     first, *fields = origin.head()
     if start:
         assert first == start, f"{first!r}, expected {start!r}"
@@ -154,6 +152,13 @@ def sent(p, data, *expected, start=None, reply=OK):
     # Fields of one name keep their order.
     for name in {name for name, _ in want}:
         assert [v for n, v in names(fields) if n == name] == [v for n, v in want if n == name], fields
+
+
+def sent(p, data, *expected, start=None, reply=OK):
+    """Send one request and compare the head that the origin gets, whatever the case of the names."""
+    client = p.client(data)
+    origin = p.origin()
+    check_forwarded(p, origin, expected, start)
     if reply:
         origin.send(reply)
         assert status(client) == 200 and client.take(2) == b"ok"
@@ -197,6 +202,35 @@ def method_case(p):
 @case("fields keep their values, repeats and order")
 def order(p):
     sent(p, get("/", "X-B: 2", "X-A: 1", "X-B: 1", "X-Empty:", "X-B: 3"), "X-B: 2", "X-A: 1", "X-B: 1", "X-Empty:", "X-B: 3")
+
+
+# RFC 9110 §5.6.7. Only an application with a reference clock can
+# interpret the two-digit year. See spec/VALIDATORS.md for the cutoff.
+HTTP_DATES = (
+    "Sun, 06 Nov 1994 08:49:37 GMT",
+    "Sunday, 06-Nov-94 08:49:37 GMT",
+    "Sun Nov  6 08:49:37 1994",
+    "Sunday, 01-Mar-76 12:34:56 GMT",
+    "Monday, 01-Mar-76 12:34:57 GMT",
+)
+
+
+@case("the origin gets the original conditional dates")
+def conditional_dates(p):
+    client = p.client()
+    origin = None
+    for index, modified in enumerate((*HTTP_DATES, None)):
+        # Different values make a swap observable. Finish with neither field.
+        fields = [] if modified is None else [
+            f"If-Modified-Since: {modified}",
+            f"If-Unmodified-Since: {HTTP_DATES[index - 1]}",
+        ]
+        client.send(get("/", *fields))
+        if origin is None:
+            origin = p.origin()
+        check_forwarded(p, origin, fields, "GET / HTTP/1.1")
+        origin.send(OK)
+        assert status(client) == 200 and client.take(2) == b"ok"
 
 
 @case("the origin gets its own Host")
