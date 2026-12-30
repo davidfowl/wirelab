@@ -3,12 +3,14 @@ import argparse
 import json
 from pathlib import Path
 
+from .replay import integer
+
 CPUS = 4
 MEMORY = 512 << 20
 
 
 def number(text):
-    if not text.isdecimal():
+    if not isinstance(text, str) or not text.isdecimal():
         raise ValueError("expected a nonnegative counter")
     return int(text)
 
@@ -64,7 +66,7 @@ def limits(group):
 def inspect(pid, proc=Path("/proc"), mount=Path("/sys/fs/cgroup")):
     process = proc / str(pid)
     before = identity(process, mount)
-    _, group, _ = before
+    start, group, inode = before
     status = dict(line.split(":", 1) for line in (process / "status").read_text().splitlines())
     if not status.keys() >= {"Cpus_allowed_list", "VmRSS", "VmHWM"}:
         raise ValueError("incomplete process status")
@@ -83,20 +85,6 @@ def inspect(pid, proc=Path("/proc"), mount=Path("/sys/fs/cgroup")):
             raise ValueError("unexpected RSS unit")
         return number(value)
 
-    issues = []
-    if members != {pid} or children:
-        issues.append("origin must be alone in a leaf group")
-    if config["quota_us"] != CPUS * config["period_us"]:
-        issues.append("CPU quota must equal four cores")
-    if len(effective) != CPUS or allowed != effective:
-        issues.append("expected four effective CPUs available to the origin")
-    if config["memory_bytes"] != MEMORY:
-        issues.append("memory.max must equal 512 MiB")
-    if swap == "max" or number(swap) != 0:
-        issues.append("swap must be disabled")
-    if any(events.values()):
-        issues.append("memory pressure recorded since group creation")
-
     # The actual hierarchy root has no cpu.max or memory.max. A namespace
     # can hide higher levels. The operator must check those on the host.
     ancestors = []
@@ -106,22 +94,65 @@ def inspect(pid, proc=Path("/proc"), mount=Path("/sys/fs/cgroup")):
         if parent == mount and not any((parent / f).exists() for f in ("cpu.max", "memory.max", "memory.high")):
             break
         ancestors.append(limits(parent))
-    for limit in ancestors:
-        if limit["quota_us"] is not None and limit["quota_us"] < CPUS * limit["period_us"]:
-            issues.append("parent CPU quota below four cores")
-        if limit["memory_bytes"] is not None and limit["memory_bytes"] < MEMORY:
-            issues.append("parent memory limit below 512 MiB")
-    if any(item["high_bytes"] is not None and item["high_bytes"] < MEMORY for item in [config, *ancestors]):
-        issues.append("memory.high below 512 MiB")
 
-    result = dict(limits=config, ancestors=ancestors, swap=swap, processes=len(members), descendants=children,
+    # Keep process and placement identity across samples without recording host paths.
+    origin = dict(pid=pid, start_ticks=start, group_inode=inode, effective=sorted(effective), allowed=sorted(allowed))
+    result = dict(identity=origin, member=pid in members, processes=len(members), descendants=children,
+                  limits=config, ancestors=ancestors, swap=swap,
                   effective_cpus=len(effective), allowed_cpus=len(allowed), cpu=usage, events=events,
                   current_bytes=number((group / "memory.current").read_text().strip()),
                   peak_bytes=number((group / "memory.peak").read_text().strip()),
-                  rss_kib=kib("VmRSS"), hwm_kib=kib("VmHWM"), issues=issues)
+                  rss_kib=kib("VmRSS"), hwm_kib=kib("VmHWM"))
     if identity(process, mount) != before:
         raise ValueError("origin or group changed during sampling")
+    result["issues"] = issues(result)
     return result
+
+
+def issues(row):
+    """Recompute the observed host limits even when replaying a saved snapshot."""
+    origin = row["identity"]
+    if not integer(origin["pid"]) or not integer(origin["group_inode"]):
+        raise ValueError("invalid process or group identity")
+    integer(origin["start_ticks"])
+    for name in ("effective", "allowed"):
+        ids = origin[name]
+        if ids != sorted({integer(cpu) for cpu in ids}) or len(ids) != integer(row[name + "_cpus"]):
+            raise ValueError("inconsistent CPU list")
+
+    problems = []
+    if integer(row["processes"]) != 1 or integer(row["descendants"]) or row["member"] is not True:
+        problems.append("origin must be alone in a leaf group")
+    if len(origin["effective"]) != CPUS or origin["allowed"] != origin["effective"]:
+        problems.append("expected four effective CPUs available to the origin")
+    swap = row["swap"]
+    if swap == "max" or number(swap) != 0:
+        problems.append("swap must be disabled")
+    events = [integer(row["events"][key]) for key in ("high", "max", "oom", "oom_kill")]
+    if any(events):
+        problems.append("memory pressure recorded since group creation")
+
+    config, ancestors = row["limits"], row["ancestors"]
+    if not isinstance(ancestors, list):
+        raise ValueError("invalid cgroup hierarchy")
+    for item in [config, *ancestors]:
+        if not integer(item["period_us"]):
+            raise ValueError("invalid CPU period")
+        for key in ("quota_us", "memory_bytes", "high_bytes"):
+            if item[key] is not None:
+                integer(item[key])
+    if config["quota_us"] != CPUS * config["period_us"]:
+        problems.append("CPU quota must equal four cores")
+    if config["memory_bytes"] != MEMORY:
+        problems.append("memory.max must equal 512 MiB")
+    for limit in ancestors:
+        if limit["quota_us"] is not None and limit["quota_us"] < CPUS * limit["period_us"]:
+            problems.append("parent CPU quota below four cores")
+        if limit["memory_bytes"] is not None and limit["memory_bytes"] < MEMORY:
+            problems.append("parent memory limit below 512 MiB")
+    if any(item["high_bytes"] is not None and item["high_bytes"] < MEMORY for item in [config, *ancestors]):
+        problems.append("memory.high below 512 MiB")
+    return problems
 
 
 if __name__ == "__main__":

@@ -43,14 +43,19 @@ fn handle(request: Request, budget: &RequestBodyBudget) -> Response {
 fn main() -> io::Result<()> {
     let mut args = std::env::args().skip(1);
     let port = args.next().and_then(|s| s.parse::<u16>().ok()).ok_or(io::ErrorKind::InvalidInput)?;
-    let workers = args.next().and_then(|s| s.parse().ok()).ok_or(io::ErrorKind::InvalidInput)?;
+    let workers: usize = args.next().and_then(|s| s.parse().ok()).ok_or(io::ErrorKind::InvalidInput)?;
     let capacity = args.next().and_then(|s| s.parse().ok()).ok_or(io::ErrorKind::InvalidInput)?;
+    // The historical three-argument workload leaves room for parked peers.
+    let max_connections = match args.next() {
+        Some(value) => value.parse().map_err(|_| io::ErrorKind::InvalidInput)?,
+        None => workers.max(512),
+    };
     if args.next().is_some() { return Err(io::ErrorKind::InvalidInput.into()); }
 
     let budget = RequestBodyBudget::new(capacity);
     let brief = Duration::from_secs(2);
     let options = ServerOptions {
-        workers, max_connections: workers.max(512), max_body_bytes: 4 << 20, body_budget: Some(budget.clone()),
+        workers, max_connections, max_body_bytes: 4 << 20, body_budget: Some(budget.clone()),
         header_timeout: brief, body_timeout: brief, write_timeout: brief,
         ..ServerOptions::default()
     };

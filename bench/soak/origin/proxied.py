@@ -8,7 +8,7 @@ import time
 
 from bench.rollout.canary import trial
 from bench.soak import paced, run
-from . import admission, attempts, capacity, demand, replay
+from . import WORKERS, admission, attempts, capacity, demand, recovery, replay, settings
 
 TEMPLATE = Path(__file__).with_name("paced.conf.in")
 
@@ -34,7 +34,10 @@ class Peer(run.Peer):
         lengths = [line for line in lines if line.startswith(b"content-length:")]
         if lengths != [b"content-length: %d" % len(body)] or await self.reader.readexactly(len(body)) != body:
             raise ValueError("wrong reply length or bytes")
-        if b"connection: close" in lines:
+        # #485, RFC 9112 §§9.3, 9.5. The proxy can finish an early
+        # refusal while it still has upload bytes to read. Retire this
+        # connection and charge the next dial to the next scheduled offer.
+        if refused or b"connection: close" in lines:
             self.close()
         if refused:
             raise run.Refused
@@ -90,7 +93,7 @@ class Traffic(paced.Paced):
 def measure(name, nginx, rate, seconds, output):
     if rate <= 0 or rate % run.STEADY or seconds < 3:
         raise ValueError("use a positive rate divisible by 20 and at least three seconds")
-    result = dict(server=name, nginx=sha256(nginx.read_bytes()).hexdigest(),
+    result = dict(server=name, **settings(name), nginx=sha256(nginx.read_bytes()).hexdigest(),
                   template=sha256(TEMPLATE.read_bytes()).hexdigest(), drained=False)
     with output.open("x") as stream:
         def record(row):
@@ -101,11 +104,21 @@ def measure(name, nginx, rate, seconds, output):
 
         offers = []
         try:
-            with admission.origin_server(name, run.WORKERS, run.BUDGET) as origin:
+            with admission.origin_server(name, WORKERS, run.BUDGET, connections=result["connections"]) as (origin, pid):
                 with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
                     traffic = Traffic(port, 0, rate, record)
+                    observed = result["recovery"] = dict(baseline=asyncio.run(recovery.baseline(pid, origin)))
                     asyncio.run(traffic.run(seconds))
                     row = offers[0]
+                    try:
+                        asyncio.run(recovery.observe(traffic, seconds, pid, origin, observed))
+                        if reason := recovery.check(observed, row):
+                            traffic.errors.append(reason)
+                    except TimeoutError:
+                        observed["expired_ns"] = time.monotonic_ns() - traffic.start_ns
+                        traffic.errors.append("recovery deadline expired")
+                    except (OSError, EOFError, ValueError, asyncio.LimitOverrunError) as error:
+                        traffic.errors.append(f"recovery observation failed: {type(error).__name__}")
                     result.update(errors=traffic.errors, burst_checked=traffic.served - row["checked"],
                                   burst_refused=traffic.refused - row["refused"],
                                   cut=traffic.cut, resets=traffic.reset)

@@ -103,16 +103,26 @@ def check_attempts(lines):
         raise ValueError("expected fresh connections")
 
 
+def command(name, origin, workers, capacity, connections=None):
+    # The C# adapter takes a connection limit in place of the native worker count.
+    args = [*run.SERVERS[name], str(origin)]
+    if connections is None:
+        return [*args, str(workers), str(capacity)]
+    if name == "C#":
+        return [*args, str(connections), str(capacity)]
+    return [*args, str(workers), str(capacity), str(connections)]
+
+
 @contextmanager
-def origin_server(name, workers, capacity):
+def origin_server(name, workers, capacity, *, connections=None):
     if name == "Rattle":
         run.require_native()
     origin = trial.free_port()
-    command = [*run.SERVERS[name], str(origin), str(workers), str(capacity)]
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+    args = command(name, origin, workers, capacity, connections)
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
         try:
             trial.wait_ready(child, origin)
-            yield origin
+            yield origin, child.pid
             output, _ = child.communicate(timeout=10)
             if child.returncode or output != b"stopped\n":
                 raise ValueError("origin did not drain")
@@ -121,7 +131,7 @@ def origin_server(name, workers, capacity):
 
 
 def check(name, nginx, row):
-    with origin_server(name, WORKERS, CAPACITY) as origin:
+    with origin_server(name, WORKERS, CAPACITY) as (origin, _):
         with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
             try:
                 asyncio.run(asyncio.wait_for(sequence(origin, port, row), timeout=10))

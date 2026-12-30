@@ -5,7 +5,7 @@
 **Hold release.** [b0365fd0](https://github.com/davidfowl/wirelab/tree/b0365fd051553415589b684d309304e088642a87)
 targets C# on .NET 11, Blood and native Rattle on Linux x86-64. Two parts of the
 [whole verification](https://github.com/davidfowl/wirelab/actions/runs/52710394561)
-stopped on a missing prerequisite. The paired builds and the
+stopped on a missing prerequisite. Part 3 passed. The paired builds and the
 [automatic fallback rehearsal](rollback/) answer separate questions.
 
 ## What can we carry forward?
@@ -20,7 +20,7 @@ approved. [RC3](../36afed90/) remains on hold.
 | [HTTP behavior #6](https://github.com/davidfowl/wirelab/issues/6) | All [six builds](#did-both-builds-produce-the-same-programs) passed the server suite. The [date checks](#do-the-original-dates-reach-the-application) observed forwarding. | Decide whether to accept the [restricted input contract](#which-rfc-choices-matter-behind-nginx) for the actual application and proxy. |
 | [Security and proofs #7](https://github.com/davidfowl/wirelab/issues/7) | [Compiled C# checks](#did-the-c-checks-cover-the-downloaded-assembly) cover selected paths. Rattle verdicts match the executables. | The owner still needs to review coverage, proof assumptions and remaining risks on the exact build. |
 | [Interoperability #8](https://github.com/davidfowl/wirelab/issues/8) | [Nine direct pairs](#did-all-nine-pairs-reuse-their-connections) reused connections. | Run the reference matrix and the selected intermediary path. Trailer counts alone cannot establish field identity. |
-| [Resources #4](https://github.com/davidfowl/wirelab/issues/4) | [Upload credit](limits/) recovered in all three adapters. [Busy clients](#did-clients-keep-their-original-connections-under-pressure) finished with four reconnects and a separate runner status of 1. | Measure queues and reclamation under sustained load. Blood still needs the [abandoned reply behavior](https://github.com/davidfowl/wirelab/issues/436). |
+| [Resources #4](https://github.com/davidfowl/wirelab/issues/4) | [Upload credit](limits/) recovered in all three adapters. [Busy clients](#did-clients-keep-their-original-connections-under-pressure) finished with four reconnects and a separate runner status of 1. | Require the [Rattle idle retirement fix](https://github.com/davidfowl/wirelab/issues/478) and measure queues and reclamation under sustained load. Blood still needs the [abandoned reply behavior](https://github.com/davidfowl/wirelab/issues/436). |
 | [Sustained load #9](https://github.com/davidfowl/wirelab/issues/9) | No qualifying run. The [111 missed starts](../../../bench/soak/arrivals/) belong to older programs. | Set deployment budgets before the run. Measure demand, responses and recovery with a separate driver host. |
 | [Operations #10](https://github.com/davidfowl/wirelab/issues/10) | [Automatic fallback](rollback/) stopped forwarding on all three examples. | Exercise drain, restart and rollback with the actual application, proxy configuration and an approved fallback. |
 | [Review #11](https://github.com/davidfowl/wirelab/issues/11) | The independent archive check passed. [Strict verification](#where-did-strict-verification-stop) failed. | Require complete strict verification on the corrected revision before requesting fresh paired builds. Independent rebuild and release review remain open. |
@@ -33,10 +33,10 @@ Neither API documents the reset needed by [the teardown rule](../../../spec/TEAR
 This is a source review. Keep the Blood case open until a safe operation
 is available and the native check passes.
 
-### Which inputs match the queued revision?
+### Which inputs match the next verification run?
 
 The [workflow revision](https://github.com/davidfowl/wirelab/tree/44490cc5f744b19229ee850c6cd1376ffeffcb10)
-of the successor run includes the install fix. Check the actual checkout
+of the next run includes the install fix. Check the actual checkout
 in each job before crediting that run. Codex `root` and reviewer
 `rc4_pair_audit` independently compared the paths and contents selected
 by the [builder](../check.py), including conformance files. All 218 C#,
@@ -73,17 +73,38 @@ before comparing Blood's policy with Lean. All three machines needed
 [install step](https://github.com/davidfowl/wirelab/blob/b0365fd0/verify.sh#L173).
 
 [Part 3](https://github.com/davidfowl/wirelab/actions/runs/52710394561/job/163130925576)
-was still running when this hold was recorded. The Rattle compiler
-SHA-256 in both completed jobs was
+passed on 30 December 2026 with the same checkout and
+`KEEP_GOING=false`. It matched all 48 policy decisions per implementation
+to Lean and reached the final [ResponseFieldScan](../../../lean/ResponseFieldScan.lean)
+check. This covers only its assigned commands. The commands after
+line 228 on the other two machines remain unverified by this run.
+
+The three log archives matched the GitHub Actions SHA-256 digests.
+Each machine record identified `b0365fd051553415589b684d309304e088642a87`.
+The Rattle compiler SHA-256 on all three was
 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`.
+
+| Log archive | Artifact ID | ZIP SHA-256 |
+|---|---:|---|
+| verify-1-1 | 18228433386 | `c25ee886e2899fcceba318a07794a956a186c607f03ca6138e300d804d51b98a` |
+| verify-2-1 | 18228490508 | `deac0cf8b6f4f638e612dc9e7c619e099c4258b4092e14dc6518a6567a27d2c1` |
+| verify-3-1 | 18240630518 | `d008d31e243a5c8c94001ddbe2a776796b1407d4d9d302cc31502113df7615d8` |
 
 The [splitter fix](https://github.com/davidfowl/wirelab/commit/bb76389799191d5c7aadd968e658eead2cc1c169)
 keeps installation on each machine. The regression failed on the old
 parts 1 and 2. In three fresh directories, the corrected install and
 policy commands built six identical binaries and all 48 answers matched
 Lean on each installation. Require one complete strict run on a corrected
-revision. The [successor run](https://github.com/davidfowl/wirelab/actions/runs/52722899160)
-is separate from this decision.
+revision.
+
+**Next candidate.** Keep the [next verification run](https://github.com/davidfowl/wirelab/actions/runs/52722899160)
+as separate evidence. As the [admission owner reported](https://github.com/davidfowl/wirelab/issues/461#issuecomment-8220437912),
+both `b0365fd0` and `44490cc5` predate the fix for a
+[silent close under pressure](https://github.com/davidfowl/wirelab/issues/478).
+A green run on either revision would leave that defect open.
+Wait for the native Rattle result and the merged fix, then pin a revision
+that contains it. Require all three strict parts on that exact revision
+before commissioning fresh paired builds. Keep RC3 and RC4 on hold.
 
 ## Did both builds produce the same programs?
 

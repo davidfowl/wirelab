@@ -1,0 +1,9 @@
+{"server": "C#", "workers": null, "drained": true, "occupied": 8, "connections": 9, "admitted": 8, "finished": 8, "waiter_ns": 23714859, "finished_before_get": 0, "free": 33554432}
+{"server": "C#", "workers": null, "drained": true, "occupied": 8, "connections": 8, "admitted": 8, "finished": 8, "waiter_ns": 23479162, "finished_before_get": 1, "free": 33554432}
+{"server": "C#", "workers": null, "drained": false, "occupied": 64, "connections": 64, "admitted": 64, "finished": 64, "waiter_ns": 1431279020, "finished_before_get": 1, "free": 33554432}
+{"server": "Blood", "workers": 8, "drained": true, "occupied": 8, "connections": 9, "admitted": 8, "finished": 8, "waiter_ns": 574519, "finished_before_get": 0, "free": 33554432}
+{"server": "Blood", "workers": 8, "drained": true, "occupied": 8, "connections": 8, "admitted": 8, "finished": 8, "waiter_ns": 4967198, "finished_before_get": 1, "free": 33554432}
+{"server": "Blood", "workers": 64, "drained": true, "occupied": 64, "connections": 64, "admitted": 64, "finished": 64, "waiter_ns": 5250713, "finished_before_get": 1, "free": 33554432}
+{"server": "Rattle", "workers": 8, "drained": true, "occupied": 8, "connections": 9, "admitted": 8, "finished": 8, "waiter_ns": 927301, "finished_before_get": 0, "free": 33554432}
+{"server": "Rattle", "workers": 8, "drained": true, "occupied": 8, "connections": 8, "admitted": 8, "finished": 8, "waiter_ns": 1427550, "finished_before_get": 1, "free": 33554432}
+{"server": "Rattle", "workers": 64, "drained": true, "occupied": 64, "connections": 64, "admitted": 64, "finished": 64, "waiter_ns": 1430856, "finished_before_get": 1, "free": 33554432}
