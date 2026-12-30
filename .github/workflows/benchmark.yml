@@ -15,6 +15,10 @@ on:
         type: choice
         options: ['1', '4', '5']
         default: '1'
+      peers:
+        description: Soak Kestrel and Go as well as our own servers
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -202,12 +206,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {id: csharp, server: 'C#'}
-          - {id: blood, server: Blood}
-          - {id: rattle, server: Rattle}
-          - {id: kestrel, server: Kestrel}
-          - {id: go, server: Go}
+        # Theirs change only with their pinned version, so our releases do not need them again.
+        include: >-
+          ${{ fromJSON(inputs.peers
+          && '[{"id":"csharp","server":"C#"},{"id":"blood","server":"Blood"},{"id":"rattle","server":"Rattle"},{"id":"kestrel","server":"Kestrel"},{"id":"go","server":"Go"}]'
+          || '[{"id":"csharp","server":"C#"},{"id":"blood","server":"Blood"},{"id":"rattle","server":"Rattle"}]') }}
     name: Hours of mixed traffic (${{ matrix.server }})
     steps:
       - *checkout
