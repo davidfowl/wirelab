@@ -1,1 +1,1 @@
-Package { name: "pressure", entry: "pressure.main" }
+Package { name: "wire", entry: "wire.main" }

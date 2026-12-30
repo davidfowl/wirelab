@@ -1,0 +1,52 @@
+namespace wire
+
+/// The budget owns one pressure publisher. Only the host's sampling loop
+/// writes it. Every listener sharing the budget reads the same decision.
+pub struct AdmissionPressure {
+    priv limits: Option<PressureThresholds> = .None,
+    priv lifetime_ms: u64 = 0,
+    priv latest: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
+}
+
+/// Thresholds in thousandths and a positive lifetime in milliseconds.
+pub fn AdmissionPressure.new(low: u32, drain: u32, refuse: u32, recovery: u32, max_age_ms: u64) -> Option<AdmissionPressure> {
+    let limits = PressureThresholds { low, drain, refuse, recovery }
+    if max_age_ms == 0 || max_age_ms > MAX_TIMEOUT_MS ||
+        pressure_sample(limits, PressureState {}, 0, 0) is .None { return .None }
+    .Some(AdmissionPressure { limits: .Some(limits), lifetime_ms: max_age_ms })
+}
+
+// One atomic word per domain. Even the largest u64 nanosecond timestamp
+// uses only 45 bits at millisecond resolution. Leave 16 bits for the cool
+// count and two for the mode. A reader never combines two publications.
+priv fn encode_pressure(state: PressureState, ms: u64) -> u64 {
+    let mode: u64 = match state.mode { .Open => 0, .Drain => 1, .Refuse => 2 }
+    (ms << 18) | (state.streak.to_u64() << 2) | mode
+}
+
+priv fn current_pressure(word: u64, now: u64, lifetime: u64) -> PressureState {
+    let published = word >> 18
+    if now < published || now - published >= lifetime { return PressureState {} }
+    let mode: PressureMode = match word & 3 { 1 => .Drain, 2 => .Refuse, _ => .Open }
+    PressureState { mode, streak: ((word >> 2) & 65535).to_u32() }
+}
+
+/// Publish one fresh pair per interval. Clamp overruns to 1000.
+/// A value greater than 1000 marks unavailable telemetry.
+pub fn AdmissionPressure.publish(pressure: AdmissionPressure, cpu: u32, memory: u32) needs { std.sys.Clock } {
+    let .Some(limits) = pressure.limits else { return }
+    let word = pressure.latest.load(.SeqCst)
+    let now = std.sys.Clock.now() / 1000000
+    let previous = current_pressure(word, now, pressure.lifetime_ms)
+    let next = pressure_sample(limits, previous, cpu, memory) ?? PressureState {}
+    pressure.latest.store(encode_pressure(next, now), .SeqCst)
+}
+
+pub fn AdmissionPressure.unavailable(pressure: AdmissionPressure) {
+    pressure.latest.store(0, .SeqCst)
+}
+
+priv fn pressure_mode(pressure: AdmissionPressure) -> PressureMode needs { std.sys.Clock } {
+    let word = pressure.latest.load(.SeqCst)
+    current_pressure(word, std.sys.Clock.now() / 1000000, pressure.lifetime_ms).mode
+}

@@ -1,0 +1,31 @@
+namespace wire
+
+test "a pressure reading keeps every bit of a long recovery streak" {
+    // Greatest possible millisecond tick from a u64 nanosecond clock.
+    let last: u64 = 18446744073709
+    for i in 0..65535 {
+        let state = PressureState { mode: .Refuse, streak: i.to_u32() }
+        let word = encode_pressure(state, last)
+        let decoded = current_pressure(word, last, 1)
+        assert decoded.mode == .Refuse && decoded.streak == state.streak
+    }
+}
+
+test "a pressure reading expires exactly at the configured tick" {
+    let word = encode_pressure(PressureState { mode: .Drain, streak: 2 }, 100)
+    assert current_pressure(word, 99, 3).mode == .Open
+    assert current_pressure(word, 102, 3).mode == .Drain
+    let expired = current_pressure(word, 103, 3)
+    assert expired.mode == .Open && expired.streak == 0
+    assert current_pressure(0, 0, 3).mode == .Open
+}
+
+test "a host cannot configure a publisher with invalid limits" {
+    assert AdmissionPressure.new(600, 600, 950, 3, 1) is .None
+    assert AdmissionPressure.new(600, 800, 1001, 3, 1) is .None
+    assert AdmissionPressure.new(600, 800, 950, 0, 1) is .None
+    assert AdmissionPressure.new(600, 800, 950, 65536, 1) is .None
+    assert AdmissionPressure.new(600, 800, 950, 3, 0) is .None
+    assert AdmissionPressure.new(600, 800, 950, 3, MAX_TIMEOUT_MS + 1) is .None
+    assert AdmissionPressure.new(0, 1, 1000, 65535, MAX_TIMEOUT_MS) is .Some(_)
+}

@@ -135,6 +135,8 @@ priv fn lengthens(bytes: [u8], from: u64) -> bool {
 // waits in front of it and is read again. The body budget and the endpoint's
 // share stay taken (#291).
 priv struct Upload {
+    // #440. The next worker parses the head again but inherits admission.
+    drain: bool = false,
     cursor: InputCursor,
     data: std.bytes.Bytes,
     until: u64,

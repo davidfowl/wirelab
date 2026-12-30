@@ -185,7 +185,7 @@ priv fn fixture_request(peer: std.os.Fd, mut rx: std.bytes.Bytes, mut req: Incom
     .Replied
 }
 
-priv fn session(peer: std.os.Fd, options: ServerOptions, budget: std.sync.Semaphore)
+priv fn session(peer: std.os.Fd, options: ServerOptions, budget: RequestBodyBudget)
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let visit = Visit { used: 0, began: std.sys.Clock.now(), since: 0, until: 0 }
     defer {
@@ -206,6 +206,6 @@ priv fn serve_fixture() needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.
     let listener = bind_listener(options, options.max_buffered_body_bytes)?
     defer { std.sys.Net.close(move listener) ?? () }
     let _ = std.tasks.run_workers(options.workers.to_u64()) { _ =>
-        accept_loop(listener, options) { peer => session(peer, options, budget.free) ?? () }
+        accept_loop(listener, options) { peer => session(peer, options, budget) ?? () }
     }
 }

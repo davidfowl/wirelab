@@ -7,6 +7,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
@@ -25,8 +26,8 @@ def require(actual, expected):
 
 
 @contextmanager
-def host(binary):
-    with subprocess.Popen(["dotnet", binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+def host(program):
+    with subprocess.Popen(program, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as process:
         def line():
             if not select.select([process.stdout], [], [], 20)[0]:
@@ -80,7 +81,7 @@ def first(port, request):
         return status
 
 
-def record(port, command):
+def record(port, command, label):
     marks = []
 
     def mark(name, *values):
@@ -110,7 +111,7 @@ def record(port, command):
         mark("reply", status)
         mark("closing", int(close))
         mark("eof", int(reader.read(1) == b""))
-    return 'trace "C# pressure"\n  from scenario 1 seed 0\n' + "\n".join(marks) + "\n"
+    return f'trace "{label} pressure"\n  from scenario 1 seed 0\n' + "\n".join(marks) + "\n"
 
 
 def judge(trace, changed):
@@ -208,7 +209,75 @@ def switches(port, command):
             require(reader.read(1), b"x")
 
 
-def build_control(folder):
+def parked(port, command):
+    # Blood has one worker here. A separate completed GET proves that an
+    # unfinished upload gave it up. No guessed sleep to force a park.
+    command("missing")
+    empty = b"POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\n"
+    with peer(port, UPLOAD) as (one, a), peer(port, UPLOAD) as (two, b):
+        require((reply(a)[0], reply(b)[0]), (100, 100))
+        require(first(port, GET), 200)
+        require(command("stats"), (0,))
+        require(first(port, empty), 503)  # No bytes needed, both slots taken.
+        command("pair 950 0")
+        require(first(port, GET), 503)
+        time.sleep(3.1)  # The host expires a pair at 3,000 monotonic ms.
+        require(first(port, GET), 200)
+        require(first(port, UPLOAD), 503)
+        require(command("stats"), (0,))
+        for client, reader, free in [(one, a, 4), (two, b, 8)]:
+            client.sendall(b"sent")
+            require(reply(reader), (200, False, b"sent"))
+            require(first(port, GET), 200)
+            require(command("stats"), (free,))
+
+    for request in (UPLOAD, PULL):
+        command("missing")
+        command("pair 800 0")
+        with peer(port, request) as (client, reader):
+            require(reply(reader)[0], 100)
+            require(first(port, GET), 200)
+            command("missing")
+            client.sendall(b"data" + GET)
+            require(reply(reader), (200, True, b"data"))
+            require(reader.read(1), b"")
+
+    with peer(port, PULL) as (client, reader):
+        require(reply(reader)[0], 100)
+        require(first(port, GET), 200)
+        require(command("stats"), (8,))
+        require(first(port, empty.replace(b" / ", b" /pull ")), 503)
+        command("pair 950 0")
+        require(first(port, UPLOAD), 503)
+        client.sendall(b"data")
+        require(reply(reader), (200, False, b"data"))
+        client.sendall(GET)
+        require(reply(reader)[:2], (503, True))
+    command("missing")
+    with peer(port, PULL) as (client, reader):
+        require(reply(reader)[0], 100)
+        client.sendall(b"more")
+        require(reply(reader)[::2], (200, b"more"))
+    require(first(port, GET), 200)
+    require(command("stats"), (8,))
+
+
+def blood_control(folder):
+    project = HERE.relative_to(ROOT) / "blood"
+    for source in (Path("src/blood"), project):
+        shutil.copytree(ROOT / source, folder / source,
+                        ignore=shutil.ignore_patterns(".blood", "wire", "listener"))
+    (folder / "workspace.blood").write_text(f'Workspace {{ members: ["src/blood", "{project}"] }}\n')
+    server = folder / "src/blood/application.blood"
+    code = server.read_text()
+    point = "if drain { req.close = true }"
+    require(code.count(point), 1)
+    server.write_text(code.replace(point, ""))
+    subprocess.run(["blood", "build", "-o", "listener"], cwd=folder / project, timeout=300, check=True)
+    return [folder / project / "listener"]
+
+
+def csharp_control(folder):
     # Change only the running listener. The isolated decision still agrees with Lean.
     for source in (ROOT / "src/csharp", HERE / "csharp"):
         shutil.copytree(source, folder / source.relative_to(ROOT), ignore=shutil.ignore_patterns("bin", "obj"))
@@ -222,24 +291,32 @@ def build_control(folder):
     project = folder / HERE.relative_to(ROOT) / "csharp"
     subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q"],
                    cwd=project, timeout=240, check=True)
-    return project / "bin/Release/net11.0/Listener.dll"
+    return ["dotnet", project / "bin/Release/net11.0/Listener.dll"]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--record", type=Path, help="save the checked trace")
+    parser.add_argument("--server", choices=["csharp", "blood"], default="csharp")
     args = parser.parse_args()
-    with host(HERE / "csharp/bin/Release/net11.0/Listener.dll") as (port, handoff, command):
-        trace = record(port, command)
+    if args.server == "blood":
+        label, program, control = "Blood", [HERE / "blood/bin/listener"], blood_control
+    else:
+        label, program, control = "C#", ["dotnet", HERE / "csharp/bin/Release/net11.0/Listener.dll"], csharp_control
+    with host(program) as (port, handoff, command):
+        trace = record(port, command, label)
         judge(trace, False)
         recovery(port, command)
-        limits(port, command)
-        precedence(port, command)
+        if args.server == "blood":
+            parked(port, command)
+        else:
+            limits(port, command)
+            precedence(port, command)
         switches(handoff, command)
-    print("C# listener and hosted connection passed")
+    print(label, "listener passed")
     with tempfile.TemporaryDirectory() as tmp:
-        with host(build_control(Path(tmp))) as (port, _, command):
-            changed = record(port, command)
+        with host(control(Path(tmp))) as (port, _, command):
+            changed = record(port, command, label)
             require(changed, trace.replace("closing(1)", "closing(0)").replace("eof(1)", "eof(0)"))
             judge(changed, True)
     if args.record:

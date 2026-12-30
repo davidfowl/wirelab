@@ -60,6 +60,8 @@ def build(work, language, change=None):
     shutil.copytree(HERE / language, folder, ignore=shutil.ignore_patterns("bin", "obj", ".blood", "bazel-*"))
     if language == "csharp":
         shutil.copy(ROOT / "src/csharp/Pressure.cs", folder)
+    if language == "blood":
+        shutil.copy(ROOT / "src/blood/pressure.blood", folder)
     if change:
         name, before, after = change
         source = folder / name
@@ -132,7 +134,7 @@ def main():
     # A compile error, crash, or arbitrary output is never a successful control.
     changes = {
         "csharp": ("Pressure.cs", "peak >= limits.Refuse", "peak > limits.Refuse"),
-        "blood": ("policy.blood", "peak >= t.refuse", "peak > t.refuse"),
+        "blood": ("pressure.blood", "peak >= t.refuse", "peak > t.refuse"),
         "rattle": ("pressure.rs", "peak >= limits.refuse", "peak > limits.refuse"),
     }
     for language, change in changes.items():

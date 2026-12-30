@@ -124,6 +124,26 @@ theorem coolRun (hp : p.valid) (xs : List Sample)
     · dsimp only
       rw [show s.streak + 1 + xs.length = s.streak + (xs.length + 1) by omega]
 
+-- #440. Blood publishes one atomic u64. Millisecond ticks come from an
+-- unsigned nanosecond clock. The mode uses 0, 1 or 2, the next 16 bits
+-- hold a valid streak. All other bits hold the monotonic millisecond tick.
+theorem readingFits {p : Policy} {s : State} (hp : p.valid) (hs : s.valid p)
+    {ns : Nat} (clock : ns < 2^64) :
+    ns / 1000000 < 2^46 ∧ s.streak < 2^16 := by
+  unfold Policy.valid at hp
+  unfold State.valid at hs
+  omega
+
+def packReading (ms streak mode : BitVec 64) : BitVec 64 :=
+  (ms <<< 18) ||| (streak <<< 2) ||| mode
+
+theorem readingRoundTrip (ms streak mode : BitVec 64)
+    (time : ms < BitVec.ofNat 64 (2^46)) (count : streak < 65536) (decision : mode ≤ 2) :
+    let word := packReading ms streak mode
+    word >>> 18 = ms ∧ (word >>> 2) &&& 65535 = streak ∧ word &&& 3 = mode := by
+  unfold packReading
+  bv_decide
+
 -- Only a new exchange is considered here. The caller owns the permit
 -- through response completion and must serialize the check and increment.
 inductive Action where

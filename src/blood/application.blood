@@ -610,7 +610,7 @@ priv fn send_continue(peer: std.os.Fd, mut tx: std.bytes.Bytes, until: u64)
 }
 
 priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
-    peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore,
+    peer: std.os.Fd, options: ServerOptions, app: H, budget: RequestBodyBudget,
     control: Option<view Shutdown>, listener: Option<view Acceptor>,
     index: u64, mut visit: Visit,
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
@@ -635,7 +635,7 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
 }
 
 priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
-    peer: std.os.Fd, options: ServerOptions, app: H, budget: std.sync.Semaphore,
+    peer: std.os.Fd, options: ServerOptions, app: H, resources: RequestBodyBudget,
     control: Option<view Shutdown>, listener: Option<view Acceptor>,
     index: u64, mut visit: Visit,
     pair: (mut std.bytes.Bytes, mut InputCursor, mut std.bytes.Bytes, BodyRead, [u8], mut Output, () -> bool)
@@ -743,12 +743,25 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         if status == 0 { status = admit_endpoint(chosen, mut req, again) }
         let admitted = status == 0
         defer { if admitted && !parted { release_endpoint(chosen) } }
+        // #440, spec/OVERLOAD.md. Keep endpoint errors and check pressure
+        // before forwarding, reserving bytes or granting RFC 9110 §10.1.1
+        // Continue. A parked upload already owns the decision and permits.
+        let drain = if waited is .Some(before) { before.drain } else { false }
+        if admitted && !again && resources.pressure.limits is .Some(_) {
+            let decision = pressure_mode(resources.pressure)
+            drain = decision == .Drain
+            if decision == .Refuse || (drain && (req.connect || req.request.upgrade_protocol is .Some(_))) {
+                status = 503
+            }
+        }
+        if drain { req.close = true }
         let added: Vec<Field> = []
         let forwarding = status == 0 && !again && !req.connect && Handler.forward(app, req.request, mut added)
         let pull = if forwarding { true } else if chosen is .Some(key) && key.matched is .Some(plan) {
             plan.streaming
         } else { status == 0 && Handler.stream_request(app, req.request) }
         let charge = if pull { 0 } else if req.chunked { req.max_body } else { req.length }
+        let budget: view std.sync.Semaphore = resources.free
         let held = status == 0 && charge != 0 && (again || budget.try_acquire(charge))
         defer { if held && !parted { budget.release(charge) } }
         if status == 0 && charge != 0 && !held { status = 503 }
@@ -850,6 +863,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                         visit.until = upload.until
                         visit.since = NEVER
                         visit.parked = true
+                        upload.drain = drain
                         visit.upload = .Some(move upload)
                         exchange.active = false
                         parted = true
@@ -914,6 +928,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                             visit.until = rest.until
                             visit.since = NEVER
                             visit.parked = true
+                            rest.drain = drain
                             visit.upload = .Some(move rest)
                             exchange.active = false
                             parted = true

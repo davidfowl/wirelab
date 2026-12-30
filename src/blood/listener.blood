@@ -6,10 +6,18 @@ namespace wire
 pub struct RequestBodyBudget {
     priv capacity: u64,
     priv free: std.sync.Semaphore,
+    /// Shared by all users of this budget. Disabled by default.
+    pub pressure: AdmissionPressure = AdmissionPressure {},
 }
 
 pub fn RequestBodyBudget.new(capacity: u64) -> RequestBodyBudget {
     RequestBodyBudget { capacity, free: std.sync.Semaphore.new(capacity) }
+}
+
+/// Share a pressure publisher and the fixed upload budget across listeners
+/// and hosted connections in the same resource domain.
+pub fn RequestBodyBudget.with_pressure(capacity: u64, move pressure: AdmissionPressure) -> RequestBodyBudget {
+    RequestBodyBudget { capacity, free: std.sync.Semaphore.new(capacity), pressure: move pressure }
 }
 
 pub fn RequestBodyBudget.capacity(budget: view RequestBodyBudget) -> u64 { budget.capacity }
@@ -171,7 +179,7 @@ pub fn ServerProtocol.serve_connection<H: ?Discard + Handler + std.Shareable>(se
         let Visit { file, .. } = move visit
         if move file is .Some(fd) { std.sys.Net.close(move fd) ?? () }
     }
-    provide { NoRelay } { serve_application(peer, server.options, app, budget.free, .None, .None, 0, mut visit,
+    provide { NoRelay } { serve_application(peer, server.options, app, budget, .None, .None, 0, mut visit,
         { rx, cursor, data, action, outgoing, output, commit =>
             // Hosted transports need no task service. Preserve their flush
             // callback and complete the write before waiting for input.

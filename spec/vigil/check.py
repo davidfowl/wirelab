@@ -784,18 +784,19 @@ def client_again():
 
 
 def overload_listener():
-    """A C# grant survives refusal and the drained pipeline ends after one reply."""
+    """C# and Blood keep the first grant and end a drained pipeline after one reply."""
     model = HERE / "overload_listener.vigil"
-    trace = HERE / "traces/overload_csharp.trace"
-    ok, text = judge(model, trace, "ms")
-    assert ok and "every property holds" in text, text
-    for before, after, rule in [("attempt(503)", "attempt(100)", "pressure"),
-                                ("finish(200)", "finish(503)", "admitted"),
-                                ("probe(3, 503)", "probe(3, 200)", "held"),
-                                ("recovered(200)", "recovered(503)", "ready"),
-                                ("eof(1)", "eof(0)", "closed")]:
-        ok, text = judge_text(model, trace.read_text().replace(before, after), "ms")
-        assert not ok and f"violates {rule}" in text, text
+    for server in ("csharp", "blood"):
+        trace = HERE / f"traces/overload_{server}.trace"
+        ok, text = judge(model, trace, "ms")
+        assert ok and "every property holds" in text, text
+        for before, after, rule in [("attempt(503)", "attempt(100)", "pressure"),
+                                    ("finish(200)", "finish(503)", "admitted"),
+                                    ("probe(3, 503)", "probe(3, 200)", "held"),
+                                    ("recovered(200)", "recovered(503)", "ready"),
+                                    ("eof(1)", "eof(0)", "closed")]:
+            ok, text = judge_text(model, trace.read_text().replace(before, after), "ms")
+            assert not ok and f"violates {rule}" in text, text
 
 
 if __name__ == "__main__":

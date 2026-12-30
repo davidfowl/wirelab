@@ -10,7 +10,7 @@ possible outcomes concern a later GET that races a CPU sample.
 These programs exercise the decision in isolation. They have no sockets
 or sampler. Passing says nothing about whether a host counts one cached
 sample several times, notices expiration or keeps a reservation after
-`100 Continue`. [The C# listener checks](live/) cover those questions separately.
+`100 Continue`. [The C# and Blood listener checks](live/) cover those questions separately.
 
 ## Run the comparison
 
@@ -27,7 +27,7 @@ python -B tests/server/overload/check.py
 
 The [driver](check.py) runs Lean with warnings as errors, checks an
 independent recovery sequence and the same 16 steps from Vigil, then
-builds the [C#](../../../src/csharp/Pressure.cs), [Blood](blood/policy.blood) and
+builds the [C#](../../../src/csharp/Pressure.cs), [Blood](../../../src/blood/pressure.blood) and
 [Rust](rattle/pressure.rs) programs in temporary directories. This
 default run uses rustc for compatibility. It runs in `verify.sh`.
 

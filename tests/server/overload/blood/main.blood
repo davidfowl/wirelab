@@ -1,6 +1,6 @@
-namespace pressure
+namespace wire
 
-priv fn decide(line: str) -> Option<State> {
+priv fn decide(line: str) -> Option<PressureState> {
     let fields = std.text.split_whitespace(line)
     if fields.len() != 8 { return .None }
     let values: Vec<u32> = []
@@ -8,14 +8,14 @@ priv fn decide(line: str) -> Option<State> {
         let value = std.num.parse_u32(fields[i]) ?? return .None
         values.push(value)
     }
-    let t = Thresholds { low: values[0], drain: values[1], refuse: values[2], recovery: values[3] }
-    let mode: Mode = match values[4] {
+    let t = PressureThresholds { low: values[0], drain: values[1], refuse: values[2], recovery: values[3] }
+    let mode: PressureMode = match values[4] {
         0 => .Open,
         1 => .Drain,
         2 => .Refuse,
         _ => return .None,
     }
-    advance(t, State { mode, streak: values[5] }, values[6], values[7])
+    pressure_sample(t, PressureState { mode, streak: values[5] }, values[6], values[7])
 }
 
 pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.io.TooLong } {

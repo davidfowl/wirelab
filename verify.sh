@@ -115,6 +115,8 @@ lean lean/IdleSweep.lean
 python -B tests/server/overload/check.py
 dotnet build tests/server/overload/live/csharp -c Release
 python tools/netns.py python -B tests/server/overload/live/check.py
+(cd tests/server/overload/live/blood && blood build -o bin/listener)
+python tools/netns.py python -B tests/server/overload/live/check.py --server blood
 python -B -m unittest tests.server.admission.handover.clock.test_check tests.server.admission.handover.clock.test_replay
 python -B -m unittest tests.server.admission.handover.window.test_window
 lean -DwarningAsError=true tests/server/admission/handover/window/first_accept/First.lean

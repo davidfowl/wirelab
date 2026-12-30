@@ -1,0 +1,122 @@
+namespace pressure_host
+
+@derive(Copy)
+priv struct Route {}
+
+impl wire.ProjectedHandler for Route {
+    fn handle(_app: Route, req: wire.ProjectedRequest, mut res: wire.Response) {
+        if std.bytes.eq(req.method, b"GET") { res.text = "ok" }
+        else { res.echo_body = true }
+    }
+
+    fn handle_stream(_app: Route, _req: wire.ProjectedRequest, mut res: wire.Response, _length: Option<u64>,
+        _read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        res.receive = .Some(wire.Receive {})
+    }
+}
+
+// Endpoint plans select the route and own its permits. Only the outer
+// Handler can take an upload in pieces and give its worker back.
+priv struct Routes { table: wire.Endpoints<Route> }
+
+impl wire.Handler for Routes {
+    fn projection(app: Routes) -> Option<wire.HeaderSelection> { wire.Handler.projection(app.table) }
+
+    fn handle(_app: Routes, _req: wire.Request, mut res: wire.Response) { res.status = 500 }
+
+    fn handle_selected(app: Routes, req: wire.Request, selection: Option<wire.HeaderSelection>, mut res: wire.Response) {
+        wire.Handler.handle_selected(app.table, req, selection, mut res)
+    }
+
+    fn handle_stream_selected(app: Routes, req: wire.Request, selection: Option<wire.HeaderSelection>,
+        mut res: wire.Response, length: Option<u64>, read: (mut std.bytes.Bytes, wire.BodyRead) -> wire.BodyStep) {
+        wire.Handler.handle_stream_selected(app.table, req, selection, mut res, length, read)
+    }
+
+    fn receive_piece(_app: Routes, _req: wire.Request, piece: [u8], last: bool,
+        mut state: std.bytes.Bytes, mut res: wire.Response) -> bool {
+        state.push_bytes(piece)
+        if !last { return false }
+        res.body = std.mem.replace<std.bytes.Bytes>(mut state, std.bytes.Bytes.new())
+        true
+    }
+}
+
+@derive(Copy)
+priv struct Switch {}
+
+impl wire.Handler for Switch {
+    fn handle(_app: Switch, req: wire.Request, mut res: wire.Response) {
+        if std.bytes.eq(req.method.view_of(), b"CONNECT") { res.accept_tunnel() }
+        else if req.upgrade_protocol is .Some(_) { res.accept_upgrade() }
+        else { res.status = 404 }
+    }
+
+    fn handoff(_app: Switch, _req: wire.Request, read: (mut std.bytes.Bytes, u64) -> Option<u64>, write: [u8] -> bool) -> bool {
+        let data = std.bytes.Bytes.new()
+        let .Some(n) = read(mut data, 1) else { return false }
+        n == 1 && write(data.view_of())
+    }
+}
+
+priv fn commands(budget: wire.RequestBodyBudget, port: u16, switches: u16) -> bool
+    needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.io.TooLong } {
+    std.sys.Stdio.write_out("$port $switches\n")?
+    let input = std.io.StdinLineReader.new(std.io.Options.bounded(128))
+    loop {
+        let .Some(line) = input.next_line()? else { return true }
+        if line == "stats" {
+            let available = budget.available()
+            std.sys.Stdio.write_out("$available\n")?
+            continue
+        }
+        if line == "missing" { budget.pressure.unavailable() }
+        else {
+            let fields = std.text.split_whitespace(line)
+            if fields.len() != 3 || fields[0] != "pair" { return false }
+            let cpu = std.num.parse_u32(fields[1]) ?? return false
+            let memory = std.num.parse_u32(fields[2]) ?? return false
+            budget.pressure.publish(cpu, memory)
+        }
+        std.sys.Stdio.write_out("$line\n")?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let .Some(pressure) = wire.AdmissionPressure.new(600, 800, 950, 3, 3000) else { return 2 }
+        let budget = wire.RequestBodyBudget.with_pressure(8, move pressure)
+        let handler = Route {}
+        let .Some(table) = wire.endpoints<Route>([
+            wire.Endpoint<Route> { method: "GET", path: "/", handler },
+            wire.Endpoint<Route> { method: "POST", path: "/", handler, max_concurrent: 2 },
+            wire.Endpoint<Route> { method: "POST", path: "/pull", handler, streaming: true, max_concurrent: 1 },
+        ], 0) else { return 2 }
+        let app = Routes { table: move table }
+        // A second response while waiting for the upload proves the one
+        // worker parked it. A handed-off protocol keeps a worker meanwhile.
+        let ordinary = wire.ServerOptions {
+            port: 18761, workers: 1, connections: 8, max_body_bytes: 4,
+        }
+        let handoff = wire.ServerOptions {
+            port: 18762, workers: 2, connections: 8, max_body_bytes: 4,
+            tunnel_authority: .Some("example.org:443"), upgrade_protocol: .Some("chat"),
+        }
+        let http = wire.Shutdown.new()
+        let channels = wire.Shutdown.new()
+        scope {
+            let first = fork { try budget.listen_gracefully(ordinary, app, http, 2000) }
+            let second = fork { try budget.listen_gracefully(handoff, Switch {}, channels, 2000) }
+            let ok = false
+            if http.wait_bound() && channels.wait_bound() {
+                let result: Option<bool> = try commands(budget, ordinary.port, handoff.port)
+                ok = result ?? false
+            }
+            http.stop()
+            channels.stop()
+            let a = std.tasks.Task.join_ok(move first)
+            let b = std.tasks.Task.join_ok(move second)
+            if ok && a is .Ok(.Drained) && b is .Ok(.Drained) && budget.available() == budget.capacity() { 0u8 } else { 1u8 }
+        }
+    }
+}
