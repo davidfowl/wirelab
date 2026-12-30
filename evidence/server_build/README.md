@@ -1,5 +1,10 @@
 # Which server passed the suite?
 
+[**Server RC3 at 36afed90**](36afed90/) is on hold. The first two pairs
+of builds passed the server suite. The Blood listener passed all 14
+admission checks with two end-to-end misses. The record lists the
+remaining checks.
+
 [**Server RC2 at 75667cb5**](75667cb5/) passed 3,908 schedules on
 each of six builds and all nine pairings. The [independent review](75667cb5/review/)
 confirmed all 42 selected admission and pressure schedules. Hold release.
@@ -166,6 +171,25 @@ predate this layout.
 3. Check both reports against the pinned kit with [coverage.validate](coverage.py).
    Compare the returned summary with `serverChecks`. Reproduce the selected
    schedules with the extracted programs and document what was left out.
+
+For the current layout, [download.py](download.py) automates the file
+and report checks above. Use the full candidate commit and the digest
+from the artifact metadata. Compare its output to the stored record.
+For example, after downloading the [RC3 Blood ZIP](36afed90/),
+
+```sh
+revision=36afed90a746b7d270e275e4166d9ff14231e6fb
+digest=304b55dd0eeac9cef2d572fe0c8173b7123e9b9aa2d8eac5120b5cf9972e1e97
+python3 -B -m evidence.server_build.download candidate-blood.zip --language blood \
+  --revision "$revision" --digest "$digest" | diff - evidence/server_build/36afed90/blood.json
+python3 -B -m unittest evidence.server_build.test_download
+```
+
+The [controls](test_download.py) include a changed binary in the second
+directory with updated checksums, a missing verdict and another server's
+report. The check reads the kit from Git and never runs an archived
+program. Check workflow identity and job status separately. The upload
+happens before comparison with any previous record.
 
 The [checker](check.py) stages only compared outputs and reports when
 given `--keep NEW_DIRECTORY`. It checks the copies again before writing

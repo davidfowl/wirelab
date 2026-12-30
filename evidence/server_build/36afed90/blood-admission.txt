@@ -1,0 +1,32 @@
+Blood SHA-256 292157012a75bc5d3fd63a99d5d4f5bdbde2a4b28f0dc3d8fbbab74990e1b2c8
+arrivals 24 1
+24/1 retired 1, reused 24, worst 149615252 ns
+arrivals 8 0
+8/0 retired 0, reused 8, worst 0 ns
+arrivals 8 6
+8/6 retired 6, reused 8, worst 553512344 ns
+arrivals 8 7
+8/7 retired 7, reused 8, worst 754393076 ns
+arrivals 8 8
+8/8 retired 8, reused 8, worst 854838856 ns
+arrivals 16 3
+16/3 retired 3, reused 16, worst 150598762 ns
+arrivals 512 8
+512/8 retired 8, reused 512, worst 149563256 ns
+arrivals 512 65
+512/65 retired 65, reused 512, worst 247376309 ns
+returning return
+return waiter 335.489 ms
+returning quiet
+quiet waiter 653.206 ms
+handover
+busy split=False record=False
+wait 16.552119 ms, max pause 32.006 ms, server/client CPU 44599477/72103978 ns, peak 2756 KiB
+busy split=True record=False
+wait 1014.678752 ms, max pause 33.506 ms, server/client CPU 33114116/70166348 ns, peak 2752 KiB
+end-to-end 1014678752 ns (missed target), service at most 1567056 ns
+busy split=True record=True
+wait 1015.839204 ms, max pause 32.301 ms, server/client CPU 32492323/69556165 ns, peak 2752 KiB
+split timing (ns) {'sleep_only': 976686010, 'first_suffix': 1014320830, 'exchanges': 37551885, 'after_suffix': 1518374, 'margin': -14320830}
+end-to-end 1015839204 ns (missed target), service at most 1518374 ns
+0 failures in 14 checks

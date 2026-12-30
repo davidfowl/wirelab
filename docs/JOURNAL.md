@@ -12490,3 +12490,17 @@ Returning the permit with the socket failed the second observation.
 The existing [Lean lifetime theorem](../lean/BodyBudget.lean) worked for
 both bytes and permits because it counts refunds of a grant. The host
 still has to limit the amount of memory each handler can hold.
+
+## 918 · What did the second build prove?
+
+For [server RC3](../evidence/server_build/36afed90/), reviewers can check
+both sets of program files and both server reports after download. An
+altered second executable can agree with a rewritten checksum list and
+still disagree with the first build. The new [archive check](../evidence/server_build/download.py)
+compares each to the same record and judges each report against the
+candidate's kit. Two directories still share a compiler and runner.
+
+The Blood admission test kept two distinct clocks. Both split GETs took
+more than a second. All eight slots were still needed for the original
+clients until at most 1.57 ms before each reply. Passing the service
+check leaves the two end-to-end misses in the record.
