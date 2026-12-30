@@ -1,9 +1,9 @@
 """Run the mixed traffic briefly on libraries that leak. Each must be caught.
 
 Two busy periods warm each build up and three more are compared, six seconds
-each. A slow leak gets five: over three it grew by as little as 10.0% on two
-CPUs, which is the limit, and over five by 17.7% or more. Name a server to check only that one. The long run is
-`python -m bench.soak.run`."""
+each. Memory at rest moves by several MiB without a leak, so a suspicion and the
+slow leak get nine, compared by bench/soak/level.py. Name a server to check only
+that one. The long run is `python -m bench.soak.run`."""
 from pathlib import Path
 import os
 import shutil
@@ -14,6 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from bench.soak import run
+from bench.soak.level import grew
 
 # A cold .NET process can hold one request past the server's two-second deadlines
 # (bench/soak/README.md, "What does a cold C# process do?"). These runs are too
@@ -44,8 +45,10 @@ BUILD = {
 }
 
 
-# Periods for a change that needs more than five.
-LONGER = {"keep 4 KiB per connection": 7}
+WARM = 2
+# Periods of a run whose memory at rest is in question.
+LONGER = 11
+SLOW = "keep 4 KiB per connection"
 
 
 def short(copy, name, periods=5):
@@ -54,9 +57,14 @@ def short(copy, name, periods=5):
     if build.returncode:
         raise RuntimeError(build.stdout + build.stderr)
     run.SERVERS[name] = [part.replace(str(ROOT), str(copy)) for part in ORIGINAL[name]]
-    rows, missed = run.soak(name, periods, 6, lambda row: None, warm=2)
+    rows, missed = run.soak(name, periods, 6, lambda row: None, warm=WARM)
     print(f"{name}: peak KiB {[row['peak_kib'] for row in rows]}, planned {rows[0]['ceiling_kib']}", flush=True)
-    return missed, [row["quiet_kib"] for row in rows]
+    quiet = [row["quiet_kib"] for row in rows]
+    if periods == LONGER:
+        missed = [miss for miss in missed if not miss.startswith("quiet RSS grew")]
+        if grew(quiet[WARM:]):
+            missed.append(f"quiet RSS grew: {quiet}")
+    return missed, quiet
 
 
 ORIGINAL = dict(run.SERVERS)
@@ -71,11 +79,11 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in sys.argv[1:] or CHANGES:
         changes = CHANGES[name]
         missed, quiet = short(copy, name)
-        # Memory that .NET keeps can jump once by a few MiB. Three readings cannot
-        # tell that from a leak, so look again for longer. A leak grows again.
+        # Three readings cannot tell a jump of a few MiB from a leak. Look again
+        # for longer.
         if missed and all(miss.startswith("quiet RSS grew") for miss in missed):
             print(f"{name}: {missed}, quiet KiB {quiet}. Looking again", flush=True)
-            missed, quiet = short(copy, name, max(LONGER.values()))
+            missed, quiet = short(copy, name, LONGER)
         if missed:
             raise RuntimeError(f"{name}: {missed}, quiet KiB {quiet}")
         print(f"{name}: every limit held", flush=True)
@@ -86,7 +94,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     raise RuntimeError(f"cannot apply: {change}")
                 altered = altered.replace(old, new)
             (copy / file).write_text(altered)
-            missed, quiet = short(copy, name, LONGER.get(change, 5))
+            missed, quiet = short(copy, name, LONGER if change == SLOW else 5)
             (copy / file).write_text(source)
             if not any(limit in miss for miss in missed):
                 raise RuntimeError(f"not caught: {name}, {change}: {missed}, quiet KiB {quiet}")

@@ -417,7 +417,8 @@ if [[ ${1:-native} == native ]]; then
   python -B -m unittest bench.rollout.receipts.edge.test_account
   python -B -m unittest bench.rollout.receipts.reload.test_notices bench.rollout.receipts.reload.test_outcome
   python -B -m unittest bench.rollout.canary.automatic.test_watch bench.rollout.canary.automatic.test_reconcile
-  python -u evidence/check-soak.py
+  python -B -m unittest bench.soak.test_level
+python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
   python -u -m tests.server.shutdown.handover.rattle.run src/rattle/bazel-bin/activation
   python -B -u -m tests.server.shutdown.handover.plans

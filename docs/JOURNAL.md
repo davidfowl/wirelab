@@ -12837,3 +12837,16 @@ The same verification failed with a bad file descriptor in Rattle's async
 client. That was our test. Two threads shared one TLS object, and OpenSSL
 allows only one. Under a stress of its own 19 of 126,000 requests broke. With
 a [lock](../tests/library/client_tls.py) none of 1.2 million did.
+
+## 943 · One high reading is not a leak
+
+The strict verification stopped because C# seemed to leak. Its memory at rest
+had grown by 20%, and a second look agreed. In [15 longer runs](../bench/soak/levels.json)
+of the same build it went up and down by several MiB with no trend.
+
+The check compared the highest reading of each half, so one jump decided it.
+Drawing from those readings at random, it blames a healthy server on 13% of
+first looks and 5% of second ones. A leak of 4 KiB per connection lifts every
+reading. Over nine periods the [averages of the halves](../bench/soak/level.py)
+moved by -6% to 6% without the leak and by 27% or more with it. The second
+look now takes that long and compares averages. So does the leaking build.
