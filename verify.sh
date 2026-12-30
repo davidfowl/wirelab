@@ -407,7 +407,7 @@ if [[ ${1:-native} == native ]]; then
   python -B -u -m tests.server.writer_pressure.check --mode "${1:-native}"
   (cd tests/server/writer_pressure/mixed/blood && blood build -o mixed)
   dotnet build tests/server/writer_pressure/mixed/csharp -c Release
-  python -B -u -m tests.server.writer_pressure.mixed.stop
+  python -B -u -m tests.server.writer_pressure.mixed.stop --mode "${1:-native}"
   python -B -m unittest bench.rollout.overlap.drain.test_replay
   python -B -m unittest bench.rollout.canary.versions.test_account
   python -B -m unittest bench.rollout.receipts.edge.test_account

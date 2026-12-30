@@ -128,9 +128,12 @@ if __name__ == "__main__":
     parser.add_argument("--rattle", type=Path, default=ROOT / "src/rattle/bazel-bin/handler_checks")
     parser.add_argument("--csharp", type=Path, default=HERE / "csharp/bin/Release/net11.0/Mixed.dll")
     parser.add_argument("--csharp-pages", action="store_true", help="repeat only C# with mapping samples after each expiry")
+    parser.add_argument("--mode", choices=("native", "compat"), default="native",
+                        help="compat runs without Rattle and makes no native verdict claim")
     args = parser.parse_args()
     if args.csharp_pages:
         run("C#", args.csharp.resolve(strict=True), pages=True)
         raise SystemExit
     for name, binary in (("Blood", args.blood), ("Rattle", args.rattle), ("C#", args.csharp)):
-        run(name, binary.resolve(strict=True))
+        if name != "Rattle" or args.mode == "native":
+            run(name, binary.resolve(strict=True))
