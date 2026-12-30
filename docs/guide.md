@@ -131,7 +131,9 @@ a job after six hours.
 [Build a release candidate](https://github.com/davidfowl/wirelab/actions/workflows/release-build.yml)
 is started by hand on `main` with a full commit ID. For each language it
 [builds two fresh trees](../evidence/server_build/), compares them, runs the server suite on both
-and keeps the files for 30 days. Where the commit has a record, a difference from it fails the job.
+and keeps [both sets of outputs and reports](../evidence/server_build/#what-should-a-reviewer-download)
+for 30 days after successful checks. Where the commit has a record, a
+difference from it fails the job even if the archive is available.
 
 ## Benchmarks in CI
 

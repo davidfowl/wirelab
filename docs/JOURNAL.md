@@ -12418,3 +12418,17 @@ signal fails. With one peer still active in a two-slot pool, reissuing
 both slots would let three peers run. [Vigil](../spec/vigil/connection_budget.vigil)
 matched all ten observations. A .NET build that charged just one slot per
 listener failed on the first count. The option is off by default.
+
+## 913 · Could another reviewer see both builds?
+
+[RC2's reviewer](../evidence/server_build/75667cb5/review/) could see
+the comparison summary and one set of applications. The original Rattle
+verdicts, standalone .NET library output, second build and both detailed
+reports were absent from the download.
+
+We chose to [keep both copies](../evidence/server_build/#what-should-a-reviewer-download)
+for 30 days. The extra storage lets a reviewer compare every copy and
+inspect each report. Staging six existing RC1 build trees locally checked
+44 .NET, eight Blood and 14 Rattle files including the reports. We reused
+the saved reports without running the servers again. The next hosted
+candidate still needs a download check and independent review.

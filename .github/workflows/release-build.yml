@@ -60,26 +60,20 @@ jobs:
           source env.sh
           python3 -B -m evidence.server_build.check --language ${{ matrix.language }} \
             --revision "$REVISION" --roots "$RUNNER_TEMP/build/left" "$RUNNER_TEMP/build/longer-right" \
-            > "$RUNNER_TEMP/${{ matrix.language }}.json"
+            --keep "$RUNNER_TEMP/kept" > "$RUNNER_TEMP/${{ matrix.language }}.json"
 
       - name: Keep the files and what built them
-        if: "!cancelled()"
         run: |
-          mkdir "$RUNNER_TEMP/kept"
           cp "$RUNNER_TEMP/${{ matrix.language }}.json" "$RUNNER_TEMP/kept"
           dpkg-query -W > "$RUNNER_TEMP/kept/packages.txt"
-          cd "$RUNNER_TEMP/build/left"
-          case ${{ matrix.language }} in
-            dotnet) cp -r --parents {examples,tests/library,comparison/boundary}/csharp/bin/Release "$RUNNER_TEMP/kept" ;;
-            blood) cp --parents examples/blood/hello tests/library/blood/checks comparison/boundary/blood/store "$RUNNER_TEMP/kept" ;;
-            rattle) cp -L --parents src/rattle/bazel-bin/{hello,handler_checks,store} "$RUNNER_TEMP/kept" ;;
-          esac
+          cd "$RUNNER_TEMP/kept"
+          sha256sum --check SHA256SUMS
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: "!cancelled()"
         with:
           name: candidate-${{ matrix.language }}
           path: ${{ runner.temp }}/kept
+          if-no-files-found: error
           retention-days: 30
 
       - name: Compare with the record, if there is one
