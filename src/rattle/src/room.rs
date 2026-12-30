@@ -25,6 +25,9 @@ use super::shutdown::linux;
 // While last replies make room, a connection must have waited this long
 // before it is closed without a word.
 const QUIET_MILLIS: u64 = 1000;
+// A connection that was already quiet when a reply made room keeps its place
+// this long, from the start of its wait (#478). Blood has the same rule.
+const RETURN_MILLIS: u64 = 600;
 // The least that a late head gets back, to read what has arrived.
 const LATE_LEAST: u64 = 100_000_000;
 // A held client gives finished replies this long to make room first.
@@ -255,9 +258,16 @@ fn claim_live(held: u64, now: u64) -> bool {
     held != 0 && now / MILLI < held / 65536 + IDLE_MILLIS
 }
 
-// How long a silent connection keeps its place while a client waits.
-fn patience(moved: u64, now: u64) -> u64 {
-    if moved != 0 && now < moved.saturating_add(IDLE_MILLIS * MILLI) { QUIET_MILLIS } else { IDLE_MILLIS }
+// How long a connection that is silent since then keeps its place while a
+// client waits.
+fn patience(moved: u64, since: u64, now: u64) -> u64 {
+    // The busy ones have had their interval at the same time as this one. Let
+    // their next replies make room first.
+    let least = IDLE_MILLIS + GRACE_MILLIS;
+    if moved == 0 { least }
+    else if now < moved.saturating_add(IDLE_MILLIS * MILLI) { QUIET_MILLIS }
+    else if moved >= since { RETURN_MILLIS }
+    else { least }
 }
 
 fn nanos(time: Duration) -> u64 { u64::try_from(time.as_nanos()).unwrap_or(NEVER) }
@@ -1117,7 +1127,7 @@ impl Room {
         let since = inside.held.as_ref().map_or(now, |held| held.since);
         let grace = since + GRACE_MILLIS * MILLI;
         if now < grace { return grace; }
-        let need = patience(self.moved.load(ORDER), now) * MILLI;
+        let moved = self.moved.load(ORDER);
         loop {
             let mut longest: Option<(usize, u64)> = None;
             for (index, seat) in inside.seats.iter().enumerate() {
@@ -1128,7 +1138,8 @@ impl Room {
             }
             let Some((index, since)) = longest else { return soon; };
             if since == NEVER { return soon; }
-            if now < since.saturating_add(need) { return soon.min(since.saturating_add(need)); }
+            let until = since.saturating_add(patience(moved, since, now) * MILLI);
+            if now < until { return soon.min(until); }
             let Some(guest) = &mut inside.seats[index].guest else { return soon; };
             // Its next request is here. It waits for a worker, not we for it.
             if readable(&guest.socket, 0) { guest.since = NEVER; continue; }
@@ -1184,9 +1195,12 @@ fn a_claim_belongs_to_one_worker_and_lapses() {
     assert!(!claim_live(word, 5100 * ms) && !claim_live(0, 5000 * ms));
     // The first worker's claim must differ from a free one.
     assert!(claimed_by(claim_word(0, 0), 0));
-    assert_eq!(patience(0, 50 * ms), IDLE_MILLIS);
-    assert_eq!(patience(5000 * ms, 5100 * ms - 1), QUIET_MILLIS);
-    assert_eq!(patience(5000 * ms, 5100 * ms), IDLE_MILLIS);
+    assert_eq!(patience(0, 40 * ms, 50 * ms), IDLE_MILLIS + GRACE_MILLIS);
+    assert_eq!(patience(5000 * ms, 4900 * ms, 5100 * ms - 1), QUIET_MILLIS);
+    // #478. A last reply made room while this one was quiet already.
+    assert_eq!(patience(5000 * ms, 4900 * ms, 5100 * ms), RETURN_MILLIS);
+    assert_eq!(patience(5000 * ms, 5000 * ms, 5100 * ms), RETURN_MILLIS);
+    assert_eq!(patience(5000 * ms, 5000 * ms + 1, 5100 * ms), IDLE_MILLIS + GRACE_MILLIS);
 }
 
 #[cfg(test)]

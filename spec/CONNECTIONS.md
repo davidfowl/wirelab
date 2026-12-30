@@ -271,15 +271,26 @@ All three listeners now do that first ([#264](https://github.com/davidfowl/wirel
 4. The request is complete and its reply has not started.
 5. Nobody else is already making room. A reply can hold that claim for at most 100 ms, so a client that never reads its last reply cannot block the queue.
 
-While replies keep making room, a silent peer keeps its slot for one second instead of 100 ms. If no reply made room in the last 100 ms, the shorter limit usually applies. In Blood, if a reply made room during the oldest peer's current idle interval, protect it until 600 ms from the start of that interval. Further polls never restart this clock. Silent peers cannot hold a full listener either way.
+While replies keep making room, a silent peer keeps its slot for one second instead of 100 ms. If no reply made room in the last 100 ms, the shorter limit usually applies. In Blood and Rattle, if a reply made room during the oldest peer's current idle interval, protect it until 600 ms from the start of that interval. Further polls never restart this clock. Silent peers cannot hold a full listener either way.
 
 | | Who looks for a waiting client | Who gives a reply the first chance |
 |---|---|---|
 | C# | The reply polls the listener, at most once per millisecond | The [watcher](../src/csharp/IdleSlots.cs) looks every 100 ms |
 | Blood | The same | The [worker with the watch](../src/blood/room.blood) looks again 50 ms later |
-| Rattle | The same, or a [worker already holds the client](../src/rattle/src/room.rs) | The caller waits 50 ms before it closes an idle peer |
+| Rattle | The same, or a [worker already holds the client](../src/rattle/src/room.rs) | The caller waits until the new client has waited 50 ms and the idle peer 50 ms more than its 100 |
 
 Without those 50 ms, Blood still closed a connection silently in 24 of 80 short runs, and Rattle lost 3 requests in one series. With them, 80 runs of each server had no silent close.
+
+**Rattle used to give those 50 ms too early ([#478](https://github.com/davidfowl/wirelab/issues/478)).** They counted from the arrival of the client that waits. If a crowd fills the listener at once, they are over before any connection has had its 100 ms. A client that paused after its first reply could then be closed at 100 ms, although the busy ones made room with their next replies, at about 125 ms. The limit for a silent peer also fell back from one second to 100 ms at the first gap between such replies, which Blood had stopped doing in [#303](https://github.com/davidfowl/wirelab/issues/303). Eight slots, 16 clients, three seconds, 480 runs each, eight or 20 at a time:
+
+| Rattle, built with rustc | Runs with a silent close |
+|---|---:|
+| Before | 134 |
+| With the 50 ms after the peer's 100 | 6 |
+| With the longer limit only | 140 |
+| With both, as now | 0 |
+
+No request was lost in any of them, because each client saw the end before it sent. The longest wait for a slot was about 0.4 s in all four. When everybody is silent, somebody still has to go without a word, now after 150 ms. [The scenario](vigil/quiet_owner.vigil) has both old rules, and [the check](../tests/server/admission/handover/check.py) starts a crowd whose first pause failed on the old rule every time.
 
 **Rattle also served held clients out of order.** A worker that had just given up its slot could accept a newer client and take the slot back before the holder woke. Now a full listener holds one client and leaves the rest in the accept queue, so they are served in the order they arrived. A [unit test](../src/rattle/src/room.rs) sends four clients through one place and checks the order.
 

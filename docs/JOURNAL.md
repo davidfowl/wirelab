@@ -12819,3 +12819,21 @@ the loaded library with the one used in conformance. For the two
 native apps we can compare build inputs and each program's two
 outputs. We still need to identify the running process when we
 measure it.
+
+## 942 · The grace period that was over before it began
+
+One of three machines saw [Rattle close a connection silently](../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first)
+in the full verification. We knew the fault. Blood had it, and Rattle still
+had Blood's old rule. We ported the fix and measured. Nothing changed.
+
+A trace of when each close happened gave the answer. All were in the first
+moments of a crowd, before any reply could make room. Rattle gave finished
+replies 50 ms to go first, but counted from the arrival of the client that
+waits. By the time anybody could be closed they were long over. With both
+rules 480 runs had none, and before 134 had one. The known fault was real
+too, but only six of those runs showed it.
+
+The same verification failed with a bad file descriptor in Rattle's async
+client. That was our test. Two threads shared one TLS object, and OpenSSL
+allows only one. Under a stress of its own 19 of 126,000 requests broke. With
+a [lock](../tests/library/client_tls.py) none of 1.2 million did.
