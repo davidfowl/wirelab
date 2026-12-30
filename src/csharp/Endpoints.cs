@@ -17,7 +17,7 @@ public delegate ValueTask<HttpResponse> ProjectedStreamingHandler(ProjectedReque
 public sealed class Endpoint
 {
     internal readonly (string Method, string Path) Key;
-    delegate ServerApplication BindHandler(ServerOptions options, int limit, EndpointSlots? slots);
+    delegate ServerApplication BindHandler(ServerOptions options, int limit, RequestConcurrencyBudget? slots);
     readonly BindHandler bind;
     readonly int? bodyLimit;
     readonly int? concurrency;
@@ -88,10 +88,10 @@ public sealed class Endpoint
                 { Projection = headers, BodyLimit = limit, Slots = slots });
     }
 
-    internal ServerApplication Bind(ServerOptions options, EndpointSlots? shared)
+    internal ServerApplication Bind(ServerOptions options, RequestConcurrencyBudget? shared)
     {
         int limit = Math.Min(options.MaxBodyBytes, bodyLimit ?? options.MaxBodyBytes);
-        var slots = concurrency is int count ? new EndpointSlots(count, shared) : shared;
+        var slots = concurrency is int count ? new RequestConcurrencyBudget(count, shared) : shared;
         return bind(options, limit, slots);
     }
 }
@@ -111,7 +111,9 @@ public sealed class EndpointPlan
         if (maxConcurrentRequests is <= 0) throw new ArgumentOutOfRangeException(nameof(maxConcurrentRequests));
         this.options = options.BodyBudget != null ? options :
             options with { BodyBudget = new(options.MaxBufferedBodyBytes) };
-        var shared = maxConcurrentRequests is int count ? new EndpointSlots(count) : null;
+        var shared = maxConcurrentRequests is int count
+            ? new RequestConcurrencyBudget(count, options.RequestConcurrency)
+            : options.RequestConcurrency;
         var routes = new Dictionary<(string, string), ServerApplication>(endpoints.Length);
         foreach (var endpoint in endpoints)
         {
@@ -158,12 +160,30 @@ public sealed class EndpointPlan
     }
 }
 
-// At most two nonblocking acquisitions. A saturated endpoint never takes a
-// shared slot. Failed shared admission restores the local slot immediately.
-internal sealed class EndpointSlots(int capacity, EndpointSlots? shared = null)
+/// <summary>Limits admitted requests across listeners, endpoint plans and hosted
+/// connections sharing this instance. Includes requests without a body and
+/// application tasks still running after cancellation.</summary>
+public sealed class RequestConcurrencyBudget
 {
-    int available = capacity;
+    readonly RequestConcurrencyBudget? shared;
+    int available;
 
+    public RequestConcurrencyBudget(int capacity) : this(capacity, null) { }
+
+    internal RequestConcurrencyBudget(int capacity, RequestConcurrencyBudget? shared)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
+        Capacity = available = capacity;
+        this.shared = shared;
+    }
+
+    public int Capacity { get; }
+
+    /// <summary>Free requests at one instant. Only admission reserves capacity.</summary>
+    public int Available => Volatile.Read(ref available);
+
+    // #453, spec/CONNECTIONS.md. Acquire from route to plan to host. No
+    // waiter queues here. A refusal rolls back every narrower reservation.
     internal bool TryEnter()
     {
         int free = Volatile.Read(ref available);

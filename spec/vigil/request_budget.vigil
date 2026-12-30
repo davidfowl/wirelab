@@ -1,0 +1,93 @@
+-- #453. A plain hosted GET and a separate EndpointPlan share both budgets.
+-- Ticks order observations. The driver releases the old task after the POST.
+tick 1ms
+policy ordinal = 1ms
+policy connections = 1
+policy requests = 1
+pool peers = connections
+pool work = requests
+
+mutant early "refund the request when the hosted call ends"
+mutant lost "drop the refund when the old task faults"
+mutant premature "send 100 Continue before checking capacity"
+
+proc Hosted()
+  wait connection
+    owner host
+    holds nothing
+    on take peers
+    within 0ms
+      done
+  wait application
+    owner server
+    holds peers
+    on take work
+    within 0ms
+      give peers
+      done
+  mark entered(free(peers), free(work))
+  sleep ordinal
+  give peers
+  if broken early
+    give work
+  mark cancelled(free(peers), free(work))
+  sleep 2 * ordinal "the handler ignores cancellation until released"
+  if not broken early and not broken lost
+    give work
+  mark returned(free(work))
+
+proc Post(retry)
+  wait connection
+    owner host
+    holds nothing
+    on take peers
+    within 0ms
+      done
+  -- RFC 9110 §10.1.1. Refusal must be the first response. The probe
+  -- counts a retry as successful only after both 100 and 204.
+  first = if broken premature then 100 else 0
+  wait application
+    owner plan
+    holds peers
+    on take work
+      first = 100
+      status = 204
+    within 0ms
+      if first == 0
+        first = 503
+      status = 503
+  give all
+  if retry
+    mark reused(status, free(work))
+  else
+    mark refused(first, free(work))
+
+proc Driver()
+  sleep ordinal
+  spawn Hosted()
+  sleep 2 * ordinal
+  spawn Post(false)
+  sleep 2 * ordinal
+  spawn Post(true)
+
+finally admitted: seen(entered, 0, 0)
+finally held: seen(cancelled, connections, 0)
+finally refusal: seen(refused, 503, 0)
+finally refund: seen(returned, requests)
+finally recovery: seen(reused, 204, requests)
+
+scenario "request concurrency"
+  spawn Driver()
+  expect holds
+
+scenario "the socket leaves before the handler" with early
+  spawn Driver()
+  expect violates held, refusal
+
+scenario "the old task faults without returning its slot" with lost
+  spawn Driver()
+  expect violates refund, recovery, leak
+
+scenario "the first response is a mistaken grant" with premature
+  spawn Driver()
+  expect violates refusal

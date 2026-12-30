@@ -1069,6 +1069,40 @@ Run `python conformance/check.py --lean`. Crediting the bytes at cleanup while a
 
 Kestrel avoids the question by [awaiting the application](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs#L700) without a handler deadline. This is from reading its source. Blood and Rattle call the handler on the connection's own worker, so the exchange cannot end first.
 
+### What if a cancelled GET keeps running?
+
+A bodyless GET takes no upload bytes. Its handler can still own an
+application buffer or a pending operation after the host stops waiting.
+A connection limit alone lets a replacement spend that memory again.
+Sharing a request limit across participating hosts keeps the old task
+accounted for even when the replacement uses a different endpoint plan.
+
+| Owner | When it takes capacity | When it gives capacity back |
+|---|---|---|
+| Hosted connection | Before HTTP I/O | The hosted call ends |
+| Buffered body | Before Continue or body processing | Both exchange cleanup and observed application completion |
+| Admitted request | Before Continue or dispatch, including GET | Both exchange cleanup and observed application completion |
+
+The [C# implementation](../src/csharp/Endpoints.cs) tries each configured
+limit in order, from route to plan to shared request budget. If a wider
+limit or the body budget cannot fit, undo the earlier acquisitions.
+Do not queue the request. For an otherwise admissible request, send a
+closing 503 before any 100 response (RFC 9110 §§10.1.1 and 15.6.4).
+A pending task keeps the same permit through cancellation. A late fault
+counts as completion. A task that never finishes keeps its permit.
+
+This trades availability for a hard count. Sharing the last permit can
+refuse a health GET too. Use a separate budget for work that needs
+independent capacity. If each admitted request can hold at most B bytes
+of private application data, N permits bound that part by N × B. The
+host must enforce B and account separately for retained data and work
+started outside the returned task.
+
+[Lean](../lean/BodyBudget.lean) counts one refund per grant after both
+owners finish under the lifetime assumptions above. The [Vigil model](vigil/request_budget.vigil)
+and [compiled probe](../tests/server/admission/request_budget/) check
+one connection, one request permit and a replacement POST.
+
 ### Can another request release a paused response?
 
 A handler can finish before its response producer does. Suppose a listener accepts at most three content bytes per request and four across all requests. Client A sends `abc`. Its producer promises three bytes and writes `a`, then waits for a signal from another handler. Releasing the charge when the first handler returns would allow too much content. Holding it forever would deny later requests.

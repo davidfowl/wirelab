@@ -13,7 +13,7 @@ internal readonly record struct RequestHead(
     string Method, string Target, string Path, string Authority,
     bool Close, bool Continue, bool Te, bool Willing, string? UpgradeProtocol);
 
-internal abstract class ServerApplication
+internal abstract class ServerApplication(RequestConcurrencyBudget? requests = null)
 {
     public virtual string? TunnelAuthority => null;
     public virtual string? UpgradeProtocol => null;
@@ -21,7 +21,7 @@ internal abstract class ServerApplication
     public IReadOnlyDictionary<string, BufferedApplication>? Paths { get; init; }
     public Dictionary<(string Method, string Path), ServerApplication>? Endpoints { get; init; }
     public int? BodyLimit { get; init; }
-    public EndpointSlots? Slots { get; init; }
+    public RequestConcurrencyBudget? Slots { get; init; } = requests;
     protected virtual RequestBodyBudget? Budget => null;
     public virtual bool CaptureHeaders => false;
     public virtual void ObserveHeader(string name, string value) { }
@@ -30,7 +30,7 @@ internal abstract class ServerApplication
 
     // One grant covers buffered bytes and in-flight work through the last
     // write. A cancelled wait can leave a callback using the grant.
-    internal readonly struct Reservation(RequestBodyBudget? budget, int bytes, EndpointSlots? slots = null)
+    internal readonly struct Reservation(RequestBodyBudget? budget, int bytes, RequestConcurrencyBudget? slots = null)
     {
         internal void Release(Task? pending)
         {
@@ -68,7 +68,7 @@ internal abstract class ServerApplication
         BodyBuffer? body, HttpField[] trailers, CancellationTokenSource lifetime);
 }
 
-internal abstract class HandlerApplication(ServerOptions options) : ServerApplication
+internal abstract class HandlerApplication(ServerOptions options) : ServerApplication(options.RequestConcurrency)
 {
     public override string? TunnelAuthority => options.TunnelAuthority;
     public override string? UpgradeProtocol => options.UpgradeProtocol;

@@ -1,0 +1,12 @@
+-- Probe.dll SHA-256 12c434b26567dcddf5f29bf825b2f1f3b8ea335e84a9cc8cae8cb0ed7a59e593
+-- Http11.dll SHA-256 f18714c7ad9923f1dfc6382b95a49d9af6c88e16dc38736107c3e5156989782d
+
+trace "request concurrency"
+  from scenario 1 seed 0
+  observes entered, cancelled, refused, returned, reused
+  expect holds
+  entered(0,0) 1
+  cancelled(1,0) 2
+  refused(503,0) 3
+  returned(1) 4
+  reused(204,1) 5

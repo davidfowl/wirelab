@@ -799,6 +799,20 @@ def overload_listener():
             assert not ok and f"violates {rule}" in text, text
 
 
+def request_budget():
+    """A cancelled C# GET keeps a shared request permit until the task settles."""
+    model = HERE / "request_budget.vigil"
+    trace = HERE / "traces/request_budget.trace"
+    ok, text = judge(model, trace, "ms")
+    assert ok and "every property holds" in text and "a run of the scenario" in text, text
+    recorded = trace.read_text()
+    for before, after, rule in [("cancelled(1,0)", "cancelled(1,1)", "held"),
+                                ("refused(503,0)", "refused(100,0)", "refusal"),
+                                ("returned(1)", "returned(0)", "refund")]:
+        ok, text = judge_text(model, recorded.replace(before, after), "ms")
+        assert not ok and f"violates conformance, {rule}" in text, text
+
+
 def connection_budget():
     """C#, Blood and native Rattle share slots through drain, hosted exit and failed bind."""
     model = HERE / "connection_budget.vigil"
@@ -823,6 +837,6 @@ if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
                   native_listeners, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
-                  connection_budget]:
+                  connection_budget, request_budget]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

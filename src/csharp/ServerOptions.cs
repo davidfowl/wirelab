@@ -20,6 +20,10 @@ public sealed record ServerOptions
     /// until its slots finish. Each ServeConnectionAsync call reserves one.
     /// Insufficient capacity faults the task with ConnectionBudgetExceededException.</summary>
     public ConnectionBudget? ConnectionBudget { get; init; }
+    /// <summary>Optional shared limit on requests through the final write and
+    /// application task completion. Refuses excess work with 503 before Continue.
+    /// Independent of the lifetime of the connection and buffered body size.</summary>
+    public RequestConcurrencyBudget? RequestConcurrency { get; init; }
     /// <summary>Maximum live TCP connections per IPv4 address or IPv6 /64 on
     /// this listener. Zero disables the limit. Proxies share their own address.
     /// For ServeConnectionAsync the host owns admission.</summary>

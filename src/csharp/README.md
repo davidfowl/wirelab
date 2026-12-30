@@ -10,6 +10,30 @@ The [library project](Http11/Http11.csproj) lists its protocol sources explicitl
 
 [FixtureApplication.cs](FixtureApplication.cs) owns the example routes, resource state, conditional requests, ranges and switch policy. [FixtureStreaming.cs](FixtureStreaming.cs) implements the echo callbacks using the library’s duplex and handoff APIs. [FixtureOptions.cs](FixtureOptions.cs) holds the standalone program’s addresses and timing defaults. The library excludes these files and the command-line clients. [The separation test](../../tests/library/separation.py) inspects the compiled library and exercises a handler over TCP.
 
+## How do I share a request limit across applications?
+
+Give every participating listener, endpoint plan and hosted call the same
+`RequestConcurrencyBudget`. The example allows up to 16 admitted requests
+across two applications. The second application can also set a narrower
+limit on its plan or on individual routes.
+
+```csharp
+var work = new RequestConcurrencyBudget(16);
+var first = new ServerOptions { RequestConcurrency = work };
+var second = first with { MaxConnections = 32 };
+```
+
+The limit is optional. Without it, existing endpoint limits still apply.
+A request holds one permit through the last write and any outstanding
+handler or producer task, even if the socket has closed. When all permits
+are taken the server sends 503 before `100 Continue`. This can include
+bodyless requests. A fallback using the plan's capacity can also receive
+503. Use `work.Available` for diagnostics.
+
+[See the cancellation example](../../tests/server/admission/request_budget/)
+for the difference between a connection slot and a request permit. Set a
+separate `BodyBudget` for decoded bytes and bound your own handler storage.
+
 ## How can the host shed work?
 
 Leave `ServerOptions.AdmissionPressure` unset for fixed limits. To try

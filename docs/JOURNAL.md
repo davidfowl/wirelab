@@ -12476,3 +12476,17 @@ after the host returns. All ten marks agree with C# and Blood. Charging
 one slot per worker instead of two per listener failed at the first mark.
 The [Lean bound](../lean/ConnectionBudget.lean) assumes each owner returns
 its charge once. This run checks one order of those events.
+
+## 917 · Can a GET use up an upload budget?
+
+A GET with no body uses zero upload bytes, but its handler can still keep
+working when the host returns the connection. We gave a plain C# handler
+and a separate endpoint plan one [shared request permit](../tests/server/admission/request_budget/).
+After cancellation the connection was free and the permit was still held.
+The replacement POST got 503. Once the old task faulted, the same plan
+sent 100, read one byte and replied 204.
+
+Returning the permit with the socket failed the second observation.
+The existing [Lean lifetime theorem](../lean/BodyBudget.lean) worked for
+both bytes and permits because it counts refunds of a grant. The host
+still has to limit the amount of memory each handler can hold.
