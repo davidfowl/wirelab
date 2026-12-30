@@ -309,13 +309,17 @@ Changing 61 replies in the second 6,000-offer window from 10 to 101 ms
 left the overall p99 at 10 ms. The second window failed at 101 ms.
 All three short nginx records still fail. No sustained traffic was sent.
 
-Exit 0 covers steady offers and agreement with the recorded proxy
-summary, driver errors, observed recovery, shutdown and final credit. Exit 1 means a missed
-target. Exit 2 means inconsistent or incomplete evidence, including a
-missing final comparison. The log itself was checked live. Replay cannot
-verify it again or establish the release identity, background load,
-resource limits or observations omitted by the driver. A passing simulation only tests the
-scorer.
+The [retained nginx log](retained/) lets replay match individual attempts
+even when two uploads trade statuses and every total stays the same.
+All 1,472 attempts matched in three short trials. The drivers missed 328
+starts. [Older short records](mixed/) retain their misses and lack this log.
+
+Exit 0 covers steady offers, the per-request proxy comparison, driver
+errors, observed recovery, shutdown and final credit. Exit 1 means a
+missed target. Exit 2 means inconsistent or incomplete evidence, including
+a full run without its log. Replay cannot establish release identity,
+background load, resource limits or observations omitted by the driver.
+A passing simulation only tests the scorer.
 
 ## Score the steady offers offline
 

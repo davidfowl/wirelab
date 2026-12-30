@@ -56,7 +56,9 @@ pays for a new connection. No POST is replayed.
 A [controlled 100, 503 and EOF](../test_proxied.py) caused incomplete
 reads on the next offer with both fixed and chunked uploads on the
 original driver. Both controls pass after the change. We kept the
-original mixed records. The changed policy awaits its first mixed run.
+original mixed records. In the [next mixed run](../retained/) all four
+steady refusals were followed by a checked offer on the same lane.
+None of those refusals occurred on Rattle.
 
 ## Repeat the checks
 

@@ -171,4 +171,8 @@ class Continuous(TestCase):
     def test_three_second_rehearsals_remain_misses(self):
         for server in ("csharp", "blood", "rattle"):
             with self.subTest(server=server):
-                self.assertTrue(continuous.review(MIXED / f"{server}.jsonl", 200))
+                self.assertIn("no retained nginx attempt log", continuous.review(MIXED / f"{server}.jsonl", 200))
+                retained = MIXED.with_name("retained") / f"{server}.jsonl"
+                issues = continuous.review(retained, 200)
+                self.assertNotIn("no retained nginx attempt log", issues)
+                self.assertIn("window 0: unsent or failed offers", issues)
