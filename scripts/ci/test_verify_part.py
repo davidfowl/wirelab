@@ -4,7 +4,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from .verify_part import part, shared
+from .verify_part import SECONDS, machines, part, shared
 
 SCRIPT = (Path(__file__).parents[2] / "verify.sh").read_text()
 SMALL = """set -euo pipefail
@@ -35,6 +35,17 @@ class Parts(TestCase):
                 self.assertEqual(sum(p[n] == line for p in parts), 1 if n in once else of, line)
             for p in parts:
                 self.assertEqual(len(p), len(lines))
+
+    def test_long_checks_are_spread(self):
+        """By turn, one machine once had an hour and a half more than another."""
+        lines = SCRIPT.split("\n")
+        load, known = [0, 0, 0], set()
+        for n, machine in machines(SCRIPT, 3).items():
+            command = lines[n].split("evidence/")[1].strip()
+            load[machine] += SECONDS.get(command, 0)
+            known.add(command)
+        self.assertEqual(set(SECONDS) - known, set(), "verify.sh no longer runs these")
+        self.assertLess(max(load) - min(load), 600)
 
     def test_each_runner_installs_blood_before_reading_its_policy(self):
         install = "python -u evidence/check-blood-repeat.py --install"

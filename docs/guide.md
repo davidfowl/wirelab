@@ -123,7 +123,8 @@ python3 -B -m scripts.ci.controls --build --rest --part 1/2
 is started by hand on `main` with a full commit ID. It uses three empty machines, because
 everything together takes longer than the six hours that GitHub gives a job. Each runs
 [the setup script](#toolchains) and then `verify.sh` for the native Rattle compiler, with the C proofs. The
-scripts under `evidence/` that stand alone take most of the time, and [each of them runs on one machine](../scripts/ci/verify_part.py).
+scripts under `evidence/` that stand alone take most of the time, and [each of them runs on one machine](../scripts/ci/verify_part.py),
+shared out by how long they took in an earlier run.
 Everything else runs on all three. [A test](../scripts/ci/test_verify_part.py) checks that no command is left out.
 
 A machine stops at its first failure, as `verify.sh` does. Choose `keep_going` to list every failure instead.
