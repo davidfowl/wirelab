@@ -1,0 +1,82 @@
+[Server RC6](../) / [Comparison #493](https://github.com/davidfowl/wirelab/issues/493)
+
+# Can the application depend on a request trailer?
+
+**Only on the direct path we tested.** Go and Node each uploaded two
+bytes to C#, Blood and native Rattle. They waited for an acknowledgement
+of the first byte before sending the second. In the chunked case the
+client also sent a trailer. The handler reported how many it received.
+
+| RC6 path | Continue and first byte | Exact body | Response trailer checked | Same connection returned 204 |
+|---|---:|---:|---:|---:|
+| [Direct](direct.json), fixed | 6/6 | 6/6 | 6/6 | 6/6 |
+| Direct, chunked with trailer | 6/6 | 6/6 | 6/6 | 6/6 |
+| [nginx](nginx.json), fixed | 6/6 | 6/6 | 6/6 | 6/6 |
+| nginx, chunked with trailer | 6/6 | 0/6 | Not reached | Not attempted |
+
+All 12 proxied POSTs returned 200. After the first byte, Go read
+`bend:0` instead of `bend:1` from each server. Node reported a wrong
+body without printing the count. Both clients stopped there. The
+`ValueError` in the proxy record comes from checking for a GET the
+client never sent. The driver exited 1. Every result row matches the
+[RC4 comparison](../../../../comparison/duplex/#what-changed-behind-nginx).
+
+The [nginx configuration](../../../../comparison/duplex/nginx.conf.in)
+enables **response** trailers. [RFC 9110 §6.5](https://www.rfc-editor.org/rfc/rfc9110#section-6.5)
+allows intermediaries to discard trailers. Keep required data in the
+body on this route. The six failures remain part of the application
+result. This comparison does not qualify the load profile in [#9](https://github.com/davidfowl/wirelab/issues/9).
+
+## How did the stores compare?
+
+All seven servers met their [store expectations](../../../../comparison/boundary/#current-store-policy)
+in 85 cases each, including 16 eight-request histories from Lean and
+four TLC offer pairs. Those 595 passes include deliberate differences.
+
+| Origins | PUT with the tested chunk extension | Response trailers in the offer pairs |
+|---|---|---|
+| Kestrel | Accepted | Never |
+| Go, Node, nginx | Accepted | Always |
+| C#, Blood, native Rattle | 400, close, fresh GET returned 404 | When offered |
+
+For nginx the store tests cannot observe delivery of request trailers.
+The 142 lines of server results match the [earlier report](../../819e2e5d/interop/boundary.txt)
+after omitting the 63 client replay lines and normalizing the first three
+local paths. The SHA-256 of that summary, with LF line endings, is
+`0eac4dd0d8b69a6613496790d38cc41f88034f9fa059bc5605ada7f2893aa0f7`.
+We did not run the client replays or compare wire bytes across releases.
+
+## Repeat the comparison
+
+On 30 December 2026 we used [harness f9320609](https://github.com/davidfowl/wirelab/tree/f932060947d4923000f9cbf36af86cb3c9cb69d1)
+on private Linux x86-64 loopback with two CPUs. The comparison sources
+matched RC6. We used Python 3.12.14, .NET and ASP.NET Core 11.0.1,
+Go 1.27.5, Node 24.22.3, nginx 1.31.12 and the [recorded TLC jar](../../819e2e5d/interop/toolchains.txt).
+
+1. Set `archives` and `revision` for the [RC6 candidate ZIPs](../archives.csv)
+   using the [pairing instructions](../../#can-each-client-reuse-a-connection-to-each-server).
+   Use [download.verify](../../download.py) with a fresh common staging
+   directory for all three languages. It checks both builds and stages
+   the first. Copy the [reference programs](../../819e2e5d/interop/BUILD.md)
+   and the harness files `comparison/boundary/{run.py,origin.mjs}` into
+   their relative locations there. Set `stage` to its absolute path.
+2. Check [all 17 inputs](SHA256SUMS) from that directory before and after
+   the store run. Use `sha256sum -c` with the absolute path of the manifest.
+   Set `TLC_JAR` and run from the harness root. The store driver exited zero.
+3. Run each [duplex profile](../../../../comparison/duplex/#repeat-on-another-build)
+   once with a fresh output path. Both records confirm the files still
+   matched after execution. The direct driver exited zero.
+
+```sh
+source env.sh
+unset BLOOD_CHECKS RATTLE_EXAMPLE BLOOD_EXAMPLE
+export DOTNET_PROCESSOR_COUNT=2
+nginx="$stage/peers/nginx/objs/nginx"
+PYTHONPATH="$PWD" python3 -B tools/netns.py taskset -c 0,1 python3 -Bu \
+  "$stage/comparison/boundary/run.py" --go-origin "$stage/peers/go-origin" \
+  --nginx "$nginx" --include-libraries --histories --offers
+python3 -B tools/netns.py taskset -c 0,1 python3 -Bu -m comparison.duplex.run \
+  --archives "$archives" --revision "$revision" --output direct.json
+python3 -B tools/netns.py taskset -c 0,1 python3 -Bu -m comparison.duplex.run \
+  --archives "$archives" --revision "$revision" --output nginx.json --nginx "$nginx"
+```
