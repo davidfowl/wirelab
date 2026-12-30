@@ -12537,7 +12537,25 @@ runs. We can stop testing these splits until a change affects ownership
 or the observations. A process can still retain its buffers after
 returning a reservation.
 
-## 921 · The old checks knew a place the new one missed
+## 921 · Closing the connection can hide a wrong result
+
+A reader has delivered `abc` and the socket returns `d`. The listener
+stops. During grace the handler should still get `d`. Once cancellation
+has been signalled at the publication check, it should keep only `abc`.
+
+[Both versions of the Rattle probe](../tests/library/rattle/#results-on-the-successor)
+closed the cancelled connection without a final reply. Neither started a
+second request. Even the buffered handler test passed with the sample
+removed, thanks to a separate dispatch check. Only the streaming handler
+showed the difference. It received the last byte or a completed trailer
+section on the altered build.
+
+Keep both observations in future adapters. Record what the application
+saw and what reached the wire. A single flag shared with the listener
+lets the new reader check cancellation without locking around each read.
+The deadline proof still checks a different decision.
+
+## 922 · The old checks knew a place the new one missed
 
 A reply we give up on is reset. In Rattle that can happen at the write
 deadline, at the memory limit or at the end of a stop, and the reply can be

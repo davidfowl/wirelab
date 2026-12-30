@@ -1,9 +1,10 @@
-"""Replay native Rattle actions with a controlled clock, then a stale time sample."""
+"""Check native Rattle body reads at deadline and at forced cancellation."""
 import argparse
 from pathlib import Path
 from runpy import run_path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from rattle_probe import PROJECT, ROOT, build, prepare, replace
@@ -82,7 +83,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", nargs="?", type=Path, default=(PROJECT / "bazel-out").resolve().parent,
                         help="Bazel execution root with native dependencies built")
-    parser.add_argument("--keep", type=Path, help="new directory for independent replay of both verdicts")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--keep", type=Path, help="new directory for independent replay of both verdicts")
+    mode.add_argument("--cancel", action="store_true", help="run only the listener cancellation pair")
     args = parser.parse_args()
     if args.keep:
         args.keep.mkdir()
@@ -90,6 +93,11 @@ if __name__ == "__main__":
     plan = run_path(str(ROOT / "evidence/check-rattle-plan.py"))
     graph = plan["query"](PROJECT)
     plan["audit"](graph, PROJECT)
+    if args.cancel:
+        sys.path.insert(0, str(ROOT))
+        from tests.library.rattle.cancel_reads import run_pair
+        run_pair(base, graph)
+        sys.exit(0)
     for stale in (False, True):
         print("Stale sample:", stale, flush=True)
         with tempfile.TemporaryDirectory(dir=ROOT.parent / "scratch") as tmp:

@@ -1667,7 +1667,8 @@ impl ServerProtocol {
                 }
                 None => (Vec::new(), Cursor::new(&h, limit), None, None),
             };
-            let payload = Phase::new(reader, self.options.body_timeout);
+            let mut payload = Phase::new(reader, self.options.body_timeout);
+            payload.cancellation = worker.map(|slot| slot.cancellation());
             let mut trailers = Vec::new();
             let mut input = RequestBody::new(payload, cursor);
             if !buffer && !h.legacy { input = input.informed(self.options.write_timeout); }

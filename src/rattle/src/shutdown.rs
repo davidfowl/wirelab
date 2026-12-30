@@ -6,7 +6,7 @@ use super::{phase::{self, Budget}, room::{Guest, Link, Room}, Endpoints, Visit, 
 use std::io;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, atomic::AtomicBool};
 use std::time::Duration;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -24,6 +24,9 @@ pub struct ShutdownHandle {
 
 struct Shared {
     state: Mutex<State>,
+    // Only set while holding state. A body read can sample the same
+    // sticky signal without taking the listener lock on each refill.
+    expired: AtomicBool,
     changed: Condvar,
     preparation: Option<Duration>,
     // Quiet connections. The room has a lock of its own. Never hold both.
@@ -37,7 +40,6 @@ struct State {
     grace: Duration,
     preparing: Option<Budget>,
     stopped: Option<Budget>,
-    expired: bool,
 }
 
 struct Peer {
@@ -48,19 +50,19 @@ struct Peer {
 impl State {
     // The grace period measures connection retirement. A worker without a
     // connection is still joined, but has no exchange to cancel (#82).
-    fn retire(&mut self, index: usize) {
+    fn retire(&mut self, index: usize, expired: &AtomicBool) {
         if self.slots[index].take().is_some()
             && self.stopped.as_ref().is_some_and(|budget| budget.remaining() == 0)
         {
             // A late last worker can take the lock before the monitor.
             // Preserve the result even when it leaves no occupied slots.
-            self.expired = true;
+            expired.store(true, phase::ORDER);
         }
     }
 
-    fn interrupt(&self) {
+    fn interrupt(&self, expired: bool) {
         for peer in self.slots.iter().flatten() {
-            let how = match outbound::shutdown_action(peer.active, self.expired) {
+            let how = match outbound::shutdown_action(peer.active, expired) {
                 0 => Shutdown::Read,
                 1 => continue,
                 _ => Shutdown::Both,
@@ -206,10 +208,13 @@ impl GracefulServer {
         for _ in 0..workers { slots.push(None); }
         let state = State {
             listener, slots, workers,
-            grace, preparing: None, stopped: None, expired: false,
+            grace, preparing: None, stopped: None,
         };
         let room = Room::new(server.rules(), preparation.is_some())?;
-        let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), preparation, room });
+        let shared = Arc::new(Shared {
+            state: Mutex::new(state), expired: AtomicBool::new(false),
+            changed: Condvar::new(), preparation, room,
+        });
         Ok(GracefulServer { server, control: ShutdownHandle { shared } })
     }
 }
@@ -251,7 +256,7 @@ impl ShutdownHandle {
                 if let Some(listener) = &state.listener { listener.shutdown(Shutdown::Read)?; }
                 state.listener = None;
                 state.stopped = Some(start);
-                state.interrupt();
+                state.interrupt(false);
                 self.shared.changed.notify_all();
             }
         }
@@ -264,15 +269,15 @@ impl ShutdownHandle {
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.shared.state.lock().unwrap().expired
+        self.shared.expired.load(phase::ORDER)
     }
 
     /// A cooperative application can wait for expiry on a blocked operation.
     /// Returns false if all workers have already finished.
     pub fn wait_cancelled(&self) -> bool {
         let state = self.shared.state.lock().unwrap();
-        let state = self.shared.changed.wait_while(state, |s| !s.expired && s.workers != 0).unwrap();
-        state.expired
+        let _guard = self.shared.changed.wait_while(state, |s| !self.is_cancelled() && s.workers != 0).unwrap();
+        self.is_cancelled()
     }
 }
 
@@ -283,6 +288,8 @@ pub(super) struct Worker<'a> {
 
 impl Worker<'_> {
     pub(super) fn stopping(&self) -> bool { self.control.is_stopping() }
+
+    pub(super) fn cancellation(&self) -> &AtomicBool { &self.control.shared.expired }
 
     pub(super) fn cancelled(&self) -> bool { self.control.is_cancelled() }
 
@@ -328,7 +335,7 @@ impl Worker<'_> {
         let waiting = drive(Visit { socket, slot: Some(&slot) });
         let mut state = shared.state.lock().unwrap();
         let Some(socket) = waiting else {
-            state.retire(self.index);
+            state.retire(self.index, &shared.expired);
             return None;
         };
         let Some(peer) = state.slots[self.index].take() else { return None; };
@@ -347,7 +354,7 @@ impl Drop for Worker<'_> {
         let shared = &self.control.shared;
         {
             let mut state = shared.state.lock().unwrap();
-            state.retire(self.index);
+            state.retire(self.index, &shared.expired);
             state.workers -= 1;
             shared.changed.notify_all();
         }
@@ -415,7 +422,7 @@ impl GracefulServer {
         let report = |outcome| self.server.protocol.report(outcome);
         loop {
             let left = {
-                let mut state = shared.state.lock().unwrap();
+                let state = shared.state.lock().unwrap();
                 match &state.stopped {
                     None if state.workers == 0 => break,
                     None => match &state.preparing {
@@ -436,8 +443,8 @@ impl GracefulServer {
                         // can miss a request admitted before stop acquired this lock.
                         if shared.room.is_empty() && state.slots.iter().all(|slot| slot.is_none()) { break; }
                         if left.is_zero() {
-                            state.expired = true;
-                            state.interrupt();
+                            shared.expired.store(true, phase::ORDER);
+                            state.interrupt(true);
                             shared.changed.notify_all();
                             break;
                         }
@@ -455,8 +462,7 @@ impl GracefulServer {
         shared.room.clear();
         shared.room.ring();
         shared.room.settle(&report);
-        let state = shared.state.lock().unwrap();
-        Ok(if state.expired { ShutdownResult::TimedOut } else { ShutdownResult::Drained })
+        Ok(if self.control.is_cancelled() { ShutdownResult::TimedOut } else { ShutdownResult::Drained })
     }
 }
 

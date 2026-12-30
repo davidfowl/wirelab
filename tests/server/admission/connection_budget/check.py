@@ -132,11 +132,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trace", type=Path, help="save the judged recording and build hashes")
     parser.add_argument("--controls", action="store_true", help="also build and reject an altered server")
-    parser.add_argument("--server", choices=("csharp", "blood", "rattle"), help="run only this server")
+    parser.add_argument("--server", nargs="+", choices=("csharp", "blood", "rattle"), help="run only these servers")
     args = parser.parse_args()
-    if args.trace and not args.server:
+    if args.trace and len(args.server or ()) != 1:
         parser.error("select one --server when saving a trace")
     for language, check in (("csharp", check_csharp), ("blood", check_blood), ("rattle", check_rattle)):
-        if not args.server or args.server == language:
+        if not args.server or language in args.server:
             with tempfile.TemporaryDirectory() as directory:
                 check(Path(directory), args)

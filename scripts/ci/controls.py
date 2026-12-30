@@ -62,6 +62,7 @@ NARROWED = {
        ("clients", "client_reuse", "client_close", "client_framing", "client_handshake", "pipelines", "startup", "separation")},
     "python -u -m tests.library.handoff": "'.NET 11' Blood",
     "python -B -u -m tests.server.shutdown.handover.plans": "'C#' Blood",
+    "python -B tests/server/admission/connection_budget/check.py --controls": "--server csharp blood",
 }
 # The first command of each later part of --rest.
 STARTS = ("src/rattle/tests",)
