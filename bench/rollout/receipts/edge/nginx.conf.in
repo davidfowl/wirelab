@@ -1,0 +1,25 @@
+# Private loopback only. Keep each downstream connection across origin changes.
+worker_processes 1;
+daemon off;
+error_log stderr crit;
+pid nginx.pid;
+events { worker_connections 256; }
+http {
+    log_format attempts '$http_x_probe $connection $connection_requests $request_method $upstream_addr $upstream_status $status $body_bytes_sent';
+    access_log attempts.log attempts;
+    server {
+        listen 127.0.0.1:EDGE_PORT;
+        open_file_cache off;
+        keepalive_requests 10000;
+        client_body_buffer_size 16k;
+        location = / {
+            set $destination PREVIOUS_PORT;
+            if (-f "FLAG_PATH") { set $destination ORIGIN_PORT; }
+            proxy_http_version 1.1;
+            proxy_set_header Host wirelab.example;
+            proxy_set_header Connection close;
+            proxy_next_upstream off;
+            proxy_pass http://127.0.0.1:$destination;
+        }
+    }
+}

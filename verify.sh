@@ -410,6 +410,7 @@ if [[ ${1:-native} == native ]]; then
   python -B -u -m tests.server.writer_pressure.mixed.stop
   python -B -m unittest bench.rollout.overlap.drain.test_replay
   python -B -m unittest bench.rollout.canary.versions.test_account
+  python -B -m unittest bench.rollout.receipts.edge.test_account
   python -B -m unittest bench.rollout.canary.automatic.test_watch bench.rollout.canary.automatic.test_reconcile
   python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control

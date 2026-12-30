@@ -1,0 +1,73 @@
+-- #466. One outstanding request per downstream connection. Each has a
+-- distinct POST in flight. Its receipt and reply are model state only.
+-- A witness is a complete reply to a request started after the switch.
+-- Ticks separate observations. They do not measure response times.
+tick 1ms
+policy clients = 2
+policy attempts = 1
+map receipts
+map replies
+chan observation
+
+mutant duplicate "retry a POST and repeat its effect"
+mutant early "stop the previous origin after just one witness"
+
+proc Client(id)
+  receipts[id] = 0
+  replies[id] = 0
+  sleep 1ms
+  for attempt in 1..(if broken duplicate and id == 1 then attempts + 1 else attempts)
+    receipts[id] = receipts[id] + 1
+    yield
+  replies[id] = replies[id] + 1    -- the client sees only the last reply
+  wait new_route
+    owner supervisor
+    holds nothing
+    on when seen(switched)
+    forever "the new origin is ready before the switch"
+  -- Only now can the next request start on this connection.
+  wait response
+    owner replacement
+    holds nothing
+    on recv observation as _
+      mark witness(id)
+    forever "the two responses can arrive in either order"
+
+proc Supervisor()
+  mark ready
+  for id in 1..clients
+    spawn Client(id)
+  sleep 1ms
+  mark switched
+  for n in 1..clients
+    sleep 1ms
+    send observation <- true
+    wait observed
+      owner client
+      holds nothing
+      on when count(witness) == n
+      forever "each client reports its first post-switch reply once"
+    if n == (if broken early then 1 else clients)
+      sleep 1ms
+      mark retired
+
+fn complete(id) = receipts[id] == 1 and replies[id] == 1
+
+always prepared: count(ready) >= count(switched) and (count(witness) == 0 or seen(switched))
+always prior_posts: (not seen(witness, 1) or complete(1)) and (not seen(witness, 2) or complete(2))
+always safe: not seen(retired) or (seen(witness, 1) and seen(witness, 2))
+finally once: count(ready) == 1 and count(switched) == 1 and count(witness) == clients and count(retired) == 1
+sometimes one_first: seen(witness, 1) and not seen(witness, 2)
+sometimes two_first: seen(witness, 2) and not seen(witness, 1)
+
+scenario "both connections see the new origin before retirement"
+  spawn Supervisor()
+  expect holds
+
+scenario "a repeated POST leaves two receipts" with duplicate
+  spawn Supervisor()
+  expect violates prior_posts
+
+scenario "only one connection has a witness at retirement" with early
+  spawn Supervisor()
+  expect violates safe
