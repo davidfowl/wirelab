@@ -225,8 +225,8 @@ or inconsistent evidence. All three [earlier short trials](../arrivals/)
 still fail, including the 111 unsent offers.
 
 **Still needed for [release](../../../docs/READINESS.md#how-to-qualify-one-deployment).**
-The current driver connects directly over loopback. It cannot establish
-the nginx path, independent hosts, sustained windows or recovery from
+The [nginx runs](mixed/) matched 1,617 steady replies to one upstream
+attempt each and missed 183 starts. Both drivers still use loopback.
+We need separate hosts, continuous windows and recovery measured from
 the scheduled cutoff. Set queue, descriptor and allocation
-budgets for the actual application before a qualifying run. The two
-checks above cannot approve a release.
+budgets for the actual application before a qualifying run.
