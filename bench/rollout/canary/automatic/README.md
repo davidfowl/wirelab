@@ -34,9 +34,9 @@ at 28,672. The monitor called them invalid and turned the sample off.
 | Before | 230 | 5 |
 | Now | 700 | 0 |
 
-In the three stops where we kept the log, the origin was running and every
-line was good. The last two are the cut lines above. The monitor now
-waits up to 250 ms for the rest of a record, then still calls it invalid.
+The origin was running in all five. We recorded the rejected line in two of
+them, the ones above. In the other three we saw all 2,000 lines in the log and
+no fallback among the last. The monitor now waits up to 250 ms for the rest of a record, then still calls it invalid.
 The [recount](observe.py) after a sample had the same fault and waits too.
 [Tests](test_watch.py) write records in two parts, and fail on the old
 monitor. This was our mistake, not nginx's or the application's.
