@@ -81,3 +81,26 @@ class Proxied(IsolatedAsyncioTestCase):
                         await peer.upload(DATA, TOTAL, True)
                     else:
                         await peer.get(b"/echo?next", wanted)
+
+    async def test_next_offer_after_refusal_uses_a_fresh_connection_without_replay(self):
+        # The proxy can close when it finishes a reply with upload bytes outstanding.
+        for chunked in (False, True):
+            old = self.peer(CONTINUE + reply(503, b"", BUSY))
+            new = self.peer(reply(200, b"?next", OK))
+            peer = proxied.Peer(None)
+            with self.subTest(chunked=chunked), patch.object(asyncio, "open_connection", side_effect=[
+                    (old.reader, old.writer), (new.reader, new.writer)]) as dial:
+                peer.ordinal = 74
+                with self.assertRaises(run.Refused):
+                    await peer.upload(DATA, TOTAL, chunked)
+                peer.ordinal = 114
+                await peer.get(b"/echo?next", b"?next")
+                self.assertEqual(dial.await_count, 2)
+                old.writer.close.assert_called_once()
+                old_bytes = b"".join(call.args[0] for call in old.writer.write.call_args_list)
+                self.assertEqual(old_bytes.count(b"POST /sum "), 1)
+                self.assertIn(b"X-WireLab-Offer: 74\r\n", old_bytes)
+                self.assertNotIn(b"GET ", old_bytes)
+                new.writer.write.assert_called_once_with(
+                    b"GET /echo?next HTTP/1.1\r\nHost: wirelab.test\r\nX-WireLab-Offer: 114\r\n\r\n")
+                peer.close()

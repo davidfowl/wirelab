@@ -154,6 +154,14 @@ for server in 'C#' Blood Rattle; do
 done
 ```
 
+## How quickly did the origin recover?
+
+[Three short checks](recovery/) observed a fresh GET through live nginx,
+full credit, an empty accept queue and sockets back at baseline within
+1.07 seconds of the scheduled cutoff. Every workload still missed offers.
+The [continuous scorer](continuous.py) requires recovery as well as
+steady progress. Check the live service before stopping the proxy.
+
 ## Proposed limits
 
 | Per origin | Decision |
@@ -302,11 +310,11 @@ left the overall p99 at 10 ms. The second window failed at 101 ms.
 All three short nginx records still fail. No sustained traffic was sent.
 
 Exit 0 covers steady offers and agreement with the recorded proxy
-summary, driver errors, shutdown and final credit. Exit 1 means a missed
+summary, driver errors, observed recovery, shutdown and final credit. Exit 1 means a missed
 target. Exit 2 means inconsistent or incomplete evidence, including a
 missing final comparison. The log itself was checked live. Replay cannot
 verify it again or establish the release identity, background load,
-resource limits or time to recovery. A passing simulation only tests the
+resource limits or observations omitted by the driver. A passing simulation only tests the
 scorer.
 
 ## Score the steady offers offline
@@ -333,6 +341,6 @@ still fail, including the 111 unsent offers.
 **Still needed for [release](../../../docs/READINESS.md#how-to-qualify-one-deployment).**
 The [nginx runs](mixed/) matched 1,617 steady replies to one upstream
 attempt each and missed 183 starts. Both drivers still use loopback.
-We need separate hosts, continuous windows and recovery measured from
-the scheduled cutoff. Set queue, descriptor and allocation
+We need separate hosts and continuous windows on the candidate, with
+recovery measured from the scheduled cutoff. Set queue, descriptor and allocation
 budgets for the actual application before a qualifying run.

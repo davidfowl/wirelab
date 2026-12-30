@@ -76,4 +76,6 @@ python3 -B tools/netns.py taskset -c 0,1 python3 -B -m bench.soak.origin.proxied
 
 Exit 0 checks the single window for exchange errors, missed starts,
 progress, the two-second small GET limit, returned credit and shutdown.
-It does not score the full service budgets or measure recovery time.
+The [updated driver](../recovery/) also checks recovery before stopping
+nginx. The original three records lack those readings. Neither version
+can score the full service budgets alone.

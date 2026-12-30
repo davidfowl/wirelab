@@ -34,7 +34,10 @@ class Peer(run.Peer):
         lengths = [line for line in lines if line.startswith(b"content-length:")]
         if lengths != [b"content-length: %d" % len(body)] or await self.reader.readexactly(len(body)) != body:
             raise ValueError("wrong reply length or bytes")
-        if b"connection: close" in lines:
+        # #485, RFC 9112 §§9.3, 9.5. The proxy can finish an early
+        # refusal while it still has upload bytes to read. Retire this
+        # connection and charge the next dial to the next scheduled offer.
+        if refused or b"connection: close" in lines:
             self.close()
         if refused:
             raise run.Refused

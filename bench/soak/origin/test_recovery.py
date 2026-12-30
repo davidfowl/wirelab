@@ -1,10 +1,12 @@
 """A quiet proxy after shutdown cannot stand in for a recovered service."""
 import asyncio
+import json
+from pathlib import Path
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, Mock, patch
 
 from .. import run
-from . import recovery
+from . import continuous, recovery, replay
 from .replay import SECOND
 
 IDLE = dict(sockets=1, queued=0, active=0, pending_bytes=0)
@@ -19,6 +21,20 @@ def settled(seconds):
 
 
 class Recovery(TestCase):
+    def test_service_can_recover_after_a_failed_workload(self):
+        for app in ("csharp", "blood", "rattle"):
+            path = Path(__file__).with_name("recovery") / f"{app}.jsonl"
+            record, summary = map(json.loads, path.read_text().splitlines())
+            offers = record["offers"]
+            with self.subTest(app=app):
+                self.assertEqual(replay.check(offers), summary["timing"])
+                self.assertIsNone(recovery.check(summary["recovery"], offers))
+                if app == "rattle":
+                    with self.assertRaisesRegex(ValueError, "incomplete proxy comparison"):
+                        continuous.review(path, 200)
+                else:
+                    self.assertIn("driver reported errors", continuous.review(path, 200))
+
     def test_time_spent_finishing_requests_counts(self):
         row = settled(30)
         self.assertIsNone(recovery.check(row, OFFERS))
