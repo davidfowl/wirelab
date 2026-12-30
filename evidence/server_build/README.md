@@ -194,6 +194,36 @@ Replay checks the candidate, file hashes and complete matrix. Compare
 the recorded harness and archive digests with GitHub separately. Only
 a live run can check the actual replies.
 
+## Which library did Lean check?
+
+The [release workflow](../../.github/workflows/release-build.yml) uses
+the same `dotnet.zip` and GitHub digest as the pairs. The [writer check](writer.py)
+validates both builds and their reports against the requested revision
+before giving [the reader](../check-error-writer.py) the first build's
+Checks copy of `Http11.dll`. All eight copies across the two builds
+must match. Only the metadata readers and proof dependencies are rebuilt.
+
+Use the workflow checkout with Lean 4.19.0 and .NET SDK 11.0.101. Set
+`archives` and `revision` as above. Only `dotnet.zip` and `dotnet.sha256`
+are needed for this step.
+
+```sh
+source env.sh
+python3 -B -m unittest evidence.server_build.test_download evidence.server_build.test_writer
+python3 -B -m evidence.server_build.writer --revision "$revision" --archives "$archives"
+```
+
+Require a successful step and match the final log entry to the candidate,
+workflow checkout, ZIP digest and library hash. The proof sources come
+from the workflow checkout. The server and conformance inputs belong to
+the candidate. A failed pairing can leave this check green. Read both
+outcomes. A skipped step gives no result.
+
+[EOFIL, HeadEOF and WriterIL](../../verification/error_writer/) cover
+selected compiled paths through premature EOF and the awaited error
+response. The result depends on the metadata extraction and runtime
+assumptions. It cannot establish delivery or replace full verification.
+
 ## What should a reviewer download?
 
 For builds using [the updated workflow](../../.github/workflows/release-build.yml),

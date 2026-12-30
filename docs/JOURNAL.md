@@ -12726,3 +12726,18 @@ Keep the historical nightly workload for comparison. For a capacity
 decision, record the scheduled demand, the work the generator actually
 started and the replies it checked. A separate host is still needed
 to measure how much the generator competes with the server.
+
+## 935 · Which copy of the library did we prove something about?
+
+The [paired build](../evidence/server_build/#which-library-did-lean-check)
+contains eight copies of `Http11.dll`. A separate build of the same
+sources can embed a different commit ID. The reader now gets the
+library that served the conformance requests, after both sets of
+files and reports have been checked. A control changed only the
+second Checks copy and recomputed the checksums. The reader never ran.
+
+On [RC4](../evidence/server_build/b0365fd0/#did-the-c-checks-cover-the-downloaded-assembly)
+the [new step](https://github.com/davidfowl/wirelab/commit/3d1dc7a0e18c3d432ff18eba85aa0084ff134109)
+passed locally with the same library hash as the manual check. The
+proof still covers only selected compiled paths. Its result depends
+on both the library bytes and the revision of the proof and reader.
