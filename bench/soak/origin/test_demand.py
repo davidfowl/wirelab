@@ -52,7 +52,11 @@ class Demand(TestCase):
     def test_duplicate_period_and_missing_end(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "run.jsonl"
-            records = [dict(server="C#", offers=dict(offers(), period=i)) for i in range(20)]
+            row = offers()
+            for index, lane in enumerate(row["lanes"]):
+                lane["turns"] = [[i, "checked", i * 5_000_000 + 1, i * 5_000_000 + 100_000_000]
+                                 for i in range(index, 6000, 20)]
+            records = [dict(server="C#", offers=dict(row, period=i)) for i in range(20)]
 
             def save():
                 path.write_text("".join(json.dumps(r) + "\n" for r in records))
@@ -74,3 +78,4 @@ class Demand(TestCase):
                 issues = demand.review(path, 200)
                 self.assertIn("period 0: unsent or failed offers", issues)
                 self.assertIn("period 0: different traffic window", issues)
+                self.assertIn("period 0: no individual timings", issues)

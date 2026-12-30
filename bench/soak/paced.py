@@ -17,7 +17,7 @@ SIZES = (0, 1, 16384, 16385, 1_000_000)
 async def lane(start_ns, rate, index, count, send, *, clock=monotonic_ns, sleep=asyncio.sleep):
     """One outstanding exchange. Never move a due time to compensate for a slow reply."""
     row = dict.fromkeys(COUNTS, 0)
-    row.update(scheduled=count, lag_ns=[], due_ns=[])
+    row.update(scheduled=count, lag_ns=[], due_ns=[], turns=[])
     end = start_ns + count * run.STEADY * SECOND // rate
     for n in range(count):
         ordinal = n * run.STEADY + index
@@ -26,6 +26,7 @@ async def lane(start_ns, rate, index, count, send, *, clock=monotonic_ns, sleep=
         while (now := clock()) < due:
             await sleep((due - now) / SECOND)
         if now >= expires:
+            row["turns"].append([ordinal, "skipped", now - start_ns, None])
             row["skipped"] += 1
             continue
         row["attempted"] += 1
@@ -33,13 +34,19 @@ async def lane(start_ns, rate, index, count, send, *, clock=monotonic_ns, sleep=
         try:
             await send(n)
         except run.Refused:
+            row["turns"].append([ordinal, "refused", now - start_ns, clock() - start_ns])
             row["refused"] += 1
         except (AssertionError, OSError, EOFError, ValueError, asyncio.LimitOverrunError) as error:
+            row["turns"].append([ordinal, "failed", now - start_ns, clock() - start_ns])
+            row["turns"].extend([later * run.STEADY + index, "unattempted", None, None]
+                                for later in range(n + 1, count))
             row.update(failed=1, unattempted=count - n - 1, failure=type(error).__name__)
             break
         else:
+            finish = clock()
+            row["turns"].append([ordinal, "checked", now - start_ns, finish - start_ns])
             row["checked"] += 1
-            row["due_ns"].append(clock() - due)
+            row["due_ns"].append(finish - due)
     return row
 
 

@@ -3,11 +3,13 @@ import argparse
 import json
 from pathlib import Path
 
+from . import replay
+
 TARGET = 200
 TAIL_NS = 100_000_000
 SECONDS = 30
 PERIODS = 20
-LANES = 20
+LANES = replay.LANES
 COUNTS = ("scheduled", "attempted", "checked", "refused", "failed", "skipped", "unattempted")
 
 
@@ -63,6 +65,12 @@ def review(path, rate):
             raise ValueError("mixed servers or missing period")
         for reason in check_period(row, rate):
             issues.append(f"period {index}: {reason}")
+        if any("turns" in lane for lane in row["lanes"]):
+            skips = replay.check(row)
+            if row["skipped"]:
+                issues.append(f"period {index}: {skips['busy']} busy skips, {skips['late']} late skips")
+        else:
+            issues.append(f"period {index}: no individual timings")
     if len(offers) != PERIODS:
         issues.append(f"expected {PERIODS} windows, got {len(offers)}")
     last = records[-1]

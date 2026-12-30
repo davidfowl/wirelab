@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from . import paced, run
 from .paced import lane
+from .origin import replay
 
 MS = 1_000_000
 
@@ -35,6 +36,8 @@ class Paced(IsolatedAsyncioTestCase):
         self.assertEqual(calls, [(0, 15 * MS), (1, 115 * MS)])
         self.assertEqual(row["lag_ns"], [0, 0])
         self.assertEqual(row["due_ns"], [MS, 2 * MS])
+        self.assertEqual(row["turns"], [[1, "checked", 5 * MS, 6 * MS],
+                                        [21, "checked", 105 * MS, 107 * MS]])
 
     async def test_late_slot_keeps_its_original_due_time(self):
         calls, row = await self.simulate([199, 50, 50])
@@ -47,6 +50,7 @@ class Paced(IsolatedAsyncioTestCase):
         calls, row = await self.simulate([200, 50, 50])
         self.assertEqual(calls, [(0, 0), (2, 200 * MS)])
         self.assertEqual((row["checked"], row["skipped"]), (2, 1))
+        self.assertEqual(row["turns"][1], [20, "skipped", 200 * MS, None])
         self.assertEqual(row["lag_ns"], [0, 0])
         self.assertEqual(row["due_ns"], [200 * MS, 50 * MS])
 
@@ -71,6 +75,7 @@ class Paced(IsolatedAsyncioTestCase):
         self.assertEqual((row["refused"], row["checked"]), (1, 1))
         self.assertEqual(row["lag_ns"], [0, 0])
         self.assertEqual(row["due_ns"], [3 * MS])
+        self.assertEqual(row["turns"][0], [0, "refused", 0, 2 * MS])
 
     async def test_failure_leaves_future_slots_unattempted(self):
         calls, row = await self.simulate([1, 2, 3], first_error=OSError)
@@ -78,6 +83,9 @@ class Paced(IsolatedAsyncioTestCase):
         self.assertEqual((row["failed"], row["unattempted"]), (1, 2))
         self.assertEqual(row["lag_ns"], [0])
         self.assertEqual(row["due_ns"], [])
+        self.assertEqual(row["turns"], [[0, "failed", 0, MS],
+                                        [20, "unattempted", None, None],
+                                        [40, "unattempted", None, None]])
 
     async def test_empty_period_is_recorded_before_reporting_failure(self):
         rows = []
@@ -97,6 +105,18 @@ class Paced(IsolatedAsyncioTestCase):
         self.assertEqual((rows[0]["scheduled"], rows[0]["skipped"], rows[0]["checked"]), (200, 200, 0))
         self.assertIsNone(rows[0]["due_to_check_p99_ns"])
         self.assertIsNone(rows[0]["start_lag_p99_ns"])
+
+    async def test_replay_a_driver_window_without_sockets(self):
+        rows = []
+        for index in range(20):
+            durations = [1] * 300
+            if index == 0:
+                durations[0] = 300  # two expired slots
+            _, row = await self.simulate(durations, now=200 * MS if index == 1 else 0, index=index)
+            rows.append(row)
+        offers = dict(period=0, rate=200, seconds=30, **paced.summarize(rows, 300))
+        self.assertEqual(offers["checked"], 5997)
+        self.assertEqual(replay.check(offers), dict(busy=2, late=1))
 
     async def test_omitted_lane_and_missing_offers_are_rejected(self):
         _, row = await self.simulate([200, 50, 50])
