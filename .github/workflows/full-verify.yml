@@ -8,12 +8,16 @@ on:
         description: Full commit ID to verify
         required: true
         type: string
+      keep_going:
+        description: Go on after a failure and list them all. This is not a pass in one piece.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: full-verify
+  group: full-verify-${{ inputs.keep_going }}
   cancel-in-progress: false
 
 defaults:
@@ -36,7 +40,7 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /opt/hostedtoolcache/CodeQL
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends cbmc frama-c-base strace clang-19 lld-19 llvm-19
+          sudo apt-get install -y --no-install-recommends cbmc frama-c-base strace clang-19 lld-19 llvm-19 lld
           scripts/setup-toolchains.sh --rattle
           (source env.sh; cd comparison/blood-http && blood pkg fetch)
           sudo git config --system --add safe.directory '*'
@@ -47,15 +51,29 @@ jobs:
             sha256sum ../.tools/rattle/rattle/build/rattle; df -h .; } | tee "$RUNNER_TEMP/verify/machine.txt"
 
       - name: Run verify.sh
+        env:
+          KEEP_GOING: ${{ inputs.keep_going }}
         run: |
           source env.sh
+          script=./verify.sh
+          if [[ $KEEP_GOING == true ]]; then
+            script=$RUNNER_TEMP/keep-going.sh
+            grep -qx 'set -euo pipefail' verify.sh
+            {
+              echo 'failures=0'
+              echo "trap 'echo \"FAILED line \$((LINENO - 2)): \$BASH_COMMAND\"; failures=\$((failures + 1))' ERR"
+              sed 's/^set -euo pipefail$/set -uo pipefail/' verify.sh
+              echo 'echo "$failures failed"; ((failures == 0))'
+            } > "$script"
+          fi
           # As root, for strace, a private loopback and thread limits, like controls.yml.
           # Bash as root ignores PS4 from outside, so set it here. The trace gives each
           # command its time, and a failure its line.
-          sudo -E env -u XDG_RUNTIME_DIR "PATH=$PATH" "HOME=$HOME" \
-            bash -c 'PS4="+ \$(date -u +%T) "; set -x; source ./verify.sh' ./verify.sh native \
+          sudo -E env -u XDG_RUNTIME_DIR "PATH=$PATH" "HOME=$HOME" "SCRIPT=$script" \
+            bash -c 'PS4="+ \$(date -u +%T) "; set -x; source "$SCRIPT"' ./verify.sh native \
             > "$RUNNER_TEMP/verify/verify.log" 2>&1 || {
               code=$?
+              grep -a '^FAILED line' "$RUNNER_TEMP/verify/verify.log" || true
               tail -80 "$RUNNER_TEMP/verify/verify.log"
               exit "$code"
             }

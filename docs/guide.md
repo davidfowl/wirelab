@@ -122,7 +122,8 @@ python3 -B -m scripts.ci.controls --build --rest --part 1/2
 is started by hand on `main` with a full commit ID. It runs
 [the setup script](#toolchains) on an empty machine and then
 runs `./verify.sh native` in one piece, with the native Rattle compiler and the C proofs. It stops at the
-first failure, as the script does. The log has a time for each command and is kept for 90 days. GitHub ends
+first failure, as the script does. Choose `keep_going` to list every failure instead, but only a run without
+it counts as a pass. The log has a time for each command and is kept for 90 days. GitHub ends
 a job after six hours.
 
 ## A release candidate in CI
@@ -470,7 +471,7 @@ source references, separate from runtime binaries.
 
 [scripts/setup-toolchains.sh](../scripts/setup-toolchains.sh) installs the pinned Lean,
 Dafny, Bazel, TLA+ and Blood releases and the SDK beside the checkout, checking each download
-against a recorded SHA-256. Install Clang 19, LLD 19, rustup and Java first. Pass `--rattle` to
+against a recorded SHA-256. Install Clang 19, LLD 19, rustup and Java first. Bazel also needs `ld.lld` in `/usr/bin`, from Ubuntu's `lld` package. Pass `--rattle` to
 install Rattle and AnTT too.
 
 See [env.sh](../env.sh) for workspace-local paths. Versions used here are Lean
