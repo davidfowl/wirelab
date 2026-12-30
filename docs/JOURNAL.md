@@ -12845,8 +12845,8 @@ had grown by 20%, and a second look agreed. In [15 longer runs](../bench/soak/le
 of the same build it went up and down by several MiB with no trend.
 
 The check compared the highest reading of each half, so one jump decided it.
-Drawing from those readings at random, it blames a healthy server on 13% of
-first looks and 5% of second ones. A leak of 4 KiB per connection lifts every
-reading. Over nine periods the [averages of the halves](../bench/soak/level.py)
-moved by -6% to 6% without the leak and by 27% or more with it. The second
-look now takes that long and compares averages. So does the leaking build.
+A longer warmup alone cannot help where there is no trend. Drawing from those
+readings at random, the highest of three periods blames a healthy server once
+in 46 checks. [Averages over nine](../bench/soak/README.md#what-does-the-short-leak-check-catch)
+do once in 1,300. A leak of 4 KiB per connection lifts every reading, and
+moved the average by 31%.
