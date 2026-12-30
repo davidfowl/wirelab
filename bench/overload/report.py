@@ -103,7 +103,7 @@ def save(path, trials, totals):
         writer.writerows(dict(row, errors=json.dumps(row["errors"])) for row in totals)
 
 
-def replay(path):
+def replay(path, *, check=validate, keys=("server", "mode", "round")):
     trials = json.loads((path / "trials.json").read_text())
     for trial in trials:
         trial.update(groups={}, windows=[])
@@ -116,11 +116,11 @@ def replay(path):
         totals = list(csv.DictReader(f))
     for trial in trials:
         for row in totals:
-            if all(row[k] == str(trial[k]) for k in ("server", "mode", "round")):
+            if all(row[k] == str(trial[k]) for k in keys):
                 trial["groups"][row["phase"]] = {k: json.loads(row[k]) if row[k] else None
                                                   for k in (*COUNTS, "errors", "min_lane", "p99_us",
                                                             "success_p99_us", "lag_p99_us")}
-    calculated = validate(trials)
+    calculated = check(trials)
     for row, stored in zip(calculated, totals, strict=True):
         if any(str(v if v is not None else "") != stored[k] for k, v in row.items() if k != "errors"):
             raise ValueError("phase summary changed")

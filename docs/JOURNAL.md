@@ -12343,3 +12343,18 @@ A second lesson came from the observer. A late sampler could issue several
 readings almost at once. A delayed reply could count toward recovery before
 it arrived. The [controls](../bench/overload/test_measurement.py) now reject
 both shortcuts. Keep fixed admission as the default.
+
+## 908 · When should we stop adjusting the delay?
+
+The [paced GET experiment](../bench/overload/service/) let all eight
+clients make progress under CPU pressure. The closing policy gave them
+only 503s under sustained load. Pacing also helped recovery, but the
+price was high. On the expensive handler, CPU demand fell from 1.78–1.95
+cores to 0.41–0.47 while useful throughput fell from 4,431–4,632 GETs/s
+to 676–703. Even then CPU demand exceeded the 0.2-core trial trigger.
+
+We chose fixed admission. Useful throughput and latency win here because
+no deployment requirement justifies that loss. The second cheap fixed
+trial still had a timeout. Keep the [bounds and assumptions](../spec/USEFUL-SERVICE.md)
+and the miss. Reopen the choice when an operating budget specifies what
+service must survive or when the mechanism changes materially.
