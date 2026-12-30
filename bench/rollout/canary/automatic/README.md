@@ -21,6 +21,26 @@ reason such as fallback, or an exception class). Both can have finished.
 The two observations cannot tell which finished first. The older
 `unexpected early stop` message alone leaves both outcomes unknown.
 
+### Why did it stop early with nothing wrong?
+
+The monitor used to take half a line for a bad one. nginx writes each
+record at once, but Linux makes a write visible page by page. A reader
+can therefore see the first part of a record that crosses a 4,096-byte
+boundary. We caught two, `l` ending at byte 4,096 and `local 0` ending
+at 28,672. The monitor called them invalid and turned the sample off.
+
+| Native Rattle at f3ab9f60, nginx 1.31.12, two CPUs | Runs | Stopped early |
+| --- | ---: | ---: |
+| Before | 230 | 5 |
+| Now | 700 | 0 |
+
+In the three stops where we kept the log, the origin was running and every
+line was good. The last two are the cut lines above. The monitor now
+waits up to 250 ms for the rest of a record, then still calls it invalid.
+The [recount](observe.py) after a sample had the same fault and waits too.
+[Tests](test_watch.py) write records in two parts, and fail on the old
+monitor. This was our mistake, not nginx's or the application's.
+
 ## What triggered rollback?
 
 [Run the three examples](run.py) one at a time behind the same

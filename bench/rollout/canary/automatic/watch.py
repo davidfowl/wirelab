@@ -14,6 +14,10 @@ from .lease import lease
 # the same small body. Neither log timing field is an end-to-end deadline.
 SECONDS = re.compile(rb"[0-9]+\.[0-9]{3}")
 MAX_LINE = 256
+# nginx writes a record at once, but Linux makes a write visible page by page.
+# A reader can see the first part of a record that crosses a page boundary.
+# The rest follows within microseconds. Give up if it does not come.
+REST_SECONDS = .25
 
 
 def reason(line):
@@ -43,6 +47,7 @@ def watch(directory: Path, *, window: float, poll: float = .005, cancelled=None)
         if start.st_size or flag.exists():
             raise ValueError("start with a fresh empty log and sampling off")
         until = time.monotonic() + window
+        part, since = b"", 0
         with lease(flag, until) as active:
             while active():
                 if cancelled is not None and cancelled():
@@ -54,12 +59,23 @@ def watch(directory: Path, *, window: float, poll: float = .005, cancelled=None)
                     current = log.stat()
                     if not os.path.samestat(start, current) or current.st_size < stream.tell():
                         return "log-lost"
-                    line = stream.readline(MAX_LINE + 1)
+                    more = stream.readline(MAX_LINE + 1 - len(part))
                 except OSError:
                     return "log-lost"
+                line = part + more
                 if not line:
                     time.sleep(min(poll, remaining))
                     continue
+                if not line.endswith(b"\n") and len(line) <= MAX_LINE:
+                    now = time.monotonic()
+                    if not part:
+                        since = now
+                    if now - since < REST_SECONDS:
+                        part = line
+                        if not more:
+                            time.sleep(min(poll, remaining))
+                        continue
+                part = b""
                 stop = reason(line) if len(line) <= MAX_LINE else "invalid"
                 if stop:
                     return stop

@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Timer
 import unittest
 from unittest.mock import patch
 
@@ -44,6 +45,19 @@ class Recount(unittest.TestCase):
         counts = dict(local=0, candidate=0, fallback=0)
         self.assertEqual(account(self.log, self.log.stat(), counts), "invalid")
         self.assertNotIn("snapshot", counts)
+
+    def test_size_taken_inside_a_record(self):
+        for tail, expected in ((CANDIDATE, 2), (CANDIDATE + LOCAL, 2), ("", None)):
+            self.log.write_text(LOCAL + CANDIDATE + CANDIDATE[:7] * bool(tail) + "local 0" * (not tail))
+            rest = Timer(.02, self.append, (tail[7:],))
+            rest.start()
+            counts = dict(local=0, candidate=0, fallback=0)
+            result = account(self.log, self.log.stat(), counts)
+            rest.join()
+            self.assertEqual(result, None if expected else "invalid")
+            if expected:
+                self.assertEqual((counts["local"], counts["candidate"]), (1, expected))
+                self.assertEqual(counts["snapshot"]["bytes"], len(LOCAL + CANDIDATE * 2))
 
     def test_no_promotion(self):
         for initial, stop in (("inconclusive", "deadline"), ("inconclusive", "manual"),

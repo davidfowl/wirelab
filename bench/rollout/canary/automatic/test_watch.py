@@ -69,6 +69,28 @@ class WatchTests(unittest.TestCase):
                 self.log.write_text("")
                 self.observe(lambda: self.log.write_text(row + "\n"), "invalid")
 
+    def halves(self, row, pause):
+        with self.log.open("a", buffering=1) as log:
+            log.write(LOCAL)
+            for cut in (1, 7, len(row) - 1):
+                log.write(row[:cut])
+                log.flush()
+                sleep(pause)
+                log.write(row[cut:])
+                log.flush()
+
+    def test_record_seen_in_two_parts(self):
+        self.observe(lambda: self.halves(CANDIDATE, .02), "deadline", window=.5)
+
+    def test_fallback_seen_in_two_parts(self):
+        self.observe(lambda: self.halves("fallback 1 502 200 12 0.001 0.001\n", .02), "fallback")
+
+    def test_record_that_never_ends(self):
+        self.observe(lambda: self.log.write_text(LOCAL + "local 0"), "invalid")
+
+    def test_record_too_long(self):
+        self.observe(lambda: self.log.write_text("x" * 300), "invalid")
+
     def test_log_deleted(self):
         self.observe(self.log.unlink, "log-lost")
 

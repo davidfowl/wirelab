@@ -9,10 +9,10 @@ import os
 from pathlib import Path
 import signal
 from threading import Event, Thread
-from time import monotonic_ns
+from time import monotonic, monotonic_ns, sleep
 
 from ..trial import BODY, HOST
-from .watch import MAX_LINE, reason, watch
+from .watch import MAX_LINE, REST_SECONDS, reason, watch
 
 
 def request(origin, budget):
@@ -99,6 +99,22 @@ def scan(stream, length, counts, *, after=False):
     return digest.hexdigest()
 
 
+def whole(stream, size):
+    """Extend a size that ends inside a record to the end of it. See REST_SECONDS."""
+    if size:
+        stream.seek(size - 1)
+        last = stream.read(1)
+        until = monotonic() + REST_SECONDS
+        while last != b"\n" and monotonic() < until:
+            last = stream.read(1)
+            if last:
+                size += 1
+            else:
+                sleep(.001)
+        stream.seek(0)
+    return size
+
+
 def file_id(stat):
     return sha256(f"{stat.st_dev}:{stat.st_ino}".encode("ascii")).hexdigest()
 
@@ -110,8 +126,9 @@ def account(log, identity, counts):
             current = os.fstat(stream.fileno())
             if not os.path.samestat(current, identity):
                 return "log-lost"
-            digest = scan(stream, current.st_size, counts)
-            counts["snapshot"] = dict(file=file_id(current), bytes=current.st_size, sha256=digest)
+            size = whole(stream, current.st_size)
+            digest = scan(stream, size, counts)
+            counts["snapshot"] = dict(file=file_id(current), bytes=size, sha256=digest)
     except ValueError:
         return "invalid"
     except OSError:

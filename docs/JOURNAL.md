@@ -12570,3 +12570,17 @@ older drivers still demanded the ordinary close. Correcting them to demand a
 reset made one of them fail on Rattle, and this time the test was right.
 When a rule changes, look for every check that states the old one. They
 may know places that the new test has not been to.
+
+## 923 · Half a line is not a bad line
+
+[RC3's rollback rehearsal](../evidence/server_build/36afed90/rollback/)
+stopped early with Rattle behind the proxy, and we could not say why. So we
+repeated it on the current server with the new reporting. Five of 230 runs
+stopped. The server was up each time. The monitor had read the first letters
+of a log line whose rest was on the next page of the file, and called it
+invalid. [It now waits for the rest](../bench/rollout/canary/automatic/#why-did-it-stop-early-with-nothing-wrong),
+and 700 runs passed.
+
+The switch failed to the safe side, which is why nobody was hurt and why it
+looked like the server. One write does not mean one read, also for a file.
+RC3's own stop fits, but its log is gone, so that record stays unexplained.
