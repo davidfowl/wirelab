@@ -1,0 +1,5 @@
+4a1d8f0429b2d8d994bdcd99dd0f1cc63ac068db6073375658c91a7b1b266ee7  bench/soak/csharp/bin/Release/net11.0/Probe.dll
+cbdf79142c7ac672d82447bf9e5dead644aca7a00487c0a611576cbb0983d4d4  bench/soak/csharp/bin/Release/net11.0/Http11.dll
+29a282f016f71c766e25ca6a2b82083c42965b97ea69a1f8f3d5fdb773b07918  bench/soak/blood/soak
+cc2eeb56b34f739471711d8821f71fdde03a6f000711503fca100ce821f149b9  src/rattle/bazel-bin/soak
+cc2eeb56b34f739471711d8821f71fdde03a6f000711503fca100ce821f149b9  src/rattle/bazel-bin/soak.verdict

@@ -26,12 +26,12 @@ request trailers.
 Use the [mixed workload](../#workload) with 20 steady lanes, slow peers,
 stalled downloads, disconnects and bursts counted separately. Keep the
 [fixed schedule](../arrivals/) and its 70/15/15 mix of small GETs,
-downloads and uploads. Use 64 workers or connection slots as appropriate,
-32 MiB of upload credit and a 4 MiB body limit. Record both workers and
-connections. The [Rattle adapter](../../../src/rattle/checks/soak.rs)
-can keep 512 connections with 64 workers. The [C# adapter](../csharp/Program.cs)
-sets a 64-connection cap. Equal worker counts alone cannot make those
-limits equivalent.
+downloads and uploads. Use 64 connection slots on all three
+origins, 64 workers on Blood and native Rattle, 32 MiB of upload credit
+and a 4 MiB body limit. C# schedules work through .NET. The [slot
+check](slots/) shows how to distinguish the worker count from the
+connection limit. The earlier [nginx trials](mixed/) allowed the two
+native apps 512 slots. The continuous scorer now requires both settings.
 
 Before starting, [verify the load apps](../../../evidence/server_build/#which-program-receives-the-mixed-traffic)
 from the selected build. Pin candidate and rollback application hashes, runtime
