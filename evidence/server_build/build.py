@@ -9,6 +9,21 @@ from . import check
 from evidence.dotnet_build import check as dotnet
 
 
+def blood(root, programs):
+    for name in programs:
+        exe = root / name
+        for args in (["check"], ["lint"], ["build", "-o", exe.name]):
+            subprocess.run(["blood", *args], cwd=exe.parent, check=True, stdout=sys.stderr)
+        # It names the GCC package down to the patch, which two machines need not share.
+        subprocess.run(["llvm-objcopy-19", "--remove-section=.comment", exe], check=True)
+
+
+def rattle(root, targets):
+    subprocess.run(["bazel", "--output_user_root=" + str(root.parent / "bazel"), "--batch", "build",
+                    "--lockfile_mode=error", "--remote_download_outputs=all", *targets],
+                   cwd=root / "src/rattle", check=True, stdout=sys.stderr)
+
+
 def build(language, revision, work, feed):
     work.mkdir()
     source = check.archive(language, revision)
@@ -24,17 +39,9 @@ def build(language, revision, work, feed):
             subprocess.run(["bash", "scripts/build-dotnet.sh", revision, str(feed)], cwd=root,
                            env=dotnet.environment(root), check=True, stdout=sys.stderr)
         elif language == "blood":
-            for name in check.BINARIES[language]:
-                exe = root / name
-                for args in (["check"], ["lint"], ["build", "-o", exe.name]):
-                    subprocess.run(["blood", *args], cwd=exe.parent, check=True, stdout=sys.stderr)
-                # It names the GCC package down to the patch, which two machines need not share.
-                subprocess.run(["llvm-objcopy-19", "--remove-section=.comment", exe], check=True)
+            blood(root, check.BINARIES[language])
         else:
-            subprocess.run(["bazel", "--output_user_root=" + str(work / "bazel"), "--batch", "build",
-                            "--lockfile_mode=error", "--remote_download_outputs=all",
-                            ":hello", ":handler_checks", ":store"],
-                           cwd=root / "src/rattle", check=True, stdout=sys.stderr)
+            rattle(root, [":hello", ":handler_checks", ":store"])
 
 
 if __name__ == "__main__":
