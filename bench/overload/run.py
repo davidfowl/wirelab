@@ -104,11 +104,7 @@ async def trial(name, mode, options):
         if await asyncio.wait_for(proc.stdout.readline(), 10) != b"ready\n":
             raise ValueError("listener failed to start")
         queue = await asyncio.to_thread(vacancy.measure, PORT)
-        buckets = list(schedule(options))
-        initial = sample.read(proc.pid)
-        jobs = [load.drive(PORT, i, initial.time_ns, buckets, INTERVAL) for i in range(load.LANES)]
-        rows, *_ = await asyncio.gather(observe(proc, options, initial, buckets), *jobs)
-        elapsed = monotonic_ns() - initial.time_ns
+        result = await measure(proc, options)
         proc.stdin.close()
         if await asyncio.wait_for(proc.wait(), 5) != 0 or await proc.stdout.read():
             raise ValueError("unclean server exit")
@@ -118,12 +114,23 @@ async def trial(name, mode, options):
             await proc.wait()
     if identity(name) != artifacts:
         raise ValueError("benchmark build changed")
+    return dict(server=name, mode=mode, artifacts=artifacts, queue=queue, **result)
+
+
+async def measure(proc, options, *, lanes=False):
+    buckets = list(schedule(options))
+    initial = sample.read(proc.pid)
+    jobs = [load.drive(PORT, i, initial.time_ns, buckets, INTERVAL) for i in range(load.LANES)]
+    rows, *_ = await asyncio.gather(observe(proc, options, initial, buckets), *jobs)
+    elapsed = monotonic_ns() - initial.time_ns
     for row, bucket in zip(rows, buckets, strict=True):
         row.update(load.summary([bucket]))
+        if lanes:
+            row["served"] = bucket.served
         row["last_us"] = (bucket.last_ns - initial.time_ns + 999) // 1000 if bucket.last_ns else 0
     groups = {p: load.summary([b for b in buckets if b.phase == p])
               for p in dict.fromkeys(b.phase for b in buckets)}
-    return dict(server=name, mode=mode, artifacts=artifacts, queue=queue, elapsed_ns=elapsed,
+    return dict(elapsed_ns=elapsed,
                 initial=initial, recovery_ms=recovery(rows), groups=groups, windows=rows)
 
 
