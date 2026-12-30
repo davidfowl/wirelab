@@ -1,0 +1,73 @@
+{
+  "server": "Blood",
+  "builds": {
+    "o": [
+      "ea567ed0f1b43458e9c80f1c83419c3acf68f407288e96c7f67ebe84392aab70"
+    ],
+    "n": [
+      "ea567ed0f1b43458e9c80f1c83419c3acf68f407288e96c7f67ebe84392aab70"
+    ]
+  },
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "rows": [
+    {
+      "version": "o",
+      "drained": true,
+      "ready": 7213,
+      "stop": 5156368,
+      "exit": 5168079,
+      "calls": 3,
+      "posts": [
+        1
+      ]
+    },
+    {
+      "version": "n",
+      "drained": true,
+      "ready": 23369,
+      "stop": 10346712,
+      "exit": 10367746,
+      "calls": 5,
+      "posts": [
+        2
+      ]
+    },
+    {
+      "version": "o",
+      "drained": true,
+      "ready": 5190805,
+      "stop": 10377602,
+      "exit": 10385010,
+      "calls": 3,
+      "posts": []
+    }
+  ],
+  "switches": [
+    {
+      "held": 34086,
+      "reload": 34697,
+      "idle": 136508,
+      "fresh": 137511,
+      "released": 142054,
+      "exited": 5156163,
+      "graceful": true,
+      "code": 0,
+      "stopped": 5168079,
+      "reply": 5168680
+    },
+    {
+      "held": 5220619,
+      "reload": 5221514,
+      "idle": 5323779,
+      "fresh": 5325062,
+      "released": 5330909,
+      "exited": 10346566,
+      "graceful": true,
+      "code": 0,
+      "stopped": 10367746,
+      "reply": 10368707
+    }
+  ],
+  "connections": 6,
+  "attempts": 8
+}

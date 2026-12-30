@@ -1,7 +1,9 @@
 """Offline checks for one reload followed by a rollback."""
+import json
+from pathlib import Path
 import unittest
 
-from .outcome import validate
+from .outcome import recordings, validate
 
 
 def recording():
@@ -17,6 +19,22 @@ def recording():
         for t in (0, 100)
     ]
     return dict(rows=rows, switches=switches, connections=6, attempts=8)
+
+
+class Saved(unittest.TestCase):
+    def test_release_pairs(self):
+        trace = Path(__file__).resolve().parents[4] / "spec/vigil/traces/origin_retirement.trace"
+        self.assertEqual(recordings(), trace.read_text())
+
+    def test_linger_control(self):
+        here = Path(__file__).parent
+        default = json.loads((here / "dotnet.json").read_text())
+        control = json.loads((here / "control.json").read_text())
+        validate(control)
+        for field in ("server", "nginx", "builds"):
+            self.assertEqual(default[field], control[field])
+        for original, changed in zip(default["switches"], control["switches"], strict=True):
+            self.assertLess(changed["exited"] - changed["released"], original["exited"] - original["released"])
 
 
 class Reload(unittest.TestCase):

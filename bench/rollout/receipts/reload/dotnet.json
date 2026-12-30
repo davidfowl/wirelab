@@ -1,0 +1,75 @@
+{
+  "server": "C#",
+  "builds": {
+    "o": [
+      "ee5d983dbf34b3077ac6cb6617df19cc8c8b3c494b502ee9e6f363d4cccec06a",
+      "59f130091bc2e858804d9a7e8b2e5ddabf2349908b16287ba4a189c731a54094"
+    ],
+    "n": [
+      "a0e80307641a509b6fc5a03e56cfd88d4574a2737294db6ea33a7005e2d6bcff",
+      "cbdf79142c7ac672d82447bf9e5dead644aca7a00487c0a611576cbb0983d4d4"
+    ]
+  },
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "rows": [
+    {
+      "version": "o",
+      "drained": true,
+      "ready": 278950,
+      "stop": 5644166,
+      "exit": 5674112,
+      "calls": 3,
+      "posts": [
+        1
+      ]
+    },
+    {
+      "version": "n",
+      "drained": true,
+      "ready": 482110,
+      "stop": 10978241,
+      "exit": 10996253,
+      "calls": 5,
+      "posts": [
+        2
+      ]
+    },
+    {
+      "version": "o",
+      "drained": true,
+      "ready": 5814375,
+      "stop": 11000437,
+      "exit": 11017590,
+      "calls": 3,
+      "posts": []
+    }
+  ],
+  "switches": [
+    {
+      "held": 516797,
+      "reload": 517403,
+      "idle": 619489,
+      "fresh": 626361,
+      "released": 630717,
+      "exited": 5644117,
+      "graceful": true,
+      "code": 0,
+      "stopped": 5674112,
+      "reply": 5674361
+    },
+    {
+      "held": 5855248,
+      "reload": 5855612,
+      "idle": 5957411,
+      "fresh": 5962701,
+      "released": 5969209,
+      "exited": 10978233,
+      "graceful": true,
+      "code": 0,
+      "stopped": 10996253,
+      "reply": 10996537
+    }
+  ],
+  "connections": 6,
+  "attempts": 8
+}

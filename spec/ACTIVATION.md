@@ -41,6 +41,33 @@ one connection per host, checks queue readiness before and after stop,
 and runs the delayed schedule alongside immediate stop. The extra delay
 gives the worker a chance to run. It is not a protocol deadline.
 
+## When can a proxy retire an origin?
+
+If a proxy owns the public listener, a fresh GET proves the new route
+works for that request. An older worker may still be sending a POST to
+the previous origin. **Keep the old origin available until every worker
+that could choose it has stopped routing new requests to it and finished
+its outstanding exchanges.** Record an interrupted exchange as such.
+Do not infer a successful drain from a timeout, crash or missing evidence.
+This is a local supervisor policy.
+
+A quiet HTTP/1.1 client need never send another request. The proxy may
+close its idle connection ([RFC 9112 §9.5](https://www.rfc-editor.org/rfc/rfc9112#section-9.5)).
+The old origin must still finish admitted work within its [ordinary
+shutdown limits](SHUTDOWN.md). A worker can finish writing while the
+client has yet to read. A missing reply cannot establish whether a POST
+took effect. Check [application receipts](../bench/rollout/receipts/)
+and apply [RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2)
+before any retry.
+
+In the [single-worker nginx rehearsal](../bench/rollout/receipts/reload/),
+the supervisor waited for the previous worker's graceful exit. No
+other worker could reach that origin, no forced exit timer was set
+and upstream retries were off. The [Vigil model](vigil/origin_retirement.vigil)
+catches retiring on the first new GET and treating an abnormal exit as
+success. A multi-worker deployment needs evidence for every retiring
+worker, including generations still draining from earlier reloads.
+
 ## What happens to an endpoint limit during replacement?
 
 Moving a listening socket moves no application counters. Suppose an import

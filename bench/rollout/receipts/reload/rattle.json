@@ -1,0 +1,73 @@
+{
+  "server": "Rattle",
+  "builds": {
+    "o": [
+      "df67bbb1be4691f6021c6f7123b011bf4e9eb9c30d6fdc94278e973155e186eb"
+    ],
+    "n": [
+      "21b0f88c2d5b63f29d2e10185e1bed2c44764053d4411eae009551f3f6ef0814"
+    ]
+  },
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "rows": [
+    {
+      "version": "o",
+      "drained": true,
+      "ready": 5138,
+      "stop": 5155449,
+      "exit": 5171436,
+      "calls": 3,
+      "posts": [
+        1
+      ]
+    },
+    {
+      "version": "n",
+      "drained": true,
+      "ready": 18868,
+      "stop": 10337085,
+      "exit": 10343058,
+      "calls": 5,
+      "posts": [
+        2
+      ]
+    },
+    {
+      "version": "o",
+      "drained": true,
+      "ready": 5196493,
+      "stop": 10344337,
+      "exit": 10348224,
+      "calls": 3,
+      "posts": []
+    }
+  ],
+  "switches": [
+    {
+      "held": 28939,
+      "reload": 29510,
+      "idle": 130718,
+      "fresh": 132076,
+      "released": 137414,
+      "exited": 5155288,
+      "graceful": true,
+      "code": 0,
+      "stopped": 5171436,
+      "reply": 5172197
+    },
+    {
+      "held": 5217266,
+      "reload": 5218496,
+      "idle": 5321180,
+      "fresh": 5322874,
+      "released": 5327341,
+      "exited": 10337077,
+      "graceful": true,
+      "code": 0,
+      "stopped": 10343058,
+      "reply": 10343795
+    }
+  ],
+  "connections": 6,
+  "attempts": 8
+}

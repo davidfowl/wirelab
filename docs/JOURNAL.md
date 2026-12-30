@@ -12667,3 +12667,17 @@ The cost was running both versions together. We sampled 136 threads
 across the two Blood processes. A public service also has clients
 that go quiet. Waiting for them to send again could take forever.
 The proxy needs to track the work it already sent to the old process.
+
+## 930 · The five seconds before shutdown started
+
+In the [nginx reload test](../bench/rollout/receipts/reload/) a quiet
+client sent nothing more. nginx closed that connection and the new
+worker answered a GET while the old worker still had an incomplete
+POST. We could retire the old origin without polling every client.
+
+All six switches took just over five seconds from the final upload
+write to observing the worker exit. The origin also had five seconds
+of grace, but its shutdown had yet to start. With only nginx's linger
+interval changed to two seconds, the C# pair took 2.016 and 2.011
+seconds. We kept the defaults. A rollout budget needs to allow time
+both for the proxy to finish and for the server to drain.

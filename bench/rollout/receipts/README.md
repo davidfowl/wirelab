@@ -16,6 +16,11 @@ all 135 first GETs received replies. That supervisor knew every client
 and waited for each to use the replacement before stopping the previous
 process. The seven losses above still count for the original supervisor.
 
+[What if one client never sends again?](reload/) We held a POST open
+through an nginx reload, let an idle connection close and waited for
+the retiring worker to exit. That added about five seconds to each
+handover with the default proxy settings.
+
 ## What the client could see
 
 [The relay](control.py) primes two live connections with a GET each.
