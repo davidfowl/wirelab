@@ -5,6 +5,10 @@ namespace checks
 // Each name has an address of its own, by which HeldNet knows it again.
 priv layer HostsDns(dialed: std.sync.Shared<std.sync.Mutex<Dialed>>): std.sys.Dns {
     fn resolve(host: str) -> Vec<str> fails { std.sys.DnsError } {
+        // A real lookup takes a while. The loop has nothing else to do by then, so it
+        // hears of the answer only if somebody tells it.
+        let moment = std.sync.WaitFlag.new()
+        let _ = moment.wait_timeout(50000000)
         if host == "slow.names" {
             let never = std.sync.WaitFlag.new()
             let _ = never.wait_timeout(1500000000)
