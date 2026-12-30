@@ -2,6 +2,10 @@
 
 # Does the server give everything back?
 
+The [first deployment profile](origin/) puts each origin behind nginx
+with four vCPUs and 512 MiB. Check the host limits before load and
+score missed starts against the proposed service budgets offline.
+
 See the [matched public-library check](held/) for a finite workload that
 keeps six uploads incomplete until twenty GETs finish. It runs without
 forced collections and records the client scheduling delay.

@@ -12768,3 +12768,16 @@ A setting that forwards response trailers says nothing about request
 trailers. A status counter would have missed this distinction entirely.
 For a deployment behind nginx, put any required upload metadata where
 the selected proxy path has demonstrated it reaches the handler.
+
+## 938 · Does a four-core quota identify a four-vCPU origin?
+
+Our development shell had four cores of CPU time available per period.
+It could run on five CPUs, shared its memory budget with other processes
+and had a 16 GiB group limit. Measuring less than 512 MiB of process
+RSS there could never establish behavior under a 512 MiB group cap.
+
+The [origin profile](../bench/soak/origin/) checks the actual limits
+before traffic. It also scores service against the number of requests
+that were due. At 6,000 offers a 99% total could conceal 60 refusals
+on one client's 300 turns. A separate per-client floor catches that.
+Neither check supplies the missing measurement on separate machines.

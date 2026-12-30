@@ -353,6 +353,11 @@ The [wire report](../conformance#replay-a-project-in-ci) records each adapter co
 
 ### How to qualify one deployment
 
+The [selected origin profile](../bench/soak/origin/) puts nginx in
+front of a four-vCPU, 512 MiB HTTP/1.1 origin. Its workload and
+service targets are proposed. The shared development host failed
+the resource check before traffic.
+
 1. **Freeze the candidate and the workload.** Record native hashes for
    the deployed and rollback builds. Name the network path, intermediary,
    CPU and memory limits, worker and descriptor ceilings, traffic mix,
