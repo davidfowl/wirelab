@@ -1,0 +1,66 @@
+-- #472. One client, one connection, a two-byte upload and no pipelining.
+-- Each send on reply flushes an acknowledgement or the response end.
+-- No transport failure or timeout breaks a circular wait in this model.
+tick 1ms
+policy bytes = 2
+chan upload
+chan reply
+
+mutant buffered "wait for the entire upload before flushing acknowledgements"
+mutant early "reuse the connection before consuming the response end"
+
+proc Service()
+  for n in 1..bytes
+    wait next_byte
+      owner client
+      holds nothing
+      on recv upload as id
+        if not broken buffered
+          send reply <- id
+      forever "the client sends the next byte after its previous acknowledgement"
+  if broken buffered
+    for n in 1..bytes
+      send reply <- n
+  send reply <- "end"
+
+proc Client()
+  for n in 1..bytes
+    mark sent(n)
+    send upload <- n
+    wait acknowledgement
+      owner service
+      holds nothing
+      on recv reply as id
+        assert id == n "the reply acknowledges this byte"
+        mark acknowledged(id)
+      forever "the service flushes each byte as it arrives"
+  if broken early
+    mark reused
+  wait response_end
+    owner service
+    holds nothing
+    on recv reply as last
+      assert last == "end" "the client consumed the full response"
+      mark ended
+    forever "the response ends after the last acknowledgement"
+  if not broken early
+    mark reused
+
+always paced: count(acknowledged) <= count(sent) and count(sent) <= count(acknowledged) + 1
+never premature: reused before ended
+finally complete: count(acknowledged) == bytes and count(ended) == 1 and count(reused) == 1
+
+scenario "the first acknowledgement releases the second byte"
+  spawn Client()
+  spawn Service()
+  expect holds
+
+scenario "each side waits for the other to finish" with buffered
+  spawn Client()
+  spawn Service()
+  expect violates stuck, complete
+
+scenario "the last acknowledgement is mistaken for the end" with early
+  spawn Client()
+  spawn Service()
+  expect violates premature
