@@ -12714,3 +12714,15 @@ A client can be busy across a connection change. To see whether an
 original socket also made progress when a waiter arrived, we needed
 a verified reply on that socket on each side of the waiter's start.
 Even that observation leaves the server's queue depth unknown.
+
+## 934 · All the clients made progress. We still missed 111 requests.
+
+In the [fixed schedule](../bench/soak/arrivals/) every steady client
+got at least 24 of its 30 planned replies. With a clock independent
+of the replies, we could also see that 111 requests across three runs
+never started. Counting only attempts would have hidden that demand.
+
+Keep the historical nightly workload for comparison. For a capacity
+decision, record the scheduled demand, the work the generator actually
+started and the replies it checked. A separate host is still needed
+to measure how much the generator competes with the server.

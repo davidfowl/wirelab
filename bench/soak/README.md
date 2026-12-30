@@ -6,6 +6,11 @@ See the [matched public-library check](held/) for a finite workload that
 keeps six uploads incomplete until twenty GETs finish. It runs without
 forced collections and records the client scheduling delay.
 
+The [fixed arrival driver](arrivals/) counts steady requests that never
+started. Every client made progress in three short trials, yet the
+driver missed 111 of 1,800 scheduled starts. Nightly CI keeps its
+existing workload.
+
 ## Overnight CI
 
 [**Server readiness dashboard**](https://github.com/davidfowl/wirelab/tree/soak-history)
