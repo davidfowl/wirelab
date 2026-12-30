@@ -1496,7 +1496,7 @@ impl ServerProtocol {
             if h.size > limit && !(tunnel && self.options.tunnel_authority.is_none()) {
                 return self.reject(reader.get_mut(), "413 Content Too Large");
             }
-            let mut close = h.close || index + 1 == self.options.max_requests;
+            let close = h.close || index + 1 == self.options.max_requests;
             let eligible = match self.options.eligible(&h, close) {
                 Ok(value) => value,
                 Err(status) => return self.reject(reader.get_mut(), status),
@@ -1523,7 +1523,7 @@ impl ServerProtocol {
                 }
                 draining = mode == pressure::DRAIN;
             }
-            if draining { close = true; }
+            let close = close || draining;
             let plan = match prepare(reader, &h, close)? {
                 Dispatch::Read(plan) => plan,
                 Dispatch::Finished => return Some(()),

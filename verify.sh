@@ -209,6 +209,7 @@ if [[ ${1:-native} == native ]]; then
   python -u evidence/check-native-grant.py --outbound
   src/rattle/bazel-bin/handler_checks --upload-upgrade
   python -u -m tests.server.upgrade.rattle.run src/rattle/bazel-bin/handler_checks
+  python tools/netns.py python -B tests/server/overload/live/check.py --server rattle
   python -u -m tests.server.upgrade.rattle.proof
   python -u evidence/check-rattle-borrow.py
   python -u evidence/check-native-grant.py --declaration

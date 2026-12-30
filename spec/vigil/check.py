@@ -784,9 +784,9 @@ def client_again():
 
 
 def overload_listener():
-    """C# and Blood keep the first grant and end a drained pipeline after one reply."""
+    """All three listeners keep the first grant and end a drained pipeline after one reply."""
     model = HERE / "overload_listener.vigil"
-    for server in ("csharp", "blood"):
+    for server in ("csharp", "blood", "rattle"):
         trace = HERE / f"traces/overload_{server}.trace"
         ok, text = judge(model, trace, "ms")
         assert ok and "every property holds" in text, text
