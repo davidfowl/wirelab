@@ -22,6 +22,26 @@ def monitor(directory):
     return cause, time.monotonic_ns()
 
 
+class EarlyStop(RuntimeError):
+    def __init__(self, origin_exit, monitor):
+        self.observations = dict(origin_exit=origin_exit, monitor=monitor)
+        super().__init__(f"unexpected early stop (origin_exit={origin_exit}, monitor={monitor})")
+
+
+def check_before_stop(origin_exit, future):
+    # Capture both observations before cleanup can change either one.
+    if future.done():
+        try:
+            cause, _ = future.result()
+        except Exception as error:
+            cause = type(error).__name__
+    elif origin_exit is not None:
+        cause = "pending"
+    else:
+        return
+    raise EarlyStop(origin_exit, cause)
+
+
 def persistent(client, original):
     client.request("GET", trial.PATH)
     response = client.getresponse()
@@ -79,8 +99,7 @@ def exercise(nginx, app, origin):
             persistent(peer, original)
             for _ in range(COUNT - 1):
                 trial.request(port, trial.PATH)
-            if app.poll() is not None or future.done():
-                raise RuntimeError("unexpected early stop")
+            check_before_stop(app.poll(), future)
             trial.stop(app)
             starts = []
             observed = None
@@ -134,7 +153,8 @@ def main(scenario=exercise):
         try:
             result = run(args.nginx, cmd, scenario)
         except Exception as error:
-            print(json.dumps(dict(server=name, failed=type(error).__name__)), flush=True)
+            details = error.observations if isinstance(error, EarlyStop) else {}
+            print(json.dumps(dict(server=name, failed=type(error).__name__, **details)), flush=True)
             raise
         print(json.dumps(dict(server=name, **result)), flush=True)
     if any(sha256(path.read_bytes()).hexdigest() != hashes[name] for name, path in files.items()):

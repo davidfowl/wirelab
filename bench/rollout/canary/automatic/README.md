@@ -12,6 +12,15 @@ The switch now has an independent expiry process.
 [Check a running application without stopping it](#try-a-sample-without-stopping-the-application).
 The command also catches wrong bytes and slow bodies on direct probes.
 
+## What if the rehearsal stops early?
+
+After the first 2,000 replies the driver checks the origin and monitor
+before stopping the origin. An `EarlyStop` fails the rehearsal. Its JSON records
+`origin_exit` (null if still running) and `monitor` (pending, a stop
+reason such as fallback, or an exception class). Both can have finished.
+The two observations cannot tell which finished first. The older
+`unexpected early stop` message alone leaves both outcomes unknown.
+
 ## What triggered rollback?
 
 [Run the three examples](run.py) one at a time behind the same
