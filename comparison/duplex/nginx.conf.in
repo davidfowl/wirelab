@@ -1,0 +1,25 @@
+# Private loopback only. Give each exchange a fresh log and worker.
+worker_processes 1;
+daemon off;
+master_process off;
+error_log stderr crit;
+pid nginx.pid;
+events { worker_connections 128; }
+http {
+    log_format exchange '$connection $connection_requests $request_method $uri $upstream_addr $upstream_status $status';
+    access_log attempts.log exchange;
+    server {
+        listen 127.0.0.1:EDGE_PORT;
+        location / {
+            proxy_pass http://127.0.0.1:ORIGIN_PORT;
+            proxy_http_version 1.1;
+            proxy_next_upstream off;
+            proxy_request_buffering off;
+            proxy_buffering off;
+            proxy_set_header Host wirelab.example;
+            proxy_set_header Connection "TE";
+            proxy_set_header TE "trailers";
+            proxy_pass_trailers on;
+        }
+    }
+}
