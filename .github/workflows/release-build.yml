@@ -106,13 +106,13 @@ jobs:
           retention-days: 30
 
   pairs:
-    name: Check the retained server pairs
+    name: Check server pairs and the compiled C# writer
     needs: build
     permissions:
       contents: read
       actions: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,6 +123,7 @@ jobs:
         run: scripts/setup-dotnet.sh
 
       - name: Fetch this run's candidate ZIPs and GitHub digests
+        id: archives
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -163,3 +164,13 @@ jobs:
           path: ${{ runner.temp }}/pairs.json
           if-no-files-found: error
           retention-days: 30
+
+      - name: Check the archived C# writer with Lean
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          scripts/ci/tools.sh lean
+          source env.sh
+          python3 -B -m unittest evidence.server_build.test_download evidence.server_build.test_writer
+          python3 -B -m evidence.server_build.writer --revision "$REVISION" \
+            --archives "$RUNNER_TEMP/archives"

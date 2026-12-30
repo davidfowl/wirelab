@@ -1,5 +1,6 @@
 """Verify a downloaded release-build ZIP against the chosen commit without running its programs."""
 import argparse
+from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -39,7 +40,9 @@ def layout(language):
                 yield name + ".verdict"
 
 
-def verify(path, language, revision, digest, *, stage=None):
+@contextmanager
+def verified_builds(path, language, revision, digest):
+    """Expose both checked roots and the candidate kit only within this scope."""
     data = path.read_bytes()
     if sha256(data).hexdigest() != digest:
         raise ValueError("download differs from the GitHub artifact digest")
@@ -86,6 +89,11 @@ def verify(path, language, revision, digest, *, stage=None):
                 raise ValueError("incomplete candidate evidence") from exc
         if sorted(sums) != sorted(archive.read("SHA256SUMS").decode().splitlines()):
             raise ValueError("unexpected checksum list")
+        yield root, record
+
+
+def verify(path, language, revision, digest, *, stage=None):
+    with verified_builds(path, language, revision, digest) as (root, record):
         if stage is not None:
             # Copy only verified programs and their dependencies. Each language
             # contributes to one fresh tree for the cross-library checks.
