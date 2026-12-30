@@ -196,6 +196,8 @@ pub(super) struct Room {
 /// and the endpoint's limits have given it, so only a worker may end it.
 pub(super) struct Upload {
     pub(super) head: Vec<u8>,
+    // The pressure decision at its admission. A later sample cannot change it.
+    pub(super) draining: bool,
     pub(super) stage: Stage,
     // Its share of `Room::unsent`.
     pub(super) unsent: usize,

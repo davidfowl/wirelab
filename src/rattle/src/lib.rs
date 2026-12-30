@@ -1,4 +1,6 @@
 //! HTTP/1.1 API with buffered and streaming requests and responses. Routing by endpoint is optional.
+pub(crate) mod admission;
+pub use admission::AdmissionPressure;
 pub(crate) mod capability;
 pub(crate) mod endpoints;
 pub use endpoints::{BorrowedRequest, EndpointBody, Endpoints};
@@ -41,6 +43,7 @@ pub use message::HeaderSelection;
 pub(crate) mod outcomes;
 pub use outcomes::{ExchangeObserver, ExchangeOutcome, ListenerOutcome, ServerMetrics};
 pub(crate) mod phase;
+pub(crate) mod pressure;
 pub(crate) mod room;
 pub(crate) mod shutdown;
 pub(crate) mod server_handoff;
@@ -431,11 +434,11 @@ impl Output<'_> {
 }
 
 // Leave an admitted request to whichever worker its client wakes.
-fn leave(slot: &room::Slot<'_>, index: usize, head: Vec<u8>, stage: room::Stage,
+fn leave(slot: &room::Slot<'_>, index: usize, head: Vec<u8>, draining: bool, stage: room::Stage,
          permits: endpoints::Permits<'_>, reservation: Reservation<'_>) {
     slot.parted(index);
     let unsent = if let room::Stage::Reply(reply) = &stage { reply.size() } else { 0 };
-    slot.keep_upload(room::Upload { head, stage, unsent });
+    slot.keep_upload(room::Upload { head, draining, stage, unsent });
     endpoints::keep(permits);
     reservation.keep();
 }
@@ -1001,6 +1004,9 @@ pub struct ServerOptions {
     pub max_pending_response_bytes: Option<usize>,
     /// A shared limit replaces the private limit for buffered requests.
     pub body_budget: Option<RequestBodyBudget>,
+    /// Optional shared CPU and memory readings for new work. None keeps fixed
+    /// admission. Hard limits apply in every mode.
+    pub admission_pressure: Option<AdmissionPressure>,
     /// Absolute budget for the start line and all header fields.
     pub header_timeout: Duration,
     /// Includes chunk framing and trailers. Starts after any 100 Continue.
@@ -1044,6 +1050,7 @@ impl Default for ServerOptions {
             max_buffered_body_bytes: 128 * 1024 * 1024,
             max_pending_response_bytes: None,
             body_budget: None,
+            admission_pressure: None,
             header_timeout: Duration::from_secs(phase::HEADER_SECONDS),
             body_timeout: Duration::from_secs(phase::BODY_SECONDS),
             write_timeout: Duration::from_secs(30),
@@ -1498,6 +1505,25 @@ impl ServerProtocol {
             if h.misdirected {
                 return self.reject(reader.get_mut(), "421 Misdirected Request");
             }
+            // #441, spec/OVERLOAD.md. Decide once, before either form of Continue
+            // (RFC 9110 §10.1.1). A request that comes back keeps its decision.
+            // The table's own 404 and 400 below keep their places.
+            let mut draining = upload.as_ref().is_some_and(|it| it.draining);
+            if let (Some(readings), None) = (&self.options.admission_pressure, &upload)
+                && !matched.not_found() && matched.accepts(&field)
+            {
+                let mode = readings.mode();
+                if mode == pressure::REFUSE || mode == pressure::DRAIN && eligible {
+                    if let Some(slot) = worker {
+                        exchange.outcome = ExchangeOutcome::Cancelled;
+                        slot.phase(true)?;
+                    }
+                    exchange.outcome = ExchangeOutcome::Overloaded;
+                    return self.reject(reader.get_mut(), "503 Service Unavailable");
+                }
+                draining = mode == pressure::DRAIN;
+            }
+            let close = close || draining;
             let plan = match prepare(reader, &h, close)? {
                 Dispatch::Read(plan) => plan,
                 Dispatch::Finished => return Some(()),
@@ -1556,7 +1582,7 @@ impl ServerProtocol {
                         Ok(true) => {}
                         Ok(false) => {
                             exchange.observer = None;
-                            leave(slot, index, whole, room::Stage::Reply(reply), permits, reservation);
+                            leave(slot, index, whole, draining, room::Stage::Reply(reply), permits, reservation);
                             return None;
                         }
                         Err(_) => {
@@ -1590,7 +1616,7 @@ impl ServerProtocol {
                         // The rest is slow. Everything this request holds goes
                         // with it, and the exchange ends once, elsewhere.
                         exchange.observer = None;
-                        leave(slot, index, whole, room::Stage::Body(body, cursor.pause(source.partial())), permits, reservation);
+                        leave(slot, index, whole, draining, room::Stage::Body(body, cursor.pause(source.partial())), permits, reservation);
                         return None;
                     }
                     if let Some(failure) = source.phase.read_failure(ExchangeOutcome::BodyTimeout) {
@@ -1638,7 +1664,7 @@ impl ServerProtocol {
                     if !cursor.collect_piece(&mut source, &mut piece) {
                         if let Some((slot, _)) = idle && slot.parted(index) {
                             exchange.observer = None;
-                            leave(slot, index, whole, room::Stage::Pieces(take, cursor.pause(source.partial())), permits, reservation);
+                            leave(slot, index, whole, draining, room::Stage::Pieces(take, cursor.pause(source.partial())), permits, reservation);
                             return None;
                         }
                         if let Some(failure) = source.phase.read_failure(ExchangeOutcome::BodyTimeout) {
@@ -1774,7 +1800,7 @@ impl ServerProtocol {
                     Ok(true) => timers = armed,
                     Ok(false) => {
                         exchange.observer = None;
-                        leave(slot, index, whole, room::Stage::Reply(reply), permits, reservation);
+                        leave(slot, index, whole, draining, room::Stage::Reply(reply), permits, reservation);
                         return None;
                     }
                     Err(_) => {

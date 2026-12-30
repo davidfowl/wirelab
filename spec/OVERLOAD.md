@@ -2,10 +2,10 @@
 
 # When should an HTTP server shed work?
 
-**Opt-in policy.** [C#](../src/csharp/README.md#how-can-the-host-shed-work)
-and [Blood](../src/blood/README.md#sharing-a-pressure-reading)
-can apply this to running listeners and host-supplied connections.
-[Native Rattle](../tests/server/overload/) has a standalone decision program. [RC2](../evidence/server_build/75667cb5/) and all
+**Opt-in policy.** [C#](../src/csharp/README.md#how-can-the-host-shed-work),
+[Blood](../src/blood/README.md#sharing-a-pressure-reading) and
+[Rattle](../src/rattle/README.md#shedding-work-under-pressure)
+can apply this to running listeners and host-supplied connections. [RC2](../evidence/server_build/75667cb5/) and all
 default configurations retain fixed limits. No thresholds here are
 production defaults.
 
@@ -102,8 +102,8 @@ We have not measured Envoy or adopted its settings.
 
 ## What did a live listener do?
 
-In [C#](vigil/traces/overload_csharp.trace) and [Blood](vigil/traces/overload_blood.trace),
-a client received
+In [C#](vigil/traces/overload_csharp.trace), [Blood](vigil/traces/overload_blood.trace)
+and [Rattle](vigil/traces/overload_rattle.trace), a client received
 `100 Continue`. The host published memory at 950. A second upload
 received a final 503, and the first finished with a 200. Three GETs
 after a single cool interval all received 503. After two more cool
@@ -146,6 +146,13 @@ proves that the 64-bit shifts and masks recover all three values.
 clock tick and every permitted streak. The proof assumes one intact
 word and a monotonic clock. It does not verify the Blood compiler,
 the atomic implementation or the sampler.
+
+[Rattle](../src/rattle/src/lib.rs) does the same when a worker
+leaves a slow upload, and [its atomic word](../src/rattle/src/admission.rs)
+has the same layout. So `readingRoundTrip` describes that layout too, with
+the same limits. Its publisher swaps the word only if nobody else has, so two
+sampling tasks each count once. A build that forgets the stored bit answers
+the slow upload without the promised close, and the driver rejects it.
 
 ## What evidence is still needed?
 

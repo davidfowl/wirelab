@@ -105,6 +105,24 @@ between body bytes. The driver now repeats those checks.
 | Blood listener | `22caf75cb0d1bcb85470b371e05609029231d7181c1971a49b870c6383d15126` |
 | Blood recording | `dd0a91f6e916ee69b2b333bacd3425f001ee7ab8d40de216f8f6fd73440285fb` |
 
+### And in Rattle?
+
+The [Rattle host](../../../../src/rattle/checks/pressure.rs) runs the C# cases on
+three kinds of server: an ordinary listener, a graceful one and connections
+that the host accepts itself. After a build of `:handler_checks`:
+
+```sh
+python tools/netns.py python -B tests/server/overload/live/check.py --server rattle
+```
+
+The [recording](../../../../spec/vigil/traces/overload_rattle.trace) has the same
+15 events. One more case sends an upload a byte every 250 ms while the reading
+changes, so that workers hand it on. We repeat it for a buffered handler and
+for one that takes the upload in pieces. The driver compiles two altered
+servers with rustc. One ignores the drain decision, and the Vigil rule
+rejects it. The other forgets the decision when an upload is handed on, and
+the slow upload then finishes without the promised close.
+
 ### What happened with pressure control disabled?
 
 The fixed-limit Blood store built from the same library missed

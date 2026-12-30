@@ -275,6 +275,65 @@ def parked(port, command):
     require(command("stats"), (8,))
 
 
+def handed_over(port, command):
+    # A Rattle worker lets a slow upload go after 100 ms, so each byte here can
+    # meet another worker. The decision goes along, whichever way readings turn.
+    for path in (b" /", b" /pieces"):
+        for before, after, close in (("pair 800 0", "missing", True), ("missing", "pair 950 0", False)):
+            command("missing")
+            command(before)
+            with peer(port, UPLOAD.replace(b" /", path, 1)) as (client, reader):
+                require(reply(reader)[0], 100)
+                command(after)
+                for byte in (b"d", b"a", b"t"):
+                    time.sleep(0.25)
+                    client.sendall(byte)
+                time.sleep(0.25)
+                client.sendall(b"a" + GET)
+                require(reply(reader)[:2], (200, close))
+                if close:
+                    require(reader.read(1), b"")
+                else:
+                    require(reply(reader)[:2], (503, True))
+
+
+def rattle_control(folder, point="let close = close || draining;", changed=""):
+    # Built with rustc. The ordinary host comes from the native compiler.
+    folder = folder / "rattle"
+    for part in ("src", "checks"):
+        shutil.copytree(ROOT / "src/rattle" / part, folder / part, dirs_exist_ok=True)
+    library = folder / "src/lib.rs"
+    code = library.read_text()
+    require(code.count(point), 1)
+    library.write_text(code.replace(point, changed))
+    rustc = ["rustc", "--edition=2024", "--cap-lints=allow", "-O"]
+    for command in (rustc + ["--crate-type=rlib", "--crate-name=http11", "src/lib.rs"],
+                    rustc + ["--extern=http11=libhttp11.rlib", "checks/handler.rs"]):
+        subprocess.run(command, cwd=folder, timeout=400, check=True)
+    return [folder / "handler", "--pressure", "graceful"]
+
+
+def check_rattle(program):
+    # The graceful listener is the ordinary case of main.
+    for kind in ("ordinary", "hosted"):
+        with host([program, "--pressure", kind]) as (port, handoff, command):
+            judge(record(port, command, "Rattle"), False)
+            for check in (recovery, limits, precedence, handed_over):
+                check(port, command)
+            switches(handoff, command)
+        print("Rattle", kind, "listener passed", flush=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        changed = rattle_control(Path(tmp), "is_some_and(|it| it.draining)", "is_some_and(|_| false)")
+        with host(changed) as (port, _, command):
+            try:
+                handed_over(port, command)
+            except ValueError as error:
+                require(str(error), "expected (200, True), got (200, False)")
+            else:
+                raise ValueError("a build that forgets the decision passed")
+    print("Caught a resumed upload that forgot its decision")
+
+
 def blood_control(folder):
     project = HERE.relative_to(ROOT) / "blood"
     for source in (Path("src/blood"), project):
@@ -310,10 +369,14 @@ def csharp_control(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--record", type=Path, help="save the checked trace")
-    parser.add_argument("--server", choices=["csharp", "blood"], default="csharp")
+    parser.add_argument("--server", choices=["csharp", "blood", "rattle"], default="csharp")
     args = parser.parse_args()
     if args.server == "blood":
         label, program, control = "Blood", [HERE / "blood/bin/listener"], blood_control
+    elif args.server == "rattle":
+        program = ROOT / "src/rattle/bazel-bin/handler_checks"
+        check_rattle(program)
+        label, program, control = "Rattle", [program, "--pressure", "graceful"], rattle_control
     else:
         label, program, control = "C#", ["dotnet", HERE / "csharp/bin/Release/net11.0/Listener.dll"], csharp_control
     with host(program) as (port, handoff, command):
@@ -325,6 +388,8 @@ def main():
         else:
             limits(port, command)
             precedence(port, command)
+        if args.server == "rattle":
+            handed_over(port, command)
         switches(handoff, command)
     print(label, "listener passed")
     with tempfile.TemporaryDirectory() as tmp:
