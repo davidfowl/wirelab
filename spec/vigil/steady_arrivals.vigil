@@ -1,0 +1,75 @@
+-- #471. One lane of the fixed mixed workload. The 20 steady lanes offer
+-- 200 requests per second together. This sample follows three due slots.
+tick 1ms
+policy period = 100ms
+policy offers = 3
+policy first = 200ms         -- first request duration
+policy later = 50ms          -- duration of each subsequent request
+chan due
+
+mutant hide "leave an expired offer out of the totals"
+mutant rebase "move an overdue slot to the time the lane becomes free"
+
+proc Clock()
+  for id in 1..offers
+    if id > 1
+      sleep period
+    send due <- (id, now)
+
+proc Lane()
+  for n in 1..offers
+    wait next
+      owner clock
+      holds nothing
+      on recv due as (id, scheduled)
+        target = if broken rebase then now else scheduled
+        mark slot(id, target)
+        if now < target + period
+          mark started(id, now)
+          sleep (if id == 1 then first else later)
+          mark finished(id)
+        else if not broken hide
+          mark skipped(id)
+      forever "the clock issues every offer independently of completion"
+
+-- Check each slot against the earliest time the lane could serve it.
+fn decision(id, free_at) = if free_at < id * period then seen(started, id, max((id - 1) * period, free_at)) else seen(skipped, id)
+fn after_second() = if first < 2 * period then max(period, first) + later else first
+
+always serial: count(finished) <= count(started) and count(started) <= count(finished) + 1
+finally fixed: seen(slot, 1, 0ms) and seen(slot, 2, period) and seen(slot, 3, 2 * period)
+finally accounted: count(started) == count(finished) and count(finished) + count(skipped) == offers
+finally windows: decision(1, 0ms) and decision(2, first) and decision(3, after_second())
+
+scenario "at 200 ms skip the 100 ms offer and start the 200 ms offer"
+  spawn Clock()
+  spawn Lane()
+  expect holds
+
+scenario "a free lane waits for the next due time"
+  let first = 50ms
+  spawn Clock()
+  spawn Lane()
+  expect holds
+
+scenario "one tick remains to start the second offer"
+  let first = 199ms
+  spawn Clock()
+  spawn Lane()
+  expect holds
+
+scenario "the first reply consumes all three slots"
+  let first = 300ms
+  spawn Clock()
+  spawn Lane()
+  expect holds
+
+scenario "a missed offer disappears" with hide
+  spawn Clock()
+  spawn Lane()
+  expect violates accounted, windows
+
+scenario "a late reply shifts the schedule" with rebase
+  spawn Clock()
+  spawn Lane()
+  expect violates fixed, windows

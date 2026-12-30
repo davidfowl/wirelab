@@ -24,6 +24,7 @@ scripts/ci/vigil.sh > /dev/null
 python -m unittest bench.scale.test_c17
 python -m unittest bench.history.test_samples bench.history.test_capture bench.history.test_report
 python -m bench.history.report
+python -B -m unittest bench.soak.test_paced
 # The recorder refuses a soak workload that nobody reviewed. It reads the commit, not uncommitted edits.
 python -B -m unittest bench.soak.test_nightly bench.soak.dashboard.test_record bench.soak.dashboard.test_chart bench.soak.dashboard.test_fast bench.soak.dashboard.test_controls
 python -m unittest bench.csharp.runtime_async.test_report
