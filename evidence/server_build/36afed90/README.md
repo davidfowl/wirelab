@@ -18,7 +18,7 @@ Each pair shares its tools. The schedule count is per directory.
 |---|---:|---:|---|
 | [C#](https://github.com/davidfowl/wirelab/actions/runs/52682952973/job/163041225391) | 21 | 3,908 | [dotnet.json](dotnet.json) |
 | [Blood](https://github.com/davidfowl/wirelab/actions/runs/52682952973/job/163041224742) | 3 | 3,908 | [blood.json](blood.json) |
-| [Native Rattle](https://github.com/davidfowl/wirelab/actions/runs/52682952973/job/163041225943) | Pending | Pending | Awaiting archive |
+| [Native Rattle](https://github.com/davidfowl/wirelab/actions/runs/52682952973/job/163041225943) | 6 including verdicts | 3,908 | [rattle.json](rattle.json) |
 
 The [strict verification](https://github.com/davidfowl/wirelab/actions/runs/52682949248)
 is separate. It must pass in one piece. Keep the first failure against
@@ -27,16 +27,18 @@ continues past failures on a different revision.
 
 ## What did we check after download?
 
-Both completed jobs ran on 30 December 2026, attempt 1. The ZIP digests
+All three build jobs ran on 30 December 2026, attempt 1. The ZIP digests
 come from GitHub's artifact metadata. The uploads have 30-day retention.
 
 | Archive | Artifact ID | ZIP SHA-256 |
 |---|---|---|
 | candidate-dotnet | 18213001000 | `71c2b1c2a0723c3e52b565ff5ef6782ac5675482ea9c1b95b8b4df5ca023cb0f` |
 | candidate-blood | 18212662443 | `304b55dd0eeac9cef2d572fe0c8173b7123e9b9aa2d8eac5120b5cf9972e1e97` |
+| candidate-rattle | 18214561596 | `c89904570b34cc92baf093c32ec230e10c88d1415b1aba00fc6e7585ef75daf5` |
 
-The [archive check](../download.py) verified all 44 .NET and eight Blood
-checksum entries. The four reports each covered 374 profile schedules,
+The [archive check](../download.py) verified all 44 .NET, eight Blood
+and 14 Rattle checksum entries. All three Rattle programs matched their
+separate verdict files in both builds. The six reports each covered 374 profile schedules,
 48 request body schedules and 3,486 server handoffs. All eight copies of
 `Http11.dll` matched. Codex reviewer `rc3_receipts` independently reconciled
 the ZIPs, records and schedule counts offline. This establishes consistency
@@ -120,16 +122,26 @@ source env.sh
 python3 -B tools/netns.py taskset -c 0,1 python3 -Bu -m tests.server.admission.handover.window.qualify "$example"
 ```
 
+## Can the libraries talk to one another?
+
+The [nine pairs](interop/) passed 27 direct trailer uploads and all 54
+counted Upgrade echoes through Go and nginx. All 33 nginx CONNECT
+outcomes matched. Closing the sending side early delivered the entire
+echo 18/18 times through Go and 5/18 times through nginx.
+
 ## What if the example stops?
 
 The [local nginx fallback](rollback/) kept all 8,237 C# and Blood client
 replies correct through two upstream failures. Neither example received
-another attempt after the switch turned off. Native Rattle is pending.
+another attempt after the switch turned off. **The Rattle rehearsal
+stopped early** after 2,000 correct client replies. We cannot
+tell whether the origin exited, the monitor finished or both. The planned outage
+and rollback checks did not run for Rattle.
 
 ## What remains?
 
-Check the remaining job outcomes and retained files before independent
-review. Interoperability, sustained resource limits and rollback still
+Check the strict workflow and investigate the early stop before release.
+Independent review, interoperability, sustained resource limits and rollback still
 need evidence on these artifacts against a named deployment. [RC2](../75667cb5/)
 is a comparison point. No earlier candidate has production clearance
 as a rollback target. See the [release gates](../../../docs/READINESS.md#production-exit-criteria).

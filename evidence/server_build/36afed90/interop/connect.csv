@@ -1,0 +1,34 @@
+client,origin,policy,nginx_status,result
+wire,csharp,observe,200,keep-alive+keep-alive+close
+.NET 11,csharp,strict,200,refused
+.NET 11,csharp,compat,200,HEAD+echo+GET
+.NET 11,csharp,compat,403,refused
+Blood,csharp,strict,200,refused
+Blood,csharp,compat,200,HEAD+echo+GET
+Blood,csharp,compat,403,refused
+Native Rattle,csharp,strict,200,refused
+Native Rattle,csharp,compat,200,HEAD+echo+GET
+Native Rattle,csharp,compat,403,refused
+wire,blood,observe,200,keep-alive+keep-alive+close
+.NET 11,blood,strict,200,refused
+.NET 11,blood,compat,200,HEAD+echo+GET
+.NET 11,blood,compat,403,refused
+Blood,blood,strict,200,refused
+Blood,blood,compat,200,HEAD+echo+GET
+Blood,blood,compat,403,refused
+Native Rattle,blood,strict,200,refused
+Native Rattle,blood,compat,200,HEAD+echo+GET
+Native Rattle,blood,compat,403,refused
+wire,rattle,observe,200,keep-alive+keep-alive+close
+.NET 11,rattle,strict,200,refused
+.NET 11,rattle,compat,200,HEAD+echo+GET
+.NET 11,rattle,compat,403,refused
+Blood,rattle,strict,200,refused
+Blood,rattle,compat,200,HEAD+echo+GET
+Blood,rattle,compat,403,refused
+Native Rattle,rattle,strict,200,refused
+Native Rattle,rattle,compat,200,HEAD+echo+GET
+Native Rattle,rattle,compat,403,refused
+.NET 11,offline,compat,502,refused
+Blood,offline,compat,502,refused
+Native Rattle,offline,compat,502,refused

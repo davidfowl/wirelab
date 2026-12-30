@@ -2,16 +2,16 @@
 
 # Can every GET succeed while an origin fails?
 
-**Yes.** We stopped each available RC3 example behind a local nginx
-proxy. Each outage caused a 502 upstream. Every client received HTTP/1.1
-200 and exactly `Hello World!` because nginx supplied the same body.
-Checking only the response would have missed both failures.
+**Yes.** Stopping the C# and Blood examples caused two upstream 502s.
+All 8,237 client replies were HTTP/1.1 200 with exactly `Hello World!`
+because nginx supplied the same body. **The Rattle rehearsal failed before
+the planned stop.**
 
 | Example | Healthy forwards out of 2,000 | GETs during outage | Fallbacks | First failed GET start to observed switch off | Selected after switch off | Forwarded after switch off |
 |---|---:|---:|---:|---:|---:|---:|
 | C# | 18 | 117 | 1 | 6.226 ms | 22 | 0 |
 | Blood | 20 | 120 | 1 | 4.740 ms | 13 | 0 |
-| Native Rattle | Pending | | | | | |
+| Native Rattle | Unknown | Skipped | Unknown | Unknown | Skipped | Skipped |
 
 The [results](results.jsonl) include the time the monitor returned.
 The driver could see the switch turn off before the monitor finished
@@ -19,11 +19,27 @@ cleanup. The elapsed time excludes the wait from origin exit until
 the first sampled failure. The sample is random and each row is one
 observation. Neither time is a guaranteed deadline.
 
-Each run kept one client connection open through the switch. Its next
+Each completed run kept one client connection open through the switch. Its next
 GET and 1,999 more over new connections stayed local. The
 [accounting controls](../../../../bench/rollout/canary/automatic/test_account.py)
 passed all four cases, including a downstream 200 hiding an upstream
 attempt after switch off.
+
+## Why is Rattle still open?
+
+The [original driver](https://github.com/davidfowl/wirelab/blob/36afed90a746b7d270e275e4166d9ff14231e6fb/bench/rollout/canary/automatic/run.py#L76-L84)
+raised `RuntimeError: unexpected early stop` after checking all 2,000
+initial client replies. Either the origin had exited or the monitor
+had finished, possibly both. A downstream 200 cannot tell us whether
+nginx had already used its fallback. The driver discarded the temporary
+edge log. The last row in the results records this exception and the
+phase reached. Null means unobserved.
+
+The planned outage and post-stop requests never ran. The nginx, example
+and verdict hashes still matched. Keep this first failure. The
+[updated driver](../../../../bench/rollout/canary/automatic/#what-if-the-rehearsal-stops-early)
+now records each observation separately. Seven offline checks passed.
+A successful retry could not explain the original stop.
 
 ## Which rollback did we test?
 

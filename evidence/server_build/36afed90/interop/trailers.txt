@@ -1,0 +1,6 @@
+csharp: 16 trailer sections, an early reply and 11 refused announcements passed
+blood: 16 trailer sections, an early reply and 11 refused announcements passed
+rattle: 16 trailer sections, an early reply and 11 refused announcements passed
+csharp handlers received the trailers from csharp, blood, rattle
+blood handlers received the trailers from csharp, blood, rattle
+rattle handlers received the trailers from csharp, blood, rattle

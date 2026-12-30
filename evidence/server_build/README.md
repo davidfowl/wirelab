@@ -1,9 +1,9 @@
 # Which server passed the suite?
 
-[**Server RC3 at 36afed90**](36afed90/) is on hold. The first two pairs
-of builds passed the server suite. The Blood listener passed all 14
-admission checks with two end-to-end misses. The record lists the
-remaining checks.
+[**Server RC3 at 36afed90**](36afed90/) is on hold. All six builds
+passed the server suite. All nine pairs passed the counted proxy
+exchanges. Blood passed its admission checks with two end-to-end misses.
+The Rattle rollback rehearsal stopped before the planned outage.
 
 [**Server RC2 at 75667cb5**](75667cb5/) passed 3,908 schedules on
 each of six builds and all nine pairings. The [independent review](75667cb5/review/)

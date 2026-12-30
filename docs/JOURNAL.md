@@ -12504,3 +12504,20 @@ The Blood admission test kept two distinct clocks. Both split GETs took
 more than a second. All eight slots were still needed for the original
 clients until at most 1.57 ms before each reply. Passing the service
 check leaves the two end-to-end misses in the record.
+
+## 919 · Which 200 came from the origin?
+
+The [RC3 rollback rehearsal](../evidence/server_build/36afed90/rollback/)
+verified 2,000 good replies before its first unexpected stop. All of them
+could have been local replies. The edge and application serve the same
+12 bytes and a fallback hides an upstream failure. The old check asked
+only whether the application or the monitor had stopped. Either answer
+ended the run and cleanup discarded the log.
+
+Keep the failure. Record both observations before cleanup, even when
+both have finished. These samples establish what was visible at the
+check, without assigning an order to two concurrent events. The
+[nine-pair check](../evidence/server_build/36afed90/interop/) answers
+a different question. Waiting for the last echoed byte worked on all
+54 counted upgrades. Closing the sending side first lost part of the
+echo on 13 of 18 nginx trials.
