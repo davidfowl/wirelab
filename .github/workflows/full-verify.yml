@@ -50,6 +50,11 @@ jobs:
           scripts/setup-toolchains.sh --rattle
           (source env.sh; cd comparison/blood-http && blood pkg fetch)
           sudo git config --system --add safe.directory '*'
+          # verify.sh runs as root. In Bazel's sandbox root has no special rights, and the
+          # home folder here is closed to others. A build below /tmp then cannot read our
+          # tools, and one below the home folder quietly gets a weaker sandbox.
+          sudo chmod o+x "$HOME"
+          sudo unshare -U cat "$(realpath ../.tools/rattle)/rattle/bazel/hash_library.sh" > /dev/null
           source env.sh
           mkdir "$RUNNER_TEMP/verify"
           { git rev-parse HEAD; uname -r; lscpu | grep -E '^(CPU\(s\)|Model name)'
