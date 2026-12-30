@@ -120,7 +120,7 @@ async def sequence(origin, port, log, row):
 
 
 def check(name, nginx, row):
-    with admission.origin_server(name, WORKERS, run.BUDGET, connections=CONNECTIONS) as origin:
+    with admission.origin_server(name, WORKERS, run.BUDGET, connections=CONNECTIONS) as (origin, _):
         with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
             try:
                 asyncio.run(asyncio.wait_for(sequence(origin, port, log, row), timeout=10))

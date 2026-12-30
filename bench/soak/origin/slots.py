@@ -71,7 +71,7 @@ async def check(port, occupied, limit, row):
 def exercise(name, occupied, limit):
     row = dict(server=name, workers=None if name == "C#" else occupied, drained=None)
     try:
-        with admission.origin_server(name, occupied, run.BUDGET, connections=limit) as port:
+        with admission.origin_server(name, occupied, run.BUDGET, connections=limit) as (port, _):
             asyncio.run(asyncio.wait_for(check(port, occupied, limit, row), 10))
         row["drained"] = True
         if row["free"] != run.BUDGET:

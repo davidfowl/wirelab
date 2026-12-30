@@ -1,0 +1,80 @@
+-- #485. Tick zero is the scheduled end of offers. The remaining clients
+-- may still have work. Durations illustrate the edge of the proposed
+-- budget. Observations refer to one origin while nginx is still running.
+tick 1ms
+policy budget = 5s
+policy credit = 32 * 1024 * 1024
+policy tail = 3s
+policy probe = 1s
+policy cleanup = 1s
+
+mutant restart "start the recovery clock after the last client finishes"
+mutant assume_empty "count an unavailable queue reading as zero"
+
+proc Observe()
+  mark cutoff
+  sleep tail
+  mark clients_done
+  start = if broken restart then now else 0ms
+
+  -- A fresh connection through nginx. Each run can lose one condition.
+  -- 0 is healthy. 1..5 are observed misses. 6 has no queue reading.
+  choose fault in 0..6
+  if fault == 0
+    mark healthy
+  sleep probe
+  if fault != 1
+    mark verified
+  sleep cleanup
+  mark returned(if fault == 2 then credit - 1 else credit)
+  if fault != 6
+    mark queued(if fault == 3 then 1 else 0)
+  mark extra_sockets(if fault == 4 then 1 else 0)
+  mark unsent(if fault == 5 then 1 else 0)
+
+  empty = seen(queued, 0) or (broken assume_empty and count(queued) == 0)
+  settled = seen(extra_sockets, 0) and seen(unsent, 0)
+  if count(queued) == 0 and not broken assume_empty
+    mark incomplete
+  else
+    if now - start <= budget and count(verified) == 1 and seen(returned, credit) and empty and settled
+      mark recovered
+    else
+      mark missed
+  mark stop_proxy
+
+always timely: count(recovered) == 0 or now <= budget
+always evidence: count(recovered) == 0 or (count(verified) == 1 and seen(returned, credit) and seen(queued, 0))
+always released: count(recovered) == 0 or (seen(extra_sockets, 0) and seen(unsent, 0))
+always live: count(stop_proxy) <= count(recovered) + count(missed) + count(incomplete)
+finally verdict: count(recovered) + count(missed) + count(incomplete) == 1
+finally unknown: count(queued) + count(incomplete) == 1
+finally success: tail + probe + cleanup > budget or count(healthy) == 0 or count(recovered) == 1
+
+scenario "one millisecond left"
+  let tail = 2999ms
+  horizon 6s
+  spawn Observe()
+  expect holds
+
+scenario "recovery exactly at the proposed limit"
+  horizon 6s
+  spawn Observe()
+  expect holds
+
+scenario "one millisecond late is a miss"
+  let tail = 3001ms
+  horizon 6s
+  spawn Observe()
+  expect holds
+
+scenario "restarting after the tail hides a miss" with restart
+  let tail = 3001ms
+  horizon 6s
+  spawn Observe()
+  expect violates timely
+
+scenario "an unread queue cannot establish recovery" with assume_empty
+  horizon 6s
+  spawn Observe()
+  expect violates evidence, unknown

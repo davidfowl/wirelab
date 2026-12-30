@@ -122,7 +122,7 @@ def origin_server(name, workers, capacity, *, connections=None):
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
         try:
             trial.wait_ready(child, origin)
-            yield origin
+            yield origin, child.pid
             output, _ = child.communicate(timeout=10)
             if child.returncode or output != b"stopped\n":
                 raise ValueError("origin did not drain")
@@ -131,7 +131,7 @@ def origin_server(name, workers, capacity, *, connections=None):
 
 
 def check(name, nginx, row):
-    with origin_server(name, WORKERS, CAPACITY) as origin:
+    with origin_server(name, WORKERS, CAPACITY) as (origin, _):
         with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
             try:
                 asyncio.run(asyncio.wait_for(sequence(origin, port, row), timeout=10))

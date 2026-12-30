@@ -40,7 +40,7 @@ class Deadline(TestCase):
 
         @contextmanager
         def origin(*args, **kwargs):
-            yield None
+            yield None, None
             drained.append(True)
 
         async def completed(port, occupied, limit, row):

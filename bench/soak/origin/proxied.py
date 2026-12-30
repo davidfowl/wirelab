@@ -8,7 +8,7 @@ import time
 
 from bench.rollout.canary import trial
 from bench.soak import paced, run
-from . import WORKERS, admission, attempts, capacity, demand, replay, settings
+from . import WORKERS, admission, attempts, capacity, demand, recovery, replay, settings
 
 TEMPLATE = Path(__file__).with_name("paced.conf.in")
 
@@ -101,11 +101,21 @@ def measure(name, nginx, rate, seconds, output):
 
         offers = []
         try:
-            with admission.origin_server(name, WORKERS, run.BUDGET, connections=result["connections"]) as origin:
+            with admission.origin_server(name, WORKERS, run.BUDGET, connections=result["connections"]) as (origin, pid):
                 with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
                     traffic = Traffic(port, 0, rate, record)
+                    observed = result["recovery"] = dict(baseline=asyncio.run(recovery.baseline(pid, origin)))
                     asyncio.run(traffic.run(seconds))
                     row = offers[0]
+                    try:
+                        asyncio.run(recovery.observe(traffic, seconds, pid, origin, observed))
+                        if reason := recovery.check(observed, row):
+                            traffic.errors.append(reason)
+                    except TimeoutError:
+                        observed["expired_ns"] = time.monotonic_ns() - traffic.start_ns
+                        traffic.errors.append("recovery deadline expired")
+                    except (OSError, EOFError, ValueError, asyncio.LimitOverrunError) as error:
+                        traffic.errors.append(f"recovery observation failed: {type(error).__name__}")
                     result.update(errors=traffic.errors, burst_checked=traffic.served - row["checked"],
                                   burst_refused=traffic.refused - row["refused"],
                                   cut=traffic.cut, resets=traffic.reset)
