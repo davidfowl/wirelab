@@ -1,0 +1,71 @@
+-- #475. nginx sends the downstream 100 before the origin decides
+-- whether to reserve upload bytes. Ticks separate observations only.
+tick 1ms
+policy upload_limit = 4 * 1024 * 1024  -- reserved in full for a chunked upload
+policy capacity = upload_limit
+policy upload = 8                     -- actual bytes, known up front only on the fixed requests
+pool credit = capacity
+
+mutant admit "count the proxy's 100 as origin admission"
+mutant success "record success on 100 without checking the final status"
+
+proc Proxied(id)
+  mark interim(id, 100)
+  if broken admit
+    mark admitted(id)
+  if broken success
+    mark passed(id)
+  sleep 1ms
+  wait reserve
+    owner origin
+    holds nothing
+    on take credit upload
+      mark charged(id, free(credit))
+      if not broken admit
+        mark admitted(id)
+      give credit upload
+      status = 200
+    within 0ms
+      status = 503
+  mark final(id, status, free(credit))
+  if not broken success and status == 200
+    mark passed(id)
+
+proc Holder()
+  wait direct
+    owner origin
+    holds nothing
+    on take credit upload_limit
+      mark held(100, free(credit))
+    within 0ms
+      done
+  spawn Proxied(1)
+  wait finish
+    owner direct_client
+    holds credit * upload_limit
+    on when count(final) == 1
+    forever "the holder sends its body only after the first proxied reply"
+  mark chunked(upload)
+  give credit upload_limit
+  mark restored(200, free(credit))
+  spawn Proxied(2)
+
+always order: count(held) + count(restored) >= count(interim) and count(interim) >= count(final)
+always release: count(final) >= count(restored)
+finally busy: seen(held, 100, 0) and seen(interim, 1, 100) and seen(final, 1, 503, 0)
+finally charges: seen(chunked, upload) and count(charged) == 1 and seen(charged, 2, capacity - upload)
+finally recovered: seen(restored, 200, capacity) and seen(interim, 2, 100) and seen(final, 2, 200, capacity)
+finally admission: count(admitted) == 1 and seen(admitted, 2)
+finally checked: count(passed) == 1 and seen(passed, 2)
+
+scenario "two downstream grants but only the second proxied upload succeeds"
+  spawn Holder()
+  expect holds
+
+scenario "a grant looks like origin admission" with admit
+  spawn Holder()
+  expect violates admission
+
+scenario "a grant hides the final 503" with success
+  spawn Holder()
+  expect violates checked

@@ -1,0 +1,23 @@
+# One private loopback worker. Keep management requests off the proxy.
+worker_processes 1;
+daemon off;
+error_log stderr crit;
+pid nginx.pid;
+events { worker_connections 128; }
+http {
+    log_format attempt '$connection $connection_requests $request_method $uri $upstream_addr $upstream_status $status';
+    access_log attempts.log attempt;
+    server {
+        listen 127.0.0.1:EDGE_PORT;
+        location = /sum {
+            proxy_http_version 1.1;
+            proxy_set_header Expect "";
+            proxy_set_header Connection close;
+            proxy_next_upstream off;
+            proxy_request_buffering off;
+            proxy_buffering off;
+            proxy_pass http://127.0.0.1:ORIGIN_PORT;
+        }
+        location / { return 404; }
+    }
+}
