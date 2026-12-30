@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -38,7 +39,7 @@ def layout(language):
                 yield name + ".verdict"
 
 
-def verify(path, language, revision, digest):
+def verify(path, language, revision, digest, *, stage=None):
     data = path.read_bytes()
     if sha256(data).hexdigest() != digest:
         raise ValueError("download differs from the GitHub artifact digest")
@@ -85,6 +86,13 @@ def verify(path, language, revision, digest):
                 raise ValueError("incomplete candidate evidence") from exc
         if sorted(sums) != sorted(archive.read("SHA256SUMS").decode().splitlines()):
             raise ValueError("unexpected checksum list")
+        if stage is not None:
+            # Copy only verified programs and their dependencies. Each language
+            # contributes to one fresh tree for the cross-library checks.
+            for name in check.output_paths(root, language):
+                target = stage / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(root / name, target)
         return record
 
 

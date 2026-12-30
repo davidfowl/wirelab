@@ -104,3 +104,62 @@ jobs:
           path: ${{ runner.temp }}/limits-${{ matrix.language }}.json
           if-no-files-found: error
           retention-days: 30
+
+  pairs:
+    name: Check the retained server pairs
+    needs: build
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install .NET 11
+        run: scripts/setup-dotnet.sh
+
+      - name: Fetch this run's candidate ZIPs and GitHub digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archives="$RUNNER_TEMP/archives"
+          mkdir "$archives"
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api --paginate "$api/runs/$GITHUB_RUN_ID/artifacts" > "$RUNNER_TEMP/artifacts.json"
+          for language in dotnet blood rattle; do
+            artifact=$(jq -sc --arg name "candidate-$language" '
+              [.[].artifacts[] | select(.name == $name and .expired == false)]
+              | if length == 1 then .[0] else error("expected one " + $name) end
+            ' "$RUNNER_TEMP/artifacts.json")
+            id=$(jq -er '.id | numbers' <<< "$artifact")
+            jq -er '.digest | capture("^sha256:(?<hex>[0-9a-f]{64})$").hex' \
+              <<< "$artifact" > "$archives/$language.sha256"
+            gh api "$api/artifacts/$id/zip" > "$archives/$language.zip"
+          done
+
+      - name: Check the pair harness
+        run: |
+          source env.sh
+          python3 -B -m unittest evidence.server_build.test_pairs
+
+      - name: Run the pairs from the downloaded builds
+        id: pairs
+        env:
+          DOTNET_PROCESSOR_COUNT: 4
+        run: |
+          source env.sh
+          python3 -B -m evidence.server_build.pairs --revision "$REVISION" \
+            --archives "$RUNNER_TEMP/archives" --output "$RUNNER_TEMP/pairs.json"
+
+      - name: Keep observations even on failure
+        if: always() && steps.pairs.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pairs
+          path: ${{ runner.temp }}/pairs.json
+          if-no-files-found: error
+          retention-days: 30

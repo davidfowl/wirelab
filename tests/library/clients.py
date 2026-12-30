@@ -26,6 +26,15 @@ def run_client(command, port, args):
     return subprocess.run([*command, str(port), "paths", *args], capture_output=True, timeout=15)
 
 
+def stream_echo(name, origin, port):
+    command = STREAMING[name]
+    echo = subprocess.run([*command, "--upload-echo", str(port)], capture_output=True, timeout=40)
+    assert echo.returncode == 0 and echo.stdout == (
+        b"Four streamed uploads and downloads of 262171 bytes plus successor passed\n"
+    ), (name, origin, echo.returncode, echo.stdout[:120], echo.stderr[:400])
+    return echo.stdout.decode().strip()
+
+
 def invalid(command):
     # A local request error cannot leave a partial request line on the wire.
     with socket.create_server(("127.0.0.1", 0)) as listener:
@@ -59,12 +68,7 @@ if __name__ == "__main__":
         program, port = EXAMPLES[origin]
         with server([*program, str(port)], port):
             for name in names:
-                command = STREAMING[name]
-                echo = subprocess.run([*command, "--upload-echo", str(port)], capture_output=True, timeout=40)
-                assert echo.returncode == 0 and echo.stdout == (
-                    b"Four streamed uploads and downloads of 262171 bytes plus successor passed\n"
-                ), (name, origin, echo.returncode, echo.stdout[:120], echo.stderr[:400])
-                print(name, "to", origin, echo.stdout.decode().strip())
+                print(name, "to", origin, stream_echo(name, origin, port))
             for name in names:
                 command = CLIENTS[name]
                 result = run_client(command, port, REQUESTS)
