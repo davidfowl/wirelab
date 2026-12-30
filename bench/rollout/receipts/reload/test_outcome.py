@@ -26,6 +26,10 @@ class Saved(unittest.TestCase):
         trace = Path(__file__).resolve().parents[4] / "spec/vigil/traces/origin_retirement.trace"
         self.assertEqual(recordings(), trace.read_text())
 
+    def test_two_worker_pairs(self):
+        trace = Path(__file__).resolve().parents[4] / "spec/vigil/traces/worker_retirement.trace"
+        self.assertEqual(recordings(2), trace.read_text())
+
     def test_linger_control(self):
         here = Path(__file__).parent
         default = json.loads((here / "dotnet.json").read_text())
@@ -112,3 +116,21 @@ class Reload(unittest.TestCase):
                 result["switches"][0].update(change)
                 with self.assertRaises(ValueError):
                     validate(result)
+
+
+class TwoWorkers(unittest.TestCase):
+    def test_only_the_last_worker_can_have_the_held_post(self):
+        result = dict(recording(), workers=2)
+        for i, step in enumerate(result["switches"]):
+            step.update(first=step["reload"] + 2, first_worker=i, upload_worker=1 - i)
+        validate(result)
+        for index, step in enumerate(result["switches"]):
+            for key, value in (("first_worker", None), ("upload_worker", index), ("first_worker", False),
+                               ("first", step["reload"]), ("first", step["fresh"])):
+                with self.subTest(index=index, key=key), self.assertRaises(ValueError):
+                    altered = result["switches"].copy()
+                    altered[index] = dict(step, **{key: value})
+                    validate(dict(result, switches=altered))
+        for width in (1, 3, True):
+            with self.subTest(width=width), self.assertRaises(ValueError):
+                validate(dict(result, workers=width))

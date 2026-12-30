@@ -1,0 +1,96 @@
+-- #486. The old nginx generation has two workers. Either can own the
+-- unfinished POST. Each tick separates observations in the rehearsal.
+-- The driver checks graceful notices, exit codes, delivery and receipts.
+tick 1ms
+policy upload_exit = 0
+policy duplicate = false
+
+mutant first_exit "stop the old origin when the first worker exits cleanly"
+mutant count_only "two reports from the same worker stand in for two exits"
+mutant ignore_status "treat a failed upload worker as clean"
+
+proc OldWorker(id, uploader)
+  if id == uploader
+    mark held
+    wait body
+      owner uploader
+      holds nothing
+      on when seen(released)
+      forever "the uploader releases the body after the replacement GET"
+    sleep 1ms
+    mark reaped(id, upload_exit)
+    if upload_exit == 0
+      mark exited
+    else
+      mark failed
+  else
+    wait graceful
+      owner supervisor
+      holds nothing
+      on when seen(reload)
+      forever "the old worker remains available until reload"
+    sleep 1ms
+    mark reaped(id, 0)
+    mark first
+    if duplicate
+      mark reaped(id, 0)
+
+proc Retire()
+  wait previous_workers
+    owner master
+    holds nothing
+    on when (seen(reaped, 1, 0) and seen(reaped, 2, 0)) or seen(failed) or (broken first_exit and seen(first)) or (broken count_only and count(reaped) == 2)
+    forever "the master reports a clean exit or a failure for each old worker"
+  if seen(failed) and not broken ignore_status
+    done
+  sleep 1ms
+  mark stopped
+
+proc Rehearsal()
+  choose uploader in {1, 2}
+  spawn OldWorker(1, uploader)
+  spawn OldWorker(2, uploader)
+  spawn Retire()
+  sleep 1ms
+  mark reload
+  wait quiet
+    owner master
+    holds nothing
+    on when seen(first)
+    forever "the test waits for the idle worker before issuing the fresh GET"
+  sleep 1ms
+  mark fresh
+  sleep 1ms
+  mark released
+
+always barrier: not seen(stopped) or (seen(first) and seen(exited))
+always pending: count(exited) <= count(released)
+finally status: count(stopped) == (if upload_exit == 0 then 1 else 0)
+
+scenario "either worker can own the last upload"
+  spawn Rehearsal()
+  expect holds
+
+scenario "a repeated notice cannot retire the other worker"
+  let duplicate = true
+  spawn Rehearsal()
+  expect holds
+
+scenario "a failed upload worker leaves the origin available"
+  let upload_exit = 1
+  spawn Rehearsal()
+  expect holds
+
+scenario "the first clean exit is mistaken for a full drain" with first_exit
+  spawn Rehearsal()
+  expect violates barrier
+
+scenario "a repeated notice is mistaken for the second worker" with count_only
+  let duplicate = true
+  spawn Rehearsal()
+  expect violates barrier
+
+scenario "the supervisor ignores a failed worker exit" with ignore_status
+  let upload_exit = 1
+  spawn Rehearsal()
+  expect violates barrier, status
