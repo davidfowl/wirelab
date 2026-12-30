@@ -74,6 +74,12 @@ source env.sh
 python3 -B tools/netns.py taskset -c 0,1 python3 -Bu -m tests.server.admission.handover.window.qualify "$example"
 ```
 
+## What if the example stops?
+
+The [local nginx fallback](rollback/) kept all 8,237 C# and Blood client
+replies correct through two upstream failures. Neither example received
+another attempt after the switch turned off. Native Rattle is pending.
+
 ## What remains?
 
 Check the remaining job outcomes and retained files before independent

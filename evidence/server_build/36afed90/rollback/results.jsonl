@@ -1,0 +1,2 @@
+{"server": "dotnet", "clients_200": 4117, "healthy_attempts": 18, "outage_requests": 117, "fallbacks": 1, "first_failed_get_start_to_observed_off_us": 6226.016, "first_failed_get_start_to_monitor_return_us": 22221.981, "after_off": 2000, "after_off_selected": 22, "after_off_attempts": 0}
+{"server": "blood", "clients_200": 4120, "healthy_attempts": 20, "outage_requests": 120, "fallbacks": 1, "first_failed_get_start_to_observed_off_us": 4740.008, "first_failed_get_start_to_monitor_return_us": 20745.982, "after_off": 2000, "after_off_selected": 13, "after_off_attempts": 0}
