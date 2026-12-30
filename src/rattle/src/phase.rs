@@ -67,6 +67,8 @@ pub struct Phase<'a, T = TcpStream> {
     pub(super) read_error: Option<io::ErrorKind>,
     // The last read found the end of the stream.
     pub(super) ended: bool,
+    // Only listener-owned request bodies have a grace period.
+    pub(super) cancellation: Option<&'a std::sync::atomic::AtomicBool>,
 }
 
 impl<'a, T: TimedRead> Phase<'a, T> {
@@ -74,7 +76,7 @@ impl<'a, T: TimedRead> Phase<'a, T> {
 
     pub fn new(reader: &'a mut BufReader<T>, timeout: Duration) -> Self {
         // ServerOptions rejects budgets that cannot fit the contract's input.
-        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, patience: u64::MAX, ready: false, armed: 0, read_error: None, ended: false }
+        Self { reader, budget: Budget::start(timeout), timed_out: false, saw_byte: false, expired: false, patience: u64::MAX, ready: false, armed: 0, read_error: None, ended: false, cancellation: None }
     }
 
     /// #101. Move the deadline of a body that has earned time. Call only
@@ -166,6 +168,13 @@ impl<T: TimedRead> Phase<'_, T> {
         loop {
             match self.input(read) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted && self.armed != 0 => self.read_error = None,
+                // #460, spec/TEARDOWN.md. Sample after the transport has
+                // returned, before either a direct read or a buffered refill
+                // can publish content or trailers. A stop alone permits both.
+                Ok(_) if self.cancellation.is_some_and(|flag| flag.load(ORDER)) => {
+                    self.read_error = Some(io::ErrorKind::ConnectionAborted);
+                    return Err(io::ErrorKind::ConnectionAborted.into());
+                }
                 result => return result,
             }
         }

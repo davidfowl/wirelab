@@ -1,0 +1,112 @@
+-- #460. TEARDOWN.md: a successful refill finishes the admitted body and
+-- the peer offers a pipelined GET. Only cancellation at the sample
+-- can withhold this result. Earlier pulls belong to the handler already.
+-- Ticks order the return, grace expiry and publication, not wall time.
+tick 1ms
+policy ordinal = 1ms
+policy kind = "fixed"
+policy expires = false
+
+var stopping = false
+var cancelled = false
+var finished = false
+
+mutant ignores_cancel "trust a successful refill without sampling cancellation again"
+mutant cuts_grace "treat the start of graceful stop as cancellation"
+mutant late_buffer "dispatch a buffered request despite a cancelled read"
+mutant reuse "admit the pipelined GET during stop"
+
+proc Stop()
+  stopping = true
+  sleep 2 * ordinal
+  if not finished
+    cancelled = true
+
+proc Reader()
+  started = if kind == "buffer" then 0 else 1
+  prior = if kind == "trailer" then 4 else 3 * started
+  mark prefix(prior)
+  sleep ordinal "the transport returns success and releases the read buffer"
+  spawn Stop()
+  sleep ordinal "the host stops admission before releasing the reader"
+  if expires
+    sleep 2 * ordinal "the reader resumes after the host cancels"
+  mark sample(if cancelled then 1 else 0)
+  allowed = (not cancelled or broken ignores_cancel) and not (stopping and broken cuts_grace)
+  if kind == "buffer"
+    -- A separate worker check can still prevent dispatch after a missed
+    -- completion check. The application sees nothing until it starts.
+    if (allowed and not cancelled) or broken late_buffer
+      started = 1
+    allowed = started == 1
+  mark published(if allowed then 1 else 0, if allowed and kind == "trailer" then 1 else 0)
+  successor = if allowed and (not stopping or broken reuse) then 1 else 0
+  mark handlers(started, successor)
+  finished = true
+
+finally earlier: count(prefix) == 1 and seen(prefix, if kind == "fixed" then 3 else if kind == "trailer" then 4 else 0)
+finally signal: count(sample) == 1 and seen(sample, if expires then 1 else 0)
+finally delivery: count(published) == 1 and seen(published, if expires then 0 else 1, if kind == "trailer" and not expires then 1 else 0)
+finally dispatch: count(handlers) == 1 and seen(handlers, if kind == "buffer" and expires then 0 else 1, 0)
+
+scenario "last fixed byte during grace"
+  spawn Reader()
+  expect holds
+
+scenario "grace expires before the last fixed byte is published"
+  let expires = true
+  spawn Reader()
+  expect holds
+
+scenario "EOF and trailers during grace"
+  let kind = "trailer"
+  spawn Reader()
+  expect holds
+
+scenario "grace expires before EOF and trailers are published"
+  let kind = "trailer"
+  let expires = true
+  spawn Reader()
+  expect holds
+
+scenario "buffered dispatch during grace"
+  let kind = "buffer"
+  spawn Reader()
+  expect holds
+
+scenario "grace expires before buffered dispatch"
+  let kind = "buffer"
+  let expires = true
+  spawn Reader()
+  expect holds
+
+scenario "the final byte escapes cancellation" with ignores_cancel
+  let expires = true
+  spawn Reader()
+  expect violates delivery
+
+scenario "the trailers escape cancellation" with ignores_cancel
+  let kind = "trailer"
+  let expires = true
+  spawn Reader()
+  expect violates delivery
+
+scenario "the worker still refuses the buffered request" with ignores_cancel
+  let kind = "buffer"
+  let expires = true
+  spawn Reader()
+  expect holds
+
+scenario "stop alone cuts off a live pull" with cuts_grace
+  spawn Reader()
+  expect violates delivery
+
+scenario "the worker starts a cancelled buffered request" with late_buffer
+  let kind = "buffer"
+  let expires = true
+  spawn Reader()
+  expect violates delivery, dispatch
+
+scenario "the next request starts during grace" with reuse
+  spawn Reader()
+  expect violates dispatch

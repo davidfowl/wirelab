@@ -799,6 +799,32 @@ def overload_listener():
             assert not ok and f"violates {rule}" in text, text
 
 
+def read_cancel():
+    """Native Rattle keeps earlier bytes and samples cancellation before the last refill is visible."""
+    model = HERE / "read_cancel.vigil"
+    for build in ("listener", "omitted"):
+        rows = (HERE / "traces" / f"read_cancel_{build}.csv").read_text().splitlines()
+        cases = [(kind, expired) for kind in ("fixed", "trailer", "buffer") for expired in ("0", "1")]
+        for scenario, (row, case) in enumerate(zip(rows, cases, strict=True), 1):
+            kind, expired, prior, delivered, trailers, started, successor = row.split(",")
+            assert (kind, expired) == case, row
+            # The native gate controls order. Ticks carry no measured duration.
+            trace = f"""trace "{build} {kind} cancellation {expired}"
+  from scenario {scenario} seed 0
+  observes prefix, sample, published, handlers
+  expect holds
+  prefix({prior}) 0
+  sample({expired}) 1
+  published({delivered},{trailers}) 2
+  handlers({started},{successor}) 3
+"""
+            ok, text = judge_text(model, trace, "ms")
+            if build == "omitted" and scenario in (2, 4):
+                assert not ok and "violates conformance, delivery" in text, text
+            else:
+                assert ok and "every property holds" in text and "a run of the scenario" in text, text
+
+
 def shared_refund():
     """Stopping one listener returns only its own bytes on all three RC3 servers."""
     root = HERE.parents[1]
@@ -874,6 +900,6 @@ if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
                   native_listeners, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
-                  connection_budget, request_budget, shared_refund]:
+                  connection_budget, request_budget, shared_refund, read_cancel]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))
