@@ -50,16 +50,16 @@ Skipped and missing checks provide no new evidence. The Rattle check uses rustc 
 
 ## Controls
 
-[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52696237410/attempts/1) · 2026-12-30T06:38:17Z · [`99df56f1`](https://github.com/davidfowl/wirelab/commit/99df56f1c29e2b12fa404b17b4d2c2e6be695c78) · workflow **failure** · last pass [`c102bad8`](https://github.com/davidfowl/wirelab/actions/runs/52543728045/attempts/1), 2026-12-29
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52713832241/attempts/1) · 2026-12-30T08:40:37Z · [`b4664422`](https://github.com/davidfowl/wirelab/commit/b46644222e5c596b83172443c9f1bf446bf0b1bd) · workflow **failure** · last pass [`c102bad8`](https://github.com/davidfowl/wirelab/actions/runs/52543728045/attempts/1), 2026-12-29
 
 | Part | Result | Time |
 |---|---|---:|
-| [Other commands 1 of 2](https://github.com/davidfowl/wirelab/actions/runs/52696237410/job/163084614840) | **SUCCESS** | 31 min |
-| [Other commands 2 of 2](https://github.com/davidfowl/wirelab/actions/runs/52696237410/job/163084615126) | **FAILURE** | 63 min |
-| [Part 1 of 4](https://github.com/davidfowl/wirelab/actions/runs/52696237410/job/163084615097) | **SUCCESS** | 75 min |
-| [Part 2 of 4](https://github.com/davidfowl/wirelab/actions/runs/52696237410/job/163084615235) | **SUCCESS** | 64 min |
-| [Part 3 of 4](https://github.com/davidfowl/wirelab/actions/runs/52696237410/job/163084615137) | **SUCCESS** | 87 min |
-| [Part 4 of 4](https://github.com/davidfowl/wirelab/actions/runs/52696237410/job/163084615190) | **SUCCESS** | 77 min |
+| [Other commands 1 of 2](https://github.com/davidfowl/wirelab/actions/runs/52713832241/job/163142394093) | **SUCCESS** | 40 min |
+| [Other commands 2 of 2](https://github.com/davidfowl/wirelab/actions/runs/52713832241/job/163142393968) | **FAILURE** | 61 min |
+| [Part 1 of 4](https://github.com/davidfowl/wirelab/actions/runs/52713832241/job/163142394279) | **SUCCESS** | 74 min |
+| [Part 2 of 4](https://github.com/davidfowl/wirelab/actions/runs/52713832241/job/163142393612) | **SUCCESS** | 91 min |
+| [Part 3 of 4](https://github.com/davidfowl/wirelab/actions/runs/52713832241/job/163142394026) | **SUCCESS** | 75 min |
+| [Part 4 of 4](https://github.com/davidfowl/wirelab/actions/runs/52713832241/job/163142393983) | **SUCCESS** | 91 min |
 
 Each control breaks a server on purpose and expects a test to notice. The run page names what failed and what it left out. Controls of the native Rattle build are among those left out.
 
