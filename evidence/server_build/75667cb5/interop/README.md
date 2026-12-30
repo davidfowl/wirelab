@@ -32,11 +32,13 @@ each client completed the tunnel through each origin and verified the
 successor. Expected 403 and unavailable-origin 502 outcomes are included
 in the 33 checks.
 
+See the [seven-origin matrix](origins/) for the separate store and client replay results.
+
 ## Inputs and scope
 
 The three ZIP digests came from [release build 52603273178](https://github.com/davidfowl/wirelab/actions/runs/52603273178).
 Each archive's JSON matched its checked-in record. All 24 extracted build
-outputs matched their recorded hashes. The comparison runs only the
+outputs matched their recorded hashes. The proxy comparison runs only the
 examples and library checks. [The input manifest](SHA256SUMS) covers
 those files, two proxies and two independent verdict files.
 

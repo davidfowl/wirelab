@@ -26,7 +26,11 @@ and after. The clients were built there from the same commit.
 [The subsequent proxy run](interop/) matched all 33 nginx CONNECT outcomes.
 All nine client/server pairs completed a counted Upgrade echo three times
 through both Go and nginx. With early FIN, Go returned 18/18 full echoes
-and nginx 2/18. The other reference origins and the deployment path remain open.
+and nginx 2/18.
+
+The [seven-origin comparison](interop/origins/) passed all 595 store
+cases and 627 client replays, including 126 early EOF controls.
+The deployment path remains open.
 
 ## Is the C# shutdown miss gone?
 

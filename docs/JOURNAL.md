@@ -12358,3 +12358,17 @@ no deployment requirement justifies that loss. The second cheap fixed
 trial still had a timeout. Keep the [bounds and assumptions](../spec/USEFUL-SERVICE.md)
 and the miss. Reopen the choice when an operating budget specifies what
 service must survive or when the mechanism changes materially.
+
+## 909 · What does a passing replay mean?
+
+[RC2](../evidence/server_build/75667cb5/interop/origins/) gave the same
+answers as RC1 on the seven-origin comparison. The three clients each
+passed 209 replays. Node sent a chunked 205, so each client saw six
+extra ways of writing its final chunk. Kestrel sent no response trailers
+on the offer tests. The WireLab stores sent them only when offered.
+Different responses can all leave the next message readable.
+
+Replaying captured bytes lets us give each reader the same input.
+It cannot tell us how a live origin would react to that client's request
+or how an intermediary would split the bytes. Keep the direct, proxy and
+replay results separate.
