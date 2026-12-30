@@ -1,4 +1,4 @@
-"""Measure a ninth client's wait on a fresh eight-slot listener, before sampling."""
+"""Measure a ninth client's wait on a fresh eight-slot listener, with all eight uploads granted."""
 from contextlib import ExitStack
 from select import select
 from socket import SHUT_WR, create_connection
@@ -13,7 +13,7 @@ UPLOAD = (b"POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1\r\n"
 GET = b"GET / HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"
 
 
-def measure(port: int, hold_ms: int = 200) -> dict:
+def measure(port: int, hold_ms: int = 200, after_grants=None) -> dict:
     """Record both #303 clocks without modifying the original experiment.
 
     Each 100 Continue witnesses a grant. Assume each granted upload owns
@@ -41,6 +41,8 @@ def measure(port: int, hold_ms: int = 200) -> dict:
             reply(reader, {"status": 100})
             owners.append((peer, reader, bytes([65 + i])))
 
+        # The memory exercise publishes only after the last upload was granted.
+        expected = 200 if after_grants is None else after_grants()
         start = monotonic_ns()
         waiter, result = request(GET)
         sent = monotonic_ns()
@@ -56,7 +58,10 @@ def measure(port: int, hold_ms: int = 200) -> dict:
         # A silent owner can hold the slot for the whole staged close
         # (spec/TEARDOWN.md). Tell the server it has all our input.
         first.shutdown(SHUT_WR)
-        reply(result, {"status": 200, "length": 2}, b"ok")
+        if expected == 503:
+            reply(result, {"status": 503, "length": 0, "fields": {"connection": "close"}}, b"")
+        else:
+            reply(result, {"status": 200, "length": 2}, b"ok")
         verified = monotonic_ns()
 
         for peer, _, byte in owners[1:]:
