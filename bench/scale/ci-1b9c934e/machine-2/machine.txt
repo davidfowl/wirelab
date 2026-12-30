@@ -1,0 +1,9 @@
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+4
+MemTotal:       16366484 kB
+Linux 7.0.0-1020-azure
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+rustc 1.100.1 (20ddd0171 2026-11-25)
+1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7
+steal, total ticks before: 0 55113
+steal, total ticks after: 0 1162572

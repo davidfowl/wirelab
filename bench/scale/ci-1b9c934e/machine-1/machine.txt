@@ -1,0 +1,9 @@
+Model name:                              Intel(R) Xeon(R) 6975P-C
+4
+MemTotal:       16078392 kB
+Linux 7.0.0-1018-aws
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+rustc 1.100.1 (20ddd0171 2026-11-25)
+1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7
+steal, total ticks before: 28 329055
+steal, total ticks after: 31 1177510

@@ -1738,6 +1738,71 @@ taskset -c 1-3 python tools/netns.py python -m bench.scale.c17_trial \
     --run "$job/before" "$job/after" "$WIRELAB_NGINX" > "$job/run.csv"
 ```
 
+### All servers at 1b9c934e, the sixth release candidate
+
+A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 30 December 2026 ([trials](ci-1b9c934e/)), on two machines with an Intel Xeon 6975P-C and one with an Intel Xeon Platinum 8573C, with four CPUs each. Since [the last one](#all-servers-at-f3ab9f60-after-the-shutdown-fixes) one thing changed in the servers: a full Rattle listener [waits longer before it closes a quiet connection](../../spec/CONNECTIONS.md#can-a-full-listener-warn-a-client-first) (#478). No listener here is full.
+
+- **Nothing changed that we can see.** Median CPU per request over five rounds on the Xeon 6975P-C, at da920115, f3ab9f60, and now on both machines:
+
+| µs | nginx | Rattle | Blood | C# | C17 |
+|---|---:|---:|---:|---:|---:|
+| 3 B | 8.6, 8.6, 8.7, 8.8 | 7.4, 7.6, 7.4, 7.8 | 6.8, 6.8, 6.8, 6.9 | 5.9, 5.9, 6.0, 6.0 | 11.9, 11.8, 12.0, 12.5 |
+| browser | 10.7, 10.7, 10.8, 10.8 | 9.8, 10.2, 9.8, 10.4 | 9.2, 9.1, 9.2, 9.4 | 6.9, 6.9, 6.9, 7.0 | 15.5, 15.6, 15.7, 16.0 |
+| 1,000 open | 9.0, 9.0, 8.9, 9.1 | 7.0, 7.1, 7.0, 7.5 | 7.0, 7.0, 7.0, 7.4 | 6.9, 7.3, 6.9, 7.5 | 12.2, 12.6, 12.6, 13.0 |
+
+  Two machines of one kind differ by up to 9% here. The 4% more that Rattle used with a browser's headers last time, and the 6% more of C# with 1,000 open, came back on one of the two and not on the other. That is the machine and not the server. The 8573C was 11% to 19% faster this time for nginx, and for ours too.
+- **Up to 1,000 open connections and with a browser's headers** Rattle, Blood and C# beat one nginx process on throughput and on CPU in every round on all three machines, as before.
+- **At 64 KiB** Rattle, Blood and C17 served more than nginx in every round. C# was level, at 0.95 to 1.02 times. For CPU C# needed up to 8% more than nginx, Rattle from 3% less to 9% more, Blood 6% to 22% more and C17 36% to 43% more.
+- **At 1 MiB from memory** ours needed 1.3 to 2.1 times nginx's CPU. Rattle and Blood served about as much as nginx or up to 20% more, C# 3% to 22% less.
+- **C17 needs more CPU than nginx** in every round, 1.27 to 1.54 times for small replies.
+- **Over all twelve runs** on 36 machines all of ours served more 3-byte replies than one nginx process in all 180 rounds.
+
+For the figures just after launch, run `python3 -B -m bench.scale.summary bench/scale/ci-1b9c934e/machine-*`.
+
+#### Warmed up: Requests per second, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 197,368 | 142,053 | 154,614 | 167,549 | 135,501 | 112,337 | 115,235 | 89,508 | 92,584 | 82,423 | 77,164 |
+| 64 KiB | 108,277 | 94,619 | 67,309 | 67,445 | 76,476 | 68,340 | 84,225 | 32,885 | 56,237 | 23,839 | 23,386 |
+| 1 MiB | 9,644 | 9,389 | 7,661 | 7,747 | 8,925 | 9,430 | 11,194 | 6,062 | 6,536 | 2,563 | 2,574 |
+| 100 open | 126,072 | 142,877 | 135,978 | 140,491 | 132,526 | 112,135 | 94,640 | 84,430 | 88,674 | 76,934 | 73,022 |
+| 1000 open | 128,469 | 130,949 | 125,059 | 125,896 | 131,620 | 108,532 | 89,874 | 77,322 | 84,747 | 60,916 | 59,098 |
+| browser | 157,045 | 106,435 | 144,250 | 124,538 | 113,883 | 91,768 | 100,053 | 76,265 | 70,464 | 79,577 | 75,206 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 1.59 to 1.82, ahead | 1.17 to 1.28, ahead | 1.34 to 1.49, ahead | 1.44 to 1.60, ahead | 1.13 to 1.25, ahead |
+| 64 KiB | 1.49 to 1.66, ahead | 1.33 to 1.51, ahead | 0.96 to 1.02, 4 of 15 | 0.95 to 1.01, 6 of 15 | 1.02 to 1.14, ahead |
+| 1 MiB | 0.98 to 1.20, 13 of 15 | 0.95 to 1.20, 11 of 15 | 0.79 to 0.97, behind | 0.78 to 0.96, behind | 0.90 to 1.14, 8 of 15 |
+| 100 open | 1.10 to 1.26, ahead | 1.15 to 1.29, ahead | 1.20 to 1.39, ahead | 1.19 to 1.45, ahead | 1.12 to 1.24, ahead |
+| 1000 open | 1.15 to 1.35, ahead | 1.11 to 1.32, ahead | 1.08 to 1.29, ahead | 1.15 to 1.36, ahead | 1.19 to 1.36, ahead |
+| browser | 1.57 to 1.80, ahead | 1.03 to 1.22, ahead | 1.44 to 1.59, ahead | 1.32 to 1.40, ahead | 1.19 to 1.31, ahead |
+
+#### Warmed up: CPU µs per request, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 7.8 | 6.9 | 6.0 | 5.9 | 12.5 | 8.8 | 11.6 | 20.7 | 10.8 | 26.7 | 28.8 |
+| 64 KiB | 14.9 | 16.8 | 15.0 | 15.0 | 20.1 | 14.5 | 16.6 | 63.7 | 17.8 | 105.2 | 107.8 |
+| 1 MiB | 176.6 | 179.1 | 204.5 | 203.0 | 178.0 | 104.8 | 100.7 | 350.2 | 153.3 | 1,159.0 | 1,164.0 |
+| 100 open | 8.3 | 6.9 | 6.9 | 6.7 | 13.4 | 8.8 | 13.5 | 22.3 | 11.3 | 28.5 | 30.1 |
+| 1000 open | 7.5 | 7.4 | 7.5 | 7.3 | 13.0 | 9.2 | 14.2 | 23.8 | 11.9 | 34.0 | 36.5 |
+| browser | 10.5 | 9.4 | 7.0 | 8.1 | 16.0 | 10.8 | 13.4 | 26.4 | 14.2 | 28.0 | 29.6 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 0.81 to 0.91, ahead | 0.78 to 0.85, ahead | 0.66 to 0.70, ahead | 0.63 to 0.69, ahead | 1.35 to 1.44, behind |
+| 64 KiB | 0.97 to 1.09, 3 of 15 | 1.06 to 1.22, behind | 1.01 to 1.08, behind | 1.01 to 1.07, behind | 1.36 to 1.43, behind |
+| 1 MiB | 1.30 to 1.79, behind | 1.32 to 1.86, behind | 1.55 to 2.10, behind | 1.56 to 2.04, behind | 1.33 to 1.82, behind |
+| 100 open | 0.83 to 0.96, ahead | 0.78 to 0.86, ahead | 0.70 to 0.79, ahead | 0.68 to 0.80, ahead | 1.40 to 1.52, behind |
+| 1000 open | 0.74 to 0.85, ahead | 0.75 to 0.86, ahead | 0.73 to 0.87, ahead | 0.71 to 0.81, ahead | 1.27 to 1.46, behind |
+| browser | 0.86 to 0.98, ahead | 0.83 to 0.98, ahead | 0.64 to 0.71, ahead | 0.73 to 0.77, ahead | 1.34 to 1.54, behind |
+
 ### All servers at f3ab9f60, after the shutdown fixes
 
 A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 30 December 2026 ([trials](ci-f3ab9f60/)), on an Intel Xeon 6975P-C, an Intel Xeon Platinum 8573C and an AMD EPYC 9V45 with four CPUs each. Since [the last one](#all-servers-at-da920115-with-an-intel-machine-again) Blood and Rattle gained the option to [share connection slots between listeners](../../spec/CONNECTIONS.md), and C# to share a limit on requests between applications. They are off here, as by default. Rattle got two fixes in how a forced stop ends an exchange ([#436](https://github.com/davidfowl/wirelab/issues/436), [#460](https://github.com/davidfowl/wirelab/issues/460)).
