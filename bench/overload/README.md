@@ -3,11 +3,16 @@
 # Can refusing a request cost more than serving it?
 
 **Keep fixed admission as the default.** At a trial CPU budget of 0.2 core,
-each adaptive server spent more CPU than its fixed counterpart and delivered
+adaptive C# and Blood each spent more CPU than their fixed counterparts and delivered
 zero successful GETs throughout both 15-second high-load intervals.
 This happened in both orders. It also hurt at 200 scheduled GETs/s. Across
 the four ordinary intervals the adaptive listeners served 321 of 1,600
 offers. The fixed listeners served all 1,600.
+
+[Native Rattle](rattle/) reached the same decision in a separate run.
+Adaptive admission served 1,453 of 144,000 sustained offers and spent
+57% more CPU than fixed admission. It also lost service again after four
+clean recovery windows. The tables below cover C# and Blood.
 
 These are small responses on loopback. Serving two bytes on a reused
 connection can be cheaper than closing the connection and accepting
@@ -142,8 +147,7 @@ Linux x86-64, kernel 6.18.64, four-CPU quota, Python 3.12.14, Blood 0.0.19
 (5e13f0cd), .NET SDK 11.0.101 and runtime 11.0.1 with
 `DOTNET_PROCESSOR_COUNT=2`. Blood was built in a reduced workspace containing
 the library and host. These are successor benchmark builds. RC1, RC2 and
-the original #303 measurements are unchanged. Native Rattle awaits
-[#441](https://github.com/davidfowl/wirelab/issues/441).
+the original #303 measurements are unchanged. See the [native Rattle build and commands](rattle/#how-to-reproduce).
 
 ```sh
 source env.sh

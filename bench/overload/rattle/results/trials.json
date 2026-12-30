@@ -1,0 +1,122 @@
+[
+  {
+    "server": "rattle",
+    "mode": "fixed",
+    "artifacts": {
+      "overload": "ddc721bff6fcb40e9344a5ed5c3adf13acbc31ab8464cefa485690886498ed04",
+      "overload.verdict": "ddc721bff6fcb40e9344a5ed5c3adf13acbc31ab8464cefa485690886498ed04"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 152,
+      "queue_wait_us": 207292,
+      "service_upper_us": 26824,
+      "total_us": 234268,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29002214455,
+    "initial": [
+      199004892794088,
+      37560569,
+      1662976
+    ],
+    "recovery_ms": 2800.0,
+    "round": 1,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  },
+  {
+    "server": "rattle",
+    "mode": "adaptive",
+    "artifacts": {
+      "overload": "ddc721bff6fcb40e9344a5ed5c3adf13acbc31ab8464cefa485690886498ed04",
+      "overload.verdict": "ddc721bff6fcb40e9344a5ed5c3adf13acbc31ab8464cefa485690886498ed04"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 57,
+      "queue_wait_us": 200480,
+      "service_upper_us": 688,
+      "total_us": 201226,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29002261712,
+    "initial": [
+      199034598457581,
+      13547262,
+      1642496
+    ],
+    "recovery_ms": 2600.0,
+    "round": 1,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  },
+  {
+    "server": "rattle",
+    "mode": "adaptive",
+    "artifacts": {
+      "overload": "ddc721bff6fcb40e9344a5ed5c3adf13acbc31ab8464cefa485690886498ed04",
+      "overload.verdict": "ddc721bff6fcb40e9344a5ed5c3adf13acbc31ab8464cefa485690886498ed04"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 82,
+      "queue_wait_us": 200389,
+      "service_upper_us": 963,
+      "total_us": 201434,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29002452327,
+    "initial": [
+      199063933985504,
+      20365542,
+      1626112
+    ],
+    "recovery_ms": 1200.0,
+    "round": 2,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  },
+  {
+    "server": "rattle",
+    "mode": "fixed",
+    "artifacts": {
+      "overload": "ddc721bff6fcb40e9344a5ed5c3adf13acbc31ab8464cefa485690886498ed04",
+      "overload.verdict": "ddc721bff6fcb40e9344a5ed5c3adf13acbc31ab8464cefa485690886498ed04"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 71,
+      "queue_wait_us": 200772,
+      "service_upper_us": 1396,
+      "total_us": 202239,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29004333054,
+    "initial": [
+      199093363003724,
+      31979597,
+      1646592
+    ],
+    "recovery_ms": 600.0,
+    "round": 2,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  }
+]

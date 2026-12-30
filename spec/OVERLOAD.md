@@ -154,6 +154,22 @@ the same limits. Its publisher swaps the word only if nobody else has, so two
 sampling tasks each count once. A build that forgets the stored bit answers
 the slow upload without the promised close, and the driver rejects it.
 
+## Why is feedback opt-in?
+
+At the same trial CPU budget, [C# and Blood](../bench/overload/) served
+no successful GETs during sustained adaptive load. [Native Rattle](../bench/overload/rattle/)
+served 1,453 of 144,000. All three used more CPU than their fixed
+counterparts in both orders. Reconnecting after a refusal costs work
+that the next CPU sample includes. Even after a cool streak reopens
+admission, that sample can trigger another refusal. Rattle served four
+clean windows and then refused 119 of the next 120 offers.
+
+Keep fixed admission for these servers. A proof that cool readings reopen
+the listener cannot guarantee the workload will produce those readings
+or sustain them. Revisit the default when a different policy or workload
+demonstrates lower resource use with useful service and stable recovery
+in both orders.
+
 ## What evidence is still needed?
 
 [Lean](../lean/Overload.lean) proves the transition invariants and exact

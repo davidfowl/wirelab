@@ -12448,3 +12448,16 @@ descriptor closes on refusal, while the C# caller keeps its stream.
 [Vigil](../spec/vigil/traces/connection_budget_blood.trace) matched the
 same ten balances in both libraries. An altered Blood listener that
 reserved one worker instead of two slots failed the first observation.
+
+## 915 · Can a server recover and immediately lose service again?
+
+[Native Rattle](../bench/overload/rattle/) served 160 consecutive GETs
+after load dropped, then refused 119 of the next 120. The next pressure
+reading can include the work of accepting reconnects. [Lean](../lean/Overload.lean)
+proves when cool readings reopen admission. Live measurements tell us
+whether the server stays cool. Count recovery after the last miss.
+
+Fixed admission won both sustained comparisons on useful work and CPU.
+Keep it as the default across all three servers. A different workload
+would have to show resource savings without sacrificing useful service
+or stable recovery to change that choice.
