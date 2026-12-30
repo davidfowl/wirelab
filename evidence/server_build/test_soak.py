@@ -15,6 +15,28 @@ VERDICT = RATTLE.with_suffix(".verdict")
 
 
 class Soak(TestCase):
+    def test_worker_count_does_not_set_the_connection_limit(self):
+        with patch("bench.soak.origin.WORKERS", 8), patch("bench.soak.origin.CONNECTIONS", 9):
+            self.assertEqual(soak.route_args("dotnet"), ["9", "33554432"])
+            for language in ("blood", "rattle"):
+                self.assertEqual(soak.route_args(language), ["8", "33554432", "9"])
+
+    def test_staged_launch_uses_the_origin_connection_limit(self):
+        for language, path in (("dotnet", DOTNET / "Probe.dll"), ("blood", BLOOD), ("rattle", RATTLE)):
+            with (self.subTest(language=language),
+                  patch.object(soak.socket, "create_server") as listener,
+                  patch.object(soak.subprocess, "Popen") as start,
+                  patch("bench.soak.rattle.routes.routes")):
+                listener.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 8000)
+                child = start.return_value.__enter__.return_value
+                child.communicate.return_value = (b"stopped\n", b"")
+                child.returncode = 0
+                soak.exercise(Path("staged"), language, soak.route_args(language))
+                binary = str(Path("staged") / path)
+                expected = (["dotnet", binary, "8000", "64", "33554432"] if language == "dotnet"
+                            else [binary, "8000", "64", "33554432", "64"])
+                self.assertEqual(start.call_args.args[0], expected)
+
     def pair(self, language):
         roots, kept, record = test_retain.RetainedBuilds.pair(self, language)
         if language == "dotnet":
@@ -125,7 +147,8 @@ class Soak(TestCase):
               patch.object(soak, "exercise", side_effect=[None, TimeoutError]) as exercise,
               self.assertRaises(TimeoutError)):
             soak.qualify(destination.parent, kit, "blood", record["revision"], destination)
-        self.assertEqual(exercise.call_args.args, (destination / "apps/longer-right", "blood"))
+        self.assertEqual(exercise.call_args.args, (destination / "apps/longer-right", "blood",
+                                                   ["64", "33554432", "64"]))
         result = json.loads((destination / "soak.json").read_text())
         self.assertEqual(result["kit_sha256"], sha256(kit.read_bytes()).hexdigest())
         self.assertEqual(result["files"], expected)
@@ -161,6 +184,16 @@ class Soak(TestCase):
 
                 digest = save()
                 self.assertEqual(verify(digest)["passed"], ["left", "longer-right"])
+                manifest = destination / "soak.json"
+                original = manifest.read_bytes()
+                stale = json.loads(original)
+                stale["route_args"] = (["512", "33554432"] if language == "dotnet"
+                                       else ["64", "33554432", "512"])
+                manifest.write_text(json.dumps(stale))
+                with self.assertRaises(ValueError):
+                    verify(save())
+                manifest.write_bytes(original)
+                digest = save()
                 with self.assertRaises(ValueError):
                     verify("0" * 64)
                 with self.assertRaises(ValueError):

@@ -92,15 +92,25 @@ def compile_app(root, language, revision):
     return {}
 
 
-def exercise(root, language):
+def route_args(language):
+    """Arguments after the port for the small origin profile (#483)."""
+    from bench.soak import origin, run
+
+    # Only C# takes the slot limit in the second position. Omitting the
+    # fourth argument on either native app leaves the nightly default of 512.
+    if language == "dotnet":
+        return [str(origin.CONNECTIONS), str(run.BUDGET)]
+    return [str(origin.WORKERS), str(run.BUDGET), str(origin.CONNECTIONS)]
+
+
+def exercise(root, language, arguments):
     """Run the existing route contract against the staged program, never a local fallback."""
-    from bench.soak import run
     from bench.soak.rattle.routes import routes
 
     command = ["dotnet"] if language == "dotnet" else []
     with socket.create_server(("127.0.0.1", 0)) as probe:
         port = probe.getsockname()[1]
-    command.extend([str(root / PROGRAM[language]), str(port), str(run.WORKERS), str(run.BUDGET)])
+    command.extend([str(root / PROGRAM[language]), str(port), *arguments])
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
         try:
             asyncio.run(asyncio.wait_for(routes(port, child), timeout=15))
@@ -138,14 +148,14 @@ def qualify(work, record_path, language, revision, destination):
     record, digest = read_record(record_path, language, revision)
     harness = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=check.ROOT, text=True).strip()
     result = dict(language=language, revision=revision, harness=harness,
-                  kit_sha256=digest, passed=[])
+                  kit_sha256=digest, route_args=route_args(language), passed=[])
     destination.mkdir()
     try:
         apps = destination / "apps"
         expected = prepare(work, record, apps)
         result["files"] = expected
         for name, root in (("left", apps), ("longer-right", apps / "longer-right")):
-            exercise(root, language)
+            exercise(root, language, result["route_args"])
             if files(root, record) != expected:
                 raise ValueError("load app changed during checks")
             result["passed"].append(name)
@@ -177,7 +187,7 @@ def verify(path, digest, record_path, language, revision, harness):
         for root in roots:
             hashes = files(Path(tmp) / root, record, downloaded=True)
             if result != dict(language=language, revision=revision, harness=harness, kit_sha256=kit_digest,
-                              passed=["left", "longer-right"], files=hashes):
+                              route_args=route_args(language), passed=["left", "longer-right"], files=hashes):
                 raise ValueError("different kit, load app or check result")
     return result
 

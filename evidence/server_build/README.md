@@ -89,6 +89,15 @@ names the completed roots and the exception type. An interrupted
 job may leave no record. The pairs job downloads all six ZIPs and
 checks each load app against its matching candidate.
 
+**Which limits did the route checks use?** Both copies now start with
+the [origin profile](../../bench/soak/origin/slots/) of 64 connection
+slots and 32 MiB of shared upload credit. The load record stores
+`route_args` in command order after the port. C# takes `64 33554432`.
+Blood and native Rattle take `64 33554432 64`. Their first 64 is a
+worker count. Omitting the last argument leaves 512 connection slots.
+The [download check](soak.py) requires the same arguments. Use the
+original workflow revision to check older archives.
+
 ### Check a load ZIP offline
 
 First [verify the matching candidate ZIP](#what-should-a-reviewer-download).
@@ -122,6 +131,13 @@ kit hashes. The Probe used the matching library. Its DLL SHA-256 was
 Blood and Rattle used the [older apps](../../bench/soak/arrivals/SHA256SUMS).
 Blood check and lint also passed on the RC4 sources with lint advice.
 [Offline tests](test_soak.py) exercise both roots and altered downloads.
+For [#482](https://github.com/davidfowl/wirelab/issues/482), the launch
+test failed on both native commands before the explicit limit. With
+the fix, the route checks and drain passed once per [local
+application](../../bench/soak/origin/slots/SHA256SUMS). All file hashes
+matched before and after. The archive test rejected a 512-slot record
+even after recomputing its ZIP digest. The route checks alone cannot
+show that a listener enforces its limit under pressure.
 The hosted paired load builds remain untested. No sustained run or
 deployment took place.
 
