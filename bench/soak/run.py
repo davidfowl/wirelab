@@ -283,7 +283,12 @@ def quiet(pid, port, first):
 
 # Periods before `warm` run and are recorded, but set no baseline.
 def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic_factory=Traffic,
-         settle=None, observe=None):
+         settle=None, observe=None, rss_warm=None):
+    # A longer RSS warmup must not move the first socket or thread sample.
+    if rss_warm is None:
+        rss_warm = warm
+    elif not warm <= rss_warm <= periods - 2:
+        raise ValueError("need two RSS samples after warmup")
     if name == "Rattle":
         require_native()
     with socket.create_server(("127.0.0.1", 0)) as probe:
@@ -359,7 +364,7 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic
                    for row in rows)
         if peak > ceiling:
             missed.append(f"peak RSS {peak} KiB, planned {ceiling}")
-        level = rows[warm:]
+        level = rows[rss_warm:]
         half = len(level) // 2
         if half:
             before, after = (max(row["quiet_kib"] for row in part) for part in (level[:half], level[half:]))

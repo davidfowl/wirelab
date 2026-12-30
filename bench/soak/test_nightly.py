@@ -87,6 +87,39 @@ class Nightly(unittest.TestCase):
                                      (20, 7, 3, 3000))
                 self.assertEqual(result, verdict)
 
+    def test_only_rss_gets_the_longer_warmup(self):
+        def traffic(instance, seconds):
+            instance.completed = [1] * run.STEADY
+            instance.small.append(.001)
+
+        # The step after the third sample must still fail, even if the
+        # process stays at that level throughout the RSS comparison.
+        samples = [dict(free=run.BUDGET, threads=2, sockets=1) for _ in range(16)]
+        for row in samples[3:]:
+            row.update(threads=7, sockets=2)
+        # Earlier high RSS would hide growth if the short baseline were used.
+        rss = iter([1000] + [3000] * 10 + [1000] * 3 + [1100, 1100, 1101])
+
+        def memory(pid, file, key):
+            return next(rss) if key == "VmRSS" else 3000
+
+        with (patch.object(run, "socket"), patch.object(run, "asyncio"),
+              patch.object(run.subprocess, "Popen") as start, patch.object(run, "ask", lambda *_: b""),
+              patch.object(run, "memory", memory), patch.object(run, "quiet", side_effect=samples),
+              patch.object(run.Traffic, "run", traffic)):
+            child = start.return_value
+            child.communicate.return_value = ("stopped\n", None)
+            child.returncode = 0
+            _, missed = run.soak("C#", 16, 6, lambda row: None, warm=2, rss_warm=10)
+        self.assertIn("period 3: 2 sockets, first quiet count was 1", missed)
+        self.assertIn("period 5: 7 threads, first quiet count was 2", missed)
+        self.assertIn("quiet RSS grew from 1000 to 1101 KiB", missed)
+
+    def test_rss_warmup_cannot_disable_growth_check(self):
+        for skip in (1, 15, 16):
+            with self.assertRaises(ValueError):
+                run.soak("C#", 16, 6, warm=2, rss_warm=skip)
+
     def test_threads_that_stay(self):
         def verdicts(name, counts):
             rows = [{"threads": count} for count in counts]

@@ -248,4 +248,66 @@ python -m bench.soak.run
 python evidence/check-soak.py
 ```
 
-The last command makes four leaking builds and runs five short periods on each, or seven for the slow leak of memory. It discards the first two, because C# takes about a minute of traffic to reach its steady memory. Three C# builds lose a budget byte per upload, keep sockets open or keep 4 KiB per connection. One Blood build loses budget bytes. Each must miss the limit we expect. One of these runs found [a lost connection slot](https://github.com/davidfowl/wirelab/issues/43) in the C# library itself.
+## What does the short leak check catch?
+
+The [last command](../../evidence/check-soak.py) checks the original libraries
+before changing temporary copies. It must catch a missing budget byte per
+upload in both libraries, open sockets in C# and 4 KiB kept per connection
+in C#. Each change must trip its intended limit. One earlier run found
+[a lost connection slot](https://github.com/davidfowl/wirelab/issues/43)
+in the C# library itself.
+
+**Why warm up for a minute?** On [44490cc5, part 2](https://github.com/davidfowl/wirelab/actions/runs/52722899160/job/163258782711)
+both unmodified C# processes missed the 10% quiet RSS limit. Each got only
+12 seconds of busy warmup. The second started from scratch. Neither
+observed what happened next in the first process.
+
+| Process | Warmup RSS, KiB | First half, KiB | Second half, KiB | Peak, KiB |
+|---|---|---|---|---:|
+| First | 61320, 61928 | 64852 | 73908, 68808 | 125156 |
+| Second | 61504, 60864 | 61864, 61652 | 67128, 63396, 74308 | 123372 |
+
+[#489](https://github.com/davidfowl/wirelab/issues/489) gives one clean
+C# process ten six-second busy periods, then compares the highest quiet
+RSS in each of two groups of three. A miss stops the check. The 180,224 KiB
+peak limit, reply checks and budget accounting still apply during warmup.
+Socket and thread counts still use the third period as their baseline.
+The temporary app also reports occupied heap (heap size less fragmentation)
+and GC committed bytes after each full collection. Neither explains all
+resident pages. Only RSS was available for the two failures above.
+
+**How do we know the leak ran?** The first local trial of the longer
+warmup on .NET 11.0.101 kept its RSS maxima at 73,672 and 71,660 KiB.
+That draft moved the socket and thread baselines too. It caught the
+budget and socket changes, then the 4 KiB fixture exhausted
+the 96 MiB heap. A crash cannot establish that the RSS check works.
+
+The [revised test](test_nightly.py) catches early socket and thread steps
+even during RSS warmup. The Blood control and the deliberate leaks keep
+two warmup periods and three scored periods, five scored for the 4 KiB
+case. That case starts with two clean scored periods. During the last
+three, each new connection keeps 4 KiB up to a total of 6,144 blocks
+(24 MiB of data). The driver checks the block counts and requires the
+RSS limit to trip. This tests a bounded increase. Smaller, gradual leaks
+can escape it. The nightly and [small origin](origin/) checks have
+separate clocks and budgets.
+
+### Local result on the corrected check
+
+One private loopback run per library on a shared four-CPU quota.
+.NET 11.0.101 used server GC with four processors. Both clean controls
+passed and each of the four changes tripped its intended limit. Blood
+0.0.19 peaked at 53,132 KiB against 73,560 KiB.
+
+| C# | First quiet RSS maximum, KiB | Second maximum, KiB | Change | Peak, KiB |
+|---|---:|---:|---:|---:|
+| Original library | 66,892 | 69,812 | +4.4% | 138,820 |
+| Retain 4 KiB | 71,840 | 86,000 | +19.7% | 144,136 |
+
+In the six scored clean samples the occupied heap ranged from 4,358
+to 12,455 KiB. The altered build kept 0, 0, 0, 0, 1,164, 2,586 and
+3,745 blocks. Its occupied heap ended at 28,875 KiB. We replayed
+these counts after tightening the check to require growth in each
+active period until the cap. This control cannot establish what caused
+the two hosted misses. The next [strict run](https://github.com/davidfowl/wirelab/issues/482)
+must check the selected revision.
