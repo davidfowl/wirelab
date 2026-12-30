@@ -119,12 +119,15 @@ python3 -B -m scripts.ci.controls --build --rest --part 1/2
 ## The whole verification in CI
 
 [The whole verification](https://github.com/davidfowl/wirelab/actions/workflows/full-verify.yml)
-is started by hand on `main` with a full commit ID. It runs
-[the setup script](#toolchains) on an empty machine and then
-runs `./verify.sh native` in one piece, with the native Rattle compiler and the C proofs. It stops at the
-first failure, as the script does. Choose `keep_going` to list every failure instead, but only a run without
-it counts as a pass. The log has a time for each command and is kept for 90 days. GitHub ends
-a job after six hours.
+is started by hand on `main` with a full commit ID. It uses three empty machines, because
+everything together takes longer than the six hours that GitHub gives a job. Each runs
+[the setup script](#toolchains) and then `verify.sh` for the native Rattle compiler, with the C proofs. The
+scripts under `evidence/` that stand alone take most of the time, and [each of them runs on one machine](../scripts/ci/verify_part.py).
+Everything else runs on all three. [A test](../scripts/ci/test_verify_part.py) checks that no command is left out.
+
+A machine stops at its first failure, as `verify.sh` does. Choose `keep_going` to list every failure instead.
+Only a run without it, on one commit and with all three parts green, counts as a pass. The logs have a time for each
+command and are kept for 90 days. A commit from before the split has no list to divide and cannot run this way.
 
 ## A release candidate in CI
 

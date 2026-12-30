@@ -1,6 +1,7 @@
 name: The whole verification
 
-# Runs verify.sh native in one piece on a machine that starts empty. See docs/guide.md.
+# Runs verify.sh native on three machines that start empty. Together they run every
+# command of it. scripts/ci/verify_part.py says which machine runs what. See docs/guide.md.
 on:
   workflow_dispatch:
     inputs:
@@ -9,7 +10,7 @@ on:
         required: true
         type: string
       keep_going:
-        description: Go on after a failure and list them all. This is not a pass in one piece.
+        description: Go on after a failure and list them all.
         type: boolean
         default: false
 
@@ -26,9 +27,14 @@ defaults:
 
 jobs:
   verify:
+    name: Part ${{ matrix.part }} of 3
     if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,19 +59,13 @@ jobs:
       - name: Run verify.sh
         env:
           KEEP_GOING: ${{ inputs.keep_going }}
+          PART: ${{ matrix.part }}/3
         run: |
           source env.sh
-          script=./verify.sh
-          if [[ $KEEP_GOING == true ]]; then
-            script=$RUNNER_TEMP/keep-going.sh
-            grep -qx 'set -euo pipefail' verify.sh
-            {
-              echo 'failures=0'
-              echo "trap 'echo \"FAILED line \$((LINENO - 2)): \$BASH_COMMAND\"; failures=\$((failures + 1))' ERR"
-              sed 's/^set -euo pipefail$/set -uo pipefail/' verify.sh
-              echo 'echo "$failures failed"; ((failures == 0))'
-            } > "$script"
-          fi
+          script=$RUNNER_TEMP/part.sh
+          options=()
+          if [[ $KEEP_GOING == true ]]; then options=(--keep-going); fi
+          python3 -B -m scripts.ci.verify_part "$PART" "${options[@]}" > "$script"
           # As root, for strace, a private loopback and thread limits, like controls.yml.
           # Bash as root ignores PS4 from outside, so set it here. The trace gives each
           # command its time, and a failure its line.
@@ -83,6 +83,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: verify-${{ github.run_attempt }}
+          name: verify-${{ matrix.part }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/verify
           retention-days: 90
