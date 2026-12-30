@@ -6,4 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
+  <ItemGroup Condition="!Exists('Pressure.cs')">
+    <Compile Include="../../../../src/csharp/Pressure.cs" />
+  </ItemGroup>
 </Project>

@@ -1097,8 +1097,6 @@ sealed partial class Wire
                         negotiation.Nominated, negotiation.Offered);
                 }
                 if (connect && !allowed) throw new InvalidDataException();
-                var head = new RequestHead(method, target, path, SelectAuthority(absolute, host),
-                    close, expect, negotiation.Te, preferences.Willing, !connect && allowed ? app.UpgradeProtocol : null);
                 // An unmatched endpoint never needs an upload. End HTTP before
                 // Continue, leaving no unread content on a reusable connection.
                 if (app.Endpoints != null && (mode == Mode.Chunks || length > 0)) throw new Rejection(404);
@@ -1106,6 +1104,22 @@ sealed partial class Wire
                 // checks but before reserving capacity or sending Continue.
                 if (app is BorrowedApplication borrowed && !borrowed.Field.Accepts(headers!.Length))
                     throw new Rejection(400);
+                // #439, spec/OVERLOAD.md. Decide once before either form of
+                // Continue (RFC 9110 §10.1.1). Leave the endpoint 404 intact.
+                // Once admitted, a new sample cannot revoke the upload or
+                // turn an ordinary closing response into a reusable one.
+                if (options.AdmissionPressure is { } pressure && app.Endpoints == null)
+                {
+                    var decision = pressure.Mode;
+                    if (decision == AdmissionMode.Refuse || (decision == AdmissionMode.Drain && allowed))
+                    {
+                        Settle(ExchangeOutcome.Overloaded);
+                        throw new Rejection(503);
+                    }
+                    if (decision == AdmissionMode.Drain) close = true;
+                }
+                var head = new RequestHead(method, target, path, SelectAuthority(absolute, host),
+                    close, expect, negotiation.Te, preferences.Willing, !connect && allowed ? app.UpgradeProtocol : null);
                 var (handling, sendContinue) = app.Prepare(head);
                 // Local admission policy before RFC 9110 §10.1.1 Continue. Reserve
                 // the full bound for chunks and hold through async response writes.

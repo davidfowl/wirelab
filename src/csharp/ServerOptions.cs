@@ -57,6 +57,9 @@ public sealed record ServerOptions
     /// <summary>One limit shared by every listener and connection given the
     /// same instance. Null gives each its own MaxBufferedBodyBytes.</summary>
     public RequestBodyBudget? BodyBudget { get; init; }
+    /// <summary>Optional shared CPU and memory readings for new work. Null
+    /// keeps fixed admission. Hard limits apply in every mode.</summary>
+    public AdmissionPressure? AdmissionPressure { get; init; }
     /// <summary>Maximum informational heads per request, including any 100 Continue.</summary>
     public int MaxInterim { get; init; } = Limits.Interim;
     /// <summary>Send 100 Continue when a streaming handler first reads the body, and not before the

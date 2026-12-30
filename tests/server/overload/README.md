@@ -27,7 +27,7 @@ python -B tests/server/overload/check.py
 
 The [driver](check.py) runs Lean with warnings as errors, checks an
 independent recovery sequence and the same 16 steps from Vigil, then
-builds the [C#](csharp/Pressure.cs), [Blood](blood/policy.blood) and
+builds the [C#](../../../src/csharp/Pressure.cs), [Blood](blood/policy.blood) and
 [Rust](rattle/pressure.rs) programs in temporary directories. This
 default run uses rustc for compatibility. It runs in `verify.sh`.
 

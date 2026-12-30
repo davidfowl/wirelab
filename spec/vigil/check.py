@@ -783,9 +783,24 @@ def client_again():
         assert times == 1 and not ok and rule in text, text
 
 
+def overload_listener():
+    """A C# grant survives refusal and the drained pipeline ends after one reply."""
+    model = HERE / "overload_listener.vigil"
+    trace = HERE / "traces/overload_csharp.trace"
+    ok, text = judge(model, trace, "ms")
+    assert ok and "every property holds" in text, text
+    for before, after, rule in [("attempt(503)", "attempt(100)", "pressure"),
+                                ("finish(200)", "finish(503)", "admitted"),
+                                ("probe(3, 503)", "probe(3, 200)", "held"),
+                                ("recovered(200)", "recovered(503)", "ready"),
+                                ("eof(1)", "eof(0)", "closed")]:
+        ok, text = judge_text(model, trace.read_text().replace(before, after), "ms")
+        assert not ok and f"violates {rule}" in text, text
+
+
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
                   native_listeners, generation_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again]:
+                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

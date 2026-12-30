@@ -58,6 +58,8 @@ def check_vigil(rows, expected):
 def build(work, language, change=None):
     folder = work / language
     shutil.copytree(HERE / language, folder, ignore=shutil.ignore_patterns("bin", "obj", ".blood", "bazel-*"))
+    if language == "csharp":
+        shutil.copy(ROOT / "src/csharp/Pressure.cs", folder)
     if change:
         name, before, after = change
         source = folder / name

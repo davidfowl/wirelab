@@ -11,7 +11,7 @@
   <ItemGroup>
     <!-- Keep the standalone test origin and command-line programs out of the library. -->
     <Compile Include="../ClientConnection.cs;../ClientWire.cs;../ClientPipeline.cs;../ClientUpload.cs;../ClientHandoff.cs;../ClientPool.cs;../ClientHosts.cs;../ClientConnect.cs;../ClientTls.cs;../SystemTls.cs;../ClientFailure.cs;../ClientReply.cs;../Proxy.cs;../SwitchReader.cs;../Response.cs;../ReplyGuard.g.cs" />
-    <Compile Include="../HttpServer.cs;../Endpoints.cs;../BorrowedEndpoint.cs;../Messages.cs;../ServerOptions.cs;../ServerApplication.cs;../ServerHandoff.cs;../ServerMetrics.cs;../RequestBodyBudget.cs" />
+    <Compile Include="../HttpServer.cs;../Endpoints.cs;../BorrowedEndpoint.cs;../Messages.cs;../ServerOptions.cs;../Pressure.cs;../PressurePublisher.cs;../ServerApplication.cs;../ServerHandoff.cs;../ServerMetrics.cs;../RequestBodyBudget.cs" />
     <Compile Include="../Wire.cs;../LateBuffer.cs;../Server.cs;../IdleSlots.cs;../SocketWatch.cs;../AddressLimit.cs;../Application.cs;../ResponseBuffer.cs;../HttpResponseBody.cs;../HttpRequestBody.cs;../BodyBuffer.cs" />
     <Compile Include="../Expectations.cs;../Negotiation.cs;../Quota.cs;../StartLine.cs;../Target.cs;../Trailers.cs;../TransferChain.cs" />
     <Compile Include="../Capability.g.cs;../CodingTable.g.cs;../ExtensionTable.g.cs;../InvitationTable.g.cs;../LineTable.g.cs" />

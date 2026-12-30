@@ -1,0 +1,17 @@
+trace "C# pressure"
+  from scenario 1 seed 0
+  grant(100) 0
+  peak(0, 950) 1
+  attempt(503) 2
+  finish(200) 3
+  cool(1, 600) 4
+  probe(1, 503) 5
+  probe(2, 503) 6
+  probe(3, 503) 7
+  cool(2, 600) 8
+  cool(3, 600) 9
+  recovered(200) 10
+  drain(800, 0) 11
+  reply(200) 12
+  closing(1) 13
+  eof(1) 14

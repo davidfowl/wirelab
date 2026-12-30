@@ -1,0 +1,239 @@
+"""Run with tools/netns.py. Record only acknowledged samples and observed replies."""
+import argparse
+from contextlib import contextmanager
+from pathlib import Path
+import select
+import shutil
+import socket
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+VIGIL = ROOT / "vigil/bin/vigil"
+MODEL = ROOT / "spec/vigil/overload_listener.vigil"
+GET = b"GET / HTTP/1.1\r\nHost: test\r\n\r\n"
+UPLOAD = b"POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n"
+PULL = UPLOAD.replace(b"POST / ", b"POST /pull ")
+UPGRADE = b"GET / HTTP/1.1\r\nHost: test\r\nConnection: upgrade\r\nUpgrade: chat\r\n\r\n"
+CONNECT = b"CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\n\r\n"
+
+
+def require(actual, expected):
+    if actual != expected:
+        raise ValueError(f"expected {expected!r}, got {actual!r}")
+
+
+@contextmanager
+def host(binary):
+    with subprocess.Popen(["dotnet", binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True) as process:
+        def line():
+            if not select.select([process.stdout], [], [], 20)[0]:
+                raise TimeoutError("host did not acknowledge command")
+            return process.stdout.readline().strip()
+
+        def command(message):
+            print(message, file=process.stdin, flush=True)
+            result = line()
+            if message == "stats":
+                return tuple(map(int, result.split()))
+            require(result, message)
+
+        try:
+            ordinary, handoff = map(int, line().split())
+            yield ordinary, handoff, command
+            process.stdin.close()
+            require(process.wait(timeout=10), 0)
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+@contextmanager
+def peer(port, request):
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as client, client.makefile("rb") as reader:
+        client.sendall(request)
+        yield client, reader
+
+
+def reply(reader):
+    # Read the first response, even a 100. Higher-level clients can skip it.
+    status = reader.readline().split()
+    if len(status) < 2 or status[0] != b"HTTP/1.1":
+        raise ValueError(status)
+    fields = {}
+    while (line := reader.readline()) != b"\r\n":
+        name, value = line.split(b":", 1)
+        fields[name.lower()] = value.strip().lower()
+    length = int(fields.get(b"content-length", 0))
+    body = reader.read(length)
+    require(len(body), length)
+    return int(status[1]), fields.get(b"connection") == b"close", body
+
+
+def first(port, request):
+    with peer(port, request) as (_, reader):
+        status, close, _ = reply(reader)
+        if status == 503:
+            require((close, reader.read(1)), (True, b""))
+        return status
+
+
+def record(port, command):
+    marks = []
+
+    def mark(name, *values):
+        marks.append(f"  {name}({', '.join(map(str, values))}) {len(marks)}")
+
+    with peer(port, UPLOAD) as (client, reader):
+        mark("grant", reply(reader)[0])
+        command("pair 0 950")
+        mark("peak", 0, 950)
+        mark("attempt", first(port, UPLOAD))
+        client.sendall(b"data")
+        status, _, body = reply(reader)
+        mark("finish", status)
+        require(body, b"data")
+    for i in range(1, 4):
+        command("pair 600 0")
+        mark("cool", i, 600)
+        if i == 1:
+            for j in range(1, 4):
+                mark("probe", j, first(port, GET))
+    mark("recovered", first(port, GET))
+    command("pair 800 0")
+    mark("drain", 800, 0)
+    with peer(port, GET + GET) as (_, reader):
+        status, close, body = reply(reader)
+        require(body, b"ok")
+        mark("reply", status)
+        mark("closing", int(close))
+        mark("eof", int(reader.read(1) == b""))
+    return 'trace "C# pressure"\n  from scenario 1 seed 0\n' + "\n".join(marks) + "\n"
+
+
+def judge(trace, changed):
+    with tempfile.NamedTemporaryFile("w", suffix=".trace") as file:
+        file.write(trace)
+        file.flush()
+        result = subprocess.run([VIGIL, "judge", MODEL, file.name, "--unit", "ms"],
+                                capture_output=True, text=True, timeout=30)
+    output = result.stdout + result.stderr
+    if changed:
+        if not result.returncode or "violates closed" not in output or "eof(0)" not in trace:
+            raise ValueError(trace + output)
+    elif result.returncode or "every property holds" not in output:
+        raise ValueError(trace + output)
+    if changed:
+        print("Vigil caught the altered listener serving a pipelined successor")
+    else:
+        print(output.strip())
+
+
+def limits(port, command):
+    command("missing")
+    with peer(port, UPLOAD) as (one, a), peer(port, UPLOAD) as (two, b):
+        require((reply(a)[0], reply(b)[0]), (100, 100))
+        require(command("stats")[0], 0)
+        command("pair 950 0")
+        command("advance 1999")
+        require(first(port, GET), 503)
+        command("advance 1")
+        require(first(port, GET), 200)
+        require(first(port, UPLOAD), 503)  # Still no body budget at expiry.
+        for client, reader in [(one, a), (two, b)]:
+            client.sendall(b"sent")
+            require(reply(reader), (200, False, b"sent"))
+
+    command("pair 950 0")
+    command("pair 0 600")
+    command("advance 2000")
+    command("pair 601 0")  # No reader saw the gap. Publisher still resets.
+    require(first(port, GET), 200)
+    command("pair 950 0")
+    command("pair 0 1001")
+    require(first(port, GET), 200)
+
+
+def precedence(port, command):
+    command("pair 950 0")
+    remaining, calls, rejected = command("stats")
+    require(remaining, 8)
+    for request in (PULL, UPLOAD):
+        require(first(port, request), 503)
+    require(command("stats"), (8, calls, rejected + 2))
+    require(first(port, UPLOAD.replace(b"Length: 4", b"Length: 5")), 413)
+    for request in (GET, UPLOAD):
+        require(first(port, request.replace(b" / ", b" /missing ")), 404)
+    command("missing")
+    with peer(port, PULL) as (client, reader):
+        require(reply(reader)[0], 100)
+        command("pair 0 950")
+        client.sendall(b"body")
+        require(reply(reader)[0], 200)
+        client.sendall(GET)
+        require(reply(reader)[:2], (503, True))
+
+    command("missing")
+    command("pair 800 0")
+    with peer(port, UPLOAD) as (client, reader):
+        require(reply(reader)[0], 100)
+        command("missing")
+        client.sendall(b"data" + GET)
+        require(reply(reader), (200, True, b"data"))
+        require(reader.read(1), b"")
+
+
+def switches(port, command):
+    for request, status in ((UPGRADE, 101), (CONNECT, 200)):
+        command("missing")
+        with peer(port, request) as (client, reader):
+            require(reply(reader)[0], status)
+            command("pair 0 800")
+            require(first(port, request), 503)
+            command("pair 950 0")
+            require(first(port, request), 503)
+            client.sendall(b"x")
+            require(reader.read(1), b"x")
+
+
+def build_control(folder):
+    # Change only the running listener. The isolated decision still agrees with Lean.
+    for source in (ROOT / "src/csharp", HERE / "csharp"):
+        shutil.copytree(source, folder / source.relative_to(ROOT), ignore=shutil.ignore_patterns("bin", "obj"))
+    for name in ("global.json", "Directory.Build.props"):
+        shutil.copy(ROOT / name, folder)
+    server = folder / "src/csharp/Server.cs"
+    code = server.read_text()
+    point = "if (decision == AdmissionMode.Drain) close = true;"
+    require(code.count(point), 1)
+    server.write_text(code.replace(point, ""))
+    project = folder / HERE.relative_to(ROOT) / "csharp"
+    subprocess.run(["dotnet", "build", "-c", "Release", "--disable-build-servers", "-v:q"],
+                   cwd=project, timeout=240, check=True)
+    return project / "bin/Release/net11.0/Listener.dll"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--record", type=Path, help="save the checked trace")
+    args = parser.parse_args()
+    with host(HERE / "csharp/bin/Release/net11.0/Listener.dll") as (port, handoff, command):
+        trace = record(port, command)
+        judge(trace, False)
+        limits(port, command)
+        precedence(port, command)
+        switches(handoff, command)
+    print("C# listener and hosted connection passed")
+    with tempfile.TemporaryDirectory() as tmp:
+        with host(build_control(Path(tmp))) as (port, _, command):
+            changed = record(port, command)
+            require(changed, trace.replace("closing(1)", "closing(0)").replace("eof(1)", "eof(0)"))
+            judge(changed, True)
+    if args.record:
+        args.record.write_text(trace)
+
+
+if __name__ == "__main__":
+    main()

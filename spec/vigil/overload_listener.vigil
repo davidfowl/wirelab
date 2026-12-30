@@ -1,0 +1,94 @@
+-- #439. Listener observations for one controlled sequence from OVERLOAD.md.
+-- The host acknowledges each publication before the client proceeds.
+-- Give each observation a distinct ordinal tick. No elapsed time is inferred.
+-- A willing upload endpoint and each new GET have capacity under fixed limits.
+tick 1ms
+policy low = 600
+policy refusal = 950
+policy draining = 800
+policy recovery = 3
+policy probes = 3
+policy ordinal = 1ms
+
+mutant late "send Continue before checking pressure"
+mutant revoke "apply a later refusal to a granted upload"
+mutant reread "each GET advances recovery using the same reading"
+mutant stuck "ignore the last cool interval"
+mutant reuse "process a pipelined successor while draining"
+
+proc Driver()
+  mark grant(100)
+  sleep ordinal
+  mark peak(0, refusal)
+  sleep ordinal
+  -- First status on the other upload, including any interim response.
+  mark attempt(if broken late then 100 else 503)
+  sleep ordinal
+  mark finish(if broken revoke then 503 else 200)
+  sleep ordinal
+
+  mark cool(1, low)
+  sleep ordinal
+  n = 1
+  for i in 1..probes
+    if broken reread
+      n = n + 1
+    mark probe(i, if n < recovery then 503 else 200)
+    sleep ordinal
+  for i in 2..recovery
+    mark cool(i, low)
+    sleep ordinal
+    if not broken stuck or i < recovery
+      n = n + 1
+  mark recovered(if n >= recovery then 200 else 503)
+  sleep ordinal
+
+  mark drain(draining, 0)
+  sleep ordinal
+  -- Two pipelined GETs. Check the first response's Connection field and
+  -- EOF directly after its body, including bytes already read ahead.
+  mark reply(200)
+  sleep ordinal
+  mark closing(if broken reuse then 0 else 1)
+  sleep ordinal
+  mark eof(if broken reuse then 0 else 1)
+
+always uploads: count(grant) >= count(peak) and count(peak) >= count(attempt) and count(attempt) >= count(finish)
+always cooling: count(cool) == 0 or count(finish) == 1
+always probe_window: (count(probe) == 0 or count(cool) > 0) and (count(cool) < 2 or count(probe) == probes)
+always held: count(probe) == 0 or seen(probe, count(probe), 503)
+always sample_order: count(cool) == 0 or seen(cool, count(cool), low)
+always resumed: count(recovered) == 0 or count(cool) == recovery
+always pipeline: count(recovered) >= count(drain) and count(drain) >= count(reply) and count(reply) >= count(closing) and count(closing) >= count(eof)
+
+finally once: count(grant) == 1 and count(peak) == 1 and count(attempt) == 1 and count(finish) == 1
+finally pressure: seen(grant, 100) and seen(peak, 0, refusal) and seen(attempt, 503)
+finally admitted: seen(finish, 200)
+finally attempts: count(probe) == probes
+finally ready: count(cool) == recovery and count(recovered) == 1 and seen(recovered, 200)
+finally pair: count(drain) == 1 and seen(drain, draining, 0) and count(reply) == 1 and seen(reply, 200)
+finally closed: count(closing) == 1 and seen(closing, 1) and count(eof) == 1 and seen(eof, 1)
+
+scenario "a grant survives refusal and only new observations earn recovery"
+  spawn Driver()
+  expect holds
+
+scenario "permission before pressure" with late
+  spawn Driver()
+  expect violates pressure
+
+scenario "the first grant is lost" with revoke
+  spawn Driver()
+  expect violates admitted
+
+scenario "three reads of one sample reopen the gate" with reread
+  spawn Driver()
+  expect violates held
+
+scenario "cool samples fail to reopen the gate" with stuck
+  spawn Driver()
+  expect violates ready
+
+scenario "the second pipelined GET receives a reply" with reuse
+  spawn Driver()
+  expect violates closed
