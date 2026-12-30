@@ -8,6 +8,60 @@ targets C# on .NET 11, Blood and native Rattle on Linux x86-64. Two parts of the
 stopped on a missing prerequisite. The paired builds and the
 [automatic fallback rehearsal](rollback/) answer separate questions.
 
+## What can we carry forward?
+
+**No gate is closed for this release.** The [seven decisions](../../../docs/READINESS.md#production-exit-criteria)
+apply to one build in one deployment. These were build checks and
+private loopback rehearsals. No deployment or rollback target has been
+approved. [RC3](../36afed90/) remains on hold.
+
+| Gate | Evidence on RC4 | What still prevents a pass |
+|---|---|---|
+| [HTTP behavior #6](https://github.com/davidfowl/wirelab/issues/6) | All [six builds](#did-both-builds-produce-the-same-programs) passed the server suite. The [date checks](#do-the-original-dates-reach-the-application) observed forwarding. | Review the [eight exceptions and two fixture rows](../../RFC9112.md) and identify which component interprets dates. |
+| [Security and proofs #7](https://github.com/davidfowl/wirelab/issues/7) | [Compiled C# checks](#did-the-c-checks-cover-the-downloaded-assembly) cover selected paths. Rattle verdicts match the executables. | The owner still needs to review coverage, proof assumptions and remaining risks on the exact build. |
+| [Interoperability #8](https://github.com/davidfowl/wirelab/issues/8) | [Nine direct pairs](#did-all-nine-pairs-reuse-their-connections) reused connections. | Run the reference matrix and the selected intermediary path. Trailer counts alone cannot establish field identity. |
+| [Resources #4](https://github.com/davidfowl/wirelab/issues/4) | [Upload credit](limits/) recovered in all three adapters. [Busy clients](#did-clients-keep-their-original-connections-under-pressure) finished with four reconnects and a separate runner status of 1. | Measure queues and reclamation under sustained load. Blood still needs the [abandoned reply behavior](https://github.com/davidfowl/wirelab/issues/436). |
+| [Sustained load #9](https://github.com/davidfowl/wirelab/issues/9) | No qualifying run. The [111 missed starts](../../../bench/soak/arrivals/) belong to older programs. | Set deployment budgets before the run. Measure demand, responses and recovery with a separate driver host. |
+| [Operations #10](https://github.com/davidfowl/wirelab/issues/10) | [Automatic fallback](rollback/) stopped forwarding on all three examples. | Exercise drain, restart and rollback with the actual application, proxy configuration and an approved fallback. |
+| [Review #11](https://github.com/davidfowl/wirelab/issues/11) | The independent archive check passed. [Strict verification](#where-did-strict-verification-stop) failed. | Require complete strict verification on the corrected revision before requesting fresh paired builds. Independent rebuild and release review remain open. |
+
+Blood's [pinned network API](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/std/sys/net.blood#L115-L159)
+offers an ordinary close and a write shutdown. [Write shutdown](https://github.com/anomalyco/blood/blob/2d107f137191b2c89b36998034017627a48fbf34/std/os/net.blood#L1581-L1582)
+preserves queued bytes. Codex reviewer `switch_audit` also checked
+[upstream at a15c01c8](https://github.com/anomalyco/blood/blob/a15c01c8007120c8df2b58000f64b90cf819006a/std/sys/net.blood#L124-L186).
+Neither API documents the reset needed by [the teardown rule](../../../spec/TEARDOWN.md#what-if-we-give-up-on-a-reply).
+This is a source review. Keep the Blood case open until a safe operation
+is available and the native check passes.
+
+### Which inputs match the queued revision?
+
+The [workflow revision](https://github.com/davidfowl/wirelab/tree/44490cc5f744b19229ee850c6cd1376ffeffcb10)
+of the successor run includes the install fix. Check the actual checkout
+in each job before crediting that run. Codex `root` and reviewer
+`rc4_pair_audit` independently compared the paths and contents selected
+by the [builder](../check.py), including conformance files. All 218 C#,
+262 Blood and 202 Rattle inputs matched. From the repository root run
+
+```sh
+python3 -B - <<'PY'
+from evidence.server_build.check import NAMES, archive, inputs
+
+rc4 = 'b0365fd051553415589b684d309304e088642a87'
+next_build = '44490cc5f744b19229ee850c6cd1376ffeffcb10'
+for language in NAMES:
+    before = inputs(archive(language, rc4))
+    after = inputs(archive(language, next_build))
+    if not before or before != after:
+        raise SystemExit(f'{language} inputs changed')
+    print(language, len(before))
+PY
+```
+
+The [C# build](../../../scripts/build-dotnet.sh) also takes the Git revision
+as an argument and embeds it in each assembly. Compare fresh binary hashes
+and Rattle verdicts even where every source file matched. Keep the 23,448
+executions below attached to RC4.
+
 ## Where did strict verification stop?
 
 [Parts 1](https://github.com/davidfowl/wirelab/actions/runs/52710394561/job/163130924991)
@@ -37,6 +91,14 @@ is separate from this decision.
 ran the workflow from `cc62f39d` on 30 December 2026. It built the
 requested source revision `b0365fd051553415589b684d309304e088642a87`.
 Each language had two fresh directories on one runner with shared tools.
+
+All three jobs used Ubuntu 24.04.5 LTS, runner image `20261129.29.1`.
+Each ZIP includes its own `packages.txt`. The [workflow](https://github.com/davidfowl/wirelab/blob/cc62f39dd023600ee33f93435e985b941f456ca1/.github/workflows/release-build.yml)
+set `DOTNET_PROCESSOR_COUNT=4` for the suite. These are the build tools for each job.
+
+- [.NET SDK 11.0.101](https://github.com/davidfowl/wirelab/blob/cc62f39dd023600ee33f93435e985b941f456ca1/scripts/setup-dotnet.sh) with Microsoft.NETCore.App 11.0.1.
+- [Blood 0.0.19](https://github.com/davidfowl/wirelab/blob/cc62f39dd023600ee33f93435e985b941f456ca1/scripts/ci/tools.sh) with Clang and LLD `1:19.1.1-1ubuntu1~24.04.2`. The [builder](../build.py) removes the compiler comment section before comparing binaries.
+- [Rattle at 3237c149](https://github.com/davidfowl/wirelab/blob/cc62f39dd023600ee33f93435e985b941f456ca1/scripts/setup-rattle.sh) with Bazel 9.3.1. Both roots shared a Bazel output user root.
 
 | Job | Files per build | Checksums across both builds including reports | Schedules per build | Record |
 |---|---:|---:|---:|---|
