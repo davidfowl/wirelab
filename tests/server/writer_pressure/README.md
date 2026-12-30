@@ -89,8 +89,10 @@ Check both TCP send queues. Each producer must see a write fail, then
 see both an empty write and a data write fail. It deliberately returns
 success. The server must still report the original outcome twice.
 On both sockets the reader must get an exact prefix of the fixture's
-64 KiB chunks followed by EOF, without a last chunk or a second reply
-(RFC 9112 §§7.1, 8 and 9.3).
+64 KiB chunks, without a last chunk or a second reply
+(RFC 9112 §§7.1, 8 and 9.3). Then C# and Rattle must
+[reset the connection](../../../spec/TEARDOWN.md#what-if-we-give-up-on-a-reply). Blood must
+close in the ordinary way, until it can reset.
 
 * With a two-second write budget, require two response timeouts.
   While the old clients are **still paused**, make two new requests.

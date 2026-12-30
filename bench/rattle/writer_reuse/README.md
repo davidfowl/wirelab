@@ -122,7 +122,7 @@ executing every request.
    is the adapter's timeout report. Pipe and driver scheduling contribute
    to the times. The check cannot locate the exact worker release instant.
 4. Require a fresh GET within one second while the slow reader is still
-   paused. Then read its entire returned prefix to EOF, checking chunk
+   paused. Then read its entire returned prefix to the reset, checking chunk
    bytes and rejecting a last chunk or a successor response (RFC 9112
    §§7.1 and 8). Require drain and agreement with the native outcome totals.
    CPU covers server threads during the scheduled probes through EOF.

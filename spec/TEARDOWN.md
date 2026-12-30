@@ -67,7 +67,7 @@ An ordinary close asks the kernel to deliver what we have already handed over. I
 - **Blood's standard library offers neither**, and a library may not call C by itself. Every program that uses our server would have to allow foreign code and hand it in. We would rather wait for a call in Blood.
 - **C17** [closes in the ordinary way](../src/c/core/listener.c) too. We read its code and did not measure it.
 
-[The test](../tests/library/cut_replies.py) fills a client that has stopped reading, then looks in the kernel's table for the server's end. The builds before this change fail it. [reply_cut.vigil](vigil/reply_cut.vigil) states the rule. nginx has the same reset as an option, [`reset_timedout_connection`](https://nginx.org/en/docs/http/ngx_http_core_module.html#reset_timedout_connection), off by default.
+[The test](../tests/library/cut_replies.py) fills a client that has stopped reading, then looks in the kernel's table for the server's end. The builds before this change fail it. [Another](../tests/server/writer_pressure/mixed/stop.py) pauses a reply that waits without a worker in Rattle and ends the grace period. Our first Rattle version closed that one in the ordinary way. [reply_cut.vigil](vigil/reply_cut.vigil) states the rule. nginx has the same reset as an option, [`reset_timedout_connection`](https://nginx.org/en/docs/http/ngx_http_core_module.html#reset_timedout_connection), off by default.
 
 ## When is a bad request refused?
 

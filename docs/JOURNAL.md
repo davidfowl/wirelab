@@ -12536,3 +12536,19 @@ for arbitrary remaining charges. Vigil ties the order to those six
 runs. We can stop testing these splits until a change affects ownership
 or the observations. A process can still retain its buffers after
 returning a reservation.
+
+## 921 · The old checks knew a place the new one missed
+
+A reply we give up on is reset. In Rattle that can happen at the write
+deadline, at the memory limit or at the end of a stop, and the reply can be
+with a worker or waiting without one. The test for the
+rule stopped the server while a worker held the reply. A waiting reply took
+another path. Its exchange returned at the check for cancellation, three
+lines before the note that a reply had begun, and closed politely. Its 3.7 MB
+stayed in the kernel.
+
+The full verification of a release candidate led here by accident. Three
+older drivers still demanded the ordinary close. Correcting them to demand a
+reset made one of them fail on Rattle, and this time the test was right.
+When a rule changes, look for every check that states the old one. They
+may know places that the new test has not been to.
