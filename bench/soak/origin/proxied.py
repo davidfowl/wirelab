@@ -1,0 +1,136 @@
+"""Run one paced window through private nginx. Reconcile every steady attempt."""
+import argparse
+import asyncio
+from hashlib import sha256
+import json
+from pathlib import Path
+import time
+
+from bench.rollout.canary import trial
+from bench.soak import paced, run
+from . import admission, attempts, capacity, demand, replay
+
+TEMPLATE = Path(__file__).with_name("paced.conf.in")
+
+
+class Peer(run.Peer):
+    ordinal = None
+
+    async def begin(self, line, extra=b""):
+        await self.open()
+        tag = b"" if self.ordinal is None else b"X-WireLab-Offer: %d\r\n" % self.ordinal
+        self.writer.write(line + b" HTTP/1.1\r\nHost: wirelab.test\r\n" + tag + extra + b"\r\n")
+
+    async def final(self, wanted, upload=False):
+        status, head = await self.head()
+        lines = head.split(b"\r\n")
+        upstream = [line for line in lines if line.startswith(b"x-wirelab-upstream:")]
+        if upstream != [b"x-wirelab-upstream: %d" % status]:
+            raise ValueError("missing or mismatched upstream attempt")
+        refused = upload and status == 503
+        if status != 200 and not refused:
+            raise ValueError("unexpected final status")
+        body = b"" if refused else wanted
+        lengths = [line for line in lines if line.startswith(b"content-length:")]
+        if lengths != [b"content-length: %d" % len(body)] or await self.reader.readexactly(len(body)) != body:
+            raise ValueError("wrong reply length or bytes")
+        if b"connection: close" in lines:
+            self.close()
+        if refused:
+            raise run.Refused
+
+    async def get(self, target, wanted):
+        await self.begin(b"GET " + target)
+        await self.final(wanted)
+
+    async def upload(self, data, total, chunked):
+        framing = b"Transfer-Encoding: chunked" if chunked else b"Content-Length: %d" % len(data)
+        await self.begin(b"POST /sum", b"Expect: 100-continue\r\n" + framing + b"\r\n")
+        # #475. nginx sends Continue before the application can reserve credit.
+        if (await self.head())[0] != 100:
+            raise ValueError("expected the proxy to invite the upload")
+        if chunked:
+            for at in range(0, len(data), 40_000):
+                part = data[at:at + 40_000]
+                self.writer.write(b"%x\r\n%s\r\n" % (len(part), part))
+            self.writer.write(b"0\r\n\r\n")
+        else:
+            self.writer.write(data)
+        await self.writer.drain()
+        await self.final(b"%d %d" % (len(data), total), upload=True)
+
+
+class Traffic(paced.Paced):
+    peer_type = Peer
+
+    async def exchange(self, peer, index, n):
+        peer.ordinal = n * run.STEADY + index
+        await super().exchange(peer, index, n)
+
+    # The background uploads also pass through nginx, without a steady offer ID.
+    async def burst(self, until):
+        async def one():
+            peer = Peer(self.port)
+            try:
+                async with asyncio.timeout(paced.EXCHANGE_TIMEOUT):
+                    await peer.upload(run.BIG, run.BIG_SUM, self.random.random() < .5)
+                self.served += 1
+            except run.Refused:
+                self.refused += 1
+            except (ValueError, EOFError, OSError, asyncio.LimitOverrunError) as error:
+                self.errors.append(f"burst: {type(error).__name__}")
+            finally:
+                peer.close()
+
+        while time.monotonic() < until - 2:
+            await asyncio.gather(*(one() for _ in range(run.BURST)))
+            await asyncio.sleep(1)
+
+
+def measure(name, nginx, rate, seconds, output):
+    if rate <= 0 or rate % run.STEADY or seconds < 3:
+        raise ValueError("use a positive rate divisible by 20 and at least three seconds")
+    result = dict(server=name, nginx=sha256(nginx.read_bytes()).hexdigest(),
+                  template=sha256(TEMPLATE.read_bytes()).hexdigest(), drained=False)
+    with output.open("x") as stream:
+        def record(row):
+            print(json.dumps(dict(server=name, offers=row)), file=stream, flush=True)
+            result["timing"] = replay.check(row)
+            result.update({key: row[key] for key in (*paced.COUNTS, "start_lag_p99_ns", "due_to_check_p99_ns")})
+            offers.append(row)
+
+        offers = []
+        try:
+            with admission.origin_server(name, run.WORKERS, run.BUDGET) as origin:
+                with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
+                    traffic = Traffic(port, 0, rate, record)
+                    asyncio.run(traffic.run(seconds))
+                    row = offers[0]
+                    result.update(errors=traffic.errors, burst_checked=traffic.served - row["checked"],
+                                  burst_refused=traffic.refused - row["refused"],
+                                  cut=traffic.cut, resets=traffic.reset)
+                    try:
+                        asyncio.run(capacity.logged(log, row["attempted"]))
+                        result["proxy"] = attempts.check_log(log.read_text(), origin, row)
+                    except TimeoutError:
+                        traffic.errors.append("missing steady log rows")
+                    except ValueError as error:
+                        traffic.errors.append(str(error))
+                    result["log_rows"] = log.read_text().count("\n")
+                result["free"] = int(asyncio.run(asyncio.wait_for(run.ask(origin, b"/free"), 2)))
+            result["drained"] = True
+        finally:
+            print(json.dumps(result), file=stream, flush=True)
+    return int(bool(traffic.errors) or result["free"] != run.BUDGET or
+               result["timing"]["slowest_get_ns"] > 2 * paced.SECOND or min(traffic.completed) == 0)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("server", choices=run.SERVERS)
+    parser.add_argument("nginx", type=Path)
+    parser.add_argument("--rate", type=int, default=demand.TARGET)
+    parser.add_argument("--seconds", type=int, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    raise SystemExit(measure(args.server, args.nginx, args.rate, args.seconds, args.output))

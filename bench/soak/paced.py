@@ -70,6 +70,8 @@ def summarize(rows, expected):
 
 
 class Paced(run.Traffic):
+    peer_type = run.Peer
+
     def __init__(self, port, seed, rate, record):
         super().__init__(port, seed)
         self.period, self.rate, self.record = seed, rate, record
@@ -91,26 +93,29 @@ class Paced(run.Traffic):
         if not self.small:
             raise ValueError("no checked small GET")
 
+    async def exchange(self, peer, index, n):
+        # Each sweep of 20 includes 14 small GETs, 3 downloads and 3
+        # uploads. Rotate ownership independently of completion order.
+        choice = (index + n + self.period) % run.STEADY
+        async with asyncio.timeout(EXCHANGE_TIMEOUT):
+            if choice < 14:
+                mark = b"?%d-%d-%d" % (self.period, index, n)
+                start = monotonic_ns()
+                await peer.get(b"/echo" + mark, mark)
+                self.small.append((monotonic_ns() - start) / SECOND)
+            elif choice < 17:
+                size = SIZES[(n + choice) % len(SIZES)]
+                await peer.get(b"/bytes/%d" % size, run.PATTERN[:size])
+            else:
+                payload = run.UPLOADS[(n + choice) % len(run.UPLOADS)]
+                await peer.upload(*payload, bool(n % 2))
+
     async def steady(self, until):
         index = next(self.indices)
-        peer = run.Peer(self.port)
+        peer = self.peer_type(self.port)
 
         async def send(n):
-            # Each sweep of 20 includes 14 small GETs, 3 downloads and 3
-            # uploads. Rotate ownership independently of completion order.
-            choice = (index + n + self.period) % run.STEADY
-            async with asyncio.timeout(EXCHANGE_TIMEOUT):
-                if choice < 14:
-                    mark = b"?%d-%d-%d" % (self.period, index, n)
-                    start = monotonic_ns()
-                    await peer.get(b"/echo" + mark, mark)
-                    self.small.append((monotonic_ns() - start) / SECOND)
-                elif choice < 17:
-                    size = SIZES[(n + choice) % len(SIZES)]
-                    await peer.get(b"/bytes/%d" % size, run.PATTERN[:size])
-                else:
-                    payload = run.UPLOADS[(n + choice) % len(run.UPLOADS)]
-                    await peer.upload(*payload, bool(n % 2))
+            await self.exchange(peer, index, n)
 
         try:
             row = await lane(self.start_ns, self.rate, index, self.count, send)
