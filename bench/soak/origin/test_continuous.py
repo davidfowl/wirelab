@@ -66,6 +66,27 @@ class Continuous(TestCase):
         row["lanes"][19]["turns"][299][2:] = [30001 * MS, 30010 * MS]
         self.assertEqual(self.review(row, summary(row)), [])
 
+    @patch.object(demand, "PERIODS", 1)
+    def test_replay_rejects_another_driver_schedule_with_identical_relative_times(self):
+        start = 10 * replay.SECOND
+        row = dict(uninterrupted(), start_ns=start, ready_ns=start + MS)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "traffic.jsonl"
+            path.write_text(json.dumps(dict(server="C#", offers=row)) + "\n" + json.dumps(summary(row)) + "\n")
+            result = continuous.score(path, 200, start_ns=start)
+            self.assertEqual(result["steady_offer_issues"], [])
+            self.assertEqual((result["start_ns"], result["ready_ns"]), (start, start + MS))
+            with self.assertRaises(ValueError):
+                continuous.score(path, 200, start_ns=start + 1)
+
+    def test_scheduled_loopback_missed_starts(self):
+        path = Path(__file__).with_name("scheduled.jsonl")
+        result = continuous.score(path, 200, start_ns=231209211827881)
+        self.assertEqual(result["ready_ns"] - result["start_ns"], 3_932_124)
+        window, = result["windows"]
+        self.assertEqual((window["checked"], window["busy"], window["late"]), (419, 90, 91))
+        self.assertIn("window 0: unsent or failed offers", result["steady_offer_issues"])
+
     @patch.object(demand, "PERIODS", 2)
     def test_busy_skip_charged_to_the_next_window(self):
         row = uninterrupted()

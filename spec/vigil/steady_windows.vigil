@@ -7,13 +7,28 @@ policy period = 100ms
 policy offset = 50ms
 policy first = 175ms
 policy later = 125ms
+policy wake = 0ms
+policy windows = 20
 
 mutant finish "assign each turn to the window where its outcome became known"
 mutant clip "expire the last offer of a report at the reporting boundary"
+mutant rebase "use the wake time as the start of all twenty windows"
 
 proc Lane()
+  -- #488. At the scheduled start the clock reads zero. Check the first
+  -- decision and the planned cutoff, then jump to the four turns above.
+  if wake > 0ms
+    sleep wake
+  origin = if broken rebase then now else 0ms
+  mark cutoff(origin + windows * window)
+  if now < origin + offset
+    sleep (origin + offset - now)
+  if now < origin + offset + period
+    mark initial(now)
+  else
+    mark expired
   for id in 1..4
-    due = window - 2 * period + offset + (id - 1) * period
+    due = origin + window - 2 * period + offset + (id - 1) * period
     if now < due
       sleep (due - now)
     expires = due + period
@@ -26,8 +41,10 @@ proc Lane()
     else
       mark skipped(id)
     stamp = if broken finish then now else due
-    mark reported(id, stamp / window)
+    mark reported(id, (stamp - origin) / window)
 
+finally startup: if wake < offset + period then seen(initial, max(wake, offset)) else seen(expired)
+finally fixed: seen(cutoff, windows * window)
 always serial: count(checked) <= count(started) and count(started) <= count(checked) + 1
 finally complete: count(reported) == 4 and count(checked) + count(skipped) == 4
 finally ownership: seen(reported, 1, 0) and seen(reported, 2, 0) and seen(reported, 3, 1) and seen(reported, 4, 1)
@@ -56,3 +73,27 @@ scenario "close the lane at the reporting boundary" with clip
   horizon 31s
   spawn Lane()
   expect violates second, carry
+
+scenario "one tick left to start the first offer"
+  let wake = 149ms
+  horizon 31s
+  spawn Lane()
+  expect holds
+
+scenario "the first offer expires exactly at wake"
+  let wake = 150ms
+  horizon 31s
+  spawn Lane()
+  expect holds
+
+scenario "late readiness cannot extend the scheduled run"
+  let wake = 151ms
+  horizon 31s
+  spawn Lane()
+  expect holds
+
+scenario "rebasing on wake hides a skip and moves the cutoff" with rebase
+  let wake = 151ms
+  horizon 31s
+  spawn Lane()
+  expect violates startup, fixed, second, carry

@@ -240,7 +240,9 @@ class Traffic:
             await asyncio.sleep(1)
 
     async def run(self, seconds):
-        until = time.monotonic() + seconds
+        await self.run_until(time.monotonic() + seconds)
+
+    async def run_until(self, until):
         lanes = [self.steady] * STEADY + [self.slow] * SLOW + [self.stalled] * STALLED + [self.resets] * RESETS + [self.burst]
         await asyncio.gather(*(lane(until) for lane in lanes))
 

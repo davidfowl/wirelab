@@ -164,6 +164,13 @@ steady progress. Check the live service before stopping the proxy.
 
 ## Proposed limits
 
+The [earlier limits recorded on #9](https://github.com/davidfowl/wirelab/issues/9#issuecomment-8125839207)
+use 1,000 open connections and half of each server's maximum rate.
+Their 5 ms p99 concerns small replies. The proposal here fixes the
+offered rate and measures **all checked steady replies** through nginx,
+including uploads and downloads. These workloads answer different
+questions. Keep their results and decisions separate.
+
 | Per origin | Decision |
 |---|---|
 | Steady offers | 100/s at half load and 200/s at target. Check at least 99% overall and 95% on **each** lane in every 30 seconds. |
@@ -272,6 +279,43 @@ shared development shell failed the initial host check. Only the
 header and first reading were written. No traffic ran. The remaining
 [controls](test_resources.py) use simulated clocks. Actual traffic,
 allocation, descriptor, quiet growth and recovery checks remain open.
+
+## How do the traffic and CPU windows line up?
+
+Choose the first boundary **before** starting either observer. Give
+the [driver](proxied.py) the instant on its host's monotonic clock with
+`--start-ns`. Give the [CPU observer](resources.py) the corresponding
+instant on the origin clock with the error bound for that conversion.
+Keep the original plan. Replaying a timestamp copied from the measured
+file cannot detect that the wrong plan ran.
+
+The driver records the scheduled start and the time it was ready to
+dispatch. A late start consumes part of the budget. All steady offers,
+the background cutoff and the recovery deadline keep the original clock.
+[Replay](replay.py) rejects offers decided before readiness or a schedule
+that differs from the supplied start. Omitting the option starts the
+driver as soon as setup finishes. Earlier records without absolute times
+support relative replay only.
+
+In a [three-second loopback control](scheduled.jsonl) against Blood the driver
+was ready 3.932 ms late. The first decision came 5.348 ms after the
+scheduled start. All 419 attempts matched nginx. **The workload failed**
+with 90 busy skips and 91 late skips. Recovery took 1.093 s after the
+scheduled cutoff. The [earlier app](slots/SHA256SUMS), nginx 1.31.12
+and the driver shared CPUs 0 and 1. No separate host or CPU qualification.
+
+```sh
+# The recorded run used this start. Replay returns 1 for the missed work.
+python3 -B -m bench.soak.origin.continuous bench/soak/origin/scheduled.jsonl \
+  --rate 200 --start-ns 231209211827881
+```
+
+Moving that input by one nanosecond gives exit 2. Plan identity says
+nothing about physical clock accuracy. A [simulated wake](../test_paced.py) 995 ms
+late in a one-second run kept 180 expired turns and allowed the last 20.
+[Vigil](../../../spec/vigil/steady_windows.vigil) catches a driver that
+moves its cutoff to compensate for late startup. It checks the planned
+cutoff and selected decisions, without a measured trace.
 
 ## How do we score ten uninterrupted minutes?
 

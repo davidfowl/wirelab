@@ -1,4 +1,4 @@
-"""Drive a single steady client on a simulated clock, without traffic."""
+"""Drive steady clients on a simulated clock, without traffic."""
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
@@ -87,24 +87,76 @@ class Paced(IsolatedAsyncioTestCase):
                                         [20, "unattempted", None, None],
                                         [40, "unattempted", None, None]])
 
-    async def test_empty_period_is_recorded_before_reporting_failure(self):
-        rows = []
+    async def test_explicit_start_requires_positive_integer_nanoseconds(self):
+        traffic = paced.Paced(0, 0, 200, self.fail)
+        with patch.object(run.Traffic, "run_until", side_effect=AssertionError("unexpected traffic")):
+            for start in (0, -1, True, 1.5, "10"):
+                with self.subTest(start=start), self.assertRaises(ValueError):
+                    await traffic.run(1, start_ns=start)
+
+    async def test_early_wake_and_late_start_keep_the_original_cutoff(self):
+        # The second wake is just in time for the final sweep. All its
+        # turns are already due, so the clock stays fixed during dispatch.
+        start = 2 * paced.SECOND
+        now = start - 10 * MS
+        wakes = iter([start - MS, start + 995 * MS])
+        rows, deadlines, sent = [], [], []
         traffic = paced.Paced(0, 0, 200, rows.append)
 
-        async def expired(start, rate, index, count, send):
-            return await lane(start, rate, index, count, send, clock=lambda: start + paced.SECOND)
+        async def sleep(seconds):
+            nonlocal now
+            self.assertEqual(round(seconds * paced.SECOND), start - now)
+            now = next(wakes)
 
-        async def steady_only(traffic, seconds):
+        async def background(until):
+            deadlines.append((now, until))
+
+        async def exchange(peer, index, n):
+            sent.append((index, n, now))
+            traffic.small.append(0)
+
+        async def simulated(*args):
+            return await lane(*args, clock=lambda: now, sleep=sleep)
+
+        traffic.slow = traffic.stalled = traffic.resets = traffic.burst = background
+        traffic.exchange = exchange
+        with (patch.object(paced, "monotonic_ns", lambda: now), patch.object(paced.asyncio, "sleep", sleep),
+              patch.object(paced, "lane", simulated)):
+            await traffic.run(1, start_ns=start)
+
+        ready = start + 995 * MS
+        self.assertEqual(deadlines, [(ready, 3)] * (run.SLOW + run.STALLED + run.RESETS + 1))
+        self.assertCountEqual(sent, [(index, 9, ready) for index in range(run.STEADY)])
+        offers, = rows
+        self.assertEqual((offers["start_ns"], offers["ready_ns"]), (start, ready))
+        self.assertEqual((offers["checked"], offers["skipped"]), (20, 180))
+        self.assertEqual(replay.check(offers)["late"], 180)
+
+    async def test_empty_period_is_recorded_before_reporting_failure(self):
+        start = 2 * paced.SECOND
+        now = 3 * paced.SECOND
+
+        async def expired(start, rate, index, count, send):
+            return await lane(start, rate, index, count, send, clock=lambda: now)
+
+        async def steady_only(traffic, until):
+            self.assertEqual(until, 3)
             for _ in range(run.STEADY):
                 await traffic.steady(None)
 
-        with patch.object(run.Traffic, "run", steady_only), patch.object(paced, "lane", expired):
-            with self.assertRaisesRegex(ValueError, "no checked small GET"):
-                await traffic.run(1)
-        self.assertEqual(len(rows), 1)
-        self.assertEqual((rows[0]["scheduled"], rows[0]["skipped"], rows[0]["checked"]), (200, 200, 0))
-        self.assertIsNone(rows[0]["due_to_check_p99_ns"])
-        self.assertIsNone(rows[0]["start_lag_p99_ns"])
+        for requested in (None, start):
+            rows = []
+            traffic = paced.Paced(0, 0, 200, rows.append)
+            clock = [start, now] if requested is None else [now]
+            with (self.subTest(start=requested), patch.object(run.Traffic, "run_until", steady_only),
+                  patch.object(paced, "lane", expired), patch.object(paced, "monotonic_ns", side_effect=clock)):
+                with self.assertRaisesRegex(ValueError, "no checked small GET"):
+                    await traffic.run(1, start_ns=requested)
+                row, = rows
+                self.assertEqual((row["start_ns"], row["ready_ns"]), (start, now))
+                self.assertEqual((row["scheduled"], row["skipped"], row["checked"]), (200, 200, 0))
+                self.assertIsNone(row["due_to_check_p99_ns"])
+                self.assertIsNone(row["start_lag_p99_ns"])
 
     async def test_replay_a_driver_window_without_sockets(self):
         rows = []

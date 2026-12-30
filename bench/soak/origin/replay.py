@@ -20,11 +20,17 @@ def percentile(samples):
     return sorted(samples)[rank - 1]
 
 
-def check(row):
+def check(row, *, start_ns=None):
     period = integer(row["period"])
     rate, seconds = integer(row["rate"]), integer(row["seconds"])
     if not rate or rate % LANES or not seconds or len(row["lanes"]) != LANES:
         raise ValueError("invalid window")
+    ready = 0
+    if "start_ns" in row or "ready_ns" in row or start_ns is not None:
+        start = integer(row.get("start_ns"))
+        ready = integer(row.get("ready_ns")) - start
+        if not start or ready < 0 or (start_ns is not None and start != integer(start_ns)):
+            raise ValueError("invalid or shifted offer clock")
     end = seconds * SECOND
     count = seconds * rate // LANES
     lag, latency = [], []
@@ -35,7 +41,8 @@ def check(row):
         if not isinstance(turns, list) or len(turns) != count:
             raise ValueError("missing or extra turns")
         counts = Counter()
-        available = observed = 0
+        available = 0
+        observed = ready
         for n, turn in enumerate(turns):
             if not isinstance(turn, list) or len(turn) != 4:
                 raise ValueError("invalid turn")

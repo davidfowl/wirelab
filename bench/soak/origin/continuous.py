@@ -43,8 +43,8 @@ def windows(row):
                    start_lag_p99_ns=replay.percentile(lag), due_to_check_p99_ns=replay.percentile(latency))
 
 
-def reconcile(row, summary, issues):
-    timing = replay.check(row)
+def reconcile(row, summary, issues, start_ns):
+    timing = replay.check(row, start_ns=start_ns)
     for key in (*demand.COUNTS, "start_lag_p99_ns", "due_to_check_p99_ns"):
         if summary[key] != row[key] or type(summary[key]) is not type(row[key]):
             raise ValueError(f"driver disagrees on {key}")
@@ -65,7 +65,7 @@ def reconcile(row, summary, issues):
     return timing
 
 
-def score(path, rate):
+def score(path, rate, *, start_ns=None):
     record, summary = (json.loads(line) for line in path.read_text().splitlines())
     if record["server"] not in ("C#", "Blood", "Rattle") or summary["server"] != record["server"]:
         raise ValueError("missing or mismatched application")
@@ -73,7 +73,7 @@ def score(path, rate):
     if row["period"] != 0:
         raise ValueError("expected one schedule starting at period zero")
     issues, reports = [], []
-    timing = reconcile(row, summary, issues)
+    timing = reconcile(row, summary, issues, start_ns)
     if any(key not in summary or type(summary[key]) is not type(value) or summary[key] != value
            for key, value in settings(record["server"]).items()):
         issues.append("missing or different worker or connection settings")
@@ -100,7 +100,8 @@ def score(path, rate):
             any(sum(w[k] for w in reports) != timing[k] for k in ("busy", "late")) or
             max(w["slowest_get_ns"] for w in reports) != timing["slowest_get_ns"]):
         raise ValueError("windows disagree with whole-run timing")
-    return dict(server=record["server"], windows=reports, steady_offer_issues=issues)
+    return dict(server=record["server"], start_ns=row.get("start_ns"), ready_ns=row.get("ready_ns"),
+                windows=reports, steady_offer_issues=issues)
 
 
 def review(path, rate):
@@ -110,10 +111,11 @@ def review(path, rate):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("record", type=Path)
+    parser.add_argument("--start-ns", type=int, help="expected start on the driver's monotonic clock")
     parser.add_argument("--rate", type=int, choices=(demand.TARGET // 2, demand.TARGET), default=demand.TARGET)
     args = parser.parse_args()
     try:
-        report = score(args.record, args.rate)
+        report = score(args.record, args.rate, start_ns=args.start_ns)
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         print(f"Incomplete continuous evidence ({type(error).__name__})")
         raise SystemExit(2)

@@ -25,7 +25,8 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #465: same workload and budgets, including the pre-settle RSS reading.
 # Nightly evidence now keeps process clocks and steady-client progress.
 # #483: nightly still passes three arguments and keeps Blood’s 512 connection slots.
-REVIEWED = "0e81c9de4938c39ca04e97eedb91a9b4e06493491922096c9b4425ba34b45758"
+# #488: nightly keeps its relative duration and the same 41 lane deadlines.
+REVIEWED = "634a2f5c3ee8cbe4f9973b42f3a67b6015faf02d3fc64341e109d5e6b4de883e"
 PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
                  "scripts/setup-dotnet.sh")

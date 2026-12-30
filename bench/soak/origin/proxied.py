@@ -107,7 +107,7 @@ def recorded_edge(nginx, origin, result):
             result.update(attempt_log=text, log_rows=text.count("\n"))
 
 
-def measure(name, nginx, rate, seconds, output):
+def measure(name, nginx, rate, seconds, output, *, start_ns=None):
     if rate <= 0 or rate % run.STEADY or seconds < 3:
         raise ValueError("use a positive rate divisible by 20 and at least three seconds")
     result = dict(server=name, **settings(name), nginx=sha256(nginx.read_bytes()).hexdigest(),
@@ -125,7 +125,7 @@ def measure(name, nginx, rate, seconds, output):
                 with recorded_edge(nginx, origin, result) as (port, _, log):
                     traffic = Traffic(port, 0, rate, record)
                     observed = result["recovery"] = dict(baseline=asyncio.run(recovery.baseline(pid, origin)))
-                    asyncio.run(traffic.run(seconds))
+                    asyncio.run(traffic.run(seconds, start_ns=start_ns))
                     row = offers[0]
                     try:
                         asyncio.run(recovery.observe(traffic, seconds, pid, origin, observed))
@@ -161,6 +161,9 @@ if __name__ == "__main__":
     parser.add_argument("nginx", type=Path)
     parser.add_argument("--rate", type=int, default=demand.TARGET)
     parser.add_argument("--seconds", type=int, required=True)
+    parser.add_argument("--start-ns", type=int, help="scheduled start on the driver's monotonic clock")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    raise SystemExit(measure(args.server, args.nginx, args.rate, args.seconds, args.output))
+    if args.start_ns is not None and args.start_ns <= 0:
+        parser.error("use a positive monotonic start in nanoseconds")
+    raise SystemExit(measure(args.server, args.nginx, args.rate, args.seconds, args.output, start_ns=args.start_ns))

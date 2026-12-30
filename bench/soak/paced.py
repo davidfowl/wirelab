@@ -76,16 +76,23 @@ class Paced(run.Traffic):
         super().__init__(port, seed)
         self.period, self.rate, self.record = seed, rate, record
 
-    async def run(self, seconds):
+    async def run(self, seconds, *, start_ns=None):
         if self.rate <= 0 or self.rate % run.STEADY or seconds <= 0:
             raise ValueError("use a positive rate divisible by the number of lanes and positive seconds")
+        if start_ns is not None and (type(start_ns) is not int or start_ns <= 0):
+            raise ValueError("use a positive monotonic start in nanoseconds")
         self.count = self.rate * seconds // run.STEADY
         self.rows = [None] * run.STEADY
         self.indices = iter(range(run.STEADY))
-        self.start_ns = monotonic_ns()
-        await super().run(seconds)
+        # #488. Late startup consumes the scheduled window. Shifting it
+        # would hide missed turns and charge CPU to the wrong period.
+        self.start_ns = monotonic_ns() if start_ns is None else start_ns
+        while (ready_ns := monotonic_ns()) < self.start_ns:
+            await asyncio.sleep((self.start_ns - ready_ns) / SECOND)
+        await super().run_until((self.start_ns + seconds * SECOND) / SECOND)
         result = summarize(self.rows, self.count)
-        self.record(dict(period=self.period, rate=self.rate, seconds=seconds, **result))
+        self.record(dict(period=self.period, rate=self.rate, seconds=seconds,
+                         start_ns=self.start_ns, ready_ns=ready_ns, **result))
         if result["skipped"]:
             self.errors.append("missed scheduled steady offers")
         # Keep the accounting above even when the ordinary reporter would

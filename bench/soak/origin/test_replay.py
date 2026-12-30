@@ -25,6 +25,20 @@ def window(refusals=False):
 
 
 class Replay(TestCase):
+    def test_scheduled_start_and_readiness_bound_every_lane(self):
+        old = window()
+        start = 2 * replay.SECOND
+        with self.assertRaises(ValueError):
+            replay.check(old, start_ns=start)
+        row = dict(old, start_ns=start, ready_ns=start + MS)
+        self.assertEqual(replay.check(row, start_ns=start), replay.check(old))
+        with self.assertRaises(ValueError):
+            replay.check(row, start_ns=start + 1)
+        for changes in (dict(ready_ns=start - 1), dict(ready_ns=start + MS + 1),
+                        dict(ready_ns=None), dict(start_ns=False), dict(start_ns=0)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                replay.check(dict(row, **changes))
+
     def test_recompute_both_percentiles(self):
         row = window()
         # Exactly the slowest 60 of 6,000 fall above the nearest rank.
