@@ -43,6 +43,52 @@ the ZIPs, records and schedule counts offline. This establishes consistency
 of the downloaded evidence. Independent reproduction on the programs is
 still required.
 
+## Does the compiled library follow the rule?
+
+For C#, Lean 4.19.0 accepted `EOFIL`, `HeadEOF` and `WriterIL` for
+the first archived `Http11.dll` from the Checks directory. Its SHA-256 was
+`59f130091bc2e858804d9a7e8b2e5ddabf2349908b16287ba4a189c731a54094`.
+The [checker](../../check-error-writer.py) matched the 21 files and
+the same directory's server report before and after inspection. It
+built the two metadata readers with SDK 11.0.101. It kept the downloaded
+server bytes throughout.
+
+For example, when a peer closes partway through a request, the server
+can send its empty 400 before committing a reply. After commitment it
+must close without sending a second status line. The [proof](../../../verification/error_writer/)
+checks selected compiled branches, the awaited error write and the
+response bytes under the reader's interpretation. It assumes the
+metadata extraction and runtime behavior. It cannot establish delivery
+to a socket or the lifetime of every application callback.
+
+For Blood, the first archived `tests/library/blood/checks` passed
+[36 final-read schedules](../../../tests/library/blood/late_reads.blood).
+The three handler paths, two framings and two split choices give 12
+cases each for timely completion, expiry and cancellation. If the
+last read returns bytes after cancellation, earlier data stays visible
+and the application receives no new result from that read. The check
+also requires exactly one reported outcome. The [historical controls](../../check-late-read.py)
+use altered builds and are separate from this RC3 result.
+
+Native Rattle's [deadline checks](../../../tests/library/rattle/)
+vary the clock. They cannot tell us what a handler sees if actual
+cancellation races that final read. Keep that part of [#6](https://github.com/davidfowl/wirelab/issues/6)
+open.
+
+To reproduce, use the candidate checkout and a separate directory per
+verified ZIP. Set `dotnet_root` and `blood_root` to their absolute paths.
+Copy the candidate's `conformance/` directory into `dotnet_root` beside
+the first report. Restore execute permission to the Blood checks.
+Verify the program hashes against the records above before and after.
+
+```sh
+source env.sh
+export DOTNET_PROCESSOR_COUNT=2
+python3 -B evidence/check-error-writer.py --tested-kit "$dotnet_root" \
+    --record "$dotnet_root/dotnet.json"
+python3 -B tools/netns.py timeout 60 "$blood_root/tests/library/blood/checks" --late-reads
+```
+
 ## How long did a waiting request wait?
 
 The [14 admission checks](../../../tests/server/admission/handover/window/#test-a-new-blood-build)
