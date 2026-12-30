@@ -10,6 +10,29 @@ The [library project](Http11/Http11.csproj) lists its protocol sources explicitl
 
 [FixtureApplication.cs](FixtureApplication.cs) owns the example routes, resource state, conditional requests, ranges and switch policy. [FixtureStreaming.cs](FixtureStreaming.cs) implements the echo callbacks using the library’s duplex and handoff APIs. [FixtureOptions.cs](FixtureOptions.cs) holds the standalone program’s addresses and timing defaults. The library excludes these files and the command-line clients. [The separation test](../../tests/library/separation.py) inspects the compiled library and exercises a handler over TCP.
 
+## How can the host shed work?
+
+Leave `ServerOptions.AdmissionPressure` unset for fixed limits. To try
+[adaptive admission](../../spec/OVERLOAD.md), share one publisher among
+listeners charged to the same CPU and memory budgets. Here are the
+[test settings](../../tests/server/overload/live/), in thousandths.
+
+```csharp
+var pressure = new AdmissionPressure(low: 600, drain: 800, refuse: 950,
+    recoverySamples: 3, maxAge: TimeSpan.FromSeconds(2));
+var options = new ServerOptions { AdmissionPressure = pressure };
+
+// In the host's sampling loop, once per fresh interval.
+pressure.Publish(cpu: 520, memory: 810);
+```
+
+Here memory reaches Drain. The next ordinary exchange ends with a
+closing response. Call `Unavailable()` if either counter fails. At two
+seconds without a new reading this example uses fixed limits again.
+The host owns collection and normalization. Publishing an old pair
+again would make it fresh. See the [listener example](../../tests/server/overload/live/csharp/Program.cs)
+for sharing a publisher between a plan and a separate listener.
+
 ## Who reads the request body?
 
 [Session](Server.cs) chooses one of two owners before it writes

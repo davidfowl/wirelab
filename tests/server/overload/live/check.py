@@ -156,6 +156,16 @@ def limits(port, command):
     require(first(port, GET), 200)
 
 
+def recovery(port, command):
+    # A check after just one cool pair and after all three would miss a
+    # publisher accidentally configured to reopen on the second interval.
+    command("pair 950 0")
+    for memory, expected in [(600, 503), (600, 503), (601, 503),
+                             (600, 503), (600, 503), (600, 200)]:
+        command(f"pair 0 {memory}")
+        require(first(port, GET), expected)
+
+
 def precedence(port, command):
     command("pair 950 0")
     remaining, calls, rejected = command("stats")
@@ -222,6 +232,7 @@ def main():
     with host(HERE / "csharp/bin/Release/net11.0/Listener.dll") as (port, handoff, command):
         trace = record(port, command)
         judge(trace, False)
+        recovery(port, command)
         limits(port, command)
         precedence(port, command)
         switches(handoff, command)

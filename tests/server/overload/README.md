@@ -10,7 +10,7 @@ possible outcomes concern a later GET that races a CPU sample.
 These programs exercise the decision in isolation. They have no sockets
 or sampler. Passing says nothing about whether a host counts one cached
 sample several times, notices expiration or keeps a reservation after
-`100 Continue`. Those are required listener tests.
+`100 Continue`. [The C# listener checks](live/) cover those questions separately.
 
 ## Run the comparison
 

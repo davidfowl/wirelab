@@ -12287,3 +12287,22 @@ and neither through nginx.
 The useful distinction is who knows when the exchange is over. After
 Upgrade the application protocol decides. The proxy can see a half-close
 without knowing that the client still expects a reply.
+
+## 905 · Can a server reopen too early and still pass the test?
+
+Yes. Our [C# recording](../spec/vigil/traces/overload_csharp.trace)
+shows a server refusing three GETs after one cool sample, then admitting
+a GET after three samples. Vigil accepted the recording. Reviewer
+`pressure_independent` asked what happened after the second sample.
+
+We told a disposable host to reopen after two. It produced the *same
+recording*. A [GET after every sample](../tests/server/overload/live/)
+caught the early 200. The experiment also checks that a warm reading
+breaks a partial streak. Lean proves recovery for the configured count.
+That leaves us responsible for checking which count the host used.
+
+The C# listener now takes one decision before it grants an upload.
+An admitted upload finished during refusal. Losing the readings left
+the fixed byte and handler limits in place. These tests control the
+readings. We still need to measure real pressure and the price of
+reconnecting before choosing any defaults.

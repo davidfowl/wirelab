@@ -2,9 +2,12 @@
 
 # When should an HTTP server shed work?
 
-**Proposed, opt-in policy.** [#437](https://github.com/davidfowl/wirelab/issues/437)
-checks the decision in isolation. [RC2](../evidence/server_build/75667cb5/)
-uses fixed limits. No thresholds here are production defaults.
+**Opt-in policy.** [C#](../src/csharp/README.md#how-can-the-host-shed-work)
+can apply this to running listeners and host-supplied connections.
+[Blood and native Rattle](../tests/server/overload/) have standalone
+decision programs. [RC2](../evidence/server_build/75667cb5/) and all
+default configurations retain fixed limits. No thresholds here are
+production defaults.
 
 A request already has permission to upload. Memory pressure then rises.
 May we take its reservation away to serve another request? **No.**
@@ -96,6 +99,28 @@ and a sufficiently long recovery. No individual retry is guaranteed.
 illustrates draining keep-alives before refusing requests. Its example
 thresholds depend on the measured resource. We reviewed the documentation.
 We have not measured Envoy or adopted its settings.
+
+## What did a live listener do?
+
+In [one C# run](vigil/traces/overload_csharp.trace), a client received
+`100 Continue`. The host published memory at 950. A second upload
+received a final 503, and the first finished with a 200. Three GETs
+after a single cool interval all received 503. After two more cool
+intervals a GET received 200. At CPU 800 a pipeline of two GETs got
+one closing response and EOF.
+
+The [controller](../src/csharp/PressurePublisher.cs) serializes
+publications. One immutable reading contains both the state and its
+publication timestamp. Readers take one snapshot without a lock. Age
+equal to the configured lifetime already counts as expired. Both reads
+and subsequent publications check expiry, including a gap with no traffic.
+The host must publish each completed interval once, promptly and in order.
+No timer, callback or pressure history is stored per connection.
+
+[The live checks](../tests/server/overload/live/) also exercise a missing
+sample while a cancelled handler owns its reservation. The next request
+can use a different free slot. The handler's bytes and endpoint slot stay
+charged until it actually finishes.
 
 ## What evidence is still needed?
 
