@@ -436,12 +436,13 @@ on both sides of a separate GET. The GET must finish within one second
 while both samples show queued output. When reads resume the observer
 requires the entire body, the marker and EOF in that order. On a second
 connection it holds reads through expiry. Only a nonempty proper prefix
-and EOF may arrive. Both cases require another GET within one second
+may arrive, and then EOF or a reset. Both cases require another GET within one second
 on a fresh socket, on the same listener.
 
 The expiration check requires a queued ESTABLISHED sample starting at
-least 1.95 s after sending the request and a queued FIN_WAIT1 sample
-finishing within 2.70 s of reading the head. These are two observer
+least 1.95 s after sending the request. Within 2.70 s of reading the head
+a sample must show a queued FIN_WAIT1, or no connection after a reset.
+The client must then see the same ending. These are two observer
 clocks around the same write budget. Missing either sample fails the
 check, including when the observer itself runs late. Time tolerances
 are local policy. RFC 9112 §§6.3, 8 and 9.3 define the length boundary,

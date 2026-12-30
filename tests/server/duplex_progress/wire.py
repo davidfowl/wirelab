@@ -36,6 +36,17 @@ def control(address, path):
         assert reader.read() == b""
 
 
+def cut(reader):
+    """What arrives of a reply that the server gave up on. It may reset the connection (#436)."""
+    data = bytearray()
+    try:
+        while part := reader.read1():
+            data += part
+    except ConnectionResetError:
+        pass
+    return bytes(data)
+
+
 class Stalled(TimeoutError):
     """A control must time out in the specified operation, after a valid head."""
 
@@ -74,7 +85,8 @@ def overlap(address, mode):
                     return
                 control(address, "rejected")
             if blocked or mode == "incomplete":
-                prefix = reader.read()
+                # A failed producer is no reply that we gave up on, so its connection ends normally.
+                prefix = cut(reader) if blocked else reader.read()
                 assert len(prefix) < size - 1 and prefix == b"x" * len(prefix), (
                     "expected only a partial chunk, no terminator or second status", len(prefix), prefix[-64:])
                 return
@@ -117,7 +129,7 @@ def trial(server, held=0, *, mode=None, count=0, measure=None):
         sample = measure(address, proc.pid, count) if count else None
         control(address, "stop")
         if held:
-            assert stalled.read() == b"", "cancelled upload published a terminal chunk or second reply"
+            assert cut(stalled) == b"", "cancelled upload published a terminal chunk or second reply"
         assert proc.wait(timeout=TIMEOUT) == 0
         outcome = "expired" if held else "drained"
         expected = f"{outcome} {warmup + count + 1} {held}\n".encode()

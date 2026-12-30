@@ -6,7 +6,7 @@ import socket
 import time
 
 from .run import serial_control
-from .wire import POST, TIMEOUT, control, drive, head, serving
+from .wire import POST, TIMEOUT, control, cut, drive, head, serving
 
 
 def callback_failure(server, mode):
@@ -110,7 +110,7 @@ def stop_writing(server):
         # Don't drain the window until the server has joined the writer.
         assert proc.wait(timeout=TIMEOUT) == 0
         assert proc.stdout.read() == b"expired 1 1\n"
-        prefix = reader.read()
+        prefix = cut(reader)
         assert len(prefix) < (8 << 20) - 1 and prefix == b"x" * len(prefix)
 
 

@@ -48,6 +48,8 @@ public sealed class ScriptedSocket : IDisposable
     public ProtocolType ProtocolType => ProtocolType.Tcp;
     public bool Blocking { get; set; }
     public bool NoDelay { get; set; }
+    // Set when the server gives up on a reply (#436). A close is one count here either way.
+    public LingerOption? LingerState { get; set; }
     public object GetSocketOption(SocketOptionLevel level, SocketOptionName name) =>
         level == SocketOptionLevel.Socket && name == SocketOptionName.AcceptConnection ? 1 : 0;
 
