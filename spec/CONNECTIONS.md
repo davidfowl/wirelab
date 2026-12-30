@@ -953,6 +953,23 @@ A limit per listener is not a limit for the process. Two listeners with the 128 
 
 Sharing removes isolation. One listener can take the whole budget and starve uploads on the rest, though a request without a body still needs no charge. A host that wants both a total and a guaranteed share should give separate budgets that add up to the total. C#, Blood and [native Rattle](../src/rattle/README.md#sharing-a-buffered-request-budget) support host-supplied budgets. The [shared driver](../tests/library/body_budget.py) checks the same capacity across listeners and hosted transports in Blood and Rattle.
 
+### What if two generations need the same connection slots?
+
+Stopping accepts leaves work in flight. Suppose a listener reserves two slots and still has one busy connection. Refunding both slots at the stop signal would let two hosted streams start. Three connections would then occupy a budget of two.
+
+A host may give several listeners and hosted streams one fixed capacity. At each admission or release,
+
+```text
+free + sum(MaxConnections for each reserved listener) + reserved hosted streams = capacity
+occupied service slots ≤ capacity − free
+```
+
+Reserve the whole listener pool atomically before binding or accepting. A separately hosted stream reserves one before HTTP I/O. When the charge cannot fit, leave the balance and the borrowed transport alone. Report refusal to the host immediately. There is no HTTP exchange to answer with 503. Return the same charge once on setup failure or when the owner finishes. A listener must stop accepting and finish its slots, including transport teardown, before release. Overlapping generations need room for both pools.
+
+This gives each started listener its full share and keeps the shared counter off the accept path. Idle slots stay with that listener. Revisit sharing idle capacity if a required workload loses service for that reason. Kernel queues, open descriptors, buffered bytes and callbacks that outlive a connection need separate limits.
+
+[C#](../src/csharp/ConnectionBudget.cs) opts in per options object. [Lean](../lean/ConnectionBudget.lean) proves the inequalities for histories of atomic reservations with local slot limits and one release per finished owner. [Vigil](vigil/connection_budget.vigil) checks a [live five-slot example](../tests/server/admission/connection_budget/) and four broken policies. The checks cover the participating owners in one process. Hosts must arrange limits for other processes and any other transports.
+
 ### Does returning the charge return the memory?
 
 The budget counts bytes a request may hold. It says nothing about what the process keeps afterwards. We sent a 16 MiB upload on each of 32 Blood connections, one at a time. The budget never held more than 16 MiB, but the process ended at 552 MiB and stayed there with every connection closed.
@@ -974,24 +991,40 @@ The reservation is address space, so it counts against `ulimit -v` and against a
 
 ### What can a connection hold besides its body?
 
-Limits on the head, the trailers and the response head bound the rest. We filled each one to the last byte on 32 and then 160 connections and [divided the difference](../bench/connection_ceiling). One more byte had to be refused.
+How much extra process memory does another connection use? The
+[original runs](../bench/connection_ceiling/) and the later
+[native Rattle measurement](../bench/connection_ceiling/rattle/) compare
+32 and 160 connections. Each large request head and trailer section
+fills the 65,536-byte limit. The single-section checks require rejection
+of one more byte. The last row includes about 63 KiB of response fields
+created by the handler. For each state we show the larger slope across
+two field shapes where available.
 
-| Memory per connection | C# live heap | C# RSS | Blood RSS |
-|---|---:|---:|---:|
-| Idle after one small request | 19 KiB | 24 KiB | 111 KiB |
-| Idle after a 16 MiB upload | 16 KiB | 152 KiB | 119 KiB |
-| Largest request head, handler running | 153 KiB | 150 KiB | 204 KiB |
-| Largest head, trailers and response head together | 488 KiB | 517 KiB | 478 KiB |
+| Added memory per connection | C# live heap | C# RSS | Blood RSS | Native Rattle RSS |
+|---|---:|---:|---:|---:|
+| Idle after one small request | 19 KiB | 24 KiB | 111 KiB | 0.72 KiB |
+| Idle after a 16 MiB upload | 16 KiB | 152 KiB | 119 KiB | Unmeasured |
+| Largest request head, handler running | 153 KiB | 150 KiB | 204 KiB | 294 KiB |
+| Largest head and trailers, streamed reply paused | 488 KiB | 517 KiB | 478 KiB | 668 KiB |
 
-The last row includes about 63 KiB of response fields that the test handler creates itself. Where we used two field shapes, the table gives the larger result. C# strings take two bytes per character, so a 64 KiB head becomes 128 KiB.
-
-These are measurements at the limits, not proofs. They leave out kernel socket buffers, which [can hold megabytes for a peer that stops reading](../bench/PRESSURE.md), and everything the application allocates. Rattle has not been measured.
+These measurements guide sizing. The runs used different builds and
+sampling methods. Native Rattle kept a fixed pool of eight workers for
+idle peers and 162 for active peers. Active costs include newly touched
+worker and application memory. The C# run includes strings that take
+two bytes per character. None of these slopes bounds arbitrary handler
+allocations or [kernel socket memory](../bench/PRESSURE.md).
 
 ### How much memory does a server need?
 
 **Blood.** Allow the empty process, 512 KiB per worker and the body budget.
 
-**Native Rattle.** Allow the empty process, 6 MiB, 1 MiB per worker and the body budget. With the defaults of 8 workers and a 128 MiB budget, that is about 144 MiB. The 6 MiB are new: without them [four hours with 8 workers](../bench/soak/README.md#does-quiet-memory-level-off) went 4 MiB over. Rattle needs more per worker than Blood because each one keeps [0.7 MB of small blocks after ten minutes](../bench/soak/rattle/worker_recovery/ceiling/README.md#what-did-ten-minutes-of-mixed-traffic-show) for reuse, and [about 1 MiB after four hours](../bench/soak/README.md#does-quiet-memory-level-off). With 64 workers and a 32 MiB budget the rule gives 98 MiB. The highest peak in ten minutes of mixed traffic was 77.3 MiB, and 77.6 MiB in four [two-minute runs](https://github.com/davidfowl/wirelab/issues/4#issuecomment-8166143116). In four hours it was 99.4 MiB, 1.7% over. Keep the default of 8 workers: the same traffic then peaked at 38 MiB, inside the rule's 41, and gave as many replies. The ten-minute [mixed soak](../bench/soak) uses 64 workers and still holds Rattle to Blood's 512 KiB, which Rattle misses. This rule comes from measurements, not a proof.
+**Native Rattle.** Account for idle peers if the baseline excludes them.
+At the default eight workers and 512 slots, [512 idle peers](../bench/connection_ceiling/rattle/)
+after one small GET added 628–640 KiB over a warmed empty listener.
+The median increase from 32 to 512 was 224 KiB. These observations do
+not cover larger connection limits or reuse after large uploads.
+
+For mixed traffic, allow the empty process, 6 MiB, 1 MiB per worker and the body budget. With the defaults of 8 workers and a 128 MiB budget, that is about 144 MiB. The 6 MiB are new: without them [four hours with 8 workers](../bench/soak/README.md#does-quiet-memory-level-off) went 4 MiB over. Rattle needs more per worker than Blood because each one keeps [0.7 MB of small blocks after ten minutes](../bench/soak/rattle/worker_recovery/ceiling/README.md#what-did-ten-minutes-of-mixed-traffic-show) for reuse, and [about 1 MiB after four hours](../bench/soak/README.md#does-quiet-memory-level-off). With 64 workers and a 32 MiB budget the rule gives 98 MiB. The highest peak in ten minutes of mixed traffic was 77.3 MiB, and 77.6 MiB in four [two-minute runs](https://github.com/davidfowl/wirelab/issues/4#issuecomment-8166143116). In four hours it was 99.4 MiB, 1.7% over. Keep the default of 8 workers: the same traffic then peaked at 38 MiB, inside the rule's 41, and gave as many replies. The ten-minute [mixed soak](../bench/soak) uses 64 workers and still holds Rattle to Blood's 512 KiB, which Rattle misses. This rule comes from measurements, not a proof.
 
 **C#.** Set `DOTNET_GCHeapHardLimit` to 512 KiB per connection plus twice the body budget, and allow 80 MiB of process memory on top. The budget counts twice because the server collects a chunked body in blocks and then copies them into one array. With the defaults of 128 connections and a 128 MiB budget, that is a 320 MiB heap limit and 400 MiB for the process. .NET reads the setting as hexadecimal, so this one is `0x14000000`.
 

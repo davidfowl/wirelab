@@ -18,7 +18,18 @@ sealed partial class Wire
     // ServeConnectionAsync borrows the stream, even when it is a NetworkStream.
     internal static Task RunAsync(Stream stream, ServerOptions settings, Func<ServerApplication> createApplication,
         CancellationToken cancellation) =>
-        RunSessionAsync(stream, settings, createApplication, cancellation, default, slot: null);
+        settings.ConnectionBudget is { } budget
+            ? RunHostedAsync(stream, settings, createApplication, cancellation, budget)
+            : RunSessionAsync(stream, settings, createApplication, cancellation, default, slot: null);
+
+    // #448. Only caller-supplied streams come through here. A listener has
+    // already paid for every slot, including the socket drain after HTTP.
+    static async Task RunHostedAsync(Stream stream, ServerOptions settings,
+        Func<ServerApplication> createApplication, CancellationToken cancellation, ConnectionBudget budget)
+    {
+        using var reservation = budget.Reserve(1);
+        await RunSessionAsync(stream, settings, createApplication, cancellation, default, slot: null);
+    }
 
     // Only the TCP listener owns the half-close and drain after the HTTP session.
     static Task RunAsync(Stream stream, ServerOptions settings, Func<ServerApplication> createApplication,

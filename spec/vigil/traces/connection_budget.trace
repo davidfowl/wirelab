@@ -1,0 +1,17 @@
+-- Probe.dll SHA-256 b9a693dc910994f95015625714fa5bbc00a1834115169f5a07508565088a8d2a
+-- Http11.dll SHA-256 e0ef60e19f3d989492faf36b02a8f3d2ec627e5d65354ed937c0863756e10241
+
+trace "connection budget"
+  from scenario 1 seed 0
+  observes first, second, hosted, refused, draining, cancelled, shortfall, stopped, finished, failed_bind
+  expect holds
+  first(3) 1
+  second(1) 2
+  hosted(0) 3
+  refused(0) 4
+  draining(0) 5
+  cancelled(1) 6
+  shortfall(1) 7
+  stopped(3) 8
+  finished(5) 9
+  failed_bind(5) 10

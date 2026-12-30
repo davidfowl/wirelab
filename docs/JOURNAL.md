@@ -12358,3 +12358,77 @@ no deployment requirement justifies that loss. The second cheap fixed
 trial still had a timeout. Keep the [bounds and assumptions](../spec/USEFUL-SERVICE.md)
 and the miss. Reopen the choice when an operating budget specifies what
 service must survive or when the mechanism changes materially.
+
+## 909 · What does a passing replay mean?
+
+[RC2](../evidence/server_build/75667cb5/interop/origins/) gave the same
+answers as RC1 on the seven-origin comparison. The three clients each
+passed 209 replays. Node sent a chunked 205, so each client saw six
+extra ways of writing its final chunk. Kestrel sent no response trailers
+on the offer tests. The WireLab stores sent them only when offered.
+Different responses can all leave the next message readable.
+
+Replaying captured bytes lets us give each reader the same input.
+It cannot tell us how a live origin would react to that client's request
+or how an intermediary would split the bytes. Keep the direct, proxy and
+replay results separate.
+
+## 910 · How many checks did a release candidate actually pass?
+
+[The RC2 review](../evidence/server_build/75667cb5/review/) found 75
+untested rows alongside 59,613 successful schedules. All 75 belonged to
+three narrow client fixtures. Every full adapter ran every listed profile,
+read mode and probe. Count by adapter before interpreting a total.
+
+A separate clean run stopped at a test socket that lacked an option used
+by the C# server. The 42 admission and pressure schedules reproduced
+on the archived servers could all pass without compiling that simulation.
+For the next candidate, keep the full verification result alongside the
+artifact checks. A later correction belongs to the build that contains it.
+
+## 911 · Can a connection cost memory without a worker?
+
+[Yes, even when every socket is quiet](../bench/connection_ceiling/rattle/).
+Eight native Rattle workers served 512 peers. All 512 got a reply before
+sampling and another on the same socket afterwards. The increase over
+a warmed empty listener was 628–640 KiB. Count that growth when sizing
+from an empty baseline.
+
+For busy handlers we held the worker pool constant at 162. Adding 128
+requests with a full head, full trailers and a paused reply cost about
+648–668 KiB per extra request. That includes memory used as workers get
+busy. Adding the whole measurement to the existing worker estimate would
+count some pages twice. The longer mixed-traffic run still matters.
+
+## 912 · Can the next listener spend the old one's slots?
+
+[Only after the old pool finishes](../tests/server/admission/connection_budget/).
+With a capacity of five, two C# listeners reserved two slots each and a
+hosted read took the fifth. Draining the first listener freed none.
+Cancelling the read freed one. The host saw an immediate refusal when
+it tried to start a third two-slot listener. Its queued client was still there.
+
+We chose predictable capacity per listener. Idle slots can sit unused,
+but there is no shared counter on each accept. Hosts that need overlap
+must budget for both generations. Revisit this choice if a required
+workload loses service while another listener holds spare capacity.
+
+[Lean](../lean/ConnectionBudget.lean) shows why refunding on the stop
+signal fails. With one peer still active in a two-slot pool, reissuing
+both slots would let three peers run. [Vigil](../spec/vigil/connection_budget.vigil)
+matched all ten observations. A .NET build that charged just one slot per
+listener failed on the first count. The option is off by default.
+
+## 913 · Could another reviewer see both builds?
+
+[RC2's reviewer](../evidence/server_build/75667cb5/review/) could see
+the comparison summary and one set of applications. The original Rattle
+verdicts, standalone .NET library output, second build and both detailed
+reports were absent from the download.
+
+We chose to [keep both copies](../evidence/server_build/#what-should-a-reviewer-download)
+for 30 days. The extra storage lets a reviewer compare every copy and
+inspect each report. Staging six existing RC1 build trees locally checked
+44 .NET, eight Blood and 14 Rattle files including the reports. We reused
+the saved reports without running the servers again. The next hosted
+candidate still needs a download check and independent review.

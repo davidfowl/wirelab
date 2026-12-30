@@ -2,6 +2,11 @@
 
 # How much memory can one connection hold?
 
+[Native Rattle](rattle/) measures idle peers with eight workers and
+blocked handlers with 162. Its process RSS grew by 224 KiB between
+32 and 512 idle peers after one small GET. The C# and Blood runs below
+used different builds, worker settings and sampling methods.
+
 `run.py` opens 32 connections, brings every one to the same state and reads the server's RSS. It repeats with 160 in a new process. The difference divided by 128 is the cost of one connection, without the fixed cost of the process.
 
 | State | What each connection has done |

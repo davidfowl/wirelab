@@ -799,9 +799,28 @@ def overload_listener():
             assert not ok and f"violates {rule}" in text, text
 
 
+def connection_budget():
+    """C# listeners and hosted streams share slots through drain, cancellation and bind failure."""
+    model = HERE / "connection_budget.vigil"
+    trace = HERE / "traces/connection_budget.trace"
+    ok, text = judge(model, trace, "ms")
+    assert ok and "every property holds" in text and "a run of the scenario" in text, text
+    recorded = trace.read_text()
+    for before, after, rule in [("draining(0)", "draining(2)", "held"),
+                                ("shortfall(1)", "shortfall(0)", "whole"),
+                                ("failed_bind(5)", "failed_bind(3)", "rollback")]:
+        ok, text = judge_text(model, recorded.replace(before, after), "ms")
+        assert not ok and f"violates conformance, {rule}" in text, text
+    # The two counts agree. Only replay catches the swapped observations.
+    swapped = recorded.replace("cancelled(1) 6\n  shortfall(1) 7", "shortfall(1) 6\n  cancelled(1) 7")
+    ok, text = judge_text(model, swapped, "ms")
+    assert not ok and "violates conformance\n" in text, text
+
+
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
                   native_listeners, generation_credit, upload_idle,
-                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener]:
+                  dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
+                  connection_budget]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

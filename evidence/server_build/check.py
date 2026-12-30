@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -48,6 +49,10 @@ def inspect(root, language, revision, expected):
     for path in (root / "conformance").rglob("*"):
         if path.is_file() and str(path.relative_to(root)) not in expected:
             raise ValueError(f"extra conformance file: {path.name}")
+    return outputs(root, language, revision)
+
+
+def outputs(root, language, revision):
     if language == "dotnet":
         artifacts = dotnet.artifacts(root)
         for project in dotnet.PROJECTS:
@@ -80,6 +85,44 @@ def gate(root, language):
     return validate(root, json.loads(result.stdout), name)
 
 
+def output_paths(root, language):
+    # Call only after outputs() has checked the exact .NET directory contents.
+    if language == "dotnet":
+        for project in dotnet.PROJECTS.values():
+            for path in sorted((root / project / dotnet.OUTPUT).iterdir()):
+                yield path.relative_to(root)
+    else:
+        for name in BINARIES[language]:
+            yield Path(name)
+            if language == "rattle":
+                yield Path(name + ".verdict")
+
+
+def retain(language, roots, destination, record):
+    """Keep both checked builds. Preserve the original first-root download paths."""
+    from .coverage import validate
+
+    if record["language"] != language or record["roots"] != len(roots) or len(roots) != 2:
+        raise ValueError("expected a matching two-root record")
+    destination.mkdir()
+    sums = []
+    for root, target in zip(roots, (destination, destination / "longer-right")):
+        if outputs(root, language, record["revision"]) != record["files"]:
+            raise ValueError("outputs changed before staging")
+        for path in [*output_paths(root, language), Path("server-report.json")]:
+            copy = target / path
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(root / path, copy)
+            digest = hashlib.sha256(copy.read_bytes()).hexdigest()
+            sums.append(f"{digest}  {copy.relative_to(destination)}\n")
+        if outputs(target, language, record["revision"]) != record["files"]:
+            raise ValueError("staged outputs differ from the build record")
+        report = json.loads((target / "server-report.json").read_bytes())
+        if validate(root, report, NAMES[language]) != record["serverChecks"]:
+            raise ValueError("staged report differs from the build record")
+    (destination / "SHA256SUMS").write_text("".join(sums))
+
+
 def compare(language, revision, roots):
     left, right = roots
     if left.samefile(right):
@@ -88,14 +131,7 @@ def compare(language, revision, roots):
     files = inspect(left, language, revision, expected)
     if files != inspect(right, language, revision, expected):
         raise ValueError("build outputs differ")
-    if language == "dotnet":
-        paths = [p.relative_to(left) for project in dotnet.PROJECTS.values()
-                 for p in (left / project / dotnet.OUTPUT).iterdir()]
-    else:
-        paths = list(files)
-        if language == "rattle":
-            paths.extend(name + ".verdict" for name in files)
-    for path in paths:
+    for path in output_paths(left, language):
         if (left / path).samefile(right / path):
             raise ValueError(f"both roots use the same file: {path}")
     checks = []
@@ -115,7 +151,11 @@ if __name__ == "__main__":
     parser.add_argument("--language", choices=NAMES, required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--roots", type=Path, nargs=2, required=True)
+    parser.add_argument("--keep", type=Path, help="new directory for both sets of outputs and reports")
     args = parser.parse_args()
     if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         parser.error("the socket checks require Python assertions")
-    print(json.dumps(compare(args.language, args.revision, args.roots), indent=2))
+    record = compare(args.language, args.revision, args.roots)
+    if args.keep:
+        retain(args.language, args.roots, args.keep, record)
+    print(json.dumps(record, indent=2))

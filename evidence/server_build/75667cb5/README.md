@@ -1,11 +1,14 @@
 # Server RC2
 
-**Hold for release.** [75667cb5](https://github.com/davidfowl/wirelab/tree/75667cb571a8f8fa99d47833510e2714583e484d)
-passed everything we ran on it. [RC1](../819e2e5d/) missed a C# time limit once at shutdown, and we still
-cannot say why. An independent review and the full `verify.sh` in one piece on a clean machine are open too
-([#11](https://github.com/davidfowl/wirelab/issues/11)).
+**Hold for release.** The [independent review](review/) confirmed the
+server files and reproduced all 42 admission and pressure schedules.
+The [clean-machine verification](https://github.com/davidfowl/wirelab/actions/runs/52645763327)
+stopped when the C# listener simulation failed to compile. The later
+test fix is outside [75667cb5](https://github.com/davidfowl/wirelab/tree/75667cb571a8f8fa99d47833510e2714583e484d).
+[RC1](../819e2e5d/) missed a C# time limit once at shutdown, and we still
+cannot say why.
 
-RC2 has every fix made since RC1. It covers the C#, Blood and native Rattle server libraries on Linux x86-64.
+RC2 covers the C#, Blood and native Rattle server libraries on Linux x86-64.
 It does not cover Native AOT, the C17 server, HTTPS or any deployment.
 
 ## What did we run?
@@ -15,18 +18,22 @@ It does not cover Native AOT, the C17 server, HTTPS or any deployment.
 | [Two builds of each server on GitHub](https://github.com/davidfowl/wirelab/actions/runs/52603273178), in fresh trees on Ubuntu 24.04 | Identical files in each pair: [C#](dotnet.json), [Blood](blood.json), [Rattle](rattle.json) |
 | Rattle on a third machine | The same three programs, byte for byte |
 | [The server suite](../README.md#what-runs-in-each-build) on all six trees | 3,908 of 3,908 schedules on each |
-| [Every profile of the kit](project.json), clients included | 59613 schedules, none failed |
+| [Every profile of the kit](project.json), clients included | 59,613 schedules passed, including 30 on client-only fixtures |
 | Our three clients against our three servers | All nine pairs, with trailers, CONNECT and upgrades |
 | [Blood when full](../../../tests/server/admission/handover/window#test-a-new-blood-build) | 14 of 14 checks, three times. RC1 passed 8 of 15 |
 | C# shutdown, 24 schedules a run | 5 of 5 runs on idle CPUs and 15 of 15 with four busy loops on four CPUs |
 
-The last five rows ran in a cloud container on the files that GitHub built, with their digests checked before
+The last four rows ran in a cloud container on the files that GitHub built, with their digests checked before
 and after. The clients were built there from the same commit.
 
 [The subsequent proxy run](interop/) matched all 33 nginx CONNECT outcomes.
 All nine client/server pairs completed a counted Upgrade echo three times
 through both Go and nginx. With early FIN, Go returned 18/18 full echoes
-and nginx 2/18. The other reference origins and the deployment path remain open.
+and nginx 2/18.
+
+The [seven-origin comparison](interop/origins/) passed all 595 store
+cases and 627 client replays, including 126 early EOF controls.
+The deployment path remains open.
 
 ## Is the C# shutdown miss gone?
 

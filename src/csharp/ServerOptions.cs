@@ -16,6 +16,10 @@ public sealed record ServerOptions
     /// Choose 1 through 16,384 within the host's socket and memory limits.
     /// On Linux a listener refuses to start if the process may not open that many files.
     public int MaxConnections { get; init; } = 128;
+    /// <summary>Optional shared capacity. Each listener reserves MaxConnections
+    /// until its slots finish. Each ServeConnectionAsync call reserves one.
+    /// Insufficient capacity faults the task with ConnectionBudgetExceededException.</summary>
+    public ConnectionBudget? ConnectionBudget { get; init; }
     /// <summary>Maximum live TCP connections per IPv4 address or IPv6 /64 on
     /// this listener. Zero disables the limit. Proxies share their own address.
     /// For ServeConnectionAsync the host owns admission.</summary>

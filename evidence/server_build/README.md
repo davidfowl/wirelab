@@ -1,8 +1,10 @@
 # Which server passed the suite?
 
-[**Server RC2 at 75667cb5**](75667cb5/) passed them on each of six builds
-too, with all nine pairings and Blood's checks when full. It is on hold for
-RC1's unexplained shutdown miss and an independent review.
+[**Server RC2 at 75667cb5**](75667cb5/) passed 3,908 schedules on
+each of six builds and all nine pairings. The [independent review](75667cb5/review/)
+confirmed all 42 selected admission and pressure schedules. Hold release.
+The clean-machine verification stopped at a C# simulation build error,
+and RC1's shutdown miss remains unexplained.
 
 [**Server RC1 at 819e2e5d**](819e2e5d/) passed 3,908 schedules on
 each of six builds and all nine client/server pairings. Release is on
@@ -134,8 +136,48 @@ The .NET record also works with the [compiled writer check](../../verification/e
 python -B evidence/check-error-writer.py --tested-kit "$out/dotnet/left" \
     --record "$out/dotnet.json"
 python -B -m unittest evidence.server_build.test_check \
-    evidence.server_build.test_coverage evidence.dotnet_build.test_check
+    evidence.server_build.test_coverage evidence.server_build.test_retain \
+    evidence.dotnet_build.test_check
 ```
+
+## What should a reviewer download?
+
+For builds using [the updated workflow](../../.github/workflows/release-build.yml),
+download each `candidate-<language>` archive into a separate directory.
+The first build keeps its original paths. The second starts at
+`longer-right/`. Each has its own `server-report.json` with the case
+results. The archive also includes `<language>.json` with the shared
+build record, the host package list and `SHA256SUMS` for the outputs and
+reports. The [RC2 uploads](75667cb5/review/#which-files-do-we-trust)
+predate this layout.
+
+| Archive | Outputs per root | What to expect | Checksum entries including two reports |
+|---|---:|---|---:|
+| `candidate-dotnet` | 21 | Standalone Http11 and all three applications, including their copies of the library | 44 |
+| `candidate-blood` | 3 | Example, checks and store | 8 |
+| `candidate-rattle` | 6 | Three executables and their three separate matching verdicts | 14 |
+
+1. Check the workflow result and the requested revision. Record the GitHub
+   artifact ID and ZIP digest. Run `sha256sum --check SHA256SUMS` in the
+   extracted directory and check the entry count above.
+2. Compare both sets of files with the candidate record at the reviewed
+   commit. Check all copies of each .NET assembly. Compare each Rattle
+   executable with its own verdict. ZIP extraction may lose execute bits.
+3. Check both reports against the pinned kit with [coverage.validate](coverage.py).
+   Compare the returned summary with `serverChecks`. Reproduce the selected
+   schedules with the extracted programs and document what was left out.
+
+The [checker](check.py) stages only compared outputs and reports when
+given `--keep NEW_DIRECTORY`. It checks the copies again before writing
+the checksum list. The workflow skips the candidate upload if building,
+testing or staging fails. The job log still records the failure. A
+difference from a historical record fails the job **after** upload so
+reviewers can examine the difference. A matching checksum list alone
+cannot establish provenance or independent compilation.
+
+[Offline controls](test_retain.py) exercise the layout and reject a
+missing standalone dependency file, a changed application DLL, a changed
+Blood binary, a mismatched Rattle verdict and the wrong server report.
 
 ## How could a green result mislead us?
 
