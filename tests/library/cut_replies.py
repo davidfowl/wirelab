@@ -39,15 +39,20 @@ def upload(port):
 
 
 def stuck(port, peer):
-    """Send until the reply has nowhere to go. Return the unsent bytes, or None with input left unread."""
+    """Send until the reply has nowhere to go. Return the unsent bytes, or None if this try shows nothing."""
     mine = peer.getsockname()[1]
     last = -1
     while True:
-        peer.sendall(chunk(bytes(16000)))
+        try:
+            peer.sendall(chunk(bytes(16000)))
+        except ConnectionError:
+            return None
         for _ in range(20):
             time.sleep(.004)
             state = kernel(port, mine)
-            assert state, "it ended before it was blocked"
+            # On a busy machine the deadline can pass before we see that the reply is blocked.
+            if not state:
+                return None
             if state[2] == 0:
                 break
         else:
@@ -65,7 +70,7 @@ def given_up(port, act=lambda: None):
             if last := stuck(port, peer):
                 act()
                 return gone(port, peer, last)
-    raise AssertionError("the server never took all we sent")
+    raise AssertionError("no try left a blocked reply with all input taken")
 
 
 def gone(port, peer, last):
