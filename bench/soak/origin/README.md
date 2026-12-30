@@ -154,8 +154,11 @@ The [scorer](demand.py) reads one server's [paced JSONL](../paced.py).
 Use 100 for half load. The [replay](replay.py) rebuilds the counts
 and two nearest-rank percentiles from [individual turns](../arrivals/#which-start-windows-expired).
 Start lag includes every attempt. Scheduled-to-checked latency includes
-only successes. The scorer also checks window order and requires the
-final driver record. Exit 0 covers these checks alone. Exit 1 reports
+only successes. Replay checks the two-second limit for every steady
+small GET from the start decision through verification, including the
+driver's dispatch overhead. A single late completion can escape p99.
+The scorer checks window order and requires integer counts in the
+final driver record. It does not verify recovery rows. Exit 0 covers these checks alone. Exit 1 reports
 misses or historical summaries without timings. Exit 2 means unreadable
 or inconsistent evidence. All three [earlier short trials](../arrivals/)
 still fail, including the 111 unsent offers.

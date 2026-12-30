@@ -28,7 +28,7 @@ def check(row):
     end = seconds * SECOND
     count = seconds * rate // LANES
     lag, latency = [], []
-    skips = dict(busy=0, late=0)
+    result = dict(busy=0, late=0, slowest_get_ns=0)
     totals = Counter()
     for index, lane in enumerate(row["lanes"]):
         turns = lane["turns"]
@@ -59,18 +59,21 @@ def check(row):
                     raise ValueError("invalid skip")
                 observed = decision
                 # Several windows can expire during the same exchange.
-                skips["busy" if available >= expires else "late"] += 1
+                result["busy" if available >= expires else "late"] += 1
                 continue
 
             if decision >= expires or outcome == "unattempted" or integer(finish) < decision:
                 raise ValueError("invalid attempt")
-            if outcome == "refused" and (index + n + period) % LANES < 17:
+            choice = (index + n + period) % LANES
+            if outcome == "refused" and choice < 17:
                 raise ValueError("only an upload can be refused")
             available = observed = finish
             counts["attempted"] += 1
             lag.append(decision - due)
             if outcome == "checked":
                 latency.append(finish - due)
+                if choice < 14:
+                    result["slowest_get_ns"] = max(result["slowest_get_ns"], finish - decision)
         for key in (*OUTCOMES, "scheduled", "attempted"):
             if integer(lane[key]) != counts[key]:
                 raise ValueError(f"lane {index} disagrees on {key}")
@@ -84,4 +87,4 @@ def check(row):
             integer(reported)
         if reported != percentile(samples):
             raise ValueError(f"cannot reproduce {key}")
-    return skips
+    return result

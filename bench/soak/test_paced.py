@@ -116,7 +116,7 @@ class Paced(IsolatedAsyncioTestCase):
             rows.append(row)
         offers = dict(period=0, rate=200, seconds=30, **paced.summarize(rows, 300))
         self.assertEqual(offers["checked"], 5997)
-        self.assertEqual(replay.check(offers), dict(busy=2, late=1))
+        self.assertEqual(replay.check(offers), dict(busy=2, late=1, slowest_get_ns=300 * MS))
 
     async def test_omitted_lane_and_missing_offers_are_rejected(self):
         _, row = await self.simulate([200, 50, 50])

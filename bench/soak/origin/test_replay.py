@@ -30,14 +30,14 @@ class Replay(TestCase):
         # Exactly the slowest 60 of 6,000 fall above the nearest rank.
         for turn in row["lanes"][0]["turns"][:60]:
             turn[3] += MS
-        self.assertEqual(replay.check(row), dict(busy=0, late=0))
+        self.assertEqual(replay.check(row), dict(busy=0, late=0, slowest_get_ns=10 * MS))
         for key in ("start_lag_p99_ns", "due_to_check_p99_ns"):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 replay.check(dict(row, **{key: row[key] + 1}))
 
     def test_refusals_contribute_lag_but_no_checked_latency(self):
         row = window(refusals=True)
-        self.assertEqual(replay.check(row), dict(busy=0, late=0))
+        self.assertEqual(replay.check(row), dict(busy=0, late=0, slowest_get_ns=9 * MS))
         with self.assertRaises(ValueError):
             replay.check(dict(row, due_to_check_p99_ns=90 * MS))
         # Rotate the workload so those same refusals now fall on GETs.
@@ -55,7 +55,7 @@ class Replay(TestCase):
         turns[0][3] = 200 * MS
         turns[1] = [20, "skipped", 200 * MS, None]
         turns[2] = [40, "skipped", 300 * MS, None]
-        self.assertEqual(replay.check(row), dict(busy=1, late=1))
+        self.assertEqual(replay.check(row), dict(busy=1, late=1, slowest_get_ns=199 * MS))
         turns[2][2] -= 1
         with self.assertRaises(ValueError):
             replay.check(row)
@@ -70,7 +70,7 @@ class Replay(TestCase):
         turns = lane["turns"]
         turns[-2][1] = "failed"
         turns[-1][1:] = ["unattempted", None, None]
-        self.assertEqual(replay.check(row), dict(busy=0, late=0))
+        self.assertEqual(replay.check(row), dict(busy=0, late=0, slowest_get_ns=9 * MS))
         turns[-2][1:] = ["unattempted", None, None]
         turns[-1][1:] = ["failed", 29_901 * MS, 29_910 * MS]
         with self.assertRaises(ValueError):

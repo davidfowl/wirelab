@@ -66,15 +66,18 @@ def review(path, rate):
         for reason in check_period(row, rate):
             issues.append(f"period {index}: {reason}")
         if any("turns" in lane for lane in row["lanes"]):
-            skips = replay.check(row)
+            timing = replay.check(row)
+            if timing["slowest_get_ns"] > 2 * replay.SECOND:
+                issues.append(f"period {index}: small GET exceeded two seconds")
             if row["skipped"]:
-                issues.append(f"period {index}: {skips['busy']} busy skips, {skips['late']} late skips")
+                issues.append(f"period {index}: {timing['busy']} busy skips, {timing['late']} late skips")
         else:
             issues.append(f"period {index}: no individual timings")
     if len(offers) != PERIODS:
         issues.append(f"expected {PERIODS} windows, got {len(offers)}")
     last = records[-1]
-    if last != dict(server=offers[0]["server"], periods=len(offers), missed=0):
+    if (type(last.get("periods")) is not int or type(last.get("missed")) is not int or
+            last != dict(server=offers[0]["server"], periods=len(offers), missed=0)):
         issues.append("missing or failed final driver record")
     return issues
 
