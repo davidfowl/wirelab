@@ -19,6 +19,8 @@ and 512 MiB per origin. No deployment took place.
 | [Compiled checks](https://github.com/davidfowl/wirelab/actions/runs/52852305253/job/163639016735) | Lean checked EOFIL, HeadEOF and WriterIL against the retained C# library. Each Rattle server and load executable matched its separate verdict file. | [What those checks cover](../#which-library-did-lean-check). No claim about every path through the optimizer, runtime or kernel. |
 | [Pairings](pairs.json) | Streaming echo and upload trailers passed on every combination of the three libraries. The local and hosted reports were byte-identical. | First build of each library. The full reference and intermediary matrix remains open under [#8](https://github.com/davidfowl/wirelab/issues/8). |
 | [Reference servers and nginx](interop/) | All 595 store cases and 12 direct duplex exchanges passed. | Six fixed-length uploads passed through nginx. All six that required a request trailer failed the body check. |
+| [Two nginx workers](interop/#what-happens-to-request-57) | Each origin completed 56 uploads. nginx refused the next GET locally, then admitted a fresh GET after one release. | One short check per load app. Sustained overload remains open. |
+| [Protocol handoff](interop/#when-can-an-upgraded-client-stop-sending) | All 33 CONNECT expectations and 54 counted echoes matched. | Closing the sending side early cut short 16 of 18 nginx echoes. These routes use separate configurations. |
 
 The source of all three servers matches [RC5](../e204023f/).
 [#491](https://github.com/davidfowl/wirelab/issues/491) repaired the

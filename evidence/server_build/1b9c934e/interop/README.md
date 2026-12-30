@@ -80,3 +80,75 @@ python3 -B tools/netns.py taskset -c 0,1 python3 -Bu -m comparison.duplex.run \
 python3 -B tools/netns.py taskset -c 0,1 python3 -Bu -m comparison.duplex.run \
   --archives "$archives" --revision "$revision" --output nginx.json --nginx "$nginx"
 ```
+
+## What happens to request 57?
+
+**nginx returns 503 before the request reaches the origin.** Two
+[workers share a limit of 56](../../../../bench/soak/origin/capacity.conf.in).
+Each incomplete two-byte upload reserves two bytes at the origin.
+The first 56 held 112 bytes. The refused GET changed neither the
+reservation nor the upstream attempt count. Finishing one upload
+released two bytes and a fresh GET reached the origin exactly once.
+
+| RC6 load app | Uploads per nginx worker | Overflow GET | Fresh GET | Upload checksums | Credit before drain |
+|---|---|---|---|---:|---:|
+| [C#](edge/dotnet.json) | 25 + 31 | Local 503 | 200 | 56/56 | 32 MiB |
+| [Blood](edge/blood.json) | 27 + 29 | Local 503 | 200 | 56/56 | 32 MiB |
+| [Native Rattle](edge/rattle.json) | 24 + 32 | Local 503 | 200 | 56/56 | 32 MiB |
+
+The limit counts active requests at the proxy. The [64 origin slots](../#when-did-the-next-request-finish)
+count connections. Each app drained. This one release per origin cannot
+establish fairness under sustained load or explain the earlier C# wait.
+
+For [#494](https://github.com/davidfowl/wirelab/issues/494) we used
+the [archive runner](../../#can-two-nginx-workers-share-one-origin-limit)
+once per language on private Linux loopback, two CPUs, .NET 11.0.1
+and nginx 1.31.12. The inputs matched before and after. Each command
+exited zero. The enclosing login shell reported 1, also observed with
+an explicit exit zero alone. We checked the saved results offline
+without repeating any live exchange.
+
+```sh
+set -eu
+records=evidence/server_build/1b9c934e
+revision=1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7
+nginx_digest=$(awk '$2 == "peers/nginx/objs/nginx" {print $1}' "$records/interop/SHA256SUMS")
+for language in dotnet blood rattle; do
+  python3 -B -m evidence.server_build.edge --records "$records" \
+    --revision "$revision" --language "$language" --nginx-digest "$nginx_digest" \
+    --replay "$records/interop/edge/$language.json"
+done
+python3 -B evidence/server_build/75667cb5/interop/check.py --results "$records/interop"
+```
+
+## When can an upgraded client stop sending?
+
+**Wait for the full application reply.** We checked 262,171 bytes
+in each counted [Upgrade exchange](upgrade.csv). Every shorter reply
+in the early-close comparison matched a prefix. Only C# and Blood
+offer this early finish. Native Rattle always counts.
+
+| Proxy | Full counted echoes | Full echoes after early FIN | Two bytes sent by origin after EOF |
+|---|---:|---:|---|
+| Go 1.27.5 | 27/27 | 18/18 | Both received |
+| nginx 1.31.12 | 27/27 | 2/18 | Neither received |
+
+The [completion rule](../../../../spec/UPGRADE-RELAY.md) is unchanged.
+The number of short replies can vary with scheduling. The separate
+[CONNECT check](connect.csv) matched all 33 expectations. Three wire
+observations saw a closing 200 after two persistent responses. Strict
+mode refused all nine tunnels. Compatibility mode checked HEAD, echo
+and GET over all nine tunnels. All nine denials and three unavailable
+origins were refused.
+
+These comparisons used the first archived **examples and library
+checks**, separate from the load apps and nginx admission route.
+Follow the [previous handoff commands](../../36afed90/interop/#reproduce-on-the-same-files)
+for CONNECT and Upgrade only, with the [RC6 candidate archives](../archives.csv)
+and [harness 0c1bb1e2](https://github.com/davidfowl/wirelab/tree/0c1bb1e2efbe9847bbe8d1b1ba352dc9b0173e0d).
+Use [download.verify](../../download.py) to stage all three languages,
+then check [outputs](../../check.py) against the RC6 records before
+and after each command. Only the two `peers/` hashes come from the
+[earlier manifest](../../36afed90/interop/SHA256SUMS). We ran each driver
+once with the same CPU and loopback settings as above. The two-byte
+control matched the [earlier observations](../../36afed90/interop/after-fin.txt).

@@ -161,6 +161,35 @@ outcomes. It runs no downloaded code. GitHub ZIPs lose executable
 permissions. The builder checks those before upload. The archive
 cannot prove which program a separate load generator contacted.
 
+### Can two nginx workers share one origin limit?
+
+[RC6 passed on all three origins](1b9c934e/interop/#what-happens-to-request-57).
+Use the [archive runner](edge.py) to repeat this check on a new candidate.
+It verifies both copies in the load ZIP and launches the first. The
+[capacity check](../../bench/soak/origin/capacity.py) observes upload
+credit at the origin and checks the order of attempts in the nginx log.
+A local 503 must have no upstream attempt.
+
+Start with trusted binaries and a verified release directory in the
+[same layout as RC6](1b9c934e/). Set `records` to that directory.
+Keep the original candidate JSON, the matching load JSON in `load/`
+and the GitHub artifact hashes in `archives.csv`. Set `nginx` to the
+local executable and `nginx_digest` to its independently checked SHA-256.
+Choose a fresh output file for each language.
+
+```sh
+python3 -B tools/netns.py python3 -B -m evidence.server_build.edge \
+  --language "$language" --revision "$revision" --records "$records" \
+  --nginx "$nginx" --nginx-digest "$nginx_digest" \
+  --archive "load-$language.zip" --output "$language.json"
+```
+
+Require exit zero and retain partial results on failure. Replay a saved
+result with the same revision, language, records and nginx digest. Replace
+`--nginx`, `--archive` and `--output` with `--replay "$language.json"`.
+Replay checks the summary against the manifests and current template.
+Only the live driver checks the response bytes and upstream attempts.
+
 ### What has run locally?
 
 On 30 December 2026 the [harness](https://github.com/davidfowl/wirelab/commit/1ca6b8dc77951b176763b4a02f88a163db843a2d)

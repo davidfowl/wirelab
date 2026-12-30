@@ -1,0 +1,39 @@
+{
+  "server": "Rattle",
+  "connections": 64,
+  "workers": 64,
+  "revision": "1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7",
+  "archive": "a86ac7476b6a9a0ea86d7232e68b88f5079e5198a02073e34e6acead262f2423",
+  "files": {
+    "src/rattle/bazel-bin/soak": "411a181cfd189b425f68f05427b72919868a18ffdda264edea6b9b320359f5de",
+    "src/rattle/bazel-bin/soak.verdict": "411a181cfd189b425f68f05427b72919868a18ffdda264edea6b9b320359f5de"
+  },
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "13adc73bdb176afa241bdd62709569aa97866be9cdd1ffb72495a866662cf665",
+  "filesCheckedAfter": true,
+  "free": [
+    33554432,
+    33554320,
+    33554320,
+    33554322,
+    33554322,
+    33554432
+  ],
+  "gets": [
+    503,
+    200
+  ],
+  "checked": 56,
+  "drained": true,
+  "last_free": 33554432,
+  "log_rows": 58,
+  "proxy": {
+    "held": 56,
+    "rejected": 1,
+    "replacement": 1,
+    "split": [
+      24,
+      32
+    ]
+  }
+}
