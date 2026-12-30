@@ -1,0 +1,106 @@
+-- #448. Two C# listeners and hosted streams share one ConnectionBudget.
+-- Ticks order the test's observations of available slots, not elapsed time.
+tick 1ms
+policy ordinal = 1ms
+policy capacity = 5
+policy listener_slots = 2
+policy stream_slots = 1
+pool slots = capacity
+
+mutant early "return the listener reservation when drain starts"
+mutant partial "bind a listener when only part of its reservation fits"
+mutant lost "keep the listener reservation after a failed bind"
+mutant late "read a hosted stream despite a failed reservation"
+
+proc Listener(id)
+  charge = listener_slots
+  if broken partial and free(slots) > 0
+    charge = min(charge, free(slots))
+  wait reserve_listener
+    owner budget
+    holds nothing
+    on take slots charge
+    within 0ms
+      mark shortfall(free(slots))
+      done
+
+  if id == "occupied port"
+    if not broken lost
+      give all
+    mark failed_bind(free(slots))
+    done
+
+  if id == "A"
+    mark first(free(slots))
+    sleep 4 * ordinal
+    if broken early
+      give all
+    mark draining(free(slots))
+    sleep 4 * ordinal "the last handler is still running"
+    give all
+    mark finished(free(slots))
+  else if id == "B"
+    mark second(free(slots))
+    sleep 6 * ordinal
+    give all
+    mark stopped(free(slots))
+  else
+    mark unexpected_bind
+    give all
+
+proc Hosted()
+  wait reserve_stream
+    owner budget
+    holds nothing
+    on take slots stream_slots
+    within 0ms
+      if broken late
+        mark unexpected_read
+      mark refused(free(slots))
+      done
+  mark hosted(free(slots))
+  sleep 3 * ordinal "until the host cancels the read"
+  give all
+  mark cancelled(free(slots))
+
+proc Driver()
+  sleep ordinal
+  spawn Listener("A")
+  sleep ordinal
+  spawn Listener("B")
+  sleep ordinal
+  spawn Hosted()
+  sleep ordinal
+  spawn Hosted()
+  sleep 3 * ordinal
+  spawn Listener("C")
+  sleep 3 * ordinal
+  spawn Listener("occupied port")
+
+finally shared: seen(first, capacity - listener_slots) and seen(second, stream_slots) and seen(hosted, 0)
+finally exhausted: seen(refused, 0) and count(unexpected_read) == 0
+finally held: seen(draining, 0)
+finally refunded: seen(cancelled, stream_slots)
+finally whole: seen(shortfall, stream_slots) and count(unexpected_bind) == 0
+finally joined: seen(stopped, capacity - listener_slots) and seen(finished, capacity)
+finally rollback: seen(failed_bind, capacity)
+
+scenario "connection budget"
+  spawn Driver()
+  expect holds
+
+scenario "drain leaves a handler running" with early
+  spawn Driver()
+  expect violates held, refunded, whole, joined
+
+scenario "one free slot cannot fund a listener" with partial
+  spawn Driver()
+  expect violates whole
+
+scenario "a failed bind leaks slots" with lost
+  spawn Driver()
+  expect violates rollback, leak
+
+scenario "a refused stream has already been read" with late
+  spawn Driver()
+  expect violates exhausted

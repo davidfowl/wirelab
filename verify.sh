@@ -52,6 +52,7 @@ python -B -m tests.server.hints.rattle_model.run
 bash evidence/check-chunk-stream.sh
 lean lean/VectoredWrite.lean
 lean lean/ListenerDrain.lean
+lean -DwarningAsError=true lean/ConnectionBudget.lean
 python -m unittest tests.server.shutdown.test_writer
 python -m unittest tests.server.shutdown.mixed_clock.test_replay
 python -m unittest tests.server.shutdown.mixed_clock.test_load
@@ -309,6 +310,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll stream-schedule
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll exchange-schedule
   python -u tests/server/simulation/listener.py --controls
+  python -B tests/server/admission/connection_budget/check.py --controls
   python -m tests.server.shutdown.reader_clock.build
   python -m tests.server.shutdown.reader_clock.grace.build
   python -m tests.server.shutdown.reader_clock.reports.build

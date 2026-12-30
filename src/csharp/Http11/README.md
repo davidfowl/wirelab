@@ -43,7 +43,17 @@ Use asynchronous waits in both handlers and response producers. Avoid blocking o
 
 `MaxBufferedBodyBytes` limits [shared request reservations](../../../spec/CONNECTIONS.md#how-much-body-data-may-a-listener-admit) on a listener. It defaults to 128 MiB. Each chunked upload reserves `MaxBodyBytes` (16 MiB by default) through completion of the response. Fixed requests reserve the declared length. A listener without sufficient capacity returns 503 and closes before granting Continue.
 
-Each listener and each `ServeConnectionAsync` call has its own budget by default. Give them one `RequestBodyBudget` to bound the process instead.
+To cap **connection slots** across several listeners and `ServeConnectionAsync` calls, give them the same optional [ConnectionBudget](../ConnectionBudget.cs).
+
+```csharp
+var slots = new ConnectionBudget(100);
+var publicSite = new ServerOptions { Port = 8080, MaxConnections = 80, ConnectionBudget = slots };
+var management = publicSite with { Port = 8081, MaxConnections = 16 };
+```
+
+Running both listeners leaves four slots for separately hosted streams, even when both listeners are idle. Each hosted call holds one until it finishes. Allow room for a [draining generation](../../../spec/CONNECTIONS.md#what-if-two-generations-need-the-same-connection-slots) during replacement. A shortfall faults the task with `ConnectionBudgetExceededException` before binding, accepting or exchanging HTTP bytes. The caller keeps its socket or stream. `slots.Available` is an instantaneous count. It gives no guarantee that the next call will fit.
+
+Each listener and each `ServeConnectionAsync` call has its own **buffered request budget** by default. Give them one `RequestBodyBudget` to cap the total across those owners.
 
 ```csharp
 var budget = new RequestBodyBudget(256L * 1024 * 1024);

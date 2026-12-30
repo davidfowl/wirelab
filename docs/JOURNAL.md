@@ -12399,3 +12399,22 @@ requests with a full head, full trailers and a paused reply cost about
 648–668 KiB per extra request. That includes memory used as workers get
 busy. Adding the whole measurement to the existing worker estimate would
 count some pages twice. The longer mixed-traffic run still matters.
+
+## 912 · Can the next listener spend the old one's slots?
+
+[Only after the old pool finishes](../tests/server/admission/connection_budget/).
+With a capacity of five, two C# listeners reserved two slots each and a
+hosted read took the fifth. Draining the first listener freed none.
+Cancelling the read freed one. The host saw an immediate refusal when
+it tried to start a third two-slot listener. Its queued client was still there.
+
+We chose predictable capacity per listener. Idle slots can sit unused,
+but there is no shared counter on each accept. Hosts that need overlap
+must budget for both generations. Revisit this choice if a required
+workload loses service while another listener holds spare capacity.
+
+[Lean](../lean/ConnectionBudget.lean) shows why refunding on the stop
+signal fails. With one peer still active in a two-slot pool, reissuing
+both slots would let three peers run. [Vigil](../spec/vigil/connection_budget.vigil)
+matched all ten observations. A .NET build that charged just one slot per
+listener failed on the first count. The option is off by default.

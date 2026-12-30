@@ -953,6 +953,23 @@ A limit per listener is not a limit for the process. Two listeners with the 128 
 
 Sharing removes isolation. One listener can take the whole budget and starve uploads on the rest, though a request without a body still needs no charge. A host that wants both a total and a guaranteed share should give separate budgets that add up to the total. C#, Blood and [native Rattle](../src/rattle/README.md#sharing-a-buffered-request-budget) support host-supplied budgets. The [shared driver](../tests/library/body_budget.py) checks the same capacity across listeners and hosted transports in Blood and Rattle.
 
+### What if two generations need the same connection slots?
+
+Stopping accepts leaves work in flight. Suppose a listener reserves two slots and still has one busy connection. Refunding both slots at the stop signal would let two hosted streams start. Three connections would then occupy a budget of two.
+
+A host may give several listeners and hosted streams one fixed capacity. At each admission or release,
+
+```text
+free + sum(MaxConnections for each reserved listener) + reserved hosted streams = capacity
+occupied service slots ≤ capacity − free
+```
+
+Reserve the whole listener pool atomically before binding or accepting. A separately hosted stream reserves one before HTTP I/O. When the charge cannot fit, leave the balance and the borrowed transport alone. Report refusal to the host immediately. There is no HTTP exchange to answer with 503. Return the same charge once on setup failure or when the owner finishes. A listener must stop accepting and finish its slots, including transport teardown, before release. Overlapping generations need room for both pools.
+
+This gives each started listener its full share and keeps the shared counter off the accept path. Idle slots stay with that listener. Revisit sharing idle capacity if a required workload loses service for that reason. Kernel queues, open descriptors, buffered bytes and callbacks that outlive a connection need separate limits.
+
+[C#](../src/csharp/ConnectionBudget.cs) opts in per options object. [Lean](../lean/ConnectionBudget.lean) proves the inequalities for histories of atomic reservations with local slot limits and one release per finished owner. [Vigil](vigil/connection_budget.vigil) checks a [live five-slot example](../tests/server/admission/connection_budget/) and four broken policies. The checks cover the participating owners in one process. Hosts must arrange limits for other processes and any other transports.
+
 ### Does returning the charge return the memory?
 
 The budget counts bytes a request may hold. It says nothing about what the process keeps afterwards. We sent a 16 MiB upload on each of 32 Blood connections, one at a time. The budget never held more than 16 MiB, but the process ended at 552 MiB and stayed there with every connection closed.
