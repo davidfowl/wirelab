@@ -1,0 +1,58 @@
+package main
+
+import (
+	"bufio"
+	"io"
+	"net"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Capture a real conditional request before relying on the layout labels.
+func TestLayout(t *testing.T) {
+	client, peer := net.Pipe()
+	defer client.Close()
+	defer peer.Close()
+	must(client.SetDeadline(time.Now().Add(5 * time.Second)))
+	must(peer.SetDeadline(time.Now().Add(5 * time.Second)))
+	b := board{conn: client, reader: bufio.NewReader(client), counts: make(map[string]int)}
+	b.tasks[0].tag = `"1"`
+	received := make(chan string, 1)
+	go func() {
+		r := bufio.NewReader(peer)
+		var request strings.Builder
+		for {
+			line, err := r.ReadString('\n')
+			must(err)
+			request.WriteString(line)
+			if line == "\r\n" {
+				break
+			}
+		}
+		received <- request.String()
+		_, err := io.WriteString(peer, "HTTP/1.1 304 Not Modified\r\nETag: \"1\"\r\n\r\n")
+		must(err)
+	}()
+	b.request(0, "304", "", false)
+	lines := strings.Split(strings.TrimSuffix(<-received, "\r\n\r\n"), "\r\n")
+	layout := os.Getenv("BOARD_LAYOUT")
+	extra := map[string]int{"short": 0, "medium": 12, "early": 60, "late": 60}[layout]
+	if len(lines) != 3+extra || lines[1] != "Host: example.org" {
+		t.Fatal("unexpected field count or Host")
+	}
+	index := len(lines) - 1
+	if layout == "early" {
+		index = 2
+	}
+	for i := 2; i < len(lines); i++ {
+		want := "X-Extra: x"
+		if i == index {
+			want = `If-None-Match: "1"`
+		}
+		if lines[i] != want {
+			t.Fatalf("field %d: %q", i, lines[i])
+		}
+	}
+}

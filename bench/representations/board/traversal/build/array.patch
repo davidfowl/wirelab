@@ -1,0 +1,45 @@
+--- a/examples/apps/csharp/TaskBoard.cs
++++ b/examples/apps/csharp/TaskBoard.cs
+@@ -20,10 +20,4 @@
+         // The library normalizes names and preserves separate header lines.
+-        HttpField? condition = null;
+-        foreach (var field in request.Headers)
+-        {
+-            if (field.Name is not ("if-match" or "if-none-match")) continue;
+-            if (condition != null || !Supported(field)) return new(400);
+-            condition = field;
+-        }
++        if (!TryCondition(request.Headers, out var condition)) return new(400);
+-
++
+         ReadOnlyMemory<byte> text = default;
+@@ -83,4 +77,28 @@
+     }
+-
++
++    static bool TryCondition(IReadOnlyList<HttpField> fields, out HttpField? condition)
++    {
++        condition = null;
++        if (fields is HttpField[] array)
++        {
++            foreach (var field in array)
++                if (!Accumulate(field, ref condition)) return false;
++        }
++        else
++        {
++            foreach (var field in fields)
++                if (!Accumulate(field, ref condition)) return false;
++        }
++        return true;
++    }
++
++    static bool Accumulate(HttpField field, ref HttpField? condition)
++    {
++        if (field.Name is not ("if-match" or "if-none-match")) return true;
++        if (condition != null || !Supported(field)) return false;
++        condition = field;
++        return true;
++    }
++
+     static bool Supported(HttpField field)
+     {

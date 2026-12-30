@@ -12850,3 +12850,17 @@ readings at random, the highest of three periods blames a healthy server once
 in 46 checks. [Averages over nine](../bench/soak/README.md#what-does-the-short-leak-check-catch)
 do once in 1,300. A leak of 4 KiB per connection lifts every reading, and
 moved the average by 31%.
+
+## 944 · How much does a faster field scan save on the wire?
+
+In [#490](https://github.com/davidfowl/wirelab/issues/490), a guarded C#
+array loop took 245 ns on a 62-field array with the tag last, against
+475–484 ns for interface indexing. Both allocated zero. The fallback
+on a read-only wrapper still allocated 32 bytes per scan. Blood and
+Rattle already traverse concrete vectors here.
+
+None of the five [whole-request mixes](../bench/representations/board/traversal/)
+saved CPU over both controls beyond their variation. Adding 60 unused
+fields to mixed traffic cost another 4,830 allocated bytes per request
+on stock and 4,806 with the array loop. Keep the API unchanged. Measure
+which fields need to reach the application before tuning traversal again.
