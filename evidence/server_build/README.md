@@ -4,6 +4,8 @@
 passed the server suite. All nine pairs passed the counted proxy
 exchanges. Blood passed its admission checks with two end-to-end misses.
 The Rattle rollback rehearsal stopped before the planned outage.
+[Strict verification stopped](36afed90/#where-did-strict-verification-stop)
+while building a Rattle control in the CI sandbox.
 
 [**Server RC2 at 75667cb5**](75667cb5/) passed 3,908 schedules on
 each of six builds and all nine pairings. The [independent review](75667cb5/review/)
