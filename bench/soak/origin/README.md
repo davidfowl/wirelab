@@ -204,6 +204,50 @@ had five effective CPUs, 22 processes, a 16 GiB ceiling, unlimited swap
 allowance and prior memory pressure. This was a negative control.
 No origin was launched.
 
+## How do we score ten uninterrupted minutes?
+
+Use **one** [proxied record](proxied.py) with `--seconds 600` at the
+chosen rate. Starting the driver twenty times adds nineteen extra
+cutoffs and loses the wait across each boundary. The [earlier
+rehearsals](mixed/) missed 31 starts in their last 100 ms alone.
+
+```sh
+python3 -B -m bench.soak.origin.continuous "$record" --rate 200
+python3 -B -m unittest bench.soak.origin.test_continuous
+vigil/bin/vigil check spec/vigil/steady_windows.vigil
+```
+
+The [scorer](continuous.py) validates every turn on the full clock,
+then groups by **scheduled time**. Each 30-second report has its own
+success rates, slowest small GET, percentiles and count for the least
+successful lane. Any miss fails the run. Keep the earliest and latest
+windows. At 100/s each must account for 3,000 offers. At 200/s each
+must account for 6,000.
+
+| Due | What happens on one lane | Count in |
+|---|---|---|
+| 29.950 s | Previous request finishes at 30.025 s. This turn starts then and finishes at 30.150 s. | First window, 200 ms scheduled to checked |
+| 30.050 s | Lane becomes free exactly when this turn expires. | Second window, one busy skip |
+| 30.150 s | Free to start on time. | Second window |
+
+[Vigil](../../../spec/vigil/steady_windows.vigil) checks four turns,
+including the preceding one. It catches reporting by finish time and
+expiring the first window's final turn at 30 seconds. This model has no
+measured delays or build traces.
+
+**Offline controls.** Simulated 60,000 and 120,000 offer records passed.
+Changing 61 replies in the second 6,000-offer window from 10 to 101 ms
+left the overall p99 at 10 ms. The second window failed at 101 ms.
+All three short nginx records still fail. No sustained traffic was sent.
+
+Exit 0 covers steady offers and agreement with the recorded proxy
+summary, driver errors, shutdown and final credit. Exit 1 means a missed
+target. Exit 2 means inconsistent or incomplete evidence, including a
+missing final comparison. The log itself was checked live. Replay cannot
+verify it again or establish the release identity, background load,
+resource limits or time to recovery. A passing simulation only tests the
+scorer.
+
 ## Score the steady offers offline
 
 ```sh
@@ -211,7 +255,8 @@ python3 -B -m unittest bench.soak.origin.test_limits bench.soak.origin.test_dema
 python3 -B -m bench.soak.origin.demand "$record" --rate 200
 ```
 
-The [scorer](demand.py) reads one server's [paced JSONL](../paced.py).
+For separate direct periods, the [scorer](demand.py) reads one server's
+[paced JSONL](../paced.py).
 Use 100 for half load. The [replay](replay.py) rebuilds the counts
 and two nearest-rank percentiles from [individual turns](../arrivals/#which-start-windows-expired).
 Start lag includes every attempt. Scheduled-to-checked latency includes

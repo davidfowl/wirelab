@@ -1,0 +1,58 @@
+-- #481. Four turns on lane 10 of 20 at 200 offers/s. The 30 s boundary
+-- divides reports inside one continuous run. Durations are examples only.
+-- Offers are due at 29850, 29950, 30050 and 30150 ms.
+tick 1ms
+policy window = 30s
+policy period = 100ms
+policy offset = 50ms
+policy first = 175ms
+policy later = 125ms
+
+mutant finish "assign each turn to the window where its outcome became known"
+mutant clip "expire the last offer of a report at the reporting boundary"
+
+proc Lane()
+  for id in 1..4
+    due = window - 2 * period + offset + (id - 1) * period
+    if now < due
+      sleep (due - now)
+    expires = due + period
+    if broken clip and due < window
+      expires = min(expires, window)
+    if now < expires
+      mark started(id, now)
+      sleep (if id == 1 then first else later)
+      mark checked(id)
+    else
+      mark skipped(id)
+    stamp = if broken finish then now else due
+    mark reported(id, stamp / window)
+
+always serial: count(checked) <= count(started) and count(started) <= count(checked) + 1
+finally complete: count(reported) == 4 and count(checked) + count(skipped) == 4
+finally ownership: seen(reported, 1, 0) and seen(reported, 2, 0) and seen(reported, 3, 1) and seen(reported, 4, 1)
+-- A decision at 30025 still fits the second turn. At 30050 it is too late.
+finally second: if first == 175ms then seen(started, 2, 30025ms) else seen(skipped, 2)
+-- In the first case the second reply arrives exactly as turn three expires.
+finally carry: if first == 175ms then seen(skipped, 3) and seen(started, 4, 30150ms) else seen(started, 3, 30050ms)
+
+scenario "a late start belongs to the earlier report and blocks the next turn"
+  horizon 31s
+  spawn Lane()
+  expect holds
+
+scenario "a skip decided in the next report still belongs to the earlier one"
+  let first = 200ms
+  horizon 31s
+  spawn Lane()
+  expect holds
+
+scenario "report by outcome time instead of due time" with finish
+  horizon 31s
+  spawn Lane()
+  expect violates ownership
+
+scenario "close the lane at the reporting boundary" with clip
+  horizon 31s
+  spawn Lane()
+  expect violates second, carry

@@ -1,0 +1,108 @@
+"""Score steady demand in one uninterrupted proxied run. No resource or release verdict."""
+import argparse
+import json
+from pathlib import Path
+
+from ..run import BUDGET, SLOWEST
+from . import demand, replay
+
+
+def windows(row):
+    """Partition a validated period-0 clock by due time. Only the run end clips expiry."""
+    rate = row["rate"]
+    end = row["seconds"] * replay.SECOND
+    available = [0] * replay.LANES
+    width = rate * demand.SECONDS // replay.LANES
+    for start in range(0, row["seconds"], demand.SECONDS):
+        offset = start * rate // replay.LANES
+        lanes, lag, latency = [], [], []
+        busy = slowest = 0
+        for index, lane in enumerate(row["lanes"]):
+            counts = dict.fromkeys(demand.COUNTS, 0)
+            lanes.append(counts)
+            for ordinal, outcome, decision, finish in lane["turns"][offset:offset + width]:
+                counts["scheduled"] += 1
+                counts[outcome] += 1
+                if outcome == "unattempted":
+                    continue
+                if outcome == "skipped":
+                    expires = min(end, (ordinal + replay.LANES) * replay.SECOND // rate)
+                    busy += available[index] >= expires
+                    continue
+                available[index] = finish
+                counts["attempted"] += 1
+                due = ordinal * replay.SECOND // rate
+                lag.append(decision - due)
+                if outcome == "checked":
+                    latency.append(finish - due)
+                    if (index + ordinal // replay.LANES) % replay.LANES < 14:
+                        slowest = max(slowest, finish - decision)
+        totals = {key: sum(lane[key] for lane in lanes) for key in demand.COUNTS}
+        yield dict(totals, rate=rate, seconds=min(demand.SECONDS, row["seconds"] - start),
+                   lanes=lanes, busy=busy, late=totals["skipped"] - busy, slowest_get_ns=slowest,
+                   start_lag_p99_ns=replay.percentile(lag), due_to_check_p99_ns=replay.percentile(latency))
+
+
+def reconcile(row, summary):
+    timing = replay.check(row)
+    for key in (*demand.COUNTS, "start_lag_p99_ns", "due_to_check_p99_ns"):
+        if summary[key] != row[key] or type(summary[key]) is not type(row[key]):
+            raise ValueError(f"driver disagrees on {key}")
+    if any(demand.count(summary["timing"], key) != value for key, value in timing.items()):
+        raise ValueError("driver timing mismatch")
+    proxy = summary.get("proxy")
+    if (not isinstance(proxy, dict) or demand.count(summary, "log_rows") != row["attempted"] or
+            any(demand.count(proxy, key) != row[key] for key in ("checked", "refused"))):
+        raise ValueError("incomplete proxy comparison")
+    return timing
+
+
+def score(path, rate):
+    record, summary = (json.loads(line) for line in path.read_text().splitlines())
+    if record["server"] not in ("C#", "Blood", "Rattle") or summary["server"] != record["server"]:
+        raise ValueError("missing or mismatched application")
+    row = record["offers"]
+    if row["period"] != 0:
+        raise ValueError("expected one schedule starting at period zero")
+    timing = reconcile(row, summary)
+    issues, reports = [], []
+    if row["seconds"] != demand.SECONDS * demand.PERIODS:
+        issues.append(f"expected {demand.PERIODS} continuous windows of {demand.SECONDS} seconds")
+    if summary["errors"] != []:
+        issues.append("driver reported errors")
+    if summary["drained"] is not True:
+        issues.append("shutdown did not complete")
+    if demand.count(summary, "free") != BUDGET:
+        issues.append("upload credit did not return")
+    for i, window in enumerate(windows(row)):
+        misses = demand.check_period(window, rate)
+        if window["slowest_get_ns"] > SLOWEST * replay.SECOND:
+            misses.append("small GET exceeded two seconds")
+        if window["skipped"]:
+            misses.append(f"{window['busy']} busy skips, {window['late']} late skips")
+        issues.extend(f"window {i}: {reason}" for reason in misses)
+        window["least_checked"] = min(lane["checked"] for lane in window.pop("lanes"))
+        reports.append(dict(window, window=i))
+    if (any(sum(w[k] for w in reports) != row[k] for k in demand.COUNTS) or
+            any(sum(w[k] for w in reports) != timing[k] for k in ("busy", "late")) or
+            max(w["slowest_get_ns"] for w in reports) != timing["slowest_get_ns"]):
+        raise ValueError("windows disagree with whole-run timing")
+    return dict(server=record["server"], windows=reports, steady_offer_issues=issues)
+
+
+def review(path, rate):
+    return score(path, rate)["steady_offer_issues"]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("record", type=Path)
+    parser.add_argument("--rate", type=int, choices=(demand.TARGET // 2, demand.TARGET), default=demand.TARGET)
+    args = parser.parse_args()
+    try:
+        report = score(args.record, args.rate)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        print(f"Incomplete continuous evidence ({type(error).__name__})")
+        raise SystemExit(2)
+    print(json.dumps(report, indent=2))
+    raise SystemExit(int(bool(report["steady_offer_issues"])))
