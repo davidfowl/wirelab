@@ -66,7 +66,18 @@ class AdmissionCheck(unittest.TestCase):
             self.assertEqual(seen, check.CUT)
             self.assertEqual(report["workload"], dict(clients=16, seconds=1.5, slow=.05, seed=3, batch=2))
             self.assertEqual(report["observed"], paired)
-        self.assertEqual(self.run_trials(self.clean, full, dict(self.clean, noticed=1)), (None, []))
+        self.assertEqual(self.run_trials(self.clean, full, dict(self.clean, noticed=1), self.clean), (None, []))
+
+    def test_first_pause(self):
+        full = dict(self.clean, announced=0, shortest_ms=None)
+        for change, expected in [
+            (dict(lost=1), check.SILENT), (dict(noticed=1), check.SILENT),
+            (dict(shortest_ms=99), check.EARLY), (dict(announced=0, shortest_ms=None), "no close at all"),
+        ]:
+            row = dict(self.clean, **change)
+            seen, [report] = self.run_trials(self.clean, full, self.clean, row)
+            self.assertEqual((seen, report["phase"], report["observed"]), (expected, "first pause", row))
+            self.assertEqual(report["workload"], dict(clients=16, seconds=1.5, slow=.05, seed=12, batch=1))
 
     def test_unrelated_loss_cannot_confirm_a_control(self):
         change = "never announce"

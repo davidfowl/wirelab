@@ -31,7 +31,8 @@ on:
       - 'tla/*.tla'
       - 'verify.sh'
       - 'evidence/*.py'
-      - 'tests/server/**/*.py'
+      - 'tests/**/*.py'
+      - 'bench/**/*.py'
       - '.github/workflows/nightly-soak.yml'
       - '.github/workflows/controls.yml'
       - '.github/workflows/soak-dashboard.yml'
@@ -71,7 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 -B -m unittest scripts.ci.test_plan scripts.ci.test_control_text scripts.ci.test_controls scripts.ci.test_verify_part
+          python3 -B -m unittest scripts.ci.test_plan scripts.ci.test_control_text scripts.ci.test_controls scripts.ci.test_verify_part scripts.ci.test_units
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             LAST_GREEN=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/fast-checks.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
             export LAST_GREEN
@@ -150,3 +151,41 @@ jobs:
         run: |
           git cat-file -e "$LAST_GREEN^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$LAST_GREEN"
           python3 -B -m scripts.ci.control_text
+
+  units:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Some of these tests rebuild an old source from its commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: at
+        run: echo "scratch=$(realpath -m ../scratch)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Blood archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.at.outputs.scratch }}/blood-0.0.19-linux-x86_64.tar.gz
+          key: wirelab-linux-x64-blood-0.0.19
+
+      - name: Cache Lean archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.at.outputs.scratch }}/lean-4.19.0.tar.zst
+          key: wirelab-linux-x64-lean-4.19.0
+
+      - name: Tools · Blood, Lean and Vigil
+        run: |
+          scripts/ci/tools.sh blood
+          scripts/ci/tools.sh lean
+          source env.sh
+          (cd vigil && blood build -o bin/vigil)
+
+      - name: Unit tests · every one in verify.sh
+        run: |
+          source env.sh
+          python3 -B -m scripts.ci.units

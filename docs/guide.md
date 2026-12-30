@@ -6,7 +6,8 @@
 runs five kinds of checks in **one five-minute Linux job**. A timeout is
 a failed check. The [workflow](../.github/workflows/fast-checks.yml)
 skips Markdown-only pushes and feature branches. [Documentation links](#documentation-links)
-run separately. A manual run on main selects the whole fast set. No scheduled jobs, traffic benchmarks or
+run separately, and a second job runs [every unit test in `verify.sh`](../scripts/ci/units.py),
+so a check cannot change without its own test for longer than one push. A manual run on main selects the whole fast set. No scheduled jobs, traffic benchmarks or
 compiler bootstraps are part of this workflow.
 
 1. [Server checks](../scripts/ci/server.sh) build the public example and
