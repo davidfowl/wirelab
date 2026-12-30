@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from ..run import BUDGET, SLOWEST
-from . import demand, replay
+from . import demand, replay, settings
 
 
 def windows(row):
@@ -68,6 +68,9 @@ def score(path, rate):
     issues, reports = [], []
     if row["seconds"] != demand.SECONDS * demand.PERIODS:
         issues.append(f"expected {demand.PERIODS} continuous windows of {demand.SECONDS} seconds")
+    if any(key not in summary or type(summary[key]) is not type(value) or summary[key] != value
+           for key, value in settings(record["server"]).items()):
+        issues.append("missing or different worker or connection settings")
     if summary["errors"] != []:
         issues.append("driver reported errors")
     if summary["drained"] is not True:

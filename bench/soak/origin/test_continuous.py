@@ -26,7 +26,7 @@ def uninterrupted():
 
 def summary(row):
     result = {key: row[key] for key in (*demand.COUNTS, "start_lag_p99_ns", "due_to_check_p99_ns")}
-    return dict(result, server="C#", nginx="a" * 64, template="b" * 64, drained=True,
+    return dict(result, server="C#", connections=64, workers=None, nginx="a" * 64, template="b" * 64, drained=True,
                 timing=replay.check(row), free=33554432, log_rows=row["attempted"],
                 proxy=dict(checked=row["checked"], refused=row["refused"]),
                 errors=["missed scheduled steady offers"] if row["skipped"] else [],
@@ -88,7 +88,8 @@ class Continuous(TestCase):
     @patch.object(demand, "PERIODS", 1)
     def test_traffic_cannot_hide_a_failed_driver_or_incomplete_shutdown(self):
         row = uninterrupted()
-        for change in (dict(errors=["burst failure"]), dict(drained=False), dict(free=0)):
+        for change in (dict(errors=["burst failure"]), dict(drained=False), dict(free=0),
+                       dict(connections=512), dict(workers=64)):
             with self.subTest(change=change):
                 self.assertTrue(self.review(row, dict(summary(row), **change)))
 

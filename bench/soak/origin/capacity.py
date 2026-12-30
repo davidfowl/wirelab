@@ -8,7 +8,7 @@ from pathlib import Path
 
 from bench.rollout.canary import trial
 from bench.soak import run
-from . import admission
+from . import CONNECTIONS, WORKERS, admission, settings
 
 TEMPLATE = Path(__file__).with_name("capacity.conf.in")
 LIMIT = run.STEADY + run.SLOW + run.STALLED + run.RESETS + run.BURST
@@ -120,7 +120,7 @@ async def sequence(origin, port, log, row):
 
 
 def check(name, nginx, row):
-    with admission.origin_server(name, run.WORKERS, run.BUDGET) as origin:
+    with admission.origin_server(name, WORKERS, run.BUDGET, connections=CONNECTIONS) as origin:
         with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
             try:
                 asyncio.run(asyncio.wait_for(sequence(origin, port, log, row), timeout=10))
@@ -136,7 +136,7 @@ if __name__ == "__main__":
     parser.add_argument("server", choices=run.SERVERS)
     parser.add_argument("nginx", type=Path)
     args = parser.parse_args()
-    record = dict(server=args.server, nginx=sha256(args.nginx.read_bytes()).hexdigest(),
+    record = dict(server=args.server, **settings(args.server), nginx=sha256(args.nginx.read_bytes()).hexdigest(),
                   template=sha256(TEMPLATE.read_bytes()).hexdigest(), free=[], gets=[],
                   checked=0, drained=False)
     try:

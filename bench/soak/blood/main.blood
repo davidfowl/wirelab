@@ -46,15 +46,20 @@ impl wire.Handler for App {
     }
 }
 
-// port, workers, budget. Prints "stopped" once a drain on stdin EOF ends.
+// port, workers, budget, optional connection limit (default 512).
+// Prints "stopped" once a drain on stdin EOF ends.
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args.len() != 3 { return 2 }
+        if args.len() != 3 && args.len() != 4 { return 2 }
         let app = App { budget: wire.RequestBodyBudget.new(std.num.parse_u64(args[2]) ?? 0) }
         let options = wire.ServerOptions {
             port: std.num.parse_u16(args[0]) ?? 0, workers: std.num.parse_u16(args[1]) ?? 0, backlog: 1024,
             max_body_bytes: 4194304, header_timeout_ms: 2000, body_timeout_ms: 2000, write_timeout_ms: 2000,
+        }
+        if args.len() == 4 {
+            options.connections = std.num.parse_u16(args[3]) ?? 0
+            if options.connections == 0 { return 2 }
         }
         let control = wire.Shutdown.new()
         scope {

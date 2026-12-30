@@ -24,7 +24,8 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #433: C#'s extra pool threads fail only if they stay for three periods.
 # #465: same workload and budgets, including the pre-settle RSS reading.
 # Nightly evidence now keeps process clocks and steady-client progress.
-REVIEWED = "6d15eb5f3c091b2e4ce3a76220c6ff788cddfde6effb7560d41e453259febd19"
+# #483: nightly still passes three arguments and keeps Blood’s 512 connection slots.
+REVIEWED = "0e81c9de4938c39ca04e97eedb91a9b4e06493491922096c9b4425ba34b45758"
 PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
                  "scripts/setup-dotnet.sh")

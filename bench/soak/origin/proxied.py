@@ -8,7 +8,7 @@ import time
 
 from bench.rollout.canary import trial
 from bench.soak import paced, run
-from . import admission, attempts, capacity, demand, replay
+from . import WORKERS, admission, attempts, capacity, demand, replay, settings
 
 TEMPLATE = Path(__file__).with_name("paced.conf.in")
 
@@ -90,7 +90,7 @@ class Traffic(paced.Paced):
 def measure(name, nginx, rate, seconds, output):
     if rate <= 0 or rate % run.STEADY or seconds < 3:
         raise ValueError("use a positive rate divisible by 20 and at least three seconds")
-    result = dict(server=name, nginx=sha256(nginx.read_bytes()).hexdigest(),
+    result = dict(server=name, **settings(name), nginx=sha256(nginx.read_bytes()).hexdigest(),
                   template=sha256(TEMPLATE.read_bytes()).hexdigest(), drained=False)
     with output.open("x") as stream:
         def record(row):
@@ -101,7 +101,7 @@ def measure(name, nginx, rate, seconds, output):
 
         offers = []
         try:
-            with admission.origin_server(name, run.WORKERS, run.BUDGET) as origin:
+            with admission.origin_server(name, WORKERS, run.BUDGET, connections=result["connections"]) as origin:
                 with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
                     traffic = Traffic(port, 0, rate, record)
                     asyncio.run(traffic.run(seconds))
