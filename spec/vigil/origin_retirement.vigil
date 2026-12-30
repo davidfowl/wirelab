@@ -1,0 +1,91 @@
+-- #467. One retiring nginx worker has an idle client and a POST already
+-- routed to the old origin. Ticks separate observations. The driver checks
+-- the worker's exit status separately from the six marks.
+tick 1ms
+policy exit_code = 0
+var idle_open = true
+var sent = false
+var received = false
+
+mutant first_get "stop the old origin on the replacement's first GET reply"
+mutant ignore_status "accept an unsuccessful worker exit as a clean drain"
+
+proc OldWorker()
+  mark held
+  wait graceful
+    owner supervisor
+    holds nothing
+    on when seen(reload)
+    forever "the supervisor reloads with the POST still in progress"
+  idle_open = false             -- the quiet client never sends again
+  wait body
+    owner uploader
+    holds nothing
+    on when seen(released)
+    forever "the uploader releases the body after the fresh GET"
+  if exit_code == 0
+    sent = true                 -- the reply can still be unread
+  sleep 1ms
+  mark exited
+
+proc Uploader()
+  wait replacement
+    owner new_worker
+    holds nothing
+    on when seen(fresh)
+    forever "the replacement answers on a fresh downstream connection"
+  sleep 1ms
+  mark released
+  choose read_now in {true, false}
+  if read_now and exit_code == 0
+    wait reply
+      owner old_worker
+      holds nothing
+      on when sent
+      forever "the old worker finishes forwarding the POST reply"
+    received = true
+
+proc Supervisor()
+  spawn OldWorker()
+  spawn Uploader()
+  sleep 1ms
+  mark reload
+  sleep 1ms
+  mark fresh
+  if broken first_get
+    mark stopped
+  wait previous_worker
+    owner old_worker
+    holds nothing
+    on when seen(exited)
+    forever "the worker exits after its active request or reports failure"
+  if not broken first_get and (exit_code == 0 or broken ignore_status)
+    sleep 1ms
+    mark stopped
+
+always setup: count(held) >= count(reload) and count(reload) >= count(fresh)
+always upload: count(fresh) >= count(released) and count(released) >= count(exited)
+always clean: not seen(exited) or exit_code != 0 or (not idle_open and sent)
+always barrier: count(stopped) <= count(exited)
+finally observed: count(held) == 1 and count(reload) == 1 and count(fresh) == 1 and count(released) == 1 and count(exited) == 1
+finally status: count(stopped) == (if exit_code == 0 then 1 else 0)
+sometimes unread: seen(stopped) and sent and not received
+sometimes read: seen(stopped) and received
+
+scenario "the old worker finishes the POST and exits cleanly"
+  spawn Supervisor()
+  expect holds
+
+scenario "a failed worker leaves the origin running"
+  let exit_code = 1
+  spawn Supervisor()
+  expect holds
+
+scenario "a fresh reply is mistaken for drain" with first_get
+  spawn Supervisor()
+  expect violates barrier
+
+scenario "a failed exit authorizes retirement" with ignore_status
+  let exit_code = 1
+  spawn Supervisor()
+  expect violates status

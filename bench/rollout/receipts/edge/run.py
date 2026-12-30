@@ -28,8 +28,12 @@ async def exchange(reader, writer, probe, post):
             f"Content-Length: {len(body)}\r\n\r\n").encode()
     writer.write(head + body)
     await writer.drain()
+    return await receive(reader, probe, verb, len(body))
+
+
+async def receive(reader, probe, verb, length):
     headers = (await reader.readuntil(b"\r\n\r\n")).lower().split(b"\r\n")
-    suffix = f"?{probe}-{len(body)}".encode()
+    suffix = f"?{probe}-{length}".encode()
     size = len(suffix) + 1
     lengths = [h.partition(b":")[2].strip() for h in headers if h.startswith(b"content-length:")]
     require(headers[0].startswith(b"http/1.1 200 ") and lengths == [str(size).encode()]
