@@ -1501,7 +1501,9 @@ impl ServerProtocol {
                 observer: if head.phase.saw_byte { self.options.observer.as_deref() } else { None },
                 worker,
                 outcome: ExchangeOutcome::Rejected,
-                replying: false,
+                // A reply that waited for its client has begun, even if a stop
+                // now ends this exchange before the next line of it (#436).
+                replying: upload.as_ref().is_some_and(|it| matches!(it.stage, room::Stage::Reply(_))),
                 cut,
             };
             if first.is_none() {
@@ -1642,7 +1644,6 @@ impl ServerProtocol {
                 Some(room::Stage::Pieces(take, state)) => (Vec::new(), state.cursor, Some(state.partial), Some(take)),
                 Some(room::Stage::Reply(mut reply)) => {
                     let Some((slot, _)) = idle else { return None; };
-                    exchange.replying = true;
                     let mut output = Output::new(reader.get_mut(), self.options.write_timeout);
                     slot.resume(&mut output.budget);
                     match output.deliver(&mut reply, slot, true, &mut 0) {

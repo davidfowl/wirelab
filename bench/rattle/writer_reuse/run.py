@@ -134,7 +134,7 @@ def trial(binary, workers, mode, *, pending_bytes=None):
         row["recovery_ns"] = monotonic_ns() - restart
         events.append("recovered")
         if slow:
-            row["prefix_bytes"] = prefix(stream, CHUNK[:8])
+            row["prefix_bytes"] = prefix(stream, CHUNK[:8], reset=True)
             events.append("prefix")
         server.stop("Drained")
         events.append("drained")

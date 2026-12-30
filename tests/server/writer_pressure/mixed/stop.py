@@ -71,7 +71,7 @@ def pressure(stack, port, pid, row):
     return active, downloads, reader
 
 
-def generation(proc, port, index, final, pages):
+def generation(proc, port, index, final, pages, reset):
     if index:
         tell(proc, "restart")
     row = dict(generation=index + 1)
@@ -101,7 +101,7 @@ def generation(proc, port, index, final, pages):
             if pages:
                 row["maps_kib"] = split(*snapshot(proc.pid), None)["parts"]
             equal(reader.read(1), b"", "partial upload EOF")
-            row["prefix"] = [prefix(stream, b"") for stream, _ in downloads]
+            row["prefix"] = [prefix(stream, b"", reset) for stream, _ in downloads]
     return row
 
 
@@ -113,7 +113,7 @@ def run(name, binary, *, pages=False):
     rows = []
     with port_lock(port), child(command, port, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         for i in range(CYCLES + 1):
-            row = generation(proc, port, i, i == CYCLES, pages)
+            row = generation(proc, port, i, i == CYCLES, pages, reset=name != "Blood")
             rows.append(dict(server=name, builds=build, **row))
             print(json.dumps(rows[-1]), flush=True)
         equal(proc.wait(TIMEOUT), 0, "adapter exit")

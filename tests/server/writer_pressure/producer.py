@@ -6,7 +6,7 @@ from pathlib import Path
 import socket
 import time
 
-from conformance.run import HOST, TIMEOUT, read_exact, reply
+from conformance.run import HOST, TIMEOUT, equal, read_exact, reply
 from conformance.writer_pressure import WINDOW, WRITE_SECONDS, queued
 from spec.vigil.check import judge_producer
 from tests.library import outcomes as host
@@ -18,19 +18,29 @@ REPORTS = {f"{mark} {i}": f"{mark}({i})" for mark in ("failed", "refused") for i
 REPORTS.update(ResponseTimeout="timeout", Cancelled="cancelled")
 
 
-def prefix(reader, start):
-    """RFC 9112 §§7.1, 8. Neither a last chunk nor a successor may follow failure."""
-    count = 0
+def prefix(reader, start, reset=False):
+    """RFC 9112 §§7.1, 8. Neither a last chunk nor a successor may follow failure.
+
+    With reset, the connection must end in a reset, and otherwise in an ordinary close.
+    """
+    # A buffered read that ends in an error loses the bytes before it. read1 returns them first.
+    read = getattr(reader, "read1", reader.read)
+    count, at, part, ended = 0, 0, start, False
     while True:
-        part = start + read_exact(reader, len(CHUNK) - len(start))
-        if part != CHUNK[:len(part)]:
+        if part != CHUNK[at:at + len(part)]:
             raise ValueError(f"unexpected stream bytes in chunk at {count}")
         count += len(part)
-        if len(part) < len(CHUNK):
-            if count < 8:
-                raise ValueError("missing first payload byte")
-            return count
-        start = b""
+        at = (at + len(part)) % len(CHUNK)
+        try:
+            part = read(len(CHUNK) - at)
+        except ConnectionResetError:
+            part, ended = b"", True
+        if not part:
+            break
+    equal(ended, reset, "a reset seen by the client")
+    if count < 8:
+        raise ValueError("missing first payload byte")
+    return count
 
 
 def recover(server, events, start):
@@ -50,7 +60,7 @@ def recover(server, events, start):
     return elapsed
 
 
-def observe(command, cancel):
+def observe(command, cancel, reset):
     events = []
     row = dict(mode="cancel" if cancel else "timeout", events=events)
     with host.Server(command, workers=2, memory=host.MEMORY, grace=host.SHORT if cancel else 5000,
@@ -96,14 +106,16 @@ def observe(command, cancel):
         if not cancel:
             # Keep both original readers paused throughout recovery.
             row["recovery_ms"] = recover(server, events, ended)
-        row["prefix_bytes"] = [prefix(reader, initial) for reader, initial in streams]
+        row["prefix_bytes"] = [prefix(reader, initial, reset) for reader, initial in streams]
     return row
 
 
 def run(server, binary, buffered=False):
     before = identity(server, binary)
     command = [binary, "--outcomes-buffered" if buffered else "--outcomes"]
-    rows = [observe(command, cancel) for cancel in (False, True)]
+    # A server resets the connection when it gives up on a reply (spec/TEARDOWN.md).
+    # Blood's standard library has no call for that yet (#436).
+    rows = [observe(command, cancel, reset=server != "Blood") for cancel in (False, True)]
     if identity(server, binary) != before:
         raise ValueError("build changed during check")
     judge_producer(rows)

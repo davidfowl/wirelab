@@ -94,6 +94,20 @@ class Producer(TestCase):
             with self.subTest(length=len(data)), self.assertRaises(ValueError):
                 prefix(io.BytesIO(data[8:]), data[:8])
 
+    def test_end_of_a_cut_reply(self):
+        # Rattle must reset and Blood must not. Bytes that came before a reset are still checked.
+        def read(data, ended_by_reset, expected_reset):
+            reader = Mock(spec=["read"])
+            reader.read.side_effect = [data, ConnectionResetError() if ended_by_reset else b""]
+            return prefix(reader, CHUNK[:8], expected_reset)
+
+        for reset in (False, True):
+            self.assertEqual(read(CHUNK[8:20], reset, reset), 20)
+            with self.assertRaisesRegex(ValueError, "reset seen by the client"):
+                read(CHUNK[8:20], reset, not reset)
+            with self.assertRaisesRegex(ValueError, "unexpected stream bytes"):
+                read(b"y", reset, reset)
+
     def test_producer_controls(self):
         line = (HERE / "traces/producer_exit.jsonl").read_text().splitlines()[0]
         for mode, mark, wrong in ((0, "refused(2)", "refused(1)"), (0, "entered", "release"),

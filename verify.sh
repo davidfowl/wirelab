@@ -403,6 +403,9 @@ if [[ ${1:-native} == native ]]; then
   (cd bench/soak/blood && blood build -o soak)
   python -B -m unittest tests.server.writer_pressure.test_driver
   python -B -u -m tests.server.writer_pressure.check --mode "${1:-native}"
+  (cd tests/server/writer_pressure/mixed/blood && blood build -o mixed)
+  dotnet build tests/server/writer_pressure/mixed/csharp -c Release
+  python -B -u -m tests.server.writer_pressure.mixed.stop
   python -u evidence/check-soak.py
   python -u evidence/check-listener-activation.py --rattle src/rattle/bazel-bin/activation --build-control
   python -u -m tests.server.shutdown.handover.rattle.run src/rattle/bazel-bin/activation

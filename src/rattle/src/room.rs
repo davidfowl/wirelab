@@ -1464,8 +1464,11 @@ fn a_reply_nobody_reads_ends_on_time() {
             if expected == ExchangeOutcome::Cancelled { std::thread::sleep(Duration::from_millis(1300)); }
             for mut client in clients {
                 let mut reply = Vec::new();
-                let _ = client.read_to_end(&mut reply);
+                let ended = client.read_to_end(&mut reply);
                 let whole = reply.len() > 16 << 20;
+                // A reply that we gave up on ends with a reset (#436, spec/TEARDOWN.md).
+                let reset = ended.is_err_and(|error| error.kind() == io::ErrorKind::ConnectionReset);
+                assert_eq!(reset, !whole, "{expected:?} after {} bytes", reply.len());
                 assert_eq!(whole, expected == ExchangeOutcome::Completed, "{} bytes", reply.len());
             }
             let result = run.join().unwrap();
