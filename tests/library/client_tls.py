@@ -28,7 +28,8 @@ from tests.library.clients import STREAMING
 
 class Peer:
     """A TLS server's end that looks like a socket to client_pool.py. The bytes pass through
-    memory, so a case can hold them back or send half of them."""
+    memory, so a case can hold them back or send half of them. One thread can read while
+    another writes, but OpenSSL allows only one of them at a time in a connection."""
 
     def __init__(self, raw, context):
         self.raw = raw
@@ -37,26 +38,29 @@ class Peer:
         self.tls = context.wrap_bio(self.incoming, self.outgoing, server_side=True)
         self.cut = False
         self.waiting = b""
+        self.turn = threading.Lock()
         self.drive(self.tls.do_handshake)
 
     def drive(self, action):
         while True:
-            try:
-                result = action()
-                self.flush()
+            result, ended = None, True
+            with self.turn:
+                try:
+                    result = action()
+                except ssl.SSLWantReadError:
+                    ended = False
+                data = self.outgoing.read()
+            if data:
+                self.raw.sendall(data)
+            if ended:
                 return result
-            except ssl.SSLWantReadError:
-                self.flush()
-                data = self.raw.recv(1 << 16)
-                if not data:
-                    # Our clients say goodbye (RFC 9112 section 9.8), except when they reset.
-                    self.cut = True
-                    raise ConnectionResetError("ended without a close message") from None
+            data = self.raw.recv(1 << 16)
+            if not data:
+                # Our clients say goodbye (RFC 9112 section 9.8), except when they reset.
+                self.cut = True
+                raise ConnectionResetError("ended without a close message")
+            with self.turn:
                 self.incoming.write(data)
-
-    def flush(self):
-        if data := self.outgoing.read():
-            self.raw.sendall(data)
 
     def recv(self, size):
         try:
@@ -66,15 +70,17 @@ class Peer:
 
     def seal(self, data):
         """The bytes for this content, not sent."""
-        self.tls.write(data)
-        return self.outgoing.read()
+        with self.turn:
+            self.tls.write(data)
+            return self.outgoing.read()
 
     def goodbye(self):
-        try:
-            self.tls.unwrap()
-        except ssl.SSLWantReadError:
-            pass
-        return self.outgoing.read()
+        with self.turn:
+            try:
+                self.tls.unwrap()
+            except ssl.SSLWantReadError:
+                pass
+            return self.outgoing.read()
 
     def setblocking(self, on):
         self.raw.setblocking(on)

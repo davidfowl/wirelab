@@ -1,0 +1,105 @@
+-- #478. A full Rattle listener has one quiet owner and one busy one. Clients
+-- wait. A finished reply can make room and say so. The keeper can close the
+-- quiet owner, who learns nothing. Who gets the first chance?
+--
+-- Everybody starts together, so both owners have had their interval at the
+-- same moment. The keeper once counted its grace from the arrival of the
+-- client that waits, which was over long before.
+tick 1ms
+policy interval = 100ms         -- of service, before a connection may be ended
+policy grace    = 50ms          -- for replies that can make room first
+policy quiet    = 1000ms        -- while replies keep making room
+policy back     = 600ms         -- for an owner who was quiet at the last one
+policy pause    = 30ms          -- between two requests of the busy owner
+policy target   = 1000ms
+
+mutant old_grace "count the grace from the arrival of the client"
+mutant forget    "drop the longer wait once no reply has made room for an interval"
+
+var clients = 0
+var moved = 0ms
+var closed = false
+var returned = false
+
+proc Clients(count)
+  clients = count
+  mark queued(1)
+
+proc Keeper()
+  loop
+    sleep 5ms
+    if closed or returned or clients == 0
+      done
+    need = interval + grace
+    if broken old_grace
+      need = interval
+    if moved > 0ms
+      if now < moved + interval
+        need = quiet
+      else
+        if not broken forget
+          need = back
+    if now >= need and now >= grace
+      closed = true
+      clients = clients - 1
+      mark served(1)
+      done
+
+-- Its replies come every 30 ms. Each can end one connection for one client.
+proc Busy(replies)
+  for i in 1..replies
+    sleep pause
+    if now >= interval and clients > 0
+      clients = clients - 1
+      moved = now
+      mark served(1)
+
+proc Owner(delay)
+  sleep delay
+  mark asked(1)
+  if not closed
+    returned = true
+    mark answered(1)
+
+deadline prompt: from queued to served within target
+finally kept: count(asked) == count(answered)
+
+scenario "the busy owner makes room first"
+  spawn Clients(1)
+  spawn Keeper()
+  spawn Busy(5)
+  spawn Owner(350ms)
+  expect holds
+
+scenario "the busy owner stops, and one client still waits"
+  spawn Clients(2)
+  spawn Keeper()
+  spawn Busy(4)
+  spawn Owner(400ms)
+  expect holds
+
+scenario "nobody is busy and nobody returns"
+  spawn Clients(1)
+  spawn Keeper()
+  expect holds
+
+-- Nobody can make room with a reply, so somebody has to go without a word.
+scenario "nobody is busy and the owner returns"
+  spawn Clients(1)
+  spawn Keeper()
+  spawn Owner(350ms)
+  expect violates kept
+
+scenario "the grace is over before a reply can make room" with old_grace
+  spawn Clients(1)
+  spawn Keeper()
+  spawn Busy(5)
+  spawn Owner(350ms)
+  expect violates kept
+
+scenario "the short wait comes back too early" with forget
+  spawn Clients(2)
+  spawn Keeper()
+  spawn Busy(4)
+  spawn Owner(400ms)
+  expect violates kept

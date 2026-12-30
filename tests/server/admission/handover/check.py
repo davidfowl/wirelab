@@ -43,6 +43,7 @@ CONTROLS = {
         "announce to newcomers": (ROOM, "if now.saturating_sub(self.began) < IDLE_MILLIS * MILLI { return false; }", "", EARLY),
         "do not look for a waiting client": (ROOM, "if !waiting || !silent()", "if !silent()", NOBODY),
         "ignore a request in the buffer": (SESSION, "reader.buffer().is_empty() && !ready", "!ready", CUT),
+        "count the grace from the arrival of the client": (ROOM, "let least = IDLE_MILLIS + GRACE_MILLIS;", "let least = IDLE_MILLIS;", SILENT),
         "accept past a held client": (ROOM, "                    self.tell(&mut inside);\n                    return last;\n                }\n                self.open", "                    self.tell(&mut inside);\n                    continue;\n                }\n                self.open", ORDER),
     },
 }
@@ -57,7 +58,7 @@ BUILDS = {
 
 
 def violation(phase, row):
-    if phase == "crowded":
+    if phase in ("crowded", "first pause"):
         # A noticed EOF happened before sending. Only lost and lost_new
         # count failed sends or reads, on reused and fresh connections.
         if row["lost"] or row["lost_new"] or row["noticed"]:
@@ -84,6 +85,9 @@ def fault(program, slots, *, server=None, change=None):
         ("crowded", 2 * slots, 3, .05, 1, 1),
         ("full", slots, 1.5, 0, 2, 1),
         ("paired", 2 * slots, 1.5, .05, 3, 2),
+        # With this seed a client pauses for 234 ms after its first reply, before
+        # any reply can make room (#478).
+        ("first pause", 2 * slots, 1.5, .05, 12, 1),
     ):
         workload = dict(clients=clients, seconds=seconds, slow=slow, seed=seed, batch=batch)
         row = trial(program, **workload)
