@@ -49,6 +49,22 @@ leap-second list is consulted. A century is selected before validating the day.
 For a leap-day anniversary in a non-leap year the comparison treats 28 February
 as before the cutoff and 1 March as after it.
 
+## Which part belongs to the library?
+
+A handler receives field values. It may keep the representation's
+modification time and apply the ordered decision above, or forward the
+values to an origin that owns the representation. Preserve the two
+spaces in `Sun Nov  6 08:49:37 1994`. The first separates the month
+from the day and the second occupies the tens position. Replacing both
+with one space changes the syntax.
+
+The [public adapter check](../tests/library/proxy.py) compares each
+value at the next origin, including both sides of the century cutoff.
+[RC4 results](../evidence/server_build/b0365fd0/#do-the-original-dates-reach-the-application)
+cover this path. To claim correct interpretation, also exercise the
+application's parser and reference clock. A proxy can forward both
+dates perfectly without knowing which century either one belongs to.
+
 ## What the comparison sources taught us
 
 * [Go's format examples](https://github.com/golang/go/blob/e580d345730fd53d8e8a2c660a9b8b91a781632a/src/net/http/header_test.go#L118-L139)

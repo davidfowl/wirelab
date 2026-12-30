@@ -12681,3 +12681,13 @@ of grace, but its shutdown had yet to start. With only nginx's linger
 interval changed to two seconds, the C# pair took 2.016 and 2.011
 seconds. We kept the defaults. A rollout budget needs to allow time
 both for the proxy to finish and for the server to drain.
+
+## 931 · Two date rules belong to the application
+
+Both fixture-only server rows in the [RFC inventory](../evidence/RFC9112.md)
+concern HTTP dates. We checked where the library hands off responsibility.
+The [RC4 public adapters](../evidence/server_build/b0365fd0/#do-the-original-dates-reach-the-application)
+preserved both conditional fields through to an origin. The application
+still has to select a century. With the [clock fixed in March 2026](../spec/VALIDATORS.md#a-second-changes-the-century),
+advancing the seconds from 56 to 57 changes the selected year from
+2076 to 1976. A check that only asks whether a date arrived misses this.

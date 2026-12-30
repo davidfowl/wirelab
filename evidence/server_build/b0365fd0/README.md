@@ -72,6 +72,63 @@ All three passed [nine shared upload checks each](limits/) on the
 downloaded builds. Each returned all eight bytes and accepted another
 upload. The resource gate still needs sustained evidence.
 
+## Do the original dates reach the application?
+
+The public request API leaves the interpretation of conditional dates
+to the handler. A forwarding handler makes the values observable at
+another HTTP server. The [conditional_dates case](../../../tests/library/proxy.py)
+in [847389fd](https://github.com/davidfowl/wirelab/commit/847389fd9b611dddc59b207b85245a643024aa3e)
+uses one connection on each side. Five GETs carry different values for
+`If-Modified-Since` and `If-Unmodified-Since`. Each field takes all
+three spellings of the 1994 example and both [century boundary
+values](../../../spec/VALIDATORS.md#a-second-changes-the-century).
+The sixth GET must have neither field. Each gets a 200 and the body `ok`.
+
+On 30 December 2026 the first archived Checks builds of C#, Blood and
+native Rattle each passed once on private Linux loopback. All 30 field
+values matched, including internal spaces. All three final GETs were
+clear. We verified archive digests before extraction and file hashes
+after the run. The existing plain request and repeated field cases
+passed on each build too. These cases are separate from the paired
+suite. The observer ignores field name case and surrounding whitespace.
+In offline controls it rejected a missing internal space, a changed
+second, a stale field and reversed values of a repeated field.
+
+To repeat with the harness above, set `archives` to the absolute path
+containing the three verified extractions named dotnet, blood and
+rattle. Restore execute permission on the native programs. From the
+harness checkout run
+
+```sh
+source env.sh
+python3 -B tools/netns.py python3 -B - "$archives" <<'PY'
+from contextlib import chdir
+from pathlib import Path
+import sys
+from tests.library import proxy
+
+assert __debug__
+cases = [item for item in proxy.CASES
+         if item[1] in (proxy.plain, proxy.order, proxy.conditional_dates)]
+assert len(cases) == 3
+for folder, name in (("dotnet", "csharp"), ("blood", "blood"), ("rattle", "rattle")):
+    with chdir(Path(sys.argv[1]) / folder):
+        for case in cases:
+            failure = proxy.attempt(proxy.STREAMING[name], case)
+            assert failure is None, failure
+            print(name, case[0], "passed")
+PY
+```
+
+To check the observer separately, change only what `origin.head()`
+reports to `check_forwarded`. Collapse the two spaces after `Nov`
+to one. The comparison must fail even though the date still looks
+readable. Leave the sent request and expected fields unchanged.
+
+This checks the combined server and forwarding path. The origin
+replied unconditionally. The two date parsing rows in the [RFC
+inventory](../../RFC9112.md) still rely on the fixture.
+
 ## Did the C# checks cover the downloaded assembly?
 
 Yes. Lean 4.19.0 accepted `EOFIL`, `HeadEOF` and `WriterIL` for the
