@@ -61,6 +61,40 @@ The last record gives the missed limit count after shutdown. Require
 a successful exit, every expected period and a complete report. Keep
 incomplete files. Refusals remain separate from errors and successes.
 
+## Which start windows expired?
+
+New records retain each lane's `turns`. A turn is
+`[ordinal, outcome, decision_ns, finish_ns]`. Ordinals start at zero
+across the whole period, so lane 1 has 1, 21, 41 and so on. Both
+times are offsets from the common period start. The driver timestamps
+the decision to start or skip. A checked, refused or failed attempt
+also has a finish time. A skip has no finish. After failure every
+remaining turn is unattempted with both times null.
+
+At 200 offers/s the first three turns on lane 0 are due at 0, 100 and
+200 ms. Suppose the first attempt finishes at 250 ms and the driver
+next runs at 310 ms.
+
+| Due | Expires | What the driver can establish |
+|---:|---:|---|
+| 100 ms | 200 ms | **Busy.** The previous attempt was still outstanding at expiry. Equality also counts as busy. |
+| 200 ms | 300 ms | **Late.** The previous attempt had finished before expiry. The driver missed the remaining 50 ms. |
+
+The [replay](../origin/replay.py) uses the actual window end for
+the last turn. It counts an initial skip as late and keeps the last
+attempt's finish through consecutive skips. Busy includes setup, waiting
+for the driver to run again and checking the body. Neither label
+identifies a server or scheduler fault. The 111 historical skips lack
+individual timings and cannot be divided this way.
+
+A [simulated driver window](../test_paced.py) at 200/s checked 5,997
+of 6,000 offers. Replay counted both skips during a 300 ms exchange and
+one late first start on another lane. [Controls](../origin/test_replay.py)
+reject a changed percentile, a missing or reordered turn, overlapping
+attempts and a refusal on a GET. This checks the records without
+sending traffic. Retaining one record per offer costs driver memory
+and time. Measure those costs on the separate driver before qualification.
+
 ## Reproduce
 
 On 30 December 2026 [0b9117fb](https://github.com/davidfowl/wirelab/commit/0b9117fb0cf8007d8ba4984aa46fad0eeebe3d6e)

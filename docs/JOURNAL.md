@@ -12794,3 +12794,15 @@ changes how we count a refusal. Check the upstream attempt and the
 final client response together. Count a success only after checking
 the body. Keep the existing direct check for a refusal before 100
 when the client talks to the origin itself.
+
+## 940 · Can we reconstruct a missed start from p99?
+
+One client can be busy through the next start window and then miss
+another window after becoming free. Even the exact latency of that
+one reply would leave us guessing when the driver checked for work.
+
+The [paced driver](../bench/soak/arrivals/#which-start-windows-expired)
+now keeps each decision and finish. Replay reconstructed both p99
+values and separated two busy skips from one late skip in a simulated
+6,000-offer window. We cannot assign those labels to the earlier
+111 misses. Their timing samples were never saved.

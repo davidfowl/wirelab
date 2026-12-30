@@ -146,21 +146,23 @@ No origin was launched.
 ## Score the steady offers offline
 
 ```sh
-python3 -B -m unittest bench.soak.origin.test_limits bench.soak.origin.test_demand bench.soak.test_paced
+python3 -B -m unittest bench.soak.origin.test_limits bench.soak.origin.test_demand bench.soak.origin.test_replay bench.soak.test_paced
 python3 -B -m bench.soak.origin.demand "$record" --rate 200
 ```
 
 The [scorer](demand.py) reads one server's [paced JSONL](../paced.py).
-Use 100 for half load. It reconciles each lane and the total, checks the
-reported p99, verifies window order and requires the final driver record.
-An exit of 0 covers these checks alone. Exit 1 reports misses and 2
-means unreadable evidence. All three [earlier short trials](../arrivals/)
+Use 100 for half load. The [replay](replay.py) rebuilds the counts
+and two nearest-rank percentiles from [individual turns](../arrivals/#which-start-windows-expired).
+Start lag includes every attempt. Scheduled-to-checked latency includes
+only successes. The scorer also checks window order and requires the
+final driver record. Exit 0 covers these checks alone. Exit 1 reports
+misses or historical summaries without timings. Exit 2 means unreadable
+or inconsistent evidence. All three [earlier short trials](../arrivals/)
 still fail, including the 111 unsent offers.
 
 **Still needed for [release](../../../docs/READINESS.md#how-to-qualify-one-deployment).**
 The current driver connects directly over loopback. It cannot establish
 the nginx path, independent hosts, sustained windows or recovery from
-the scheduled cutoff. It records aggregate percentiles. Retain individual
-timings for independent replay. Set queue, descriptor and allocation
+the scheduled cutoff. Set queue, descriptor and allocation
 budgets for the actual application before a qualifying run. The two
 checks above cannot approve a release.
