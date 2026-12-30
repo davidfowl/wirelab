@@ -42,8 +42,9 @@ separate verdict files in both builds. The six reports each covered 374 profile 
 48 request body schedules and 3,486 server handoffs. All eight copies of
 `Http11.dll` matched. Codex reviewer `rc3_receipts` independently reconciled
 the ZIPs, records and schedule counts offline. This establishes consistency
-of the downloaded evidence. Independent reproduction on the programs is
-still required.
+of the downloaded evidence. A [second reviewer](review/) ran all 42 selected
+admission and pressure schedules on the archived programs. The commands
+and ordered observations matched both sets of reports.
 
 ## Does the compiled library follow the rule?
 
@@ -152,7 +153,7 @@ and rollback checks did not run for Rattle.
 ## What remains?
 
 Check the strict workflow and investigate the early stop before release.
-Independent review, interoperability, sustained resource limits and rollback still
+Interoperability, sustained resource limits and rollback still
 need evidence on these artifacts against a named deployment. [RC2](../75667cb5/)
 is a comparison point. No earlier candidate has production clearance
 as a rollback target. See the [release gates](../../../docs/READINESS.md#production-exit-criteria).
