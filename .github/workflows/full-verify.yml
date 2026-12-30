@@ -58,6 +58,7 @@ jobs:
           source env.sh
           mkdir "$RUNNER_TEMP/verify"
           { git rev-parse HEAD; uname -r; lscpu | grep -E '^(CPU\(s\)|Model name)'
+            python3 --version; dotnet --version; dotnet --list-runtimes; blood --version; lean --version
             rustc --version; go version; node --version; cbmc --version
             sha256sum ../.tools/rattle/rattle/build/rattle; df -h .; } | tee "$RUNNER_TEMP/verify/machine.txt"
 
@@ -71,17 +72,24 @@ jobs:
           options=()
           if [[ $KEEP_GOING == true ]]; then options=(--keep-going); fi
           python3 -B -m scripts.ci.verify_part "$PART" "${options[@]}" > "$script"
+          # Record the workflow separately from the checkout in machine.txt.
+          record="$RUNNER_TEMP/verify/part.txt"
+          digest=$(sha256sum "$script")
+          printf '%s\n' "run=$GITHUB_RUN_ID" "attempt=$GITHUB_RUN_ATTEMPT" "workflow=$GITHUB_WORKFLOW_SHA" \
+            "part=$PART" "keep_going=$KEEP_GOING" "script_sha256=${digest%% *}" > "$record"
           # As root, for strace, a private loopback and thread limits, like controls.yml.
           # Bash as root ignores PS4 from outside, so set it here. The trace gives each
           # command its time, and a failure its line.
+          code=0
           sudo -E env -u XDG_RUNTIME_DIR "PATH=$PATH" "HOME=$HOME" "SCRIPT=$script" \
             bash -c 'PS4="+ \$(date -u +%T) "; set -x; source "$SCRIPT"' ./verify.sh native \
-            > "$RUNNER_TEMP/verify/verify.log" 2>&1 || {
-              code=$?
-              grep -a '^FAILED line' "$RUNNER_TEMP/verify/verify.log" || true
-              tail -80 "$RUNNER_TEMP/verify/verify.log"
-              exit "$code"
-            }
+            > "$RUNNER_TEMP/verify/verify.log" 2>&1 || code=$?
+          echo "exit=$code" >> "$record"
+          if (( code != 0 )); then
+            grep -a '^FAILED line' "$RUNNER_TEMP/verify/verify.log" || true
+            tail -80 "$RUNNER_TEMP/verify/verify.log"
+            exit "$code"
+          fi
           tail -20 "$RUNNER_TEMP/verify/verify.log"
 
       - name: Keep the log

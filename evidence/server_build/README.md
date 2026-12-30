@@ -42,6 +42,39 @@ response queue. This check compares two builds of every program the
 revisions we matched all six .NET assemblies and none of the three Blood
 executables. Those runs used the mixed-traffic adapters.
 
+## Did the three machines verify the same revision?
+
+Before requesting paired builds, check that all three jobs in
+[one strict run](../../docs/guide.md#the-whole-verification-in-ci)
+succeeded in the same attempt. The workflow can run
+from a different commit than the source it checks out. Use the full
+workflow commit for `workflow` and the requested checkout for `revision`.
+
+For [#482](https://github.com/davidfowl/wirelab/issues/482) and later runs
+with `part.txt`, download the three log ZIPs from that attempt. Preserve
+their names, for example `verify-1-1.zip` for part 1 of attempt 1.
+Supply the SHA-256 digests published by GitHub in part order. From a
+trusted checkout with the same splitter, run
+
+```sh
+python3 -B -m evidence.server_build.strict "$directory" \
+  --run "$run" --attempt "$attempt" --revision "$revision" --workflow "$workflow" \
+  --digests "$first" "$second" "$third"
+```
+
+The [reader](strict.py) checks the ZIPs, the source commit in each
+machine record and a common Rattle compiler digest. It regenerates
+each strict script from the selected revision and compares its exact
+bytes by digest. It requires three nonempty logs and three zero exits.
+A missing exit leaves the check incomplete. The [controls](test_strict.py)
+include a script from another part and an exit of 127 with fresh ZIP
+digests. No archived program runs.
+
+The reader trusts the workflow to run the script it records. Review
+the job conclusions, tool versions, compiler pin and any skips in
+the traces separately. Earlier archives, including [RC4](b0365fd0/),
+need the Actions logs to identify the part, mode and exit status.
+
 ## What runs in each build?
 
 | Program | Work checked | Schedules |
