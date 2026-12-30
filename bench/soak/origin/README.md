@@ -204,6 +204,67 @@ had five effective CPUs, 22 processes, a 16 GiB ceiling, unlimited swap
 allowance and prior memory pressure. This was a negative control.
 No origin was launched.
 
+### Can a ten-minute average hide a CPU miss?
+
+Yes. One simulated first window consumed 90,000,001 µs and the next
+89,999,999 µs. Together they met the proposed average exactly. The
+[resource check](resources.py) failed the first window. It also
+reported the third and fourth as uncertain. A definite miss takes
+priority over uncertainty elsewhere.
+
+For the selected origin, record one idle baseline after startup and
+two snapshots around each of the 21 boundaries. For one 30-second
+window the readings look like this.
+
+```text
+    A       B                     C       D
+    | start |                     |  end  |
+    |-------|---------------------|-------|
+            <--- inside window --->
+    <------------ covers window ---------->
+```
+
+Use cumulative cgroup CPU time in microseconds. The lower bound is
+C minus B. The upper bound is D minus A. Read A completely before
+the earliest possible start and begin B after the latest possible
+start. Apply the same rule at the end. Include the measured clock
+uncertainty between the driver and the origin over the entire trial.
+
+| CPU seconds supported by the readings | Proposed 90 s limit |
+|---|---|
+| 89 to 90 | Within budget |
+| 89 to 91 | Inconclusive |
+| 91 to 92 | Exceeded |
+
+Supply the scheduled start on the **origin host's monotonic clock**.
+The observer cannot synchronize machines. A clock value copied from
+a different host is unusable. Keep evidence of the mapping and its
+error alongside the two records. Start the observer before traffic,
+outside the dedicated cgroup. Use a new path for each capture.
+
+```sh
+python3 -B -m bench.soak.origin.resources "$server" "$samples" \
+  --start-ns "$start_ns" --uncertainty-ns "$error_ns" --capture-pid "$origin_pid"
+python3 -B -m bench.soak.origin.resources "$server" "$samples" \
+  --start-ns "$start_ns" --uncertainty-ns "$error_ns"
+python3 -B -m unittest bench.soak.origin.test_resources bench.soak.origin.test_limits
+```
+
+The first command observes an existing process. The second replays
+the file. Both check placement, process start time, group identity,
+monotonic counters, group peak and process RSS high water. Throttling
+is reported for the outer interval. Adjacent outer intervals overlap,
+so do not sum them. Memory peaks include startup. No sampling scheme
+here can rule out a temporary change between observations.
+
+Exit 0 covers these resource checks alone. Exit 1 means a rejected
+host or definite budget miss. Exit 2 means incomplete or uncertain
+evidence. Keep the partial file on failure. On 30 December 2026 the
+shared development shell failed the initial host check. Only the
+header and first reading were written. No traffic ran. The remaining
+[controls](test_resources.py) use simulated clocks. Actual traffic,
+allocation, descriptor, quiet growth and recovery checks remain open.
+
 ## How do we score ten uninterrupted minutes?
 
 Use **one** [proxied record](proxied.py) with `--seconds 600` at the

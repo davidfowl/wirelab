@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from .limits import inspect
+from .limits import inspect, issues
 
 PID = 4242
 
@@ -22,7 +22,7 @@ def change(path, value):
         path.write_text(original)
 
 
-class OriginLimits(TestCase):
+class SyntheticOrigin(TestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         self.proc = root / "proc"
@@ -50,12 +50,43 @@ class OriginLimits(TestCase):
     def sample(self):
         return inspect(PID, proc=self.proc, mount=self.mount)
 
+
+class OriginLimits(SyntheticOrigin):
     def test_dedicated_origin(self):
         row = self.sample()
         self.assertEqual(row["issues"], [])
         self.assertEqual(row["cpu"], dict(usage_usec=9000000, nr_throttled=3, throttled_usec=1234))
         self.assertEqual((row["current_bytes"], row["peak_bytes"]), (20971520, 41943040))
         self.assertEqual((row["rss_kib"], row["hwm_kib"]), (16384, 32768))
+
+    def test_identity_across_observations(self):
+        first = self.sample()["identity"]
+        self.assertEqual(first, dict(pid=PID, start_ticks=12345, group_inode=self.group.stat().st_ino,
+                                     effective=[0, 1, 2, 3], allowed=[0, 1, 2, 3]))
+        stat = self.process / "stat"
+        with change(stat, stat.read_text().replace("12345", "12346")):
+            self.assertNotEqual(self.sample()["identity"], first)
+        status = self.process / "status"
+        with change(status, status.read_text().strip().replace("0-3", "4-7")), \
+                change(self.group / "cpuset.cpus.effective", "4-7"):
+            moved = self.sample()
+            self.assertEqual(moved["issues"], [])
+            self.assertNotEqual(moved["identity"], first)
+
+    def test_replay_does_not_trust_stored_issues(self):
+        row = self.sample()
+        self.assertFalse(issues(dict(row, issues=["stale"])))
+        self.assertTrue(issues(dict(row, member=False)))
+        self.assertTrue(issues(dict(row, ancestors=[dict(row["limits"], quota_us=100000)])))
+        self.assertTrue(issues(dict(row, events=dict(row["events"], high=1))))
+        self.assertTrue(issues(dict(row, identity=dict(row["identity"], allowed=[0, 1, 2, 4]))))
+
+    def test_inconsistent_replay(self):
+        row = self.sample()
+        for change in (dict(allowed_cpus=3), dict(identity=dict(row["identity"], effective=[0, 0, 2, 3])),
+                       dict(identity=dict(row["identity"], pid=True)), dict(limits=dict(row["limits"], period_us=0))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                issues(dict(row, **change))
 
     def test_each_memory_event_is_retained_and_reported(self):
         for event in ("high", "max", "oom", "oom_kill"):
