@@ -245,6 +245,11 @@ and independent rebuild checks remain blockers even if load tests pass.
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
+[RC5 at e204023f](../evidence/server_build/e204023f/) stopped in an
+offline replay on all three machines. No release artifacts were built.
+Follow [#482](https://github.com/davidfowl/wirelab/issues/482) for the
+next strict verification and the decision on paired builds.
+
 **Servers come first. Qualify one build for one deployment.** Record the revision, native artifact hashes, runtime, configuration, threat model and deployment limits. Every row needs a pass on that candidate. An unexplained failure, an inconclusive result or missing evidence keeps the decision open. Evidence from another build stays with that build.
 
 | Exit criterion | What a reviewer must be able to verify | Tracker |

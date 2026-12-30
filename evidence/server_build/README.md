@@ -1,5 +1,10 @@
 # Which server passed the suite?
 
+[**Server RC5 at e204023f**](e204023f/) is on hold. All three strict
+jobs stopped when an offline replay ran out of results for the fourth
+admission trial. No paired builds ran. The corrected replay passed
+fast CI on a later revision.
+
 [**Server RC4 at b0365fd0**](b0365fd0/) is on hold. All six builds
 passed 3,908 schedules each. All three examples passed the
 [nginx fallback rehearsal](b0365fd0/rollback/). [Strict verification](b0365fd0/#where-did-strict-verification-stop)
