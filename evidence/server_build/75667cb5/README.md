@@ -21,8 +21,12 @@ It does not cover Native AOT, the C17 server, HTTPS or any deployment.
 | C# shutdown, 24 schedules a run | 5 of 5 runs on idle CPUs and 15 of 15 with four busy loops on four CPUs |
 
 The last five rows ran in a cloud container on the files that GitHub built, with their digests checked before
-and after. The clients were built there from the same commit. We did not repeat RC1's runs behind nginx and Go
-or with other origins.
+and after. The clients were built there from the same commit.
+
+[The subsequent proxy run](interop/) matched all 33 nginx CONNECT outcomes.
+All nine client/server pairs completed a counted Upgrade echo three times
+through both Go and nginx. With early FIN, Go returned 18/18 full echoes
+and nginx 2/18. The other reference origins and the deployment path remain open.
 
 ## Is the C# shutdown miss gone?
 

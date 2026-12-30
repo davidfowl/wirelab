@@ -1,0 +1,91 @@
+trial,proxy,origin,client,finish,expected,received
+1,Go,.NET 11,.NET 11,count,262171,262171
+1,Go,.NET 11,.NET 11,stdin,262171,262171
+1,Go,.NET 11,Blood,count,262171,262171
+1,Go,.NET 11,Blood,stdin,262171,262171
+1,Go,.NET 11,Native Rattle,count,262171,262171
+1,nginx,.NET 11,.NET 11,count,262171,262171
+1,nginx,.NET 11,.NET 11,stdin,262171,155648
+1,nginx,.NET 11,Blood,count,262171,262171
+1,nginx,.NET 11,Blood,stdin,262171,135168
+1,nginx,.NET 11,Native Rattle,count,262171,262171
+2,Go,.NET 11,.NET 11,stdin,262171,262171
+2,Go,.NET 11,.NET 11,count,262171,262171
+2,Go,.NET 11,Blood,stdin,262171,262171
+2,Go,.NET 11,Blood,count,262171,262171
+2,Go,.NET 11,Native Rattle,count,262171,262171
+2,nginx,.NET 11,.NET 11,stdin,262171,250880
+2,nginx,.NET 11,.NET 11,count,262171,262171
+2,nginx,.NET 11,Blood,stdin,262171,196608
+2,nginx,.NET 11,Blood,count,262171,262171
+2,nginx,.NET 11,Native Rattle,count,262171,262171
+3,Go,.NET 11,.NET 11,count,262171,262171
+3,Go,.NET 11,.NET 11,stdin,262171,262171
+3,Go,.NET 11,Blood,count,262171,262171
+3,Go,.NET 11,Blood,stdin,262171,262171
+3,Go,.NET 11,Native Rattle,count,262171,262171
+3,nginx,.NET 11,.NET 11,count,262171,262171
+3,nginx,.NET 11,.NET 11,stdin,262171,135168
+3,nginx,.NET 11,Blood,count,262171,262171
+3,nginx,.NET 11,Blood,stdin,262171,122880
+3,nginx,.NET 11,Native Rattle,count,262171,262171
+1,Go,Blood,.NET 11,count,262171,262171
+1,Go,Blood,.NET 11,stdin,262171,262171
+1,Go,Blood,Blood,count,262171,262171
+1,Go,Blood,Blood,stdin,262171,262171
+1,Go,Blood,Native Rattle,count,262171,262171
+1,nginx,Blood,.NET 11,count,262171,262171
+1,nginx,Blood,.NET 11,stdin,262171,262171
+1,nginx,Blood,Blood,count,262171,262171
+1,nginx,Blood,Blood,stdin,262171,172032
+1,nginx,Blood,Native Rattle,count,262171,262171
+2,Go,Blood,.NET 11,stdin,262171,262171
+2,Go,Blood,.NET 11,count,262171,262171
+2,Go,Blood,Blood,stdin,262171,262171
+2,Go,Blood,Blood,count,262171,262171
+2,Go,Blood,Native Rattle,count,262171,262171
+2,nginx,Blood,.NET 11,stdin,262171,122880
+2,nginx,Blood,.NET 11,count,262171,262171
+2,nginx,Blood,Blood,stdin,262171,258048
+2,nginx,Blood,Blood,count,262171,262171
+2,nginx,Blood,Native Rattle,count,262171,262171
+3,Go,Blood,.NET 11,count,262171,262171
+3,Go,Blood,.NET 11,stdin,262171,262171
+3,Go,Blood,Blood,count,262171,262171
+3,Go,Blood,Blood,stdin,262171,262171
+3,Go,Blood,Native Rattle,count,262171,262171
+3,nginx,Blood,.NET 11,count,262171,262171
+3,nginx,Blood,.NET 11,stdin,262171,131072
+3,nginx,Blood,Blood,count,262171,262171
+3,nginx,Blood,Blood,stdin,262171,204800
+3,nginx,Blood,Native Rattle,count,262171,262171
+1,Go,Native Rattle,.NET 11,count,262171,262171
+1,Go,Native Rattle,.NET 11,stdin,262171,262171
+1,Go,Native Rattle,Blood,count,262171,262171
+1,Go,Native Rattle,Blood,stdin,262171,262171
+1,Go,Native Rattle,Native Rattle,count,262171,262171
+1,nginx,Native Rattle,.NET 11,count,262171,262171
+1,nginx,Native Rattle,.NET 11,stdin,262171,16384
+1,nginx,Native Rattle,Blood,count,262171,262171
+1,nginx,Native Rattle,Blood,stdin,262171,163840
+1,nginx,Native Rattle,Native Rattle,count,262171,262171
+2,Go,Native Rattle,.NET 11,stdin,262171,262171
+2,Go,Native Rattle,.NET 11,count,262171,262171
+2,Go,Native Rattle,Blood,stdin,262171,262171
+2,Go,Native Rattle,Blood,count,262171,262171
+2,Go,Native Rattle,Native Rattle,count,262171,262171
+2,nginx,Native Rattle,.NET 11,stdin,262171,262171
+2,nginx,Native Rattle,.NET 11,count,262171,262171
+2,nginx,Native Rattle,Blood,stdin,262171,192512
+2,nginx,Native Rattle,Blood,count,262171,262171
+2,nginx,Native Rattle,Native Rattle,count,262171,262171
+3,Go,Native Rattle,.NET 11,count,262171,262171
+3,Go,Native Rattle,.NET 11,stdin,262171,262171
+3,Go,Native Rattle,Blood,count,262171,262171
+3,Go,Native Rattle,Blood,stdin,262171,262171
+3,Go,Native Rattle,Native Rattle,count,262171,262171
+3,nginx,Native Rattle,.NET 11,count,262171,262171
+3,nginx,Native Rattle,.NET 11,stdin,262171,237568
+3,nginx,Native Rattle,Blood,count,262171,262171
+3,nginx,Native Rattle,Blood,stdin,262171,57344
+3,nginx,Native Rattle,Native Rattle,count,262171,262171

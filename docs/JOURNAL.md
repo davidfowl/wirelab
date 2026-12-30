@@ -12275,3 +12275,15 @@ samples a valid state needs. [The three decision programs](../tests/server/overl
 agreed on all 10,830 rows, including invalid inputs. That still leaves
 the host to show it can distinguish three intervals from three reads
 of one interval. The release candidates still use fixed limits.
+
+## 904 · When can an upgraded client stop sending?
+
+[All 54 counted echoes](../evidence/server_build/75667cb5/interop/) completed
+on RC2 through Go and nginx. Close the write side as soon as the input ends
+and only two of 18 replies through nginx arrived in full. An independent
+origin that waited for EOF before sending two bytes got both through Go
+and neither through nginx.
+
+The useful distinction is who knows when the exchange is over. After
+Upgrade the application protocol decides. The proxy can see a half-close
+without knowing that the client still expects a reply.
