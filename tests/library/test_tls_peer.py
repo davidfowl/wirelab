@@ -1,63 +1,84 @@
 """Two threads may use one TLS peer of our tests, never both inside OpenSSL."""
+from concurrent.futures import ThreadPoolExecutor
 import socket
 import ssl
 import threading
-import time
 import unittest
 
-from .client_tls import Peer
+from .client_tls import Peer, TIMEOUT
+
+
+class ObservedTurn:
+    """Let the reader finish only when the writer has tried the peer's lock."""
+
+    def __init__(self, lock):
+        self.lock = lock
+        self.writer_arrived = threading.Event()
+
+    def __enter__(self):
+        if not self.lock.acquire(blocking=False):
+            self.writer_arrived.set()
+            if not self.lock.acquire(timeout=TIMEOUT):
+                raise TimeoutError("peer did not release the lock")
+
+    def __exit__(self, *_):
+        self.lock.release()
 
 
 class Overlap:
-    """Stands in for Python's TLS object, which fails now and then when it is shared."""
+    """Stand in for the TLS object and record the order of its calls."""
 
     def __init__(self):
-        self.inside, self.shared, self.reads = 0, False, 0
+        self.reading = threading.Event()
+        self.calls = []
 
-    def visit(self):
-        self.inside += 1
-        self.shared |= self.inside > 1
-        time.sleep(.02)
-        self.shared |= self.inside > 1
-        self.inside -= 1
+    def wrap_bio(self, incoming, outgoing, *, server_side):
+        self.incoming = incoming
+        return self
 
     def do_handshake(self):
         pass
 
     def read(self, size):
-        self.reads += 1
-        self.visit()
-        if self.reads < 5:
+        if not self.reading.is_set():
+            self.calls.append("read")
+            self.reading.set()
+            if not self.turn.writer_arrived.wait(TIMEOUT):
+                raise TimeoutError("writer never reached the peer")
+            self.calls.append("leave")
+        # #492. Six bytes can arrive in one socket read or several.
+        if self.incoming.pending < size:
             raise ssl.SSLWantReadError
-        return b"done"
+        return self.incoming.read(size)
 
     def write(self, data):
-        self.visit()
-
-
-class Context:
-    def __init__(self, tls):
-        self.tls = tls
-
-    def wrap_bio(self, *_, server_side):
-        return self.tls
+        self.calls.append(data)
+        # A writer bypassing the lock also wakes the reader. Its early
+        # entry then fails the call order check without waiting for a timeout.
+        self.turn.writer_arrived.set()
 
 
 class Shared(unittest.TestCase):
     def test_a_write_waits_for_a_read(self):
+        for together in (True, False):
+            with self.subTest(together=together):
+                self.exchange(together)
+
+    def exchange(self, together):
         ours, theirs = socket.socketpair()
-        with ours, theirs:
+        with ours, theirs, ThreadPoolExecutor(max_workers=1) as pool:
             tls = Overlap()
-            peer = Peer(ours, Context(tls))
-            theirs.sendall(b"x")
-            reader = threading.Thread(target=lambda: self.assertEqual(peer.recv(1), b"done"))
-            reader.start()
+            peer = Peer(ours, tls)
+            peer.turn = tls.turn = ObservedTurn(peer.turn)
+            theirs.sendall(b"xxxxxx" if together else b"x")
+            reader = pool.submit(peer.recv, 6)
+            self.assertTrue(tls.reading.wait(TIMEOUT))
             for _ in range(5):
                 peer.sendall(b"reply")
-                theirs.sendall(b"x")
-            reader.join(5)
-            self.assertFalse(reader.is_alive())
-            self.assertFalse(tls.shared)
+                if not together:
+                    theirs.sendall(b"x")
+            self.assertEqual(reader.result(timeout=TIMEOUT), b"xxxxxx")
+            self.assertEqual(tls.calls, ["read", "leave"] + [b"reply"] * 5)
 
 
 if __name__ == "__main__":
