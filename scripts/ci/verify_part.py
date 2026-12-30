@@ -1,11 +1,9 @@
 """Write the script that one machine of the whole verification runs.
 
 verify.sh takes longer than the six hours that GitHub gives a job. Most of that
-is a long list of `python evidence/check-*.py` commands. Each builds what it
-alters in a place of its own, and no later command needs what it leaves. Every
-machine runs all of verify.sh except for the commands of that list which belong
-to the others. A skipped command keeps its line, so a line number in the log is
-one of verify.sh.
+is a long list of `python evidence/check-*.py` commands. Split only standalone
+checks. Every machine needs the programs installed for later commands. A
+skipped command keeps its line, so line numbers in the log match verify.sh.
 
     python3 -B -m scripts.ci.verify_part 1/3 [--keep-going] > part.sh
 """
@@ -20,7 +18,8 @@ STRICT = "set -euo pipefail"
 
 def shared(script):
     """The numbers of the lines that only one machine runs."""
-    return [n for n, line in enumerate(script.split("\n")) if SHARED.fullmatch(line)]
+    return [n for n, line in enumerate(script.split("\n"))
+            if SHARED.fullmatch(line) and "--install" not in line.split()]
 
 
 def part(script, index, of, keep_going=False):

@@ -36,6 +36,15 @@ class Parts(TestCase):
             for p in parts:
                 self.assertEqual(len(p), len(lines))
 
+    def test_each_runner_installs_blood_before_reading_its_policy(self):
+        install = "python -u evidence/check-blood-repeat.py --install"
+        policy = "src/blood/wire policy > ../scratch/blood-modes"
+        for i in range(1, 4):
+            with self.subTest(runner=i):
+                lines = part(SCRIPT, i, 3).splitlines()
+                self.assertEqual(lines.count(install), 1)
+                self.assertLess(lines.index(install), lines.index(policy))
+
     def test_only_a_command_alone_on_its_line_is_shared(self):
         self.assertEqual(shared(SMALL), [2, 4])
 

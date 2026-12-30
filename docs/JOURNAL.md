@@ -12584,3 +12584,18 @@ and 700 runs passed.
 The switch failed to the safe side, which is why nobody was hurt and why it
 looked like the server. One write does not mean one read, also for a file.
 RC3's own stop fits, but its log is gone, so that record stays unexplained.
+
+## 924 · Every machine needs its own copy
+
+[Part 2 of RC4](https://github.com/davidfowl/wirelab/actions/runs/52710394561/job/163130925541)
+stopped before it could compare Blood's policy with Lean. All three
+machines needed the program. Only part 3 included the command to build
+it. Our check counted how many times each command ran across
+the whole job. It missed which machine got the result.
+
+The [regression](../scripts/ci/test_verify_part.py) failed on parts 1
+and 2. We now keep installation steps on every machine. We took the
+install and policy commands from each corrected script and ran them in
+three fresh directories. The six builds agreed byte for byte and all
+three installed programs gave the same 48 answers as Lean. The full
+verification still needs to pass on a single revision.
