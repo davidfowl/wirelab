@@ -10,9 +10,18 @@
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | [C#](https://github.com/davidfowl/wirelab/actions/runs/52670744334/job/163001185397) | **PASS** | 20/20 | 9,749,965 | 0 | 6.30 ms | 292.61 ms | 158.4 / 176.0 MiB | +1.21% |
 | [Blood](https://github.com/davidfowl/wirelab/actions/runs/52670744334/job/163001185854) | **PASS** | 20/20 | 5,274,000 | 0 | 6.59 ms | 59.65 ms | 59.2 / 74.3 MiB | +2.81% |
-| Native Rattle | [Local runs only](https://github.com/davidfowl/wirelab/tree/main/bench/soak/rattle) | — | — | — | — | — | — | — |
+| Native Rattle | [Separate runs](https://github.com/davidfowl/wirelab/tree/main/bench/soak/rattle) | — | — | — | — | — | — | — |
 
 Each job runs 20 × 30 s on loopback. Checked replies count successful requests, excluding refusals and interrupted attempts. A pass requires all checks including shutdown. Wrong replies, any unrecovered request credit, a small GET over 2 s or quiet RSS growth above 10% fail the check. Missing evidence cannot pass.
+
+### Active time and client progress
+
+| Server | Elapsed | Server CPU | Driver CPU | Fewest replies per steady client in any period |
+|---|---:|---:|---:|---:|
+| C# | — | — | — | — |
+| Blood | — | — | — | — |
+
+Times include outstanding work and exclude recovery pauses. CPU sums all threads in each process. Steady clients may reconnect. Earlier attempts lack these measurements.
 
 ### Quiet memory after traffic
 
@@ -25,7 +34,7 @@ Early growth compares the first reading with the higher of periods 2 and 3. The 
 
 ## Fast checks
 
-[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52726486808/attempts/1) · 2026-12-30T10:00:54Z · [`58ee5379`](https://github.com/davidfowl/wirelab/commit/58ee5379e501dec4d620e8639aa0ac7e2a60df5a) · workflow **success** · job 12 s
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/52727323454/attempts/1) · 2026-12-30T10:05:56Z · [`9b3d29a2`](https://github.com/davidfowl/wirelab/commit/9b3d29a2a3ef63d0badc32dd6c6b2a7af0657458) · workflow **success** · job 12 s
 
 | Check | Latest attempt | Step time | Last pass or failure · run start | Tested revision |
 |---|---|---:|---|---|
