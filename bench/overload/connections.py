@@ -48,7 +48,7 @@ async def control(server):
 async def main(output):
     with output.open("x", newline="") as f:
         writer = None
-        for name in run.PROGRAMS:
+        for name in run.DEFAULT_SERVERS:
             async for row in control(name):
                 if writer is None:
                     writer = csv.DictWriter(f, row, lineterminator="\n")

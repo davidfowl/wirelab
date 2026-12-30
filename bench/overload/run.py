@@ -16,14 +16,25 @@ LIFETIME = 600_000_000
 PER_SECOND = load.SECOND // INTERVAL
 BLOOD = HERE / "blood/listener"
 CSHARP = HERE / "csharp/bin/Release/net11.0/Listener.dll"
-PROGRAMS = {"blood": [BLOOD], "csharp": ["dotnet", CSHARP]}
+RATTLE = HERE.parents[1] / "src/rattle/bazel-bin/overload"
+PROGRAMS = {"blood": [BLOOD], "csharp": ["dotnet", CSHARP], "rattle": [RATTLE]}
+DEFAULT_SERVERS = ("blood", "csharp")
 
 
 def identity(name):
     files = [PROGRAMS[name][-1]]
     if name == "csharp":
         files.append(CSHARP.with_name("Http11.dll"))
-    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+    if name == "rattle":
+        binary = files[0]
+        verdict = binary.with_suffix(".verdict")
+        if binary.samefile(verdict):
+            raise ValueError("expected a separate Rattle verdict")
+        files.append(verdict)
+    hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+    if name == "rattle" and len(set(hashes.values())) != 1:
+        raise ValueError("native Rattle adapter differs from its verdict")
+    return hashes
 
 
 def schedule(options):
@@ -154,7 +165,7 @@ async def main(options):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--servers", choices=PROGRAMS, nargs="+", default=list(PROGRAMS))
+    parser.add_argument("--servers", choices=PROGRAMS, nargs="+", default=DEFAULT_SERVERS)
     parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument("--seconds", type=int, default=15)
     parser.add_argument("--normal", type=int, default=200)

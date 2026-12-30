@@ -1,10 +1,34 @@
 import asyncio
 from argparse import Namespace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import process_time_ns
 import os
 from unittest import TestCase
+from unittest.mock import patch
 
 from . import load, report, run, sample
+
+
+class Adapter(TestCase):
+    def test_rattle_needs_a_separate_matching_verdict(self):
+        with TemporaryDirectory() as folder:
+            binary = Path(folder) / "overload"
+            binary.write_bytes(b"adapter")
+            verdict = binary.with_suffix(".verdict")
+            with patch.dict(run.PROGRAMS, rattle=[binary]):
+                with self.assertRaises(FileNotFoundError):
+                    run.identity("rattle")
+                verdict.write_bytes(b"different")
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    run.identity("rattle")
+                verdict.write_bytes(binary.read_bytes())
+                files = run.identity("rattle")
+                self.assertEqual(files["overload"], files["overload.verdict"])
+                verdict.unlink()
+                verdict.hardlink_to(binary)
+                with self.assertRaisesRegex(ValueError, "separate"):
+                    run.identity("rattle")
 
 
 class Readings(TestCase):

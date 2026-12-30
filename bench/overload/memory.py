@@ -65,10 +65,11 @@ def trial(name, mode):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--servers", choices=run.PROGRAMS, nargs="+", default=run.DEFAULT_SERVERS)
     args = parser.parse_args()
     with args.output.open("x") as out:
         for order in (("fixed", "adaptive"), ("adaptive", "fixed")):
-            for host in run.PROGRAMS:
+            for host in args.servers:
                 for arm in order:
                     result = trial(host, arm)
                     out.write(json.dumps(result) + "\n")
