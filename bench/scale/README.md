@@ -1740,7 +1740,7 @@ taskset -c 1-3 python tools/netns.py python -m bench.scale.c17_trial \
 
 ### All servers at f3ab9f60, after the shutdown fixes
 
-A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 30 December 2026 ([trials](ci-f3ab9f60/)), on an Intel Xeon 6975P-C, an Intel Xeon Platinum 8573C and an AMD EPYC 9V45 with four CPUs each. Since [the last one](#all-servers-at-da920115-with-an-intel-machine-again) the servers gained optional limits on file waits, sockets and pipes, and Rattle and Blood fixes in how they shut down.
+A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 30 December 2026 ([trials](ci-f3ab9f60/)), on an Intel Xeon 6975P-C, an Intel Xeon Platinum 8573C and an AMD EPYC 9V45 with four CPUs each. Since [the last one](#all-servers-at-da920115-with-an-intel-machine-again) Blood and Rattle gained the option to [share connection slots between listeners](../../spec/CONNECTIONS.md), and C# to share a limit on requests between applications. They are off here, as by default. Rattle got two fixes in how a forced stop ends an exchange ([#436](https://github.com/davidfowl/wirelab/issues/436), [#460](https://github.com/davidfowl/wirelab/issues/460)).
 
 - **None of that made them slower that we can see.** Median CPU per request over five rounds, on the EPYC 9V45 at 4884ec8d, da920115 and now, and on the Xeon 6975P-C at 40bdc53f, da920115 and now:
 
