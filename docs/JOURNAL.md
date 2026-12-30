@@ -12691,3 +12691,15 @@ preserved both conditional fields through to an origin. The application
 still has to select a century. With the [clock fixed in March 2026](../spec/VALIDATORS.md#a-second-changes-the-century),
 advancing the seconds from 56 to 57 changes the selected year from
 2076 to 1976. A check that only asks whether a date arrived misses this.
+
+## 932 · What does a successful upload leave behind?
+
+A correct echo can still leave a connection unusable. We now bring
+the three retained builds together after the individual suites.
+[Each RC4 client](../evidence/server_build/b0365fd0/#did-all-nine-pairs-reuse-their-connections)
+got the next reply from each server, both after four large echoes
+and after each upload with a trailer count of zero, one or three.
+
+The count tells us whether a field disappeared. It would also pass
+if a handler received three copies of the wrong field. To check field
+identity, the application must expose the actual names and values.

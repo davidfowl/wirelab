@@ -66,6 +66,34 @@ method bytes alone cannot establish equivalent metadata or behavior.
 Use the [download procedure](../#what-should-a-reviewer-download)
 with the full revision above. The ZIPs have 30-day retention.
 
+## Did all nine pairs reuse their connections?
+
+**Yes.** On 30 December 2026 the first C#, Blood and native Rattle
+builds each ran as client and server on private Linux loopback.
+[All 18 results](pairs.json) passed in one run. We used [harness
+1c484216](https://github.com/davidfowl/wirelab/commit/1c484216f9620969aa85d809a72960f6bc88c877)
+with two CPUs, .NET 11.0.1 and Python 3.12.14. The ZIPs came from
+the paired build above. The [new workflow job](../#can-each-client-reuse-a-connection-to-each-server)
+will run on future builds.
+
+| Profile | Per pair | Across nine pairs |
+|---|---|---|
+| Echo | Four 262,171-byte uploads, then one GET on that connection | 36 exact echoes and 9 GETs |
+| Trailers | Three uploads on separate connections, each followed by a GET on the same connection | 27 trailer counts and 27 GETs |
+
+The echo client tried fixed and chunked bodies with and without
+`Expect: 100-continue`. It checked the returned bytes and the final
+`Hello World!` reply. The second profile sent zero, one and three
+trailers. The handler reported the count and the next GET returned 204.
+Codex reviewer `rc4_pair_audit` independently checked these expectations
+in the candidate source.
+
+The counts cannot show the names, values or order at the handler. The
+clients were the archived library checks. These results leave standalone
+client applications, proxies and the actual deployment path outside
+the run. [Interoperability #8](https://github.com/davidfowl/wirelab/issues/8)
+remains open.
+
 ## Did the first adapters return shared upload credit?
 
 All three passed [nine shared upload checks each](limits/) on the

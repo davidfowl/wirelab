@@ -153,6 +153,47 @@ python -B -m unittest evidence.server_build.test_check \
     evidence.dotnet_build.test_check
 ```
 
+## Can each client reuse a connection to each server?
+
+After all three builds succeed, the [release workflow](../../.github/workflows/release-build.yml)
+downloads the three candidate ZIPs from the same run. The [pair checker](pairs.py)
+checks both roots against the requested revision and stages the first
+builds together. It compares their files before and after the exchanges.
+The harness comes from the workflow checkout. No library gets rebuilt.
+
+Each ordered pair runs [streaming echoes](../../tests/library/clients.py)
+and [request trailers](../../tests/library/upload_trailers.py).
+The separate `pairs` artifact contains one status per pair and profile.
+The first failure stops the run. Later rows remain skipped. An interruption
+may leave a row running or prevent upload. Require the job to pass and
+check all 18 rows. See the [RC4 example](b0365fd0/#did-all-nine-pairs-reuse-their-connections).
+
+To repeat on trusted archives, place the three ZIPs in a directory
+as `dotnet.zip`, `blood.zip` and `rattle.zip`. Save their GitHub digests
+as the corresponding `.sha256` files, one hex string each. From the
+recorded harness checkout, set `revision` to the full candidate commit
+and `archives` to that directory. Use an unused output path.
+
+```sh
+source env.sh
+unset BLOOD_CHECKS BLOOD_EXAMPLE RATTLE_EXAMPLE
+python3 -B -m unittest evidence.server_build.test_pairs
+python3 -B tools/netns.py python3 -B -m evidence.server_build.pairs \
+  --revision "$revision" --archives "$archives" --output "$archives/pairs.json"
+```
+
+To review offline, set `records` to the directory with all three build
+records and `report` to the saved result.
+
+```sh
+python3 -B -m evidence.server_build.pairs \
+  --revision "$revision" --records "$records" --output "$report"
+```
+
+Replay checks the candidate, file hashes and complete matrix. Compare
+the recorded harness and archive digests with GitHub separately. Only
+a live run can check the actual replies.
+
 ## What should a reviewer download?
 
 For builds using [the updated workflow](../../.github/workflows/release-build.yml),
