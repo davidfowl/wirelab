@@ -1,0 +1,40 @@
+namespace pressure
+
+// #437. Local policy for new admissions only. The fixed limits still apply
+// in every mode, including fallback when a sample is unusable.
+@derive(Copy)
+struct Thresholds {
+    low: u32,
+    drain: u32,
+    refuse: u32,
+    recovery: u32,
+}
+
+@derive(Copy, std.Eq)
+enum Mode { Open, Drain, Refuse }
+
+@derive(Copy)
+struct State {
+    mode: Mode = .Open,
+    streak: u32 = 0,
+}
+
+fn advance(t: Thresholds, previous: State, cpu: u32, memory: u32) -> Option<State> {
+    if t.low >= t.drain || t.drain >= t.refuse || t.refuse > 1000 { return .None }
+    if t.recovery == 0 || t.recovery > 65535 { return .None }
+    if previous.streak >= t.recovery || (previous.mode == .Open && previous.streak != 0) { return .None }
+
+    let peak = if cpu > memory { cpu } else { memory }
+    if peak > 1000 { return .Some(State {}) }
+    if peak >= t.refuse { return .Some(State { mode: .Refuse }) }
+
+    // Warm samples interrupt recovery. Only consecutive cool samples
+    // can lower the pressure mode while telemetry is valid.
+    if peak > t.low {
+        let raise = peak >= t.drain && previous.mode == .Open
+        return .Some(State { mode: if raise { .Drain } else { previous.mode } })
+    }
+    let next = previous.streak + 1
+    if previous.mode == .Open || next == t.recovery { return .Some(State {}) }
+    .Some(State { mode: previous.mode, streak: next })
+}

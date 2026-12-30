@@ -12262,3 +12262,16 @@ A server that gives up now resets the connection. [The rule](../spec/TEARDOWN.md
 **One of two.** [RC2](../evidence/server_build/75667cb5/) passes every check for a full Blood server, where RC1 failed seven of 15.
 
 C# passed its shutdown schedules 15 times with every CPU busy. That looked like an answer until we gave RC1 the same load. RC1 passed 15 times as well. A test that the faulty build passes cannot clear the fixed one, so the miss stays open.
+
+## 903 · Can a burst make the server recover faster?
+
+[Our overload experiment](../spec/OVERLOAD.md) asks for three consecutive
+cool readings before reopening. Three requests can all see the same
+reading. If every request increments the counter, the busiest server
+declares recovery first.
+
+Only the sampler advances the count. Lean proves exactly how many cool
+samples a valid state needs. [The three decision programs](../tests/server/overload/)
+agreed on all 10,830 rows, including invalid inputs. That still leaves
+the host to show it can distinguish three intervals from three reads
+of one interval. The release candidates still use fixed limits.

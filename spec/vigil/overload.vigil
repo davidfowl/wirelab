@@ -1,0 +1,164 @@
+-- #437. One sample publisher and seven parsed GETs. Ticks only order
+-- events. The thresholds in permille are test inputs, not defaults.
+-- Sampling and admission each publish one atomic decision. Work takes
+-- finitely many ticks. No shutdown, transport error or client retry.
+tick 1ms
+policy low = 600
+policy drain = 800
+policy refuse = 950
+policy cool = 3
+policy permits = 2
+policy interval = 1ms
+
+mutant revoke "withdraw an admitted exchange when refusal begins"
+mutant bypass "ignore the fixed limit when the controller is open"
+mutant early "allow one too few cool samples"
+mutant skip_reset "count samples on opposite sides of a warm reading"
+mutant stuck "remain closed after sustained cooling"
+mutant stale "keep refusing when the sample expires"
+mutant reuse "allow reuse of a connection admitted in drain mode"
+mutant ignore_memory "look only at CPU"
+
+-- State is (mode, consecutive cool observations).
+-- 0 open, 1 drain, 2 refuse. A missing or expired pair is represented
+-- by an out-of-range value. The fixed permit check runs in every mode.
+var state = (0, 0)
+map running
+
+fn raised(mode, p) = if p >= refuse then 2 else if p >= drain then max(mode, 1) else mode
+fn cooling(mode, n) = if n + 1 >= cool then (0, 0) else (mode, n + 1)
+fn update(mode, n, p) = if p <= low and mode != 0 then cooling(mode, n) else (raised(mode, p), 0)
+fn sample(s, cpu, memory) = if max(cpu, memory) > 1000 then (0, 0) else update(item(s, 0), item(s, 1), max(cpu, memory))
+
+-- Keep the ordinary transition available to other implementations.
+-- The sequence in tests/server/overload/check.py checks every vector.
+vector sample((0, 0), 799, 0)
+vector sample((0, 0), 800, 0)
+vector sample((1, 0), 0, 950)
+vector sample((2, 0), 800, 0)
+vector sample((2, 0), 600, 0)
+vector sample((2, 1), 0, 600)
+vector sample((2, 2), 0, 601)
+vector sample((2, 0), 600, 0)
+vector sample((2, 1), 0, 600)
+vector sample((2, 2), 600, 600)
+vector sample((0, 0), 950, 10)
+vector sample((2, 0), 1001, 999)
+vector sample((0, 0), 0, 800)
+vector sample((1, 0), 1, 1)
+vector sample((1, 1), 2, 2)
+vector sample((1, 2), 0, 0)
+
+fn lose(p) = (broken stuck and p <= low) or (broken stale and p > 1000)
+fn preserve(p) = lose(p) or (broken skip_reset and p > low and p < drain)
+fn premature(s, p) = broken early and item(s, 1) + 2 == cool and p <= low
+fn alter(s, p, result) = if premature(s, p) then (0, 0) else if preserve(p) then s else result
+fn observe(s, cpu, memory) = alter(s, max(cpu, memory), sample(s, cpu, if broken ignore_memory then 0 else memory))
+
+proc Exchange(id, work)
+  mode = item(state, 0)
+  if mode == 2 or (size(running) >= permits and not (broken bypass and mode == 0))
+    mark rejected(id)
+    done
+  running[id] = mode
+  mark admitted(id)
+  sleep work
+  if not (broken revoke and item(state, 0) == 2)
+    mark replied(id)
+    if mode == 1 and not broken reuse
+      mark closed(id)
+  del running[id]
+
+proc Driver()
+  spawn Exchange(1, 6 * interval)
+  sleep interval
+  state = observe(state, drain, 0)
+  spawn Exchange(2, 4 * interval)
+  sleep interval
+  state = observe(state, 0, refuse)
+  sleep interval
+  -- Both permits are still held. Losing telemetry cannot create a third.
+  state = observe(state, 1001, 0)
+  spawn Exchange(3, interval)
+  sleep interval
+  state = observe(state, 0, refuse)
+  sleep 2 * interval
+  -- The second permit is free. Memory pressure alone refuses this GET.
+  spawn Exchange(4, interval)
+  sleep interval
+  state = observe(state, 0, 1001)
+  spawn Exchange(5, interval)
+  -- This head and the next CPU sample race at the same tick.
+  spawn Arrival()
+  sleep interval
+  state = observe(state, refuse, 0)
+  sleep interval
+  state = observe(state, 0, drain)
+  mark held(item(state, 0))
+  -- Interrupt the first recovery one observation short of release.
+  for i in 1..cool - 1
+    sleep interval
+    state = observe(state, low, 0)
+    mark held(item(state, 0))
+  sleep interval
+  state = observe(state, 0, low + 1)
+  mark held(item(state, 0))
+  for i in 1..cool
+    sleep interval
+    state = observe(state, 0, low)
+    if i < cool
+      mark held(item(state, 0))
+  spawn Exchange(7, interval)
+
+proc Arrival()
+  sleep interval
+  spawn Exchange(6, interval)
+
+always bounded: size(running) <= permits
+always hysteresis: not seen(held, 0) and not seen(held, 1)
+finally started: seen(admitted, 1) and seen(admitted, 2)
+finally outcomes: count(admitted) + count(rejected) == 7
+leads finish: from admitted to replied
+finally drain_close: seen(closed, 2)
+finally fixed: seen(rejected, 3)
+finally pressure: seen(rejected, 4)
+finally fallback: seen(admitted, 5)
+finally recovered: item(state, 0) == 0 and item(state, 1) == 0 and seen(admitted, 7) and size(running) == 0
+sometimes before_sample: seen(admitted, 6)
+sometimes after_sample: seen(rejected, 6)
+
+scenario "admission races a new pressure sample"
+  spawn Driver()
+  expect holds
+
+scenario "pressure revokes admitted work" with revoke
+  spawn Driver()
+  expect violates finish, drain_close
+
+scenario "telemetry failure allows excess work" with bypass
+  spawn Driver()
+  expect violates bounded, fixed
+
+scenario "recovery begins too soon" with early
+  spawn Driver()
+  expect violates hysteresis
+
+scenario "a warm reading fails to break the streak" with skip_reset
+  spawn Driver()
+  expect violates hysteresis
+
+scenario "admission stays closed after recovery" with stuck
+  spawn Driver()
+  expect violates recovered
+
+scenario "the last reading never expires" with stale
+  spawn Driver()
+  expect violates fallback
+
+scenario "the drained peer can reuse its socket" with reuse
+  spawn Driver()
+  expect violates drain_close
+
+scenario "memory pressure was ignored" with ignore_memory
+  spawn Driver()
+  expect violates pressure, hysteresis

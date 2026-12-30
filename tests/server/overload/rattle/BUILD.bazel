@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "pressure",
+    root = "main.rs",
+    srcs = ["main.rs", "pressure.rs"],
+    deps = ["@rattle//library/std"],
+    proofs = [],
+    proved = True,
+)

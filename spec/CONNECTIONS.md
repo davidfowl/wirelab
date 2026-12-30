@@ -49,7 +49,7 @@ Use the bounded TCP accept queue while every slot is busy. Keep active requests,
 | Insufficient admission permits or buffered body bytes | [C#](../src/csharp/ServerApplication.cs), [Blood](../src/blood/application.blood) and [Rattle](../src/rattle/src/lib.rs) can reject the request with 503 before granting Continue. |
 | Recent inline processing cost on the [C# Linux socket loop](../src/csharp/SocketWatch.cs) | Above about 50 µs per operation, share the rest of a batch with the thread pool after the first operation. A batch taking over 200 µs also triggers sharing. |
 
-None of these policies tunes the connection limit from process memory, CPU utilization or tail latency.
+None of these policies tunes the connection limit from process memory, CPU utilization or tail latency. The [adaptive overload experiment](OVERLOAD.md) tests when new requests would be refused or given a closing reply.
 
 ### What do other servers do?
 
