@@ -55,31 +55,44 @@ async def observe(proc, options, initial, buckets):
             current = sample.read(proc.pid)
         except (OSError, ValueError, IndexError):
             current = None
-        pair = sample.normalize(previous, current, options.millicores, options.mib << 20, LIFETIME)
-        # Stop publishing throughout the silent period, including its leading edge.
-        silent = idx < len(buckets) and buckets[idx].phase == "silent"
-        if not silent:
+        # Never issue a burst of recovery credits when a delayed task wakes.
+        # A fresh pair requires two on-time boundaries. Keep late readings for diagnosis.
+        late = monotonic_ns() - due > INTERVAL // 4
+        pair = fresh(previous, current, options, late)
+        publication_phase = buckets[idx].phase if idx < len(buckets) else "end"
+        sent = monotonic_ns()
+        if publication_phase != "silent":
             await command(proc, pair)
-        rows.append(dict(phase=item.phase, counters=current, pressure=pair, silent=silent,
-                         observed_us=(monotonic_ns() - initial.time_ns) // 1000))
-        previous = current
+        ack = monotonic_ns()
+        rows.append(dict(phase=item.phase, counters=current, pressure=pair,
+                         publication_phase=publication_phase, late=late,
+                         ack_us=None if publication_phase == "silent" else (ack - sent) // 1000,
+                         observed_us=(ack - initial.time_ns) // 1000))
+        previous = None if late else current
     return rows
 
 
-def recovery(buckets):
-    # First three complete normal-rate windows with no loss or forced close.
-    streak = 0
-    recovery_start = None
-    for i, b in enumerate(buckets):
-        if b.phase != "recovery":
-            continue
-        if recovery_start is None:
-            recovery_start = i
-        ok = b.outcomes["success"] == b.offered and not b.outcomes["closing"]
-        streak = streak + 1 if ok else 0
-        if streak == 3:
-            return (i + 1 - recovery_start) * INTERVAL // 1_000_000
-    return None
+def fresh(previous, current, options, late):
+    if late or previous is None or current is None or current.time_ns - previous.time_ns < INTERVAL * 3 // 4:
+        return None
+    return sample.normalize(previous, current, options.millicores, options.mib << 20, LIFETIME)
+
+
+def recovery(rows):
+    # Measure from the scheduled demand drop. Recovery needs
+    # three clean windows and no subsequent misses until observation ends.
+    tail = [item for item in rows if item["phase"] == "recovery"]
+    first = len(rows) - len(tail)
+    start_us = first * INTERVAL // 1000
+    last_bad = -1
+    for i, b in enumerate(tail):
+        if b["successful"] != b["offered"] or b["closing_200"]:
+            last_bad = i
+    if len(tail) - last_bad - 1 < 3:
+        return None
+    end = last_bad + 4
+    return max(end * INTERVAL // 1000,
+               max(b["last_us"] for b in tail[:end]) - start_us) / 1000
 
 
 async def trial(name, mode, options):
@@ -107,10 +120,11 @@ async def trial(name, mode, options):
         raise ValueError("benchmark build changed")
     for row, bucket in zip(rows, buckets, strict=True):
         row.update(load.summary([bucket]))
+        row["last_us"] = (bucket.last_ns - initial.time_ns + 999) // 1000 if bucket.last_ns else 0
     groups = {p: load.summary([b for b in buckets if b.phase == p])
               for p in dict.fromkeys(b.phase for b in buckets)}
     return dict(server=name, mode=mode, artifacts=artifacts, queue=queue, elapsed_ns=elapsed,
-                initial=initial, recovery_ms=recovery(buckets), groups=groups, windows=rows)
+                initial=initial, recovery_ms=recovery(rows), groups=groups, windows=rows)
 
 
 async def main(options):

@@ -47,7 +47,10 @@ class Bucket:
     successful: list = field(default_factory=list)
     lag: list = field(default_factory=list)
 
+    last_ns: int = 0
+
     def record(self, lane, result, due, started, ended):
+        self.last_ns = max(self.last_ns, ended)
         self.outcomes[result] += 1
         self.lag.append(started - due)
         self.elapsed.append(ended - due)
