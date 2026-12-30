@@ -26,20 +26,25 @@ async def check(port, occupied, limit, row):
         peers[i].writer.write(data)
         await admission.finish(peers[i], data, 200, [])
         peers[i].close()
+        if i == 0 and occupied == limit:
+            row["upload_ns"] = monotonic_ns() - start
         row["finished"] += 1
 
     async def reply():
         status, head = await waiter.head()
+        row["get_head_ns"] = monotonic_ns() - start
         if status != 200 or b"content-length: 8" not in head.split(b"\r\n"):
             raise ValueError("wrong waiter response")
         if await waiter.reader.read() != b"?waiting":
             raise ValueError("wrong waiter body")
+        end = monotonic_ns()
+        row.update(get_ns=end - start, dial_to_get_ns=end - dial)
 
     try:
         # Each direct 100 confirms admission. A TCP handshake alone could queue.
         await asyncio.gather(*(begin(peer) for peer in peers))
+        dial = start = monotonic_ns()
         await waiter.open()
-        start = monotonic_ns()
         waiter.writer.write(b"GET /echo?waiting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
         await waiter.writer.drain()
         if occupied == limit:
@@ -50,25 +55,29 @@ async def check(port, occupied, limit, row):
             else:
                 raise ValueError("waiter saw data or EOF while every slot was occupied")
             start = monotonic_ns()
-            await finish(0)
-        await asyncio.wait_for(reply(), WINDOW_SECONDS)
-        row["waiter_ns"] = monotonic_ns() - start
-        row["finished_before_get"] = row["finished"]
+            # Neither EOF establishes the instant the server freed a slot.
+            # Read both sockets promptly and retain the combined deadline.
+            await asyncio.gather(finish(0), reply())
+        else:
+            await reply()
+        row["waiter_ns"] = max(row.get("upload_ns", 0), row["get_ns"])
         await asyncio.gather(*(finish(i) for i in range(row["finished"], occupied)))
         row["free"] = int(await run.ask(port, b"/free"))
-        if row["free"] != run.BUDGET or row["waiter_ns"] >= WINDOW_SECONDS * 1_000_000_000:
-            raise ValueError("credit or waiter deadline missed")
     finally:
         for peer in [*peers, waiter]:
             peer.close()
 
 
 def exercise(name, occupied, limit):
-    row = dict(server=name, workers=None if name == "C#" else occupied, drained=False)
+    row = dict(server=name, workers=None if name == "C#" else occupied, drained=None)
     try:
         with admission.origin_server(name, occupied, run.BUDGET, connections=limit) as port:
             asyncio.run(asyncio.wait_for(check(port, occupied, limit, row), 10))
         row["drained"] = True
+        if row["free"] != run.BUDGET:
+            raise ValueError("missing upload credit")
+        if max(row["waiter_ns"], row["dial_to_get_ns"]) >= WINDOW_SECONDS * 1_000_000_000:
+            raise ValueError("waiter deadline missed")
     finally:
         print(json.dumps(row), flush=True)
 
