@@ -1,4 +1,4 @@
-"""Check synthetic admission measurements against the three RC4 build records."""
+"""Check saved and synthetic admission measurements against the three RC4 build records."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -32,6 +32,15 @@ def fixture(language):
 
 
 class Limits(TestCase):
+    def test_saved_rc4(self):
+        root = Path(__file__).with_name("b0365fd0")
+        for language in ADAPTERS:
+            with self.subTest(language=language):
+                record = json.loads((root / f"{language}.json").read_text())
+                result = json.loads((root / "limits" / f"{language}.json").read_text())
+                self.assertEqual(result["harness"], "e39a19bbf8c61633f90c5dfbadb058813e58510b")
+                validate(record, result)
+
     def test_each_archived_adapter(self):
         for language in ADAPTERS:
             with self.subTest(language=language):

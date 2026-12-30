@@ -164,6 +164,13 @@ build record, the host package list and `SHA256SUMS` for the outputs and
 reports. The [RC2 uploads](75667cb5/review/#which-files-do-we-trust)
 predate this layout.
 
+The workflow now saves a separate `limits-<language>` artifact for the
+first adapter, including partial observations if the check fails. Keep
+the original candidate ZIP intact. Use the [RC4 replay procedure](b0365fd0/limits/)
+with the candidate's full revision, its extracted directory as `--root`
+and the saved `limits-<language>.json` as `--replay`. RC4 itself was
+measured locally after download.
+
 | Archive | Outputs per root | What to expect | Checksum entries including two reports |
 |---|---:|---|---:|
 | `candidate-dotnet` | 21 | Standalone Http11 and all three applications, including their copies of the library | 44 |

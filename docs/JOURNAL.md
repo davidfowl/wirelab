@@ -12627,3 +12627,15 @@ in one process and 38,624 KiB in the other. The samples can share pages
 and miss a peak. We also observed one refused connection before each
 rebind. A deployment that promises uninterrupted acceptance needs to
 keep the listener available across that gap.
+
+## 927 · Which Rattle did we measure?
+
+The shared upload job built its own adapters. Its Rattle program came
+from the compatibility compiler. That left a simple question unanswered.
+Would the program we planned to ship return the same eight bytes?
+
+We ran the same [nine checks on the RC4 binaries](../evidence/server_build/b0365fd0/limits/).
+All three returned the credit and admitted a fresh upload. We now keep
+the readings beside the paired builds and check the hashes on replay.
+That lets a reviewer distinguish a change in the observer from a change
+in the program being measured.

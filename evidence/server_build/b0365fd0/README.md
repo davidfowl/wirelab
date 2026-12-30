@@ -66,6 +66,12 @@ method bytes alone cannot establish equivalent metadata or behavior.
 Use the [download procedure](../#what-should-a-reviewer-download)
 with the full revision above. The ZIPs have 30-day retention.
 
+## Did the first adapters return shared upload credit?
+
+All three passed [nine shared upload checks each](limits/) on the
+downloaded builds. Each returned all eight bytes and accepted another
+upload. The resource gate still needs sustained evidence.
+
 ## Did the C# checks cover the downloaded assembly?
 
 Yes. Lean 4.19.0 accepted `EOFIL`, `HeadEOF` and `WriterIL` for the
