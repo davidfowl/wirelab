@@ -74,5 +74,71 @@ python3 -B evidence/server_build/75667cb5/interop/check.py --results "$out"
 The live drivers check byte order and content. A saved length alone
 cannot establish either. This covers the named exchanges on loopback.
 [Interoperability #8](https://github.com/davidfowl/wirelab/issues/8)
-still needs the reference matrix and actual deployment path on these
-artifacts. Standalone client applications remain outside this check.
+still needs the actual deployment path on these artifacts. Standalone client applications remain outside this check.
+
+## Do the stores agree with the reference servers?
+
+**All 255 RC3 cases passed** on 30 December 2026. The [same driver](../../../../comparison/boundary/run.py)
+expects some differences. For example, the client can offer to receive
+trailers on the first GET and omit the offer on the second. Each WireLab
+store sent trailers only on the first reply. A connection-wide decision
+would have given the wrong result on the second GET.
+
+| Origin | Source of observations | Extension PUT | Response trailers on the offer tests | HEAD and 205 framing in the length tests |
+|---|---|---|---|---|
+| C#, Blood, native Rattle | RC3 archives, 85 cases each | 400, close, fresh GET 404 | Only when offered | Length, length |
+| Kestrel | Saved | 201 | Never | Length, length |
+| Go | Saved | 201 | Always | Length, length |
+| Node | Saved | 201 | Always | No length, chunked |
+| nginx | Saved | 201 | Always | Length, length |
+
+The extension refusal is [local policy](../../../../comparison/boundary/#current-store-policy).
+Each accepted PUT returned 201 and the following GET returned the three
+expected bytes. Request trailer delivery inside nginx remains unobserved.
+
+Each store ran 35 PUT cases, four pipelines, two replacements, three
+bodyless replies, 12 length cases, two empty uploads, two repeated-field
+cases, five trailer cases, four offer pairs and 16 eight-request histories.
+Lean rejected retaining the old value after replacement. TLC rejected
+carrying an offer to the next request, copying a promise and stalling
+the relay. These controls check the models used to generate examples.
+The server runs check only the emitted cases.
+
+For [#457](https://github.com/davidfowl/wirelab/issues/457) we checked that
+the driver, its request helpers, Lean models and TLC inputs were unchanged
+since [RC2](../../75667cb5/interop/origins/). The eight reference files
+matched [their hashes](../../75667cb5/interop/origins/SHA256SUMS).
+We reused the [recorded observations](../../819e2e5d/interop/boundary.txt)
+for those four servers. Only the three candidate stores ran live.
+Client replays and deployed intermediaries are separate checks.
+
+### Repeat the server comparison
+
+Use the first archived files as above, the [pinned tools](../../819e2e5d/interop/toolchains.txt)
+and the matching `TLC_JAR`. Set `record` as above. The nine files include
+the separate Rattle verdict. The first two output lines omit local runtime
+paths. The resulting 67 lines matched the earlier report after selecting
+the model results and the three stores and excluding the client replays.
+Their SHA-256 was `b2ed33b78ffd4cc7bc91fced4b151f4f46f4ea4d0b681b61e56e043dd86c0966`.
+The summary cannot show identical response bytes across revisions.
+
+```bash
+set -eu
+source env.sh
+export DOTNET_PROCESSOR_COUNT=2 TLC_JAR
+out=$(mktemp -d)
+grep -E '  (comparison/boundary/|src/rattle/bazel-bin/store)' "$record/SHA256SUMS" > "$out/stores"
+test "$(wc -l < "$out/stores")" = 9
+sha256sum --quiet -c "$out/stores"
+cmp src/rattle/bazel-bin/store src/rattle/bazel-bin/store.verdict
+python3 -B tools/netns.py python3 -Bu comparison/boundary/run.py \
+    --libraries-only --histories --offers > "$out/raw" 2>&1
+sha256sum --quiet -c "$out/stores"
+sed -E '1,2s/ \[.*\]$//' "$out/raw" > "$out/observed"
+awk 'NR <= 2 || (NR >= 6 && NR <= 13) || (/^(C#|Blood|Rattle) / && !/ client$|section replays/)' \
+    "$record/../../819e2e5d/interop/boundary.txt" > "$out/expected"
+diff -u "$out/expected" "$out/observed"
+```
+
+Inspect any difference. A different trace to the same TLC violation
+or a change in field order can change the report without failing a case.

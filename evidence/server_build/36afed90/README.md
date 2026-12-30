@@ -129,6 +129,10 @@ counted Upgrade echoes through Go and nginx. All 33 nginx CONNECT
 outcomes matched. Closing the sending side early delivered the entire
 echo 18/18 times through Go and 5/18 times through nginx.
 
+The three [RC3 stores](interop/#do-the-stores-agree-with-the-reference-servers)
+passed all 255 cases. The comparison uses the saved Kestrel, Go, Node
+and nginx observations. The driver and reference files were unchanged.
+
 ## What if the example stops?
 
 The [local nginx fallback](rollback/) kept all 8,237 C# and Blood client
