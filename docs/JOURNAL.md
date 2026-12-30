@@ -12806,3 +12806,16 @@ now keeps each decision and finish. Replay reconstructed both p99
 values and separated two busy skips from one late skip in a simulated
 6,000-offer window. We cannot assign those labels to the earlier
 111 misses. Their timing samples were never saved.
+
+## 941 · Which binary ran the benchmark?
+
+The server suite starts three programs per language. None serves
+the workload's echo, download and checksum routes. A conformance
+record alone could never identify the app in a latency chart.
+
+The [release workflow](../evidence/server_build/#which-program-receives-the-mixed-traffic)
+now keeps the load apps with their own route results. C# can compare
+the loaded library with the one used in conformance. For the two
+native apps we can compare build inputs and each program's two
+outputs. We still need to identify the running process when we
+measure it.

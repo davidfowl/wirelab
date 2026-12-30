@@ -56,6 +56,72 @@ repeatability. It does not increase protocol coverage. The pressure
 profile uses 128 slots for .NET and eight for Blood and Rattle. These
 are correctness checks at the configured limits. They cannot rank speed.
 
+## Which program receives the mixed traffic?
+
+The [mixed workload](../../bench/soak/origin/) needs a fourth executable.
+The example, store and library checks do not serve those routes.
+Starting with [#477](https://github.com/davidfowl/wirelab/issues/477),
+the [release job](../../.github/workflows/release-build.yml) builds
+the load app in both trees after checking the original kit. The
+`candidate-*` ZIPs keep their existing layout. A separate
+`load-<language>` ZIP holds the two apps under `apps/` and
+`apps/longer-right/`, plus `soak.json`.
+
+[The builder](soak.py) checks the original inputs and outputs around
+each build. It requires distinct output files with matching hashes.
+
+| App | Link to the candidate |
+|---|---|
+| C# | Extract the Probe project from the requested commit and build against the compiled library. Both DLLs contain the revision. The copied Http11 DLL and symbols must match the conformance record. |
+| Blood | Build the soak package from the existing Blood snapshot using the same compiler and removal of the ELF comment. |
+| Native Rattle | Build `:soak` in the existing Bazel workspace. Require a separate matching verdict file. |
+
+The two native programs link their own copies of the library. The
+workflow checks their build inputs. Only C# compares a separately
+loaded library byte for byte. Tools and caches are shared between roots.
+
+Each staged copy must pass the [same route checks](../../bench/soak/rattle/routes.py)
+for echo, downloads, fixed and chunked uploads, shared credit, reuse
+and clean drain. These checks add no schedules to the 3,908 above.
+A failed check stops the job. When available, the failure record
+names the completed roots and the exception type.
+
+### Check a load ZIP offline
+
+First [verify the matching candidate ZIP](#what-should-a-reviewer-download).
+Use its original `<language>.json` as `record`. Even reformatting that
+file changes its digest. Get the full workflow commit (`harness`),
+the requested source commit (`revision`) and the load ZIP's SHA-256
+(`digest`, without the prefix) from the same Actions run. Choose
+`dotnet`, `blood` or `rattle` for `language`.
+
+```sh
+python3 -B -m evidence.server_build.soak --language "$language" \
+  --revision "$revision" --record "$record" --verify "load-$language.zip" \
+  --digest "$digest" --harness "$harness"
+```
+
+The reader checks the exact inventory, both copies and the recorded
+outcomes. It runs no downloaded code. GitHub ZIPs lose executable
+permissions. The builder checks those before upload. The archive
+cannot prove which program a separate load generator contacted.
+
+### What has run locally?
+
+On 30 December 2026 the [harness](https://github.com/davidfowl/wirelab/commit/1ca6b8dc77951b176763b4a02f88a163db843a2d)
+passed one route check per language on private Linux loopback. A
+local C# build from [RC4](b0365fd0/) first stopped because its feed
+lacked the example's Native AOT packages. Completing the example
+and store with the available package cache matched all 15 recorded
+kit hashes. The Probe used the matching library. Its DLL SHA-256 was
+`4a1d8f0429b2d8d994bdcd99dd0f1cc63ac068db6073375658c91a7b1b266ee7`.
+
+Blood and Rattle used the [older apps](../../bench/soak/arrivals/SHA256SUMS).
+Blood check and lint also passed on the RC4 sources with lint advice.
+[Offline tests](test_soak.py) exercise both roots and altered downloads.
+The hosted paired load builds remain untested. No sustained run or
+deployment took place.
+
 ## One host, two roots per language
 
 On 28 December 2026 we tested

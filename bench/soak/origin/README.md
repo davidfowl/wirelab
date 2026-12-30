@@ -33,7 +33,8 @@ can keep 512 connections with 64 workers. The [C# adapter](../csharp/Program.cs)
 sets a 64-connection cap. Equal worker counts alone cannot make those
 limits equivalent.
 
-Before starting, pin candidate and rollback application hashes, runtime
+Before starting, [verify the load apps](../../../evidence/server_build/#which-program-receives-the-mixed-traffic)
+from the selected build. Pin candidate and rollback application hashes, runtime
 versions, nginx binary and configuration, upstream reuse and timeouts.
 Start with HTTP/1.1 on both legs, no caching, retries or buffering.
 Count latency through connection setup. Keep the origin's management
