@@ -1,4 +1,5 @@
 mod pipeline;
+mod pressure;
 mod proxy;
 mod request_body;
 mod async_pool;
@@ -230,6 +231,7 @@ fn main() -> std::io::Result<()> {
     }
     if port == "--pipeline" { return pipeline::observe(&args.next().unwrap(), &args.next().unwrap()); }
     if port == "--request-body" { return request_body::serve(&args.next().unwrap()); }
+    if port == "--pressure" { return pressure::run(&args.next().unwrap()); }
     if port == "--body-budget" { return body_budget::run(args.collect()); }
     if port == "--mixed-stop" { return outcomes::mixed_stop(args.collect()); }
     if port == "--outcomes" || port == "--outcomes-buffered" {

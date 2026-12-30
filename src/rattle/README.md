@@ -124,6 +124,30 @@ python evidence/check-rattle-body-budget.py
 
 The second command builds a version that reserves from private counters. The other listener then sends 100 where the test requires 503. These are executable checks. The atomic counter, its lifetime through output and the scheduler still require separate verification.
 
+## Shedding work under pressure
+
+Your host samples CPU and memory. The server can use the higher reading to decide what new work to take. The default is `None`, which keeps fixed admission. The [policy](../../spec/OVERLOAD.md) explains the choices.
+
+```rust
+use http11::{AdmissionPressure, ServerOptions};
+
+// Thousandths of the budget: low, drain, refuse. Three cool samples reopen.
+let pressure = AdmissionPressure::new(600, 800, 950, 3, Duration::from_secs(2))?;
+let options = ServerOptions { admission_pressure: Some(pressure.clone()), ..ServerOptions::default() };
+// At the end of each sampling interval:
+pressure.publish(cpu, memory);
+```
+
+The numbers are examples. We have not measured them. Clone the handle into each listener that shares the resources.
+
+- From `drain`, an ordinary response finishes and closes its connection. A new CONNECT or Upgrade gets 503.
+- From `refuse`, a new request gets 503 before any 100 Continue. Its handler does not run and its body reserves nothing.
+- A request keeps the decision from its admission, even when a slow upload moves to another worker.
+- Without a sample for the given age, or after `unavailable()`, the server returns to its fixed limits. Those apply in every mode.
+- Invalid, oversized and unmatched requests keep their own errors.
+
+[admission.rs](src/admission.rs) keeps the whole reading in one atomic word, so no lock is taken and no reader mixes two samples. [Lean](../../lean/Overload.lean) checks the decision in [pressure.rs](src/pressure.rs) row by row. The [host](checks/pressure.rs) for the live checks runs an ordinary listener, a graceful one and connections that it accepts itself.
+
 ## Switching protocols
 
 [Open a tunnel or propose an Upgrade](../../examples/client#taking-ownership-in-rattle) with the public client. [ClientHandoff](src/client_handoff.rs) owns the original buffered reader. A separate writer hides the read capability of a cloned TCP handle. Otherwise, a read through that handle could overtake the buffered prefix.
