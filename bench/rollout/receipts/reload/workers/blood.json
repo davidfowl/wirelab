@@ -1,0 +1,80 @@
+{
+  "server": "Blood",
+  "builds": {
+    "o": [
+      "ea567ed0f1b43458e9c80f1c83419c3acf68f407288e96c7f67ebe84392aab70"
+    ],
+    "n": [
+      "ea567ed0f1b43458e9c80f1c83419c3acf68f407288e96c7f67ebe84392aab70"
+    ]
+  },
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "workers": 2,
+  "rows": [
+    {
+      "version": "o",
+      "drained": true,
+      "ready": 17437,
+      "stop": 5295791,
+      "exit": 5343688,
+      "calls": 3,
+      "posts": [
+        1
+      ]
+    },
+    {
+      "version": "n",
+      "drained": true,
+      "ready": 88449,
+      "stop": 10906449,
+      "exit": 10912677,
+      "calls": 5,
+      "posts": [
+        2
+      ]
+    },
+    {
+      "version": "o",
+      "drained": true,
+      "ready": 5654849,
+      "stop": 10915479,
+      "exit": 10924716,
+      "calls": 3,
+      "posts": []
+    }
+  ],
+  "switches": [
+    {
+      "held": 142584,
+      "reload": 144408,
+      "idle": 250287,
+      "first": 252688,
+      "first_worker": 1,
+      "fresh": 258046,
+      "released": 264519,
+      "exited": 5295698,
+      "graceful": true,
+      "code": 0,
+      "stopped": 5343688,
+      "reply": 5348626,
+      "upload_worker": 0
+    },
+    {
+      "held": 5753808,
+      "reload": 5758772,
+      "idle": 5868501,
+      "first": 5874389,
+      "first_worker": 0,
+      "fresh": 5883563,
+      "released": 5894785,
+      "exited": 10906439,
+      "graceful": true,
+      "code": 0,
+      "stopped": 10912677,
+      "reply": 10912865,
+      "upload_worker": 1
+    }
+  ],
+  "connections": 6,
+  "attempts": 8
+}

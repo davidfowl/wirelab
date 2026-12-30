@@ -16,7 +16,7 @@ from ..capture import binaries
 from ..edge.account import reconcile, TIMEOUT
 from ..edge.run import BODY, Supervisor, exchange, receive
 from ..replay import require
-from .outcome import notices, validate
+from .outcome import notices, retired, validate
 
 TEMPLATE = Path(__file__).with_name("nginx.conf.in")
 
@@ -28,14 +28,16 @@ async def until(check):
 
 
 class Reload:
-    def __init__(self, directory, ports):
+    def __init__(self, directory, ports, width):
+        self.width = width
         self.root = directory
         self.port, *self.origins = ports
         self.config = self.root / "nginx.conf"
         self.requests = {}
 
     def route(self, generation):
-        config = TEMPLATE.read_text().replace("EDGE_PORT", str(self.port))
+        listener = f"{HOST}:{self.port}" + (" reuseport" if self.width == 2 else "")
+        config = TEMPLATE.read_text().replace("WORKERS", str(self.width)).replace("EDGE_LISTENER", listener)
         self.config.write_text(config.replace("ORIGIN_PORT", str(self.origins[generation % 2])))
 
     def start(self, nginx, stack):
@@ -55,13 +57,16 @@ class Reload:
 
     async def retire_on_exit(self, supervisor, index, step):
         # No client-side event or receipt participates in this decision.
-        def retired():
+        def finished():
             workers, events = self.state()
-            require(len(workers) <= index + 2, "unexpected worker restart")
-            return (len(workers) == index + 2 and not events[workers[-1]]
-                    and events[workers[index]][-1:] == ["retired"])
+            gone = retired(workers, events, index, self.width)
+            if self.width == 2 and len(gone) == 1 and "first" not in step:
+                # Keep spawn positions, not machine-specific process IDs.
+                step["first"] = supervisor.now()
+                step["first_worker"] = workers.index(next(iter(gone))) % self.width
+            return len(gone) == self.width
 
-        await until(retired)
+        await until(finished)
         step.update(exited=supervisor.now(), graceful=True, code=0)
         await supervisor.retire(index)
         step["stopped"] = supervisor.rows[index]["exit"]
@@ -97,7 +102,8 @@ class Reload:
                 await until(lambda: accepted() == [0])
                 step["held"] = supervisor.now()
                 workers, events = self.state()
-                require(len(workers) == i + 1 and not events[workers[i]], "unexpected worker")
+                require(len(workers) == (i + 1) * self.width and
+                        all(not events[w] for w in workers[-self.width:]), "unexpected worker")
                 require(not idle[0].at_eof(), "idle closed before reload")
                 self.route(i + 1)
                 step["reload"] = supervisor.now()
@@ -108,6 +114,12 @@ class Reload:
                 # This barrier orders the test GET only. Retirement watches the master.
                 require(await idle[0].read(1) == b"", "unexpected idle data")
                 step["idle"] = supervisor.now()
+                if self.width == 2:
+                    # Hold the POST across the first clean exit. The supervisor
+                    # still decides when to stop from worker notices alone.
+                    await until(lambda: "first" in step)
+                    require(old.returncode is None and "stop" not in supervisor.rows[i],
+                            "first worker exit stopped the origin")
                 fresh = await connect()
                 await self.get(fresh, f"fresh{i}", i + 1, f"fresh{i}")
                 step["fresh"] = supervisor.now()
@@ -127,12 +139,17 @@ class Reload:
 
     def account(self, data):
         workers, events = self.state()
-        require(len(workers) == 3 and not events[workers[2]], "unexpected worker generation")
+        require(len(workers) == 3 * self.width and all(not events[w] for w in workers[-self.width:]),
+                "unexpected worker generation")
         attempts = []
         for line in (self.root / "attempts.log").read_text().splitlines():
             row, pid = line.rsplit(" ", 1)
             probe = row.split()[0]
-            require(probe in self.requests and pid == workers[self.requests[probe][3]], "wrong nginx worker")
+            require(probe in self.requests and pid in events, "unknown request or worker")
+            generation, slot = divmod(workers.index(pid), self.width)
+            require(generation == self.requests[probe][3], "wrong nginx worker generation")
+            if self.width == 2 and self.requests[probe][2] == "POST":
+                data["switches"][generation]["upload_worker"] = slot
             attempts.append(row)
         data["connections"] = reconcile(attempts, self.requests, self.origins)
         data["attempts"] = len(attempts)
@@ -141,7 +158,7 @@ class Reload:
 async def exercise(nginx, commands, data, root):
     ports = [free_port() for _ in range(3)]
     require(len(set(ports)) == 3, "duplicate port")
-    proxy = Reload(root, ports)
+    proxy = Reload(root, ports, data["workers"])
     supervisor = Supervisor(commands, proxy.origins, data["rows"])
     try:
         await supervisor.start(0)
@@ -169,7 +186,7 @@ def capture(args):
         return commands, builds, sha256(args.nginx.read_bytes()).hexdigest()
 
     commands, builds, nginx = identify()
-    data = dict(server=args.server, builds=builds, nginx=nginx, rows=[], switches=[])
+    data = dict(server=args.server, builds=builds, nginx=nginx, workers=args.workers, rows=[], switches=[])
     with args.output.open("x") as out:
         try:
             with TemporaryDirectory() as tmp:
@@ -186,6 +203,7 @@ def capture(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server", choices=["C#", "Blood", "Rattle"])
+    parser.add_argument("--workers", type=int, choices=(1, 2), default=1)
     for name in ("nginx", "previous", "candidate", "output"):
         parser.add_argument(name, type=Path)
     capture(parser.parse_args())

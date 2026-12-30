@@ -1,0 +1,80 @@
+{
+  "server": "Rattle",
+  "builds": {
+    "o": [
+      "df67bbb1be4691f6021c6f7123b011bf4e9eb9c30d6fdc94278e973155e186eb"
+    ],
+    "n": [
+      "21b0f88c2d5b63f29d2e10185e1bed2c44764053d4411eae009551f3f6ef0814"
+    ]
+  },
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "workers": 2,
+  "rows": [
+    {
+      "version": "o",
+      "drained": true,
+      "ready": 3539,
+      "stop": 5176416,
+      "exit": 5222266,
+      "calls": 3,
+      "posts": [
+        1
+      ]
+    },
+    {
+      "version": "n",
+      "drained": true,
+      "ready": 21152,
+      "stop": 10505595,
+      "exit": 10517913,
+      "calls": 5,
+      "posts": [
+        2
+      ]
+    },
+    {
+      "version": "o",
+      "drained": true,
+      "ready": 5290182,
+      "stop": 10518748,
+      "exit": 10525226,
+      "calls": 3,
+      "posts": []
+    }
+  ],
+  "switches": [
+    {
+      "held": 36363,
+      "reload": 38023,
+      "idle": 140414,
+      "first": 142240,
+      "first_worker": 0,
+      "fresh": 149376,
+      "released": 154756,
+      "exited": 5176228,
+      "graceful": true,
+      "code": 0,
+      "stopped": 5222266,
+      "reply": 5226111,
+      "upload_worker": 1
+    },
+    {
+      "held": 5358069,
+      "reload": 5361123,
+      "idle": 5473398,
+      "first": 5480164,
+      "first_worker": 0,
+      "fresh": 5481735,
+      "released": 5493779,
+      "exited": 10505586,
+      "graceful": true,
+      "code": 0,
+      "stopped": 10517913,
+      "reply": 10518143,
+      "upload_worker": 1
+    }
+  ],
+  "connections": 6,
+  "attempts": 8
+}

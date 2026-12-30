@@ -1,0 +1,71 @@
+trace "dotnet promotion"
+  from scenario 1 seed 0
+  observes held, reload, first, fresh, released, exited, stopped
+  expect holds
+  held 0
+  reload 1
+  first 2
+  fresh 3
+  released 4
+  exited 5
+  stopped 6
+
+trace "dotnet rollback"
+  from scenario 1 seed 0
+  observes held, reload, first, fresh, released, exited, stopped
+  expect holds
+  held 0
+  reload 1
+  first 2
+  fresh 3
+  released 4
+  exited 5
+  stopped 6
+
+trace "blood promotion"
+  from scenario 1 seed 0
+  observes held, reload, first, fresh, released, exited, stopped
+  expect holds
+  held 0
+  reload 1
+  first 2
+  fresh 3
+  released 4
+  exited 5
+  stopped 6
+
+trace "blood rollback"
+  from scenario 1 seed 0
+  observes held, reload, first, fresh, released, exited, stopped
+  expect holds
+  held 0
+  reload 1
+  first 2
+  fresh 3
+  released 4
+  exited 5
+  stopped 6
+
+trace "rattle promotion"
+  from scenario 1 seed 0
+  observes held, reload, first, fresh, released, exited, stopped
+  expect holds
+  held 0
+  reload 1
+  first 2
+  fresh 3
+  released 4
+  exited 5
+  stopped 6
+
+trace "rattle rollback"
+  from scenario 1 seed 0
+  observes held, reload, first, fresh, released, exited, stopped
+  expect holds
+  held 0
+  reload 1
+  first 2
+  fresh 3
+  released 4
+  exited 5
+  stopped 6
