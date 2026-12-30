@@ -12521,3 +12521,18 @@ check, without assigning an order to two concurrent events. The
 a different question. Waiting for the last echoed byte worked on all
 54 counted upgrades. Closing the sending side first lost part of the
 echo on 13 of 18 nginx trials.
+
+## 920 · What can a second upload tell us about the first?
+
+Four free bytes at the end can hide a bad decision in the middle. Hold
+three on a second host and stop the listener that owns the fourth.
+A two-byte request must get 503 and a one-byte request must get 100
+Continue. Together those answers pin down exactly one byte of usable
+capacity if no other owner changes the balance between probes.
+
+[All three RC3 adapters](../evidence/server_build/36afed90/refund/)
+passed that check and the two-plus-two split. Lean gives the argument
+for arbitrary remaining charges. Vigil ties the order to those six
+runs. We can stop testing these splits until a change affects ownership
+or the observations. A process can still retain its buffers after
+returning a reservation.

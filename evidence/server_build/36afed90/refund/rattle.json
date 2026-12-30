@@ -1,0 +1,49 @@
+{
+  "adapter": "Native Rattle",
+  "sha256": "f889dddd98102c8def09013a483eeafa3e77a73c5b62362e7da87e433bce999a",
+  "runs": [
+    {
+      "stopped": 2,
+      "held": 2,
+      "events": [
+        ["survivor grant", 100],
+        ["survivor alone", 2],
+        ["stopping grant", 100],
+        ["both held", 0],
+        ["after stop", 2],
+        ["stopped EOF", true],
+        ["fixed three", 503],
+        ["chunked", 503],
+        ["after refusals", 2],
+        ["contender grant", 100],
+        ["full again", 0],
+        ["contender reply", 200],
+        ["after contender EOF", 2],
+        ["survivor reply", 200],
+        ["after survivor EOF", 4]
+      ]
+    },
+    {
+      "stopped": 1,
+      "held": 3,
+      "events": [
+        ["survivor grant", 100],
+        ["survivor alone", 1],
+        ["stopping grant", 100],
+        ["both held", 0],
+        ["after stop", 1],
+        ["stopped EOF", true],
+        ["fixed three", 503],
+        ["chunked", 503],
+        ["fixed two", 503],
+        ["after refusals", 1],
+        ["contender grant", 100],
+        ["full again", 0],
+        ["contender reply", 200],
+        ["after contender EOF", 1],
+        ["survivor reply", 200],
+        ["after survivor EOF", 4]
+      ]
+    }
+  ]
+}

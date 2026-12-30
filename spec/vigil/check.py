@@ -799,6 +799,43 @@ def overload_listener():
             assert not ok and f"violates {rule}" in text, text
 
 
+def shared_refund():
+    """Stopping one listener returns only its own bytes on all three RC3 servers."""
+    root = HERE.parents[1]
+    revision = "36afed90a746b7d270e275e4166d9ff14231e6fb"
+    builds = root / "evidence/server_build" / revision[:8]
+    model = HERE / "shared_refund.vigil"
+    for language, name, adapter in [
+        ("dotnet", ".NET 11", "Checks.dll"),
+        ("blood", "Blood", "tests/library/blood/checks"),
+        ("rattle", "Native Rattle", "src/rattle/bazel-bin/handler_checks"),
+    ]:
+        path = builds / "refund" / f"{language}.json"
+        data = json.loads(path.read_bytes())
+        record = json.loads((builds / f"{language}.json").read_bytes())
+        assert record["revision"] == revision and data["adapter"] == name, path
+        assert data["sha256"] == record["files"][adapter], path
+        if language == "dotnet":
+            assert data["library_sha256"] == record["files"]["Http11.dll"], path
+        trace = subprocess.check_output(
+            [sys.executable, "-B", "-m", "tests.server.admission.shared_refund.orders", path],
+            cwd=root, text=True)
+        ok, text = judge_text(model, trace, "ms")
+        assert ok and count(text, "every property holds") == count(text, "a run of the scenario") == 2, text
+        # Challenge Vigil after the adapter's own validation has already passed.
+        for old, new, rule in [("stopped(1,1)", "stopped(2,1)", "refund"),
+                               ("stopped(1,1)", "stopped(0,1)", "refund"),
+                               ("fixed_two(503)", "fixed_two(100)", "refusal")]:
+            assert trace.count(old) == 1
+            ok, text = judge_text(model, trace.replace(old, new), "ms")
+            assert not ok and f"violates conformance, {rule}" in text, text
+        # Both refusals are present. Only conformance distinguishes their order.
+        swapped = trace.replace("fixed_three(503) 4\n  chunked(503) 5",
+                                "chunked(503) 4\n  fixed_three(503) 5")
+        ok, text = judge_text(model, swapped, "ms")
+        assert not ok and count(text, "violates conformance\n") == 2, text
+
+
 def request_budget():
     """A cancelled C# GET keeps a shared request permit until the task settles."""
     model = HERE / "request_budget.vigil"
@@ -837,6 +874,6 @@ if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
                   native_listeners, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
-                  connection_budget, request_budget]:
+                  connection_budget, request_budget, shared_refund]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

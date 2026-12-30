@@ -23,12 +23,13 @@ This is the `Drain → Credit → Try` witness in [Refund.tla](Refund.tla). The 
 | 2 | 2 | 2 | 3 bytes | 503 | 2 bytes | 4 |
 | 1 | 3 | 1 | 2 and 3 bytes | 503 | 1 byte | 4 |
 
-The chunked request reserves its configured three-byte maximum. Both original uploads remain incomplete at stop. The surviving upload completes with 200 and EOF after the contender finishes. The Blood adapter checks the length and returns a constant body, so this does not establish payload identity. [Both Blood captures](blood.json) matched byte for byte. The artifact records the adapter hash and observations, without timings. Native Rattle still awaits its verified compiler. The driver checks the executable against the native verdict before capture.
+The chunked request reserves its configured three-byte maximum. Both original uploads remain incomplete at stop. The surviving upload completes with 200 and EOF after the contender finishes. The Blood adapter checks the length and returns a constant body, so this does not establish payload identity. [Both Blood captures](blood.json) matched byte for byte. The artifact records the adapter hash and observations, without timings. The [RC3 runs](../../../../evidence/server_build/36afed90/refund/) cover C#, Blood and native Rattle. The driver checks the executable against a separate native verdict before and after capture.
 
-[The Blood control](blood_control.py) restores every missing permit after the stopping listener joins. The previous single charged listener schedule passes both builds. With a surviving host the altered server advertises four free bytes and grants the three-byte request in both rows. The original server refuses both. The second row distinguishes a duplicated one-byte refund from a full reset. [Six replay tests](test_run.py) also challenge the identities, event order, exact counts and admission decisions.
+[The Blood control](blood_control.py) restores every missing permit after the stopping listener joins. The previous single charged listener schedule passes both builds. With a surviving host the altered server advertises four free bytes and grants the three-byte request in both rows. The original server refuses both. The second row distinguishes a duplicated one-byte refund from a full reset. [The offline tests](test_run.py) also challenge the identities, event order, exact counts and admission decisions.
 
 ## Which checks distinguish the faults?
 
+* [Vigil](../../../../spec/vigil/shared_refund.vigil) models two distinct owners. It rejects returning the survivor's bytes, losing the listener's refund and admitting an oversized request with a partial charge. [Replay](orders.py) translates observed values into ordered marks. It uses ordinal ticks, so the check says nothing about elapsed time.
 * [Lean](Residual.lean) combines [BodyBudget.Lifetime](../../../../lean/BodyBudget.lean) with conservation for an arbitrary list of other charges. It proves the admission condition for a reachable initial balance, and shows how refusal of one extra byte followed by a successful exact fit determines the balance in the absence of intervening changes. [The proof runner](proof.py) removes each owner in turn from the admission obligation. Both altered obligations fail. A valid history, faithful completion events and a debit implementing the mathematical transition remain assumptions.
 * [TLC](model.py) explored 273 distinct states with four bytes, charge pairs (3,0), (2,2) and (1,3), and one contender of size 1–4. The model separates task settlement, transport release, returning the reservation and the survivor's completion. It assumes weak fairness of each action, including eventual completion by owners. There is no finite recovery guarantee for a callback that never finishes.
 * When checking only one refund and eventual recovery, both premature policies pass across 372 distinct states each. The focused (2,2) case with a two-byte contender rejects each premature credit, both incorrect grants, resetting, double credit and a leak. The model omits socket timing, parsing and atomic implementation details. Its four-byte contender is a mathematical boundary outside the adapters' three-byte per-request limit.
@@ -76,9 +77,11 @@ python tools/netns.py python -m "$pkg.blood_control"
 python tools/netns.py python -m "$pkg.run" Blood --keep "$work/blood.json"
 ```
 
-If the host denies network namespaces, omit the launcher and coordinate ports. These probes bind local ephemeral ports. After the native bootstrap:
+If the host denies network namespaces, omit the launcher and coordinate ports. These probes bind local ephemeral ports. To capture on fresh .NET and native Rattle builds after bootstrap:
 
 ```sh
+dotnet build -c Release tests/library/csharp
+python tools/netns.py python -m "$pkg.run" ".NET 11" --keep "$work/dotnet.json"
 (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
 python tools/netns.py python -m "$pkg.run" "Native Rattle" --keep "$work/rattle.json"
 python -m "$pkg.run" "Native Rattle" --replay "$work/rattle.json"

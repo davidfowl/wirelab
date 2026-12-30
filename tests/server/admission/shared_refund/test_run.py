@@ -1,9 +1,82 @@
 """Challenge the saved observations without starting any listener."""
+from hashlib import sha256
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+from tests.library import body_budget
+from tests.server.admission.shared_refund import run
 from tests.server.admission.shared_refund.run import check
+
+
+class Capture(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        self.checks = root / "Checks.dll"
+        self.library = root / "Http11.dll"
+        self.handler = root / "handler_checks"
+        self.verdict = self.handler.with_suffix(".verdict")
+        self.checks.write_bytes(b"checks")
+        self.library.write_bytes(b"library")
+        self.handler.write_bytes(b"native")
+        self.verdict.write_bytes(b"native")
+        self.enterContext(patch.dict(run.ADAPTERS, {
+            ".NET 11": ["dotnet", str(self.checks), "--body-budget"],
+            "Native Rattle": [str(self.handler), "--body-budget"],
+            "Blood": [str(self.checks), "--body-budget"],
+        }))
+
+    def test_port_count(self):
+        for name, count in [(".NET 11", 7), ("Native Rattle", 7), ("Blood", 6)]:
+            with self.subTest(name=name), patch.object(body_budget, "ports", side_effect=StopIteration) as ports:
+                with self.assertRaises(StopIteration):
+                    run.capture(name)
+                ports.assert_called_once_with(count)
+
+    def test_capture_identity(self):
+        with patch.object(run, "schedule", side_effect=lambda cmd, stream, s, h: run.expected(s, h)):
+            data = run.capture(".NET 11")
+            self.assertEqual(data["sha256"], sha256(b"checks").hexdigest())
+            self.assertEqual(data["library_sha256"], sha256(b"library").hexdigest())
+            check(data, ".NET 11")
+            for field in ("library_sha256", "sha256"):
+                for invalid in (None, 0, "f" * 63, "z" * 64):
+                    with self.assertRaisesRegex(ValueError, field):
+                        check({**data, field: invalid}, ".NET 11")
+            for name in ("Blood", "Native Rattle"):
+                data = run.capture(name)
+                self.assertEqual(set(data), {"adapter", "sha256", "runs"})
+                check(data, name)
+
+    def test_changes_during_measurement(self):
+        for name, files in [(".NET 11", [self.checks]), (".NET 11", [self.library]),
+                            ("Native Rattle", [self.verdict]), ("Native Rattle", [self.handler]),
+                            ("Native Rattle", [self.handler, self.verdict])]:
+            def change(*args):
+                for path in files:
+                    path.write_bytes(b"changed")
+            original = [path.read_bytes() for path in files]
+            with self.subTest(files=files), patch.object(run, "schedule", side_effect=change) as schedule:
+                with self.assertRaises(ValueError):
+                    run.capture(name)
+                self.assertEqual(schedule.call_count, len(run.SCHEDULES))
+            for path, contents in zip(files, original):
+                path.write_bytes(contents)
+
+    def test_verdict_must_be_separate_and_matching_before_start(self):
+        with patch.object(run, "schedule") as schedule:
+            self.verdict.write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "verdict"):
+                run.capture("Native Rattle")
+            self.verdict.unlink()
+            self.verdict.hardlink_to(self.handler)
+            with self.assertRaisesRegex(ValueError, "verdict"):
+                run.capture("Native Rattle")
+            schedule.assert_not_called()
 
 
 class Replay(unittest.TestCase):

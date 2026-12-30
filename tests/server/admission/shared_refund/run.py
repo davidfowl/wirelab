@@ -24,13 +24,13 @@ def finish(peer, size):
     return status
 
 
-def schedule(command, native, stopped, held):
+def schedule(command, separate_stream, stopped, held):
     events = []
 
     def record(name, value):
         events.append([name, value])
 
-    with Servers(command, CAPACITY, native) as servers:
+    with Servers(command, CAPACITY, separate_stream) as servers:
         first, other, host, observer = servers.ports[:4]
 
         def free():
@@ -84,9 +84,11 @@ def expected(stopped, held):
 
 
 def check(data, name):
-    if (name not in ADAPTERS or data.get("adapter") != name or
-            not isinstance(data.get("sha256"), str) or not re.fullmatch("[0-9a-f]{64}", data["sha256"])):
-        raise ValueError("invalid adapter or binary hash")
+    if name not in ADAPTERS or data.get("adapter") != name:
+        raise ValueError("invalid adapter")
+    for field in (("sha256", "library_sha256") if name == ".NET 11" else ("sha256",)):
+        if not isinstance(data.get(field), str) or not re.fullmatch("[0-9a-f]{64}", data[field]):
+            raise ValueError(f"invalid {field}")
     for row, (stopped, held) in zip(data["runs"], SCHEDULES, strict=True):
         if (type(row["stopped"]) is not int or type(row["held"]) is not int or
                 (row["stopped"], row["held"]) != (stopped, held)):
@@ -96,17 +98,28 @@ def check(data, name):
                 raise ValueError(f"{stopped}+{held}: expected {label} = {value}, got {event}")
 
 
+def identity(name, command):
+    # The adapter immediately precedes --body-budget, even under the dotnet launcher.
+    binary = Path(command[-2])
+    contents = binary.read_bytes()
+    hashes = dict(sha256=sha256(contents).hexdigest())
+    if name == ".NET 11":
+        hashes["library_sha256"] = sha256(binary.with_name("Http11.dll").read_bytes()).hexdigest()
+    elif name == "Native Rattle":
+        verdict = binary.with_suffix(".verdict")
+        if binary.samefile(verdict) or not contents or verdict.read_bytes() != contents:
+            raise ValueError("expected a separate matching native verdict")
+    return hashes
+
+
 def capture(name):
     command = ADAPTERS[name]
-    binary = Path(command[0])
-    digest = sha256(binary.read_bytes()).hexdigest()
-    native = name == "Native Rattle"
-    if native and binary.with_suffix(".verdict").read_bytes() != binary.read_bytes():
-        raise ValueError("native handler differs from its verdict")
-    runs = [dict(stopped=s, held=h, events=schedule(command, native, s, h)) for s, h in SCHEDULES]
-    if sha256(binary.read_bytes()).hexdigest() != digest:
+    hashes = identity(name, command)
+    separate_stream = name in (".NET 11", "Native Rattle")
+    runs = [dict(stopped=s, held=h, events=schedule(command, separate_stream, s, h)) for s, h in SCHEDULES]
+    if identity(name, command) != hashes:
         raise ValueError("adapter changed during measurement")
-    return dict(adapter=name, sha256=digest, runs=runs)
+    return dict(adapter=name, **hashes, runs=runs)
 
 
 def main():

@@ -133,6 +133,13 @@ The three [RC3 stores](interop/#do-the-stores-agree-with-the-reference-servers)
 passed all 255 cases. The comparison uses the saved Kestrel, Go, Node
 and nginx observations. The driver and reference files were unchanged.
 
+## Can a stopped listener give back someone else's bytes?
+
+[All six shared upload checks](refund/) passed. With three of four bytes
+still in use, each server refused a two-byte upload, granted one byte and
+let the original upload finish. This bounds logical reservations in the
+two tested schedules. Process memory under load remains a separate gate.
+
 ## What if the example stops?
 
 The [local nginx fallback](rollback/) kept all 8,237 C# and Blood client

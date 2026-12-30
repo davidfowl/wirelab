@@ -1,0 +1,116 @@
+-- #458. The two schedules in tests/server/admission/shared_refund.
+-- Ticks order observations, including the unused sixth tick in the 2+2 split.
+-- The adapter caps a single upload at three bytes. A chunked body reserves
+-- that maximum because the length is unknown at Expect time.
+tick 1ms
+policy ordinal = 1ms
+policy capacity = 4
+policy upload_limit = 3
+policy stopping = 2
+pool credit = capacity
+
+mutant wrong "stop both owners when only the listener stops"
+mutant lost "close the stopped connection without returning its credit"
+mutant grant "charge only the available bytes for an oversized upload"
+
+proc Survivor()
+  amount = capacity - stopping
+  wait reserve_host
+    owner host
+    holds nothing
+    on take credit amount
+    within 0ms
+      done
+  mark survivor(100, free(credit))
+  sleep 9 * ordinal "the peer sends its payload after the contender finishes"
+  give all
+  mark recovered(200, free(credit))
+
+-- RFC 9110 §10.1.1. Observe the first response before sending any body.
+proc Probe(kind, amount)
+  charge = if broken grant then min(amount, free(credit)) else amount
+  wait try_upload
+    owner listener
+    holds nothing
+    on take credit charge
+      first = 100
+      give all
+    within 0ms
+      first = 503
+  if kind == "chunked"
+    mark chunked(first)
+  else if amount == 3
+    mark fixed_three(first)
+  else
+    mark fixed_two(first)
+
+proc Contender()
+  wait exact_fit
+    owner listener
+    holds nothing
+    on take credit stopping
+    within 0ms
+      done
+  mark granted(100, free(credit))
+  sleep ordinal
+  give all
+  mark finished(200, free(credit))
+
+proc Listener()
+  sleep ordinal
+  spawn Survivor()
+  sleep ordinal
+  wait reserve_listener
+    owner listener
+    holds nothing
+    on take credit stopping
+    within 0ms
+      done
+  mark occupied(100, free(credit))
+  sleep ordinal
+  if broken wrong
+    stop Survivor()
+  if not broken lost
+    give all
+  mark stopped(free(credit), 1)  -- the stopped peer sees EOF
+  sleep ordinal
+  spawn Probe("fixed", 3)
+  sleep ordinal
+  spawn Probe("chunked", upload_limit)
+  sleep ordinal
+  if stopping == 1
+    spawn Probe("fixed", 2)
+  sleep ordinal
+  mark refused(free(credit))
+  sleep ordinal
+  spawn Contender()
+
+finally full: seen(survivor, 100, stopping) and seen(occupied, 100, 0)
+finally refund: seen(stopped, stopping, 1)
+finally refusal: seen(fixed_three, 503) and seen(chunked, 503) and (if stopping == 1 then seen(fixed_two, 503) else count(fixed_two) == 0)
+finally unchanged: seen(refused, stopping)
+finally reuse: seen(granted, 100, 0) and seen(finished, 200, stopping)
+finally recovery: seen(recovered, 200, capacity)
+
+scenario "stop two bytes while the host holds two"
+  spawn Listener()
+  expect holds
+
+scenario "stop one byte while the host holds three"
+  let stopping = 1
+  spawn Listener()
+  expect holds
+
+scenario "the host loses its reservation on listener stop" with wrong
+  let stopping = 1
+  spawn Listener()
+  expect violates refund, refusal, unchanged, reuse, recovery
+
+scenario "the listener leaks its reservation" with lost
+  spawn Listener()
+  expect violates refund, unchanged, reuse, recovery, leak
+
+scenario "partial credit buys a full grant" with grant
+  let stopping = 1
+  spawn Listener()
+  expect violates refusal
