@@ -212,7 +212,14 @@ def switches(port, command):
 def parked(port, command):
     # Blood has one worker here. A separate completed GET proves that an
     # unfinished upload gave it up. No guessed sleep to force a park.
-    command("missing")
+    command("pair 950 0")
+    require(first(port, UPLOAD.replace(b"Length: 4", b"Length: 5")), 413)
+    for request in (GET, UPLOAD):
+        require(first(port, request.replace(b" / ", b" /missing ")), 404)
+    command("pair 0 600")
+    time.sleep(3.1)
+    command("pair 601 0")  # A new publisher reading sees the gap before any GET.
+    require(first(port, GET), 200)
     empty = b"POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\n"
     with peer(port, UPLOAD) as (one, a), peer(port, UPLOAD) as (two, b):
         require((reply(a)[0], reply(b)[0]), (100, 100))
@@ -238,7 +245,13 @@ def parked(port, command):
             require(reply(reader)[0], 100)
             require(first(port, GET), 200)
             command("missing")
-            client.sendall(b"data" + GET)
+            client.sendall(b"d")
+            require(first(port, GET), 200)
+            command("pair 950 0")
+            client.sendall(b"a")
+            require(first(port, GET), 503)
+            command("missing")
+            client.sendall(b"ta" + GET)
             require(reply(reader), (200, True, b"data"))
             require(reader.read(1), b"")
 

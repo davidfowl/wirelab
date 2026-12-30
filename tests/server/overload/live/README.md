@@ -8,7 +8,7 @@ permission to proceed. It still owes the first client a response.
 ```mermaid
 sequenceDiagram
     participant A as Uploader
-    participant S as C# listener
+    participant S as Listener
     participant B as Second client
     A->>S: POST with Expect
     S-->>A: 100 Continue
@@ -19,7 +19,7 @@ sequenceDiagram
     S-->>A: 200 with those bytes
 ```
 
-## Repeat the check
+## Repeat the C# check
 
 Run from the repository root. Build with .NET 11 first so that the
 disposable control can restore from the same package cache offline.
@@ -60,7 +60,75 @@ a performance benefit. The [race model](../../../../spec/vigil/overload.vigil)
 covers simultaneous arrival and publication separately. This recording
 does not establish which thread wins a real race.
 
-## Which build did we check?
+## Can a parked upload keep its grant?
+
+Run the same observer with the [Blood host](blood/main.blood), using
+one worker on the upload listener. The second listener has two workers
+so a CONNECT or Upgrade can stay open while the other worker checks a new
+request. Both share the same pressure publisher and byte budget.
+
+```sh
+(cd tests/server/overload/live/blood && blood build -o bin/listener)
+python tools/netns.py python -B tests/server/overload/live/check.py --server blood
+vigil/bin/vigil judge spec/vigil/overload_listener.vigil \
+  spec/vigil/traces/overload_blood.trace --unit ms
+```
+
+The [recording](../../../../spec/vigil/traces/overload_blood.trace)
+checks the same 15 events as C#. A build missing the drain-close action
+must fail the same rule. Additional socket tests check the following.
+
+* A completed GET while an upload is waiting shows the only worker was
+  available for other work. It cannot tell us how many times a request
+  was parked. Both buffered and streaming handlers finish an upload
+  admitted in Drain with one closing response, even when pressure changes
+  between fragments.
+* Two buffered uploads hold all eight bytes. An empty POST still needs
+  one of their two endpoint slots and gets 503. After the reading expires,
+  a GET succeeds but a third upload remains refused. Completing one upload
+  at a time returns four bytes, then eight. A streaming upload holds its
+  endpoint slot while leaving all eight buffered bytes free.
+* After three seconds without a publication the reader falls back to
+  fixed limits. A separate pause with no requests checks that the next
+  publication also discards the old streak. The sleep exercises expiry.
+  It makes no assertion about scheduler latency.
+
+At [38d00e6b](https://github.com/davidfowl/wirelab/commit/38d00e6b)
+on Linux x86-64 with Blood 0.0.19, reviewer `blood_independent`
+reproduced the native listener and recording byte for byte in a separate
+workspace containing the library and test host. Vigil rejected the changed
+build. The reviewer also tried a gap with no requests and pressure changes
+between body bytes. The driver now repeats those checks.
+
+| Artifact | SHA-256 |
+|---|---|
+| Blood listener | `22caf75cb0d1bcb85470b371e05609029231d7181c1971a49b870c6383d15126` |
+| Blood recording | `dd0a91f6e916ee69b2b333bacd3425f001ee7ab8d40de216f8f6fd73440285fb` |
+
+### What happened with pressure control disabled?
+
+The fixed-limit Blood store built from the same library missed
+`pressure.progress` once during concurrent builds. After writer 2 was
+released first in the `disconnect, resume` schedule, the driver saw two
+queued sockets readable when it expected one. [Earlier worker traces](../../admission/blood_timing/)
+show how one slot can serve two peers in turn. This run had no worker
+trace. The count alone cannot distinguish sequential service, EOF and
+simultaneous owners.
+
+We alternated the ten pressure cases three times each on the previous
+([37d3ee73](https://github.com/davidfowl/wirelab/commit/37d3ee73)) and new
+Blood stores. All 60 passed. A separate repeat of the server suite at
+[98124421](https://github.com/davidfowl/wirelab/commit/98124421) passed
+3,908 cases each for Blood, C# on .NET 11 and native Rattle. The original
+miss remains unexplained. With the [project adapters](../../../../conformance/)
+built, repeat from the root.
+
+```sh
+python tools/netns.py python -B conformance/run.py --slots 8 pressure comparison/boundary/blood/store '{port}' 8 8
+python tools/netns.py python -B conformance/suite.py conformance/project.json --servers-only Blood ".NET 11" "Native Rattle"
+```
+
+## Which C# build did we check?
 
 On Linux x86-64 with .NET SDK 11.0.101, we built the C# sources at
 [2e9aeab3](https://github.com/davidfowl/wirelab/commit/2e9aeab3)

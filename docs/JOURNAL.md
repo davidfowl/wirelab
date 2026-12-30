@@ -12306,3 +12306,20 @@ An admitted upload finished during refusal. Losing the readings left
 the fixed byte and handler limits in place. These tests control the
 readings. We still need to measure real pressure and the price of
 reconnecting before choosing any defaults.
+
+## 906 · Can a worker change its mind about a parked upload?
+
+A Blood worker can set an upload aside and serve someone else. The next
+worker parses the head again. If it also reads the latest pressure, an
+upload that already received 100 Continue could get a 503 halfway through
+its body. We now [store the drain decision](../spec/OVERLOAD.md#what-if-a-different-worker-finishes-the-upload)
+with the grant. One worker served other clients while we changed pressure
+between fragments. Both buffered and streaming uploads finished with the
+promised close.
+
+We also stopped publishing during a quiet interval. Who notices the gap
+if no requests arrive? The next publication must check the age too, or
+old cool samples can count toward recovery. The [live checks](../tests/server/overload/live/)
+exercise both paths. They also record a separate, unexplained queue
+observation with the feature off. We still need real CPU and memory
+measurements before choosing thresholds.

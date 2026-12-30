@@ -41,6 +41,28 @@ A handler that keeps content for many clients can return it from `handle_shared`
 
 One `write_timeout_ms` deadline covers short writes, the final chunk and the host flush for a response. A host callback must cooperate with cancellation. If the last write or flush returns at or after the deadline, the server closes without dispatching a buffered successor. Bytes already sent can still reach the peer. Run `tests/library/blood/checks --response-writes` after building the [test application](../../tests/library/blood/response_writes.blood) to exercise short writes across chunk boundaries, interrupted output and both deadline checks with a virtual clock.
 
+## Sharing a pressure reading
+
+The [overload policy](../../spec/OVERLOAD.md) is off by default. A host
+can opt in by giving its shared byte budget one [publisher](pressure_publisher.blood).
+Here are the [listener test](../../tests/server/overload/live/blood/main.blood)
+settings, with a three-second lifetime. Use the budget's `listen`,
+`listen_gracefully` or `protocol` method on every server in that domain.
+
+```blood
+let .Some(pressure) = wire.AdmissionPressure.new(600, 800, 950, 3, 3000) else { return 2 }
+let budget = wire.RequestBodyBudget.with_pressure(134217728, move pressure)
+
+// From one sampling task, once per fresh interval.
+budget.pressure.publish(520, 810)
+```
+
+The readings are thousandths of the CPU and memory budgets. Here memory
+puts the next ordinary request in Drain. The response announces a close.
+If either counter fails, call `budget.pressure.unavailable()`. The fixed
+byte and endpoint limits always apply. The host supplies the clock through
+`std.sys.Clock` and owns collection and normalization.
+
 ## Address limits
 
 `ServerOptions.max_connections_per_address` defaults to zero. With a nonzero cap, one [listener](shutdown.blood) counts accepted connections from each IPv4 address or IPv6 /64. IPv4-mapped IPv6 shares the IPv4 count. The listener holds the reservation through keep-alive, protocol handoff and drain, then releases it on close. Excess clients get one nonblocking attempt to send 503 and an immediate close. The peer may see only the close. With the limit enabled, the [listener](shutdown.blood) allocates one address entry per connection slot. A quiet connection still owns its entry when its worker moves on. [Admission](address.blood) scans at most `connections` entries under a lock, 512 by default. Disabling the limit skips the lookup and scan.

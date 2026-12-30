@@ -3,9 +3,9 @@
 # When should an HTTP server shed work?
 
 **Opt-in policy.** [C#](../src/csharp/README.md#how-can-the-host-shed-work)
+and [Blood](../src/blood/README.md#sharing-a-pressure-reading)
 can apply this to running listeners and host-supplied connections.
-[Blood and native Rattle](../tests/server/overload/) have standalone
-decision programs. [RC2](../evidence/server_build/75667cb5/) and all
+[Native Rattle](../tests/server/overload/) has a standalone decision program. [RC2](../evidence/server_build/75667cb5/) and all
 default configurations retain fixed limits. No thresholds here are
 production defaults.
 
@@ -102,14 +102,15 @@ We have not measured Envoy or adopted its settings.
 
 ## What did a live listener do?
 
-In [one C# run](vigil/traces/overload_csharp.trace), a client received
+In [C#](vigil/traces/overload_csharp.trace) and [Blood](vigil/traces/overload_blood.trace),
+a client received
 `100 Continue`. The host published memory at 950. A second upload
 received a final 503, and the first finished with a 200. Three GETs
 after a single cool interval all received 503. After two more cool
 intervals a GET received 200. At CPU 800 a pipeline of two GETs got
 one closing response and EOF.
 
-The [controller](../src/csharp/PressurePublisher.cs) serializes
+The [C# controller](../src/csharp/PressurePublisher.cs) serializes
 publications. One immutable reading contains both the state and its
 publication timestamp. Readers take one snapshot without a lock. Age
 equal to the configured lifetime already counts as expired. Both reads
@@ -121,6 +122,30 @@ No timer, callback or pressure history is stored per connection.
 sample while a cancelled handler owns its reservation. The next request
 can use a different free slot. The handler's bytes and endpoint slot stay
 charged until it actually finishes.
+
+### What if a different worker finishes the upload?
+
+[Blood](../src/blood/application.blood) can park an upload and parse
+its head again when a worker resumes it. Only the first pass through
+admission reads pressure. A refusal ends the exchange. A granted upload
+carries one bit saying whether to drain. A parked response already carries
+the final close decision. A worker can reclaim neither the upload's byte
+budget nor its endpoint slot while it waits.
+
+One sampling task per budget publishes the mode, streak and monotonic
+millisecond tick in [one atomic word](../src/blood/pressure_publisher.blood).
+The lifetime is measured between truncated millisecond ticks. Readers
+and the publisher both discard an expired reading. The publisher must
+serialize all inputs, including reports of unavailable counters.
+
+[Lean](../lean/Overload.lean) proves that a 64-bit nanosecond clock
+converted to milliseconds and any valid streak fit their fields
+(`readingFits`). Given those bounds and a valid mode, `readingRoundTrip`
+proves that the 64-bit shifts and masks recover all three values.
+[Native tests](../src/blood/pressure_tests.blood) check the largest
+clock tick and every permitted streak. The proof assumes one intact
+word and a monotonic clock. It does not verify the Blood compiler,
+the atomic implementation or the sampler.
 
 ## What evidence is still needed?
 
