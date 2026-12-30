@@ -20,10 +20,19 @@ Each pair shares its tools. The schedule count is per directory.
 | [Blood](https://github.com/davidfowl/wirelab/actions/runs/52682952973/job/163041224742) | 3 | 3,908 | [blood.json](blood.json) |
 | [Native Rattle](https://github.com/davidfowl/wirelab/actions/runs/52682952973/job/163041225943) | 6 including verdicts | 3,908 | [rattle.json](rattle.json) |
 
-The [strict verification](https://github.com/davidfowl/wirelab/actions/runs/52682949248)
-is separate. It must pass in one piece. Keep the first failure against
-this commit. The [RC2 diagnostic](https://github.com/davidfowl/wirelab/actions/runs/52645766393)
-continues past failures on a different revision.
+## Where did strict verification stop?
+
+The [first strict run](https://github.com/davidfowl/wirelab/actions/runs/52682949248/job/163041215115)
+failed on 30 December 2026 in the [connection budget controls](https://github.com/davidfowl/wirelab/blob/36afed90/tests/server/admission/connection_budget/check.py#L95).
+After C# and Blood, Bazel could not run Rattle's `hash_library.sh` when
+building the altered program in a temporary directory. The sandbox
+could not traverse the runner's home directory. The Rattle control
+never ran. No result from later steps can be inferred.
+
+The [workflow correction](https://github.com/davidfowl/wirelab/commit/b0365fd051553415589b684d309304e088642a87)
+checks access before starting the suite. The successor also changes the
+server's [waiting reply handling](https://github.com/davidfowl/wirelab/issues/436).
+Leave RC3 on hold and qualify the successor separately.
 
 ## What did we check after download?
 
@@ -152,7 +161,7 @@ and rollback checks did not run for Rattle.
 
 ## What remains?
 
-Check the strict workflow and investigate the early stop before release.
+The strict failure and the early stop both prevent qualification.
 Interoperability, sustained resource limits and rollback still
 need evidence on these artifacts against a named deployment. [RC2](../75667cb5/)
 is a comparison point. No earlier candidate has production clearance
