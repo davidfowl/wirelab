@@ -3,7 +3,7 @@ from copy import deepcopy
 import io
 import json
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from conformance import writer_pressure as driver
 from spec.vigil.check import HERE, judge_producer, judge_writer
@@ -17,35 +17,59 @@ class Wire(TestCase):
         length = driver.PERIOD * driver.BLOCK + 1
         data = bytes(range(251)) * (length // 251) + b"\x00"
         with patch.object(driver, "LENGTH", length):
-            self.assertEqual(driver.body(io.BytesIO(data), False), length)
+            self.assertEqual(driver.body(io.BytesIO(data)), length)
 
     def test_short_or_overcomplete(self):
         with patch.object(driver, "LENGTH", 5):
             for expires, data in ((False, b"\0\1"), (True, b""), (True, bytes(range(5))),
                                   (True, b"\0\1HTTP/1.1 200 OK\r\n"), (False, b"\0\1\1\3\4")):
                 with self.subTest(data=data), self.assertRaises(ValueError):
-                    driver.body(io.BytesIO(data), expires)
-            self.assertEqual(driver.body(io.BytesIO(bytes(range(4))), True), 4)
+                    if expires:
+                        driver.cut(io.BytesIO(data), reset=False)
+                    else:
+                        driver.body(io.BytesIO(data))
+            self.assertEqual(driver.cut(io.BytesIO(bytes(range(4))), reset=False), 4)
+
+    def test_cut_matches_observed_end(self):
+        # A reset is expected only if the kernel lost the server's socket.
+        def read(data, ended_by_reset, expected_reset):
+            reader = Mock()
+            reader.read.side_effect = [data, ConnectionResetError() if ended_by_reset else b""]
+            return driver.cut(reader, expected_reset)
+
+        with patch.object(driver, "LENGTH", 5):
+            for reset in (False, True):
+                self.assertEqual(read(bytes(range(4)), reset, reset), 4)
+                with self.assertRaisesRegex(ValueError, "reset seen by the client"):
+                    read(bytes(range(4)), reset, not reset)
+                for data in (b"", bytes(range(5)), bytes(range(6)), b"oops"):
+                    with self.subTest(reset=reset, data=data), self.assertRaises(ValueError):
+                        read(data, reset, reset)
 
     def test_match_both_endpoints(self):
         table = ("header\n0: 0100007F:0050 0100007F:1234 04 00000010:00000000\n"
                  "1: 0100007F:0050 0100007F:1235 01 00000020:00000000\n"
                  "2: 0100007F:1235 0100007F:0050 01 00000000:00000020\n")
         self.assertEqual(driver.tcp(table, (80, 0x1235)), ("01", 32))
-        with self.assertRaises(ValueError):
-            driver.tcp(table, (80, 0x1236))
+        self.assertEqual(driver.tcp(table, (80, 0x1236)), (None, 0))
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            driver.tcp(table + table.splitlines(keepends=True)[2], (80, 0x1235))
 
     def test_deadline_needs_two_observations(self):
-        def witness(last_open, fin):
-            with (patch.object(driver.time, "monotonic", side_effect=[1, last_open, last_open, 2, 2, fin]),
+        def witness(last_open, end, terminal):
+            with (patch.object(driver.time, "monotonic", side_effect=[1, last_open, last_open, 2, 2, end]),
                   patch.object(driver.time, "sleep"),
-                  patch.object(driver, "sample", side_effect=[("01", 10), ("04", 10)])):
+                  patch.object(driver, "sample", side_effect=[("01", 10), terminal])):
                 return driver.expire(None, 0, 0)
 
-        self.assertEqual(witness(1.95, 2.7), (1.95, 2.7))
-        for low, high in ((1.949, 2.1), (1.96, 2.701)):
-            with self.assertRaises(ValueError):
-                witness(low, high)
+        for terminal, reset in ((("04", 10), False), ((None, 0), True)):
+            self.assertEqual(witness(1.95, 2.7, terminal), (1.95, 2.7, reset))
+            for low, high in ((1.949, 2.1), (1.96, 2.701)):
+                with self.subTest(reset=reset, low=low, high=high), self.assertRaises(ValueError):
+                    witness(low, high, terminal)
+            with patch.object(driver, "sample", return_value=terminal), self.assertRaises(ValueError):
+                now = driver.time.monotonic()
+                driver.expire(None, now, now)
 
 
 class Ordering(TestCase):
