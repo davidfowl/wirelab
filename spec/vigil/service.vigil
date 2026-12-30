@@ -1,0 +1,119 @@
+-- #444. One observer sends all eight GETs before checking any of them.
+-- Lane order is read order. The eight handlers can run in parallel.
+-- Each interval starts before publication and ends after the last check.
+-- The 599 ms check excludes expiry of the 600 ms sample, with a tick to spare.
+tick 1ms
+policy slots = 8
+policy high = 950
+policy warm = 800
+policy low = 600
+policy cool = 3
+policy short = 2ms
+policy long = 8ms
+policy fresh = 599ms
+
+mutant reject "refuse every GET on CPU pressure alone"
+mutant skip "serve every GET without deferring work"
+mutant early "reopen one cool observation early"
+mutant bypass "CPU pacing overrides memory refusal"
+mutant revoke "drop an upload that already received Continue"
+mutant stuck "keep delaying work until the reading expires"
+
+proc Driver()
+  mark start(1)
+  mark pair(1, high, 0)
+  for i in 1..slots
+    mark offer(i)
+  if not broken reject and not broken skip
+    sleep long
+  if broken stuck
+    sleep fresh
+  for i in 1..slots
+    mark lane(i, if broken reject then 503 else 200, if broken reject then 1 else 0)
+  -- Changes in GET starts, 2 ms deferrals, 8 ms deferrals and completions.
+  served = if broken reject then 0 else slots
+  mark callbacks(served, 0, if broken skip then 0 else served, served)
+  mark checked(1)
+
+  -- The high CPU observation latches long waits until the third cool one.
+  for i in 1..cool
+    mark start(1 + i)
+    mark pair(1 + i, low, 0)
+    paced = if i < cool and not (broken early and i + 1 == cool) then 1 else 0
+    if paced == 1
+      sleep long
+    mark probe(i, 200, 0, paced)
+    mark checked(1 + i)
+  mark start(5)
+  mark pair(5, warm, 0)
+  sleep short
+  mark probe(4, 200, 1, 0)
+  mark checked(5)
+
+  -- The observer clears both readings before asking for the upload.
+  mark missing()
+  mark grant(100)
+  mark start(6)
+  mark pair(6, high, high)
+  mark denied(if broken bypass then 200 else 503, if broken bypass then 1 else 0)
+  mark finish(if broken revoke then 503 else 200)
+  mark checked(6)
+
+-- These are bounds on the observer clock. A fast reply can disprove
+-- the minimum deferral. A slow one cannot show how that time was spent.
+monitor minimum(id)
+  state idle
+    on offer(id) -> waiting
+  state waiting
+    on lane(id, 200, _) -> fail "a successful GET arrived before its nominal wait"
+    after long -> eligible
+  state eligible
+    on lane(id, 200, _) -> served
+  state served
+    on lane(id, _, _) -> fail "duplicate reply"
+
+-- Keep the whole recovery sequence inside one lifetime so that the
+-- apparent return to normal cannot come from expiration between samples.
+monitor continuity()
+  state idle
+    on start(1) -> hot_cpu
+  state hot_cpu hot within fresh
+    on checked(4) -> normal
+  state normal
+    on start(1) -> fail "restarted the sample clock"
+
+always useful: count(lane) == 0 or seen(lane, count(lane), 200, 0)
+finally wave: count(offer) == slots and count(lane) == slots
+finally paced_once: seen(callbacks, slots, 0, slots, slots)
+finally recovery: seen(probe, 1, 200, 0, 1) and seen(probe, 2, 200, 0, 1) and seen(probe, 3, 200, 0, 0) and seen(probe, 4, 200, 1, 0)
+finally memory: seen(denied, 503, 0)
+finally retained: seen(grant, 100) and seen(finish, 200)
+deadline timely: from start to checked within fresh
+
+scenario "eight slots under CPU pressure and a grant under memory pressure"
+  spawn Driver()
+  expect holds
+
+scenario "every lane refused" with reject
+  spawn Driver()
+  expect violates useful, paced_once
+
+scenario "all work unpaced" with skip
+  spawn Driver()
+  expect violates paced_once, minimum
+
+scenario "short recovery streak" with early
+  spawn Driver()
+  expect violates recovery
+
+scenario "ignore the memory gate" with bypass
+  spawn Driver()
+  expect violates memory
+
+scenario "lose the existing grant" with revoke
+  spawn Driver()
+  expect violates retained
+
+scenario "wait for expiry" with stuck
+  spawn Driver()
+  expect violates timely, continuity

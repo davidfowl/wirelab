@@ -13,6 +13,11 @@ These are small responses on loopback. Serving two bytes on a reused
 connection can be cheaper than closing the connection and accepting
 another one. A handler doing expensive work could give a different result.
 
+The [.NET 11 follow-up](service/) tried waiting on an existing slot
+instead of closing on CPU pressure. It restored useful service at the
+cost of throughput and higher tail latency. Fixed admission remains the
+default.
+
 ## What did 72,000 scheduled GETs per trial buy?
 
 Eight clients offered 4,800 GETs/s in each sustained interval. Every
