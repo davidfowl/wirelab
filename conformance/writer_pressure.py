@@ -30,8 +30,10 @@ def tcp(state, ports):
     server, client = (f"0100007F:{p:04X}" for p in ports)
     hits = [s for line in state.splitlines()[1:]
             if (s := line.split())[1:3] == [server, client]]
+    if not hits:
+        return None, 0
     if len(hits) != 1:
-        raise ValueError("missing or ambiguous server socket")
+        raise ValueError("ambiguous server socket")
     return hits[0][3], int(hits[0][4].split(":")[0], 16)
 
 
@@ -48,7 +50,8 @@ def queued(ports):
 
 def expire(ports, sent, head):
     # Bracket the transition. A delayed observer that skips the lower
-    # bound cannot tell a premature FIN from a timely one.
+    # bound cannot tell a premature FIN from a timely one. A server may also
+    # reset the connection. Then its end is gone from the table at once.
     lower = sent + WRITE_SECONDS - EARLY
     upper = head + WRITE_SECONDS * (1 + LATE)
     last_open = None
@@ -56,18 +59,18 @@ def expire(ports, sent, head):
         before = time.monotonic()
         state, count = sample(ports)
         after = time.monotonic()
-        if state == FIN_WAIT1 and count:
+        if state is None or state == FIN_WAIT1 and count:
             if last_open is None or last_open < lower or after > upper:
-                raise ValueError("early FIN or unconfirmed deadline window")
-            return last_open - sent, after - head
+                raise ValueError("early end or unconfirmed deadline window")
+            return last_open - sent, after - head, state is None
         if state != ESTABLISHED or not count:
             raise ValueError("lost queued writer before expiry")
         last_open = before
         time.sleep(POLL_SECONDS)
-    raise TimeoutError("no FIN within the write budget and scheduling allowance")
+    raise TimeoutError("no FIN or reset within the write budget and scheduling allowance")
 
 
-def body(reader, expires):
+def body(reader):
     # Compare the exact prefix, including a short last read. RFC 9112
     # §§6.3 and 8 forbid treating the next response as missing content.
     offset = 0
@@ -79,11 +82,25 @@ def body(reader, expires):
         if data != PATTERN[begin:begin + len(data)]:
             raise ValueError(f"unexpected body or successor in block at {offset}")
         offset += len(data)
-    if expires:
-        if not 0 < offset < LENGTH:
-            raise ValueError("expiry needs a nonempty proper prefix")
-    else:
-        equal(offset, LENGTH, "resumed bytes")
+    equal(offset, LENGTH, "resumed bytes")
+    return offset
+
+
+def cut(reader, reset):
+    """The prefix of an expired reply. Only a connection seen to be reset may end in an error."""
+    offset = 0
+    try:
+        while data := reader.read(BLOCK):
+            begin = offset % PERIOD
+            if data != PATTERN[begin:begin + len(data)]:
+                raise ValueError(f"unexpected body or successor in block at {offset}")
+            offset += len(data)
+        ended = False
+    except ConnectionResetError:
+        ended = True
+    equal(ended, reset, "a reset seen by the client")
+    if not 0 < offset < LENGTH:
+        raise ValueError("expiry needs a nonempty proper prefix")
     return offset
 
 
@@ -124,19 +141,20 @@ def trial(address, expires):
         result["after"] = queued(ports)
         events.append("pending")
         if expires:
-            low, high = expire(ports, sent, head)
-            result.update(open_from_send_ms=round(1000 * low, 3), fin_from_head_ms=round(1000 * high, 3))
+            low, high, reset = expire(ports, sent, head)
+            result.update(open_from_send_ms=round(1000 * low, 3), fin_from_head_ms=round(1000 * high, 3), reset=reset)
             events.append("expire")
         else:
             events.append("resume")
-        result["bytes"] = body(reader, expires)
         if expires:
+            result["bytes"] = cut(reader, reset)
             events.append("prefix")
         else:
+            result["bytes"] = body(reader)
             events.append("whole")
             marker(reader, b"?next")
             events.append("successor")
-        equal(reader.read(1), b"", "unexpected bytes after response")
+            equal(reader.read(1), b"", "unexpected bytes after response")
         events.append("eof")
     result["recovery_ms"] = round(1000 * probe(address, b"?after"), 3)
     events.append("recovered")

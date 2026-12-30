@@ -12,7 +12,7 @@ from tests.library import duplex
 from tests.library.duplex import CHUNKED, HOST, LAST, SHORT_SECONDS, chunk, request
 
 # Blood's standard library has no call that resets a connection. See the same section.
-LIBRARIES = ("csharp", "rust")
+LIBRARIES = ("csharp", "rattle")
 # Far above the time a loaded machine needs, and far below the minutes that the kernel waits.
 SOON = 5
 
