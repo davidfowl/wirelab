@@ -1,0 +1,238 @@
+[
+  {
+    "server": "blood",
+    "mode": "fixed",
+    "artifacts": {
+      "listener": "8badcb36de76f1bffe0bdd6787006415e20111c63837e2cbcbcf6c72eda53013"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 140,
+      "queue_wait_us": 200322,
+      "service_upper_us": 548,
+      "total_us": 201009,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29001650839,
+    "initial": [
+      194361645623511,
+      50899355,
+      3059712
+    ],
+    "recovery_ms": 600.0,
+    "round": 1,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  },
+  {
+    "server": "blood",
+    "mode": "adaptive",
+    "artifacts": {
+      "listener": "8badcb36de76f1bffe0bdd6787006415e20111c63837e2cbcbcf6c72eda53013"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 57,
+      "queue_wait_us": 200560,
+      "service_upper_us": 2729,
+      "total_us": 203346,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29009621874,
+    "initial": [
+      194391151976649,
+      15963112,
+      3084288
+    ],
+    "recovery_ms": null,
+    "round": 1,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  },
+  {
+    "server": "csharp",
+    "mode": "fixed",
+    "artifacts": {
+      "Listener.dll": "2b61a2678c8afd9416f35a9a93905d1dcb1a5814b22ec150bd411454e3f613cf",
+      "Http11.dll": "00ccc7169dbc821c4c0c96055ab1a7d07f547d5de0cb3eb5fe0713ed5c20fcb6"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 125,
+      "queue_wait_us": 200675,
+      "service_upper_us": 37877,
+      "total_us": 238677,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29000908803,
+    "initial": [
+      194420960604298,
+      298409481,
+      37613568
+    ],
+    "recovery_ms": 600.0,
+    "round": 1,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  },
+  {
+    "server": "csharp",
+    "mode": "adaptive",
+    "artifacts": {
+      "Listener.dll": "2b61a2678c8afd9416f35a9a93905d1dcb1a5814b22ec150bd411454e3f613cf",
+      "Http11.dll": "00ccc7169dbc821c4c0c96055ab1a7d07f547d5de0cb3eb5fe0713ed5c20fcb6"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 143,
+      "queue_wait_us": 200382,
+      "service_upper_us": 19828,
+      "total_us": 220353,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29001458967,
+    "initial": [
+      194450460376759,
+      173225187,
+      37732352
+    ],
+    "recovery_ms": null,
+    "round": 1,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  },
+  {
+    "server": "csharp",
+    "mode": "adaptive",
+    "artifacts": {
+      "Listener.dll": "2b61a2678c8afd9416f35a9a93905d1dcb1a5814b22ec150bd411454e3f613cf",
+      "Http11.dll": "00ccc7169dbc821c4c0c96055ab1a7d07f547d5de0cb3eb5fe0713ed5c20fcb6"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 462,
+      "queue_wait_us": 200429,
+      "service_upper_us": 19443,
+      "total_us": 220335,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29001698711,
+    "initial": [
+      194479900576556,
+      172509207,
+      37838848
+    ],
+    "recovery_ms": null,
+    "round": 2,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  },
+  {
+    "server": "csharp",
+    "mode": "fixed",
+    "artifacts": {
+      "Listener.dll": "2b61a2678c8afd9416f35a9a93905d1dcb1a5814b22ec150bd411454e3f613cf",
+      "Http11.dll": "00ccc7169dbc821c4c0c96055ab1a7d07f547d5de0cb3eb5fe0713ed5c20fcb6"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 214,
+      "queue_wait_us": 200653,
+      "service_upper_us": 59629,
+      "total_us": 260496,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29004494842,
+    "initial": [
+      194509511021917,
+      295938557,
+      37781504
+    ],
+    "recovery_ms": 1800.0,
+    "round": 2,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  },
+  {
+    "server": "blood",
+    "mode": "adaptive",
+    "artifacts": {
+      "listener": "8badcb36de76f1bffe0bdd6787006415e20111c63837e2cbcbcf6c72eda53013"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 47,
+      "queue_wait_us": 200418,
+      "service_upper_us": 671,
+      "total_us": 201136,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29014885176,
+    "initial": [
+      194538937369517,
+      13080264,
+      3072000
+    ],
+    "recovery_ms": null,
+    "round": 2,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  },
+  {
+    "server": "blood",
+    "mode": "fixed",
+    "artifacts": {
+      "listener": "8badcb36de76f1bffe0bdd6787006415e20111c63837e2cbcbcf6c72eda53013"
+    },
+    "queue": {
+      "owners": 8,
+      "hold_ms": 200,
+      "connect_send_us": 112,
+      "queue_wait_us": 200469,
+      "service_upper_us": 1332,
+      "total_us": 201912,
+      "total_miss": false,
+      "service_miss": false
+    },
+    "elapsed_ns": 29002251354,
+    "initial": [
+      194568298798808,
+      26585061,
+      3067904
+    ],
+    "recovery_ms": 3600.0,
+    "round": 2,
+    "linux": "6.18.64",
+    "interval_ns": 200000000,
+    "millicores": 200,
+    "mib": 128
+  }
+]

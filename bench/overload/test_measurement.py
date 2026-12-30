@@ -93,3 +93,51 @@ class Delivery(TestCase):
         for wrong in (ok[:-1], ok[:-1] + b"x", refused + b"x", refused.replace(b"close", b"keep-alive")):
             with self.assertRaises((ValueError, EOFError)):
                 asyncio.run(check(wrong))
+
+
+class Recording(TestCase):
+    """Preserve failure data as well as the successful exchanges."""
+
+    def test_archived_measurements(self):
+        import csv
+        import json
+
+        folder = run.HERE / "results"
+        self.assertEqual(len(report.replay(folder)), 8 * 7)
+        trials = json.loads((folder / "trials.json").read_text())
+        builds = {row["server"]: row["artifacts"] for row in trials}
+        self.assertEqual(len(builds), 2)
+        pairs = [(r["round"], r["server"], r["mode"]) for r in trials]
+        for server in builds:
+            for number in (1, 2):
+                self.assertEqual(pairs.index((number, server, "fixed")) <
+                                 pairs.index((number, server, "adaptive")), number == 1)
+
+        records = [json.loads(s) for s in (folder / "memory.jsonl").read_text().splitlines()]
+        self.assertCountEqual([(r["server"], r["mode"]) for r in records],
+                              [(s, m) for _, s, m in pairs])
+        for record in records:
+            self.assertEqual(record["artifacts"], builds[record["server"]])
+            pair = sample.normalize(sample.Counters(*record["start"]), sample.Counters(*record["end"]),
+                                    record["millicores"], record["memory_bytes"], run.LIFETIME)
+            self.assertEqual(list(pair), record["pressure"])
+            self.assertLess(pair[0], 600)
+            self.assertEqual(pair[1], 1000)
+            self.assertEqual(record["queue"]["owners"], 8)
+            self.assertLess(record["all_finished_us"] * 1000, run.LIFETIME)
+            self.assertEqual(record["waiter_status"], 503 if record["mode"] == "adaptive" else 200)
+            self.assertEqual(record["after_expiry"], 200)
+
+        with (folder / "connections.csv").open() as f:
+            controls = list(csv.DictReader(f))
+        for server in builds:
+            for rate in (4800, 200):
+                group = [r for r in controls if r["server"] == server and int(r["scheduled_per_s"]) == rate]
+                self.assertEqual([r["close"] for r in group], ["False", "True", "True", "False"])
+                for row in group:
+                    self.assertEqual(int(row["successful"]) + int(row["skipped"]), 2 * rate)
+                    self.assertEqual(int(row["refused"]), 0)
+                    self.assertEqual(json.loads(row["errors"]), {})
+                    self.assertGreater(int(row["cpu_ns"]), 0)
+                    if row["close"] == "True":
+                        self.assertEqual(row["successful"], row["closing_200"])

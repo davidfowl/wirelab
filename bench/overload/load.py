@@ -46,7 +46,6 @@ class Bucket:
     elapsed: list = field(default_factory=list)
     successful: list = field(default_factory=list)
     lag: list = field(default_factory=list)
-
     last_ns: int = 0
 
     def record(self, lane, result, due, started, ended):
@@ -78,7 +77,7 @@ def summary(buckets):
                 lag_p99_us=percentile([x for b in buckets for x in b.lag]))
 
 
-async def drive(port, lane, start, buckets, period_ns):
+async def drive(port, lane, start, buckets, period_ns, request=REQUEST):
     opened = False
     writer = None
     try:
@@ -99,7 +98,7 @@ async def drive(port, lane, start, buckets, period_ns):
                             reader, writer = await asyncio.open_connection("127.0.0.1", port)
                             bucket.outcomes["reconnect"] += int(opened)
                             opened = True
-                        writer.write(REQUEST)
+                        writer.write(request)
                         await writer.drain()
                         result, closing = await response(reader)
                         if closing and result == "success":

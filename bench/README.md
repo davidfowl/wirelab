@@ -17,6 +17,8 @@ These experiments answer different questions. Use the [seven-server comparison](
 
 ## Application and socket measurements
 
+[Live overload feedback](overload) compares fixed admission with CPU and memory triggers. Closing every connection cost more CPU and left no successful GETs in the sustained trials at a 0.2-core trigger.
+
 [Deployment at 1,000 active connections](deployment) compares four .NET 11 publishing options with Blood, native Rattle and four-worker nginx on the same store workload.
 
 [Live connections](live) checks event delivery, polling, duplex echo, backpressure and graceful stop. A separate reading client exposes the 30-second write deadline.

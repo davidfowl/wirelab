@@ -12323,3 +12323,23 @@ old cool samples can count toward recovery. The [live checks](../tests/server/ov
 exercise both paths. They also record a separate, unexplained queue
 observation with the feature off. We still need real CPU and memory
 measurements before choosing thresholds.
+
+## 907 · Can a 503 keep a server overloaded?
+
+[Lean](../lean/Overload.lean) says three consecutive cool readings reopen
+our trial policy. When we used [real process counters](../bench/overload/),
+those readings were hard to get. With a 0.2-core CPU trigger the C# and
+Blood listeners refused every attempted GET throughout four 15-second
+intervals. The clients had to reconnect. On the same schedule fixed
+admission delivered 273,284 verified replies and spent less CPU.
+
+We tried asking for a close on successful GETs with pressure control off.
+At the higher offered rate that more than doubled CPU per success in
+both implementations. Reconnecting can be expensive even when the server
+sends two bytes. A policy that preserves hard limits and reopens after
+cool samples still needs a test of what makes those samples possible.
+
+A second lesson came from the observer. A late sampler could issue several
+readings almost at once. A delayed reply could count toward recovery before
+it arrived. The [controls](../bench/overload/test_measurement.py) now reject
+both shortcuts. Keep fixed admission as the default.
