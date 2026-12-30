@@ -17,7 +17,7 @@ approved. [RC3](../36afed90/) remains on hold.
 
 | Gate | Evidence on RC4 | What still prevents a pass |
 |---|---|---|
-| [HTTP behavior #6](https://github.com/davidfowl/wirelab/issues/6) | All [six builds](#did-both-builds-produce-the-same-programs) passed the server suite. The [date checks](#do-the-original-dates-reach-the-application) observed forwarding. | Review the [eight exceptions and two fixture rows](../../RFC9112.md) and identify which component interprets dates. |
+| [HTTP behavior #6](https://github.com/davidfowl/wirelab/issues/6) | All [six builds](#did-both-builds-produce-the-same-programs) passed the server suite. The [date checks](#do-the-original-dates-reach-the-application) observed forwarding. | Decide whether to accept the [restricted input contract](#which-rfc-choices-matter-behind-nginx) for the actual application and proxy. |
 | [Security and proofs #7](https://github.com/davidfowl/wirelab/issues/7) | [Compiled C# checks](#did-the-c-checks-cover-the-downloaded-assembly) cover selected paths. Rattle verdicts match the executables. | The owner still needs to review coverage, proof assumptions and remaining risks on the exact build. |
 | [Interoperability #8](https://github.com/davidfowl/wirelab/issues/8) | [Nine direct pairs](#did-all-nine-pairs-reuse-their-connections) reused connections. | Run the reference matrix and the selected intermediary path. Trailer counts alone cannot establish field identity. |
 | [Resources #4](https://github.com/davidfowl/wirelab/issues/4) | [Upload credit](limits/) recovered in all three adapters. [Busy clients](#did-clients-keep-their-original-connections-under-pressure) finished with four reconnects and a separate runner status of 1. | Measure queues and reclamation under sustained load. Blood still needs the [abandoned reply behavior](https://github.com/davidfowl/wirelab/issues/436). |
@@ -199,6 +199,33 @@ Only the live check saw the per-request timestamps and response bytes.
 All three passed [nine shared upload checks each](limits/) on the
 downloaded builds. Each returned all eight bytes and accepted another
 upload. The resource gate still needs sustained evidence.
+
+## Which RFC choices matter behind nginx?
+
+**Keep #6 open.** Of the [eight server exceptions](../../RFC9112.md#requirements-on-a-server),
+three rows describe two deliberate departures from a MUST. They limit
+which senders the origin can support. The [proposed workload](../../../bench/soak/run.py)
+uses one length or plain chunked encoding. Its success could never
+resolve those compatibility decisions.
+
+| RFC and rows | Origin behavior | Decision for the [small origin](../../../bench/soak/origin/) |
+|---|---|---|
+| 9112 §§2.2, 3 and 9110 §5.5 · 3 | Require CRLF, one space on either side of the target and no field value controls except tab. | Decline three optional tolerances. Keep the grammar. The paired kit includes [request-line spacing](../../../conformance/cases.json). |
+| 9112 §6.3 · 1 | Reject repeated equal lengths. | Keep rejection. [9110 §8.6](https://www.rfc-editor.org/rfc/rfc9110#section-8.6) explicitly permits it. The inventory retains both rows. |
+| 9112 §7.1.1 · 1 | Reject even well-formed chunk extensions. | Require uploads without extensions on the origin leg. This departs from the requirement to ignore unknown extensions. |
+| 9110 §5.6.1.2 · 2 | Reject empty elements in `Transfer-Encoding`. | Require a single `chunked` token when this coding is used. Both the empty-element rule and the list grammar require more tolerance. See [framing](../../../spec/FRAMING.md#what-about-values-that-almost-parse). |
+| 9112 §9.5 · 1 | A full listener can [retire an idle connection](../../../spec/CONNECTIONS.md#what-if-idle-clients-hold-every-slot) to make progress. | The [proxy configuration](../../../bench/soak/origin/capacity.conf.in) sends `Connection: close` upstream. It cannot exercise origin reuse. Retain the direct pressure results and reassess if upstream pooling is enabled. |
+| 9110 §5.6.7 · 2 fixture rows | The application chooses whether to interpret request dates. | The [C#](../../../bench/soak/csharp/Program.cs), [Blood](../../../bench/soak/blood/main.blood) and [Rattle](../../../src/rattle/checks/soak.rs) load handlers ignore them. A handler that parses dates needs all three formats and the 50-year rule with a known clock. [Forwarding](#do-the-original-dates-reach-the-application) covers neither. |
+
+Codex reviewers `switch_audit` and `rc4_pair_audit` checked the scope.
+The inventory, cited library tests and load handler sources match
+`b0365fd0` at [6b5f8d08](https://github.com/davidfowl/wirelab/tree/6b5f8d08df8543065807926dfc017c3fe8dceef5).
+The nginx configuration came later. The 3,908 schedules per build do
+not establish that every inventory test ran. Before approval, the
+owner must accept the restricted input contract or require wider
+compatibility. Check the actual application and intermediary together
+on the selected release. No assumption here about how nginx translates
+other downstream inputs.
 
 ## Do the original dates reach the application?
 

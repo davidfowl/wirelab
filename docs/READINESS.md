@@ -7,8 +7,10 @@
 The [RFC audit](../evidence/RFC9112.md) counts 118 server requirements
 and 96 client requirements in scope. Public tests cover 108 server rules
 and 86 client rules. Two more server rules rely on a fixture or proof alone.
-Review the eight server exceptions and ten client exceptions against the
-intended deployment. Even a correct decision on each request leaves
+The [RC4 review](../evidence/server_build/b0365fd0/#which-rfc-choices-matter-behind-nginx)
+explains the eight server exceptions and both fixture rows for the proposed
+origin. The input contract still needs approval. The ten client exceptions
+need a separate review. Even a correct decision on each request leaves
 three questions about a running server.
 
 | Question | Evidence we have | Evidence still missing |
@@ -269,7 +271,7 @@ For every publicly documented bug, record a separate result for C#, Blood, nativ
 
 **C# has an initial reverse proxy.** [`Proxy.ForwardAsync`](../src/csharp/Proxy.cs) sends requests to a configured destination through a shared client pool. See the [rules and current limits](../spec/PROXY.md), [Blood and Rattle work](https://github.com/davidfowl/wirelab/issues/414) and [proxy release work](https://github.com/davidfowl/wirelab/issues/412).
 
-**The deployment targets are still unset.** Before the [sustained run](https://github.com/davidfowl/wirelab/issues/9), record hardware, traffic mix, concurrency, duration, limits and pass thresholds. Until then, the numbers below describe experiments. Track open work in [#1](https://github.com/davidfowl/wirelab/issues/1). Closing an individual issue supplies evidence for a row. It cannot qualify a build by itself.
+**The [first test target](../bench/soak/origin/) is an HTTP/1.1 origin behind nginx with four vCPUs and 512 MiB.** Before the [sustained run](https://github.com/davidfowl/wirelab/issues/9), confirm the traffic mix, concurrency, duration, limits and pass thresholds. Until then, the numbers below describe experiments. Track open work in [#1](https://github.com/davidfowl/wirelab/issues/1). Closing an individual issue supplies evidence for a row. It cannot qualify a build by itself.
 
 ### What has passed so far?
 
