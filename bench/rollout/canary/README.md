@@ -11,6 +11,9 @@ sampling on the first observed failure.
 [Origin reuse](reuse/) asks whether a second GET used the same connection
 to WireLab. This template closes that connection after each reply.
 
+[Switch between two live processes](versions/) on the same downstream
+connections and check the actual upstream address for every GET.
+
 ## Try the switch
 
 Start any [example server](../../../examples/) on 127.0.0.1 port 8080.

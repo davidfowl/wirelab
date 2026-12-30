@@ -1,0 +1,240 @@
+-- #462, RC3 to RC4 and back. One trace per downstream connection. Ticks are observation indices.
+trace "dotnet peer 0"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "dotnet peer 1"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "dotnet peer 2"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "dotnet peer 3"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "dotnet peer 4"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "dotnet peer 5"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "dotnet peer 6"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "dotnet peer 7"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "candidate") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "blood peer 0"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "blood peer 1"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "blood peer 2"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "blood peer 3"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "blood peer 4"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "blood peer 5"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "blood peer 6"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "blood peer 7"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "rattle peer 0"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "rattle peer 1"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "rattle peer 2"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "rattle peer 3"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "rattle peer 4"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "rattle peer 5"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "rattle peer 6"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4
+
+trace "rattle peer 7"
+  from scenario 1 seed 0
+  observes sent
+  expect holds
+  sent(1, "old") 0
+  sent(2, "old") 1
+  sent(3, "candidate") 2
+  sent(4, "candidate") 3
+  sent(5, "old") 4

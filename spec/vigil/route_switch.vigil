@@ -1,0 +1,51 @@
+-- #462. One persistent downstream socket, five sequential GETs.
+-- The two origins stay live. GETs 2 and 4 straddle an atomic switch.
+-- Only order is modelled, with no network delays or failures.
+tick 1ms
+policy attempts = 1
+var selected = "old"
+
+mutant cached "reuse the previous GET's origin on this socket"
+mutant retry "send an in-flight GET again when the route changes"
+
+proc Switch(origin)
+  selected = origin
+
+proc Client()
+  previous = selected
+  for id in 1..5
+    before = selected
+    if id == 2 or id == 4
+      spawn Switch(if id == 2 then "candidate" else "old")
+      yield
+    target = if broken cached and (id == 3 or id == 5) then previous else selected
+    mark sent(id, target)
+    previous = target
+    if id == 2 or id == 4
+      wait switched
+        owner operator
+        holds nothing
+        on when selected != before
+        forever "the switch completes before this GET's reply"
+      if broken retry and target != selected
+        mark sent(id, selected)
+
+fn either(id) = seen(sent, id, "old") or seen(sent, id, "candidate")
+
+finally current: seen(sent, 1, "old") and seen(sent, 3, "candidate") and seen(sent, 5, "old")
+finally overlap: either(2) and either(4)
+finally once: count(sent) == 5 * attempts
+sometimes before_both: seen(sent, 2, "old") and seen(sent, 4, "candidate")
+sometimes after_both: seen(sent, 2, "candidate") and seen(sent, 4, "old")
+
+scenario "switch to the candidate and back on one socket"
+  spawn Client()
+  expect holds
+
+scenario "a new GET uses the previous route" with cached
+  spawn Client()
+  expect violates current
+
+scenario "the switch duplicates a GET" with retry
+  spawn Client()
+  expect violates once

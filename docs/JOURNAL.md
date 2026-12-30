@@ -12599,3 +12599,16 @@ install and policy commands from each corrected script and ran them in
 three fresh directories. The six builds agreed byte for byte and all
 three installed programs gave the same 48 answers as Lean. The full
 verification still needs to pass on a single revision.
+
+## 925 · A reply from the version we just switched off
+
+[All 24 GETs in flight at rollback](../bench/rollout/canary/versions/)
+came back from RC4. The clients had sent each GET before the switch and
+read its answer after it. Did rollback work? We asked again on those
+same sockets. RC3 answered all 1,536 subsequent GETs.
+
+Both origins return the same twelve bytes. Even a perfect count of
+successful replies would miss a connection stuck to the wrong version.
+The reusable check matches each GET to its upstream address. The
+[Vigil rule](../spec/vigil/route_switch.vigil) lets either origin answer
+a request spanning the switch, once. The new route must take the next one.

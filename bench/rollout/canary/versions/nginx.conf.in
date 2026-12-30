@@ -1,0 +1,28 @@
+# A private edge with two live origins. No static replies or upstream retries.
+worker_processes 1;
+daemon off;
+error_log stderr crit;
+pid nginx.pid;
+events { worker_connections 256; }
+http {
+    log_format receipts '$http_x_probe $connection $connection_requests $upstream_addr $upstream_status $status $body_bytes_sent';
+    access_log attempts.log receipts;
+    server {
+        listen 127.0.0.1:EDGE_PORT;
+        open_file_cache off;
+
+        location = /wirelab/hello {
+            if ($request_method != GET) { return 405; }
+            set $destination PREVIOUS_PORT;
+            if (-f "FLAG_PATH") { set $destination ORIGIN_PORT; }
+            proxy_http_version 1.1;
+            proxy_pass_request_headers off;
+            proxy_pass_request_body off;
+            proxy_set_header Host wirelab.example;
+            proxy_set_header Connection close;
+            proxy_next_upstream off;
+            proxy_pass http://127.0.0.1:$destination/;
+        }
+        location / { return 404; }
+    }
+}
