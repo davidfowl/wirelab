@@ -1,0 +1,126 @@
+name: C# origin promotion and rollback
+
+# RC6 is a rehearsal partner. All clients, nginx and both overlapping
+# origins share one runner. This run cannot qualify separate-host demand.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rollout:
+    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RC6: evidence/server_build/1b9c934e
+      RC10: evidence/server_build/b9923a21
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify both archived C# applications
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/results"
+          fetch_archive() {
+            local manifest=$1 name=$2 destination=$3 id digest
+            id=$(awk -F, -v name="$name" '$1==name {print $3}' "$manifest")
+            digest=$(awk -F, -v name="$name" '$1==name {print $5}' "$manifest")
+            [[ $id =~ ^[0-9]+$ && $digest =~ ^[0-9a-f]{64}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$destination"
+            echo "$digest  $destination" | sha256sum --check --status
+          }
+          fetch_archive "$RC6/archives.csv" load-dotnet.zip "$RUNNER_TEMP/rc6.zip"
+          fetch_archive "$RC10/resources/archives.csv" writer-half-load.zip "$RUNNER_TEMP/rc10.zip"
+
+      - name: Install the pinned runtime and SDK
+        run: scripts/setup-dotnet.sh
+
+      - name: Build nginx and match both retained executable digests
+        run: |
+          git submodule update --init --depth 1 -- comparison/sources/nginx
+          mkdir "$RUNNER_TEMP/build"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/build:/out" \
+            debian:trixie-slim bash -euc '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends gcc make git libc6-dev libcrypt-dev libpcre2-dev
+              git config --global --add safe.directory /src/comparison/sources/nginx
+              bash /src/comparison/boundary/build-nginx.sh /src/comparison/sources/nginx /out/nginx
+            '
+          nginx="$RUNNER_TEMP/build/nginx/objs/nginx"
+          for records in "$RC6" "$RC10"; do
+            digest=$(awk '$2=="peers/nginx/objs/nginx" {print $1}' "$records/interop/SHA256SUMS")
+            echo "$digest  $nginx" | sha256sum --check --status
+          done
+          echo "NGINX=$nginx" >> "$GITHUB_ENV"
+
+      - name: Check the observer and prepare one cgroup per process generation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cgroup-tools iproute2 libcrypt1 libpcre2-8-0
+          source env.sh
+          python3 -B -m unittest evidence.server_build.test_edge \
+            evidence.server_build.97696b55.rollout.test_run \
+            evidence.server_build.b9923a21.rollout.test_run \
+            evidence.server_build.b9923a21.rollout.test_samples
+
+          test "$(nproc)" = 4
+          prefix="/sys/fs/cgroup/wirelab-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo '+cpu +memory +cpuset' | sudo tee /sys/fs/cgroup/cgroup.subtree_control
+          for group in "$prefix-before" "$prefix-candidate" "$prefix-after"; do
+            sudo mkdir "$group"
+            echo '400000 100000' | sudo tee "$group/cpu.max"
+            echo 536870912 | sudo tee "$group/memory.max"
+            echo 0 | sudo tee "$group/memory.swap.max"
+          done
+          echo "GROUP_PREFIX=$prefix" >> "$GITHUB_ENV"
+          {
+            echo rollout
+            echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT"
+            echo "$GITHUB_WORKFLOW_SHA $RUNNER_OS $RUNNER_ARCH"
+            jq -r .revision "$RC6/load/dotnet.json"
+            jq -r '.revision, .probe_revision, .harness' "$RC10/resources/writer/measured.json"
+            uname -r
+            dpkg-query -W libc6 libcrypt1 libpcre2-8-0 cgroup-tools
+            docker image inspect --format '{{index .RepoDigests 0}}' debian:trixie-slim
+            nproc
+            cat "$prefix-candidate/cpuset.cpus.effective"
+            python3 --version
+            dotnet --version
+            dotnet --list-runtimes | cut -d' ' -f1,2
+            sha256sum "$NGINX" "$RUNNER_TEMP/rc6.zip" "$RUNNER_TEMP/rc10.zip" | cut -d' ' -f1
+          } > "$RUNNER_TEMP/results/machine.txt"
+
+      - name: Promote RC10 and roll back to a fresh RC6 on private loopback
+        run: |
+          source env.sh
+          results="$RUNNER_TEMP/results"
+          status=0
+          sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" DOTNET_PROCESSOR_COUNT=4 \
+            DOTNET_GCHeapHardLimit=0x6000000 DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" \
+            prlimit --nofile=512:512 python3 -B tools/netns.py \
+            python3 -B -m evidence.server_build.b9923a21.rollout.run \
+            "$NGINX" "$RUNNER_TEMP/rc6.zip" "$RUNNER_TEMP/rc10.zip" "$results" \
+            --groups "$GROUP_PREFIX-before" "$GROUP_PREFIX-candidate" "$GROUP_PREFIX-after" || status=$?
+          echo "$status" > "$results/exit.txt"
+          exit "$status"
+
+      - name: Preserve partial results too
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rollout-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: warn
+          retention-days: 30

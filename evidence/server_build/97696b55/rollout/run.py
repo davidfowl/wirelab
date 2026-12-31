@@ -46,15 +46,15 @@ class Fresh(proxied.Traffic):
             peer.close()
 
 
-def start(hosts, command, service_cpus, totals=None):
+def start(hosts, command, service_cpus, totals=None, group=None):
     # The worker thread that launches a replacement inherits the driver mask.
     os.sched_setaffinity(0, service_cpus)
     with patch.dict(run.SERVERS, {"C#": command}):
         return hosts.enter_context(admission.origin_process(
-            "C#", WORKERS, run.BUDGET, connections=CONNECTIONS, totals=totals))
+            "C#", WORKERS, run.BUDGET, connections=CONNECTIONS, totals=totals, group=group))
 
 
-async def swap(proxy, index, old, now, step):
+async def swap(proxy, index, old, now, step, observe=None):
     """Hold one POST until the first old worker exits and the replacement serves a GET."""
     upload, fresh = proxied.Peer(proxy.port), proxied.Peer(proxy.port)
     port = proxy.origins[index]
@@ -76,6 +76,8 @@ async def swap(proxy, index, old, now, step):
                     break
                 await asyncio.sleep(.005)
         step["held"] = now()
+        if observe:
+            observe("held")
         proxy.route(index + 1)
         step["reload"] = now()
         proxy.master.send_signal(signal.SIGHUP)
@@ -92,6 +94,8 @@ async def swap(proxy, index, old, now, step):
         fresh.ordinal = upload.ordinal - 1
         await fresh.get(b"/echo?fresh", b"?fresh")
         step["fresh"] = now()
+        if observe:
+            observe("fresh")
         require(old.poll() is None and len(reaped()) == 1, "outgoing upload lost")
         step["released"] = now()
         upload.writer.write(b"b")
@@ -100,6 +104,8 @@ async def swap(proxy, index, old, now, step):
         upload.close()
         await until(lambda: len(reaped()) == proxy.width)
         step["exited"] = now()
+        if observe:
+            observe("exited")
 
         # Only the master can confirm that both previous workers retired cleanly.
         step["free"] = int(await run.ask(port, b"/free"))
@@ -163,9 +169,10 @@ def sample(report, now):
     report["cpu_samples"].append(dict(elapsed_ns=now(), steal_ticks={r[0]: int(r[8]) for r in cpus}))
 
 
-async def exercise(hosts, proxy, current, commands, report):
+async def exercise(hosts, proxy, current, commands, report, *, monitor=None):
+    seconds = report["seconds"]
     traffic = Fresh(proxy.port, 0, demand.TARGET, None)
-    traffic.count = SECONDS * demand.TARGET // run.STEADY
+    traffic.count = seconds * demand.TARGET // run.STEADY
     traffic.rows = [None] * run.STEADY
     traffic.indices = iter(range(run.STEADY))
     traffic.start_ns = monotonic_ns()
@@ -177,27 +184,50 @@ async def exercise(hosts, proxy, current, commands, report):
     async with asyncio.TaskGroup() as group:
         for _ in range(run.STEADY):
             group.create_task(traffic.steady(None))
-        for i in range(2):
-            await asyncio.sleep(max(0, (i + 1) * demand.SECONDS - now() / paced.SECOND))
+        switches = monitor.switches if monitor else (demand.SECONDS, 2 * demand.SECONDS)
+        for boundary in range(demand.SECONDS, seconds, demand.SECONDS):
+            await asyncio.sleep(max(0, boundary - now() / paced.SECOND))
+            if monitor:
+                monitor.record(now, "window", len(report["switches"]), current)
+            if boundary not in switches:
+                continue
+            i = switches.index(boundary)
             sample(report, now)
             step = dict(launch=now())
             report["switches"].append(step)
             totals = report["outcomes"] if i == 0 else None
             port, replacement = await asyncio.to_thread(
-                start, hosts, commands[1 - i], report["service_cpus"], totals)
+                start, hosts, commands[1 - i], report["service_cpus"], totals, monitor.groups[i + 1] if monitor else None)
             require(port not in proxy.origins, "reused origin port")
             proxy.origins.append(port)
             step["ready"] = now()
+            def observe(event):
+                monitor.record(now, event, i, current, replacement)
+
+            if monitor:
+                observe("ready")
             async with asyncio.timeout(paced.EXCHANGE_TIMEOUT):
-                await swap(proxy, i, current, now, step)
+                await swap(proxy, i, current, now, step, observe if monitor else None)
             current = replacement
 
     sample(report, now)
-    offers = dict(period=0, seconds=SECONDS, rate=demand.TARGET, **paced.summarize(traffic.rows, traffic.count))
+    if monitor:
+        monitor.record(now, "end", 2, current)
+    offers = dict(period=0, seconds=seconds, rate=demand.TARGET, **paced.summarize(traffic.rows, traffic.count))
+    if monitor:
+        monitor.save(offers, proxy)
+    score(offers, report)
+    report["final_free"] = int(await run.ask(proxy.origins[-1], b"/free"))
+    require(report["final_free"] == run.BUDGET, "rollback credit still held")
+    log = (proxy.root / "attempts.log").read_text()
+    report["attempts"] = account(log, proxy.origins, proxy.state()[0], offers, report["switches"])
+
+
+def score(offers, report):
     replay.check(offers)
     # Locate missed starts relative to process startup and both reloads.
-    report["skipped_per_second"] = [0] * SECONDS
-    for lane in traffic.rows:
+    report["skipped_per_second"] = [0] * offers["seconds"]
+    for lane in offers["lanes"]:
         for ordinal, result, _, _ in lane["turns"]:
             if result == "skipped":
                 report["skipped_per_second"][ordinal // demand.TARGET] += 1
@@ -210,28 +240,25 @@ async def exercise(hosts, proxy, current, commands, report):
         report["windows"].append(window)
     if offers["refused"]:
         issues.append("unexpected refusal")
-    report["final_free"] = int(await run.ask(proxy.origins[-1], b"/free"))
-    require(report["final_free"] == run.BUDGET, "rollback credit still held")
-    log = (proxy.root / "attempts.log").read_text()
-    report["attempts"] = account(log, proxy.origins, proxy.state()[0], offers, report["switches"])
     # The two probes on each switch are extra. Only count paced replies here.
-    ends = sorted(end for lane in traffic.rows for _, result, _, end in lane["turns"] if result == "checked")
+    ends = sorted(end for lane in offers["lanes"] for _, result, _, end in lane["turns"] if result == "checked")
     for step in report["switches"]:
         step["steady_replies"] = sum(step["reload"] <= end < step["stopped"] for end in ends)
         require(step["steady_replies"] > 0, "no checked traffic during switch")
 
 
-def capture(args, report):
-    targets = [edge.select(BASE / v[:8], "dotnet", v) for v in VERSIONS]
+def capture(args, report, *, monitor=None):
+    targets = monitor.targets if monitor else [edge.select(BASE / v[:8], "dotnet", v) for v in VERSIONS]
+    versions = [target.record["revision"] for target in targets]
     edge.distinct(targets[0].record, targets[0].digest, targets[1])
     report.update(builds=[t.identity() for t in targets], nginx=edge.fingerprint(args.nginx),
                   template=sha256(template().encode()).hexdigest())
-    inputs = (BASE / VERSIONS[1][:8] / "interop/SHA256SUMS").read_text().splitlines()
+    inputs = (BASE / versions[1][:8] / "interop/SHA256SUMS").read_text().splitlines()
     require(f'{report["nginx"]}  peers/nginx/objs/nginx' in inputs, "wrong nginx")
     with TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         commands, checks = zip(*(edge.stage(root / v[:8], archive, target)
-                                  for v, archive, target in zip(VERSIONS, args.archives, targets)))
+                                  for v, archive, target in zip(versions, args.archives, targets, strict=True)))
         for check in checks:
             check()
         with ExitStack() as services:
@@ -241,12 +268,15 @@ def capture(args, report):
                 require(args.driver_cpu in cpus and len(cpus) > 1, "invalid driver CPU")
             report.update(service_cpus=sorted(cpus - {args.driver_cpu}), driver_cpu=args.driver_cpu,
                           ticks_per_second=os.sysconf("SC_CLK_TCK"), cpu_samples=[])
-            port, current = start(services, commands[0], report["service_cpus"])
+            port, current = start(services, commands[0], report["service_cpus"],
+                                  group=monitor.groups[0] if monitor else None)
+            if monitor:
+                monitor.record(lambda: 0, "baseline", 0, current)
             proxy = Proxy(root, [free_port(), port], 2)
             proxy.start(args.nginx.resolve(), services)
             if args.driver_cpu is not None:
                 os.sched_setaffinity(0, {args.driver_cpu})
-            asyncio.run(exercise(services, proxy, current, commands, report))
+            asyncio.run(exercise(services, proxy, current, commands, report, monitor=monitor))
         report["drained"] = True
         for check in checks:
             check()
@@ -254,7 +284,7 @@ def capture(args, report):
         report["checked_after"] = True
         expected = report["attempts"][1] + report["switches"][1]["credit_queries"]
         totals = report["outcomes"]
-        require(totals["Completed"] == expected == sum(totals.values()), "RC8 accounting")
+        require(totals["Completed"] == expected == sum(totals.values()), "candidate accounting")
         trace(report["switches"])
         require(not report["issues"], "traffic misses")
 

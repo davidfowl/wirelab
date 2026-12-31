@@ -9,7 +9,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from . import edge
+from . import edge, test_trial
 from .edge import validate
 
 
@@ -25,6 +25,47 @@ def fixture(language):
 
 
 class Edge(TestCase):
+    def test_writer_selection_pins_the_two_commits_and_half_load_archive(self):
+        records = Path(__file__).with_name("b9923a21")
+        revision = "b9923a213f3c5b19a75e137ca252a088fd195573"
+        probe = "65a2276205b3ba8774af704f70c7cc923979a944"
+        target = edge.select_probe(records, revision, probe)
+        self.assertEqual(target.digest, "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736")
+        self.assertEqual(target.identity()["probe_revision"], probe)
+        original = edge.select(records, "dotnet", revision)
+        self.assertNotIn("probe_revision", original.identity())
+        self.assertNotEqual(target.digest, original.digest)
+        for server, app in (("b" * 40, probe), (revision, "c" * 40), (revision, revision), (revision, None)):
+            with self.subTest(server=server, app=app), self.assertRaises(ValueError):
+                edge.select_probe(records, server, app)
+
+    def test_writer_rechecks_staged_files_kit_and_archive(self):
+        server, probe = "a" * 40, "c" * 40
+        base, archive, _ = test_trial.PlannedOrigin.archive(self, "dotnet", probe_revision=probe)
+        resources = base / "resources"
+        (resources / "writer").mkdir(parents=True)
+        manifest = resources / "writer/measured.json"
+        (base / "load/dotnet.json").rename(manifest)
+        (resources / "archives.csv").write_text(
+            f"name,sha256\nwriter-half-load.zip,{edge.fingerprint(archive)}\n")
+        target = edge.select_probe(base, server, probe)
+        command, verify = edge.stage(base / "staged", archive, target)
+        program = base / "staged" / edge.soak.PROGRAM["dotnet"]
+        self.assertEqual(command, ["dotnet", str(program)])
+        verify()
+        for file in (program, program.with_name("Http11.dll"), target.kit, archive):
+            data = file.read_bytes()
+            file.write_bytes(data + b"changed")
+            with self.subTest(file=file.name), self.assertRaises(ValueError):
+                verify()
+            file.write_bytes(data)
+        verify()
+        files = target.record["files"] | {str(edge.soak.PROBE / "Http11.dll"): "0" * 64}
+        for altered in (dict(probe_revision=server), dict(files=files), dict(outcome_args=[])):
+            manifest.write_text(json.dumps(target.record | altered))
+            with self.subTest(altered=altered), self.assertRaises(ValueError):
+                edge.select_probe(base, server, probe)
+
     def test_replay_preserves_direction_and_requires_distinct_matching_builds(self):
         directory = Path(__file__).with_name("1b9c934e")
         for language in edge.SERVERS:

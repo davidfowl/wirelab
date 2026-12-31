@@ -27,19 +27,42 @@ class Target:
     digest: str
 
     def identity(self):
-        return dict(revision=self.record["revision"], archive=self.digest, files=self.record["files"])
+        result = dict(revision=self.record["revision"], archive=self.digest, files=self.record["files"])
+        if "probe_revision" in self.record:
+            result["probe_revision"] = self.record["probe_revision"]
+        return result
 
 
 def select(records, language, revision):
+    return _select(records, language, revision, records / "load" / f"{language}.json",
+                   records / "archives.csv", f"load-{language}.zip")
+
+
+def select_probe(records: Path, revision: str, probe_revision: str) -> Target:
+    """Use the reviewed half-load archive of the revised C# writer on the original kit."""
+    resources = records / "resources"
+    if not probe_revision:
+        raise ValueError("expected a separate Probe revision")
+    return _select(records, "dotnet", revision, resources / "writer/measured.json",
+                   resources / "archives.csv", "writer-half-load.zip", probe_revision)
+
+
+def _select(records, language, revision, manifest, archives, name, probe_revision=None):
     kit = records / f"{language}.json"
-    _, kit_hash = soak.read_record(kit, language, revision)
-    record = json.loads((records / "load" / kit.name).read_text())
-    with (records / "archives.csv").open() as stream:
-        digest, = [r["sha256"] for r in csv.DictReader(stream) if r["name"] == f"load-{language}.zip"]
+    candidate, kit_hash = soak.read_record(kit, language, revision, probe_revision=probe_revision)
+    record = json.loads(manifest.read_text())
+    with archives.open() as stream:
+        digest, = [r["sha256"] for r in csv.DictReader(stream) if r["name"] == name]
     if (record["kit_sha256"] != kit_hash or record["language"] != language or record["revision"] != revision
             or not re.fullmatch("[0-9a-f]{64}", digest) or record["route_args"] != soak.route_args(language)
-            or record["passed"] != ["left", "longer-right"]):
+            or record["passed"] != ["left", "longer-right"] or record.get("probe_revision") != probe_revision):
         raise ValueError("expected matching candidate, load profile and archive digest")
+    if probe_revision:
+        if record.get("outcome_args") != [*record["route_args"], "--outcomes"]:
+            raise ValueError("expected a Probe with outcome reporting")
+        for file in ("Http11.dll", "Http11.pdb"):
+            if record["files"].get(str(soak.PROBE / file)) != candidate["files"][file]:
+                raise ValueError("Probe uses a different library")
     return Target(kit, record, digest)
 
 
@@ -112,7 +135,8 @@ def validate(row, language, revision, record, digest, nginx_digest, *, across_re
 def stage(root, archive, target):
     kit, record, digest = target.kit, target.record, target.digest
     language, revision = record["language"], record["revision"]
-    verified = soak.verify(archive, digest, kit, language, revision, record["harness"])
+    probe = record.get("probe_revision")
+    verified = soak.verify(archive, digest, kit, language, revision, record["harness"], probe_revision=probe)
     if verified != record:
         raise ValueError("archived app differs from load record")
     with ZipFile(archive) as source:
@@ -122,11 +146,12 @@ def stage(root, archive, target):
     program = root / soak.PROGRAM[language]
     if language != "dotnet":
         program.chmod(0o700)
-    candidate, _ = soak.read_record(kit, language, revision)
+    candidate, _ = soak.read_record(kit, language, revision, probe_revision=probe)
 
     def check_files():
-        if soak.files(root, candidate) != record["files"] or fingerprint(archive) != digest:
-            raise ValueError("load app or archive differs")
+        if (soak.files(root, candidate) != record["files"] or fingerprint(archive) != digest
+                or fingerprint(kit) != record["kit_sha256"]):
+            raise ValueError("load app, archive or kit differs")
 
     return (["dotnet", str(program)] if language == "dotnet" else [str(program)]), check_files
 
