@@ -10,6 +10,103 @@ observer and the driver share those CPUs outside the origin group.
 That arrangement can show what the origin retained. It cannot qualify
 [separate-host throughput](../../../../bench/soak/origin/split/).
 
+## Did a reusable writer meet the allocation budget?
+
+**Only at 200/s with the default pool.** Each run lasts ten minutes.
+The managed allocation figures subtract verified upload payloads once,
+then divide by the number of checked steady replies. Every scenario has
+the same six slow clients, six stalled readers, eight reset lanes and
+bursts of sixteen uploads. Halving the steady rate does little to reduce
+that work. The 100/s budget therefore allows twice as many bytes per
+checked reply.
+
+| App and rate | Checked | Refused | Gross KiB | Above payload | Limit | Worst window p99 | Peak RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [Original 100/s](half/score.json) | 59,941 | 59 | 415.90 | **130.91 KiB** | 96 KiB | 19.59 ms | 159.45 MiB |
+| [Revised 100/s](writer/half/score.json) | 59,906 | 94 | 376.64 | **99.65 KiB** | 96 KiB | 38.07 ms | 159.02 MiB |
+| [Original 200/s](mixed/score.json) | 119,934 | 66 | 207.35 | **56.90 KiB** | 48 KiB | 22.83 ms | 158.58 MiB |
+| [Revised 200/s](writer/mixed/score.json) | 119,854 | 146 | 190.84 | 43.91 KiB | 48 KiB | 38.19 ms | 158.64 MiB |
+
+All 360,000 steady offers started. The driver verified each reply or
+matched an explicit upload refusal to one upstream 503. None skipped
+or failed. Each lane checked at least 95% in every window.
+
+| Run | Most CPU seconds in 30 s | Peak group | Most queued | Most FDs | Recovery |
+|---|---:|---:|---:|---:|---:|
+| [Original 100/s](https://github.com/davidfowl/wirelab/actions/runs/53002166835) | 35.21 | 156.98 MiB | 12 | 80 | 462 ms |
+| [Revised 100/s](https://github.com/davidfowl/wirelab/actions/runs/53002613578) | 53.81 | 154.97 MiB | 16 | 80 | 787 ms |
+| [Original 200/s](https://github.com/davidfowl/wirelab/actions/runs/52998370749) | 41.49 | 153.90 MiB | 12 | 84 | 490 ms |
+| [Revised 200/s](https://github.com/davidfowl/wirelab/actions/runs/53002600984) | 61.33 | 157.22 MiB | 21 | 83 | 780 ms |
+
+The revised application used less allocation per reply. It also saw
+higher CPU, latency and refusals in both comparisons. These were single
+runs on different VMs. The driver completed different numbers of bursts
+and resets. The 200/s runs used different kernels, observer revisions and counter builds. We cannot
+attribute the timing differences or the entire allocation delta to the
+writer. Neither a speed claim nor a repeatability claim follows.
+
+## Why did the original app fail at 200/s?
+
+**Allocation exceeded the limit by 1,093,621,581 bytes in ten minutes.**
+The [original run](https://github.com/davidfowl/wirelab/actions/runs/52998370749)
+stayed within its memory limits. Allocation measures the bytes the GC
+had to manage over time. RSS measures resident pages at an instant.
+
+The [application counters](mixed/score.json) increased by 25,465,551,656
+bytes. We credited 1,645,192,155 bytes of checked steady uploads and
+16,831,741,952 bytes from 4,013 checked burst uploads. Dividing by
+119,934 checked steady replies gives 207.35 KiB gross and **56.90 KiB
+above payload** against 48 KiB allowed. The cost includes aborted
+downloads, refusals, stalls and background traffic. Codex reviewer
+`review24` independently reproduced the miss.
+
+All 120,000 steady requests started. The 66 refusals were uploads with
+a single upstream 503. No steady attempt failed or skipped its turn.
+The worst lane checked 298 of 300 offers in a window. The group peaked at
+153.90 MiB and RSS at 158.58 MiB. Across 1,424 observations the accept
+queue peaked at 12 and descriptors at 84. Recovery took 489.70 ms.
+
+## What changed in the application?
+
+The [original download loop](https://github.com/davidfowl/wirelab/blob/b9923a21/bench/soak/csharp/Program.cs#L27-L37)
+captured a new offset in a delegate for each 16 KiB write. One 5 MB
+download could create 306 such delegates. The [new loop](https://github.com/davidfowl/wirelab/blob/65a22762/bench/soak/csharp/Program.cs#L26-L44)
+creates one writer per response. Only after the write finishes does the
+offset advance. The byte pattern, segment sizes and asynchronous writes
+stay the same. Other routes never construct that writer.
+
+We pinned the [load app](writer/dotnet.json) to `65a22762` and kept the
+library at `b9923a21`. Each job rebuilt both copies and checked the
+RC10 kit before and after building the app. Only the app DLL and
+its symbols changed. Both copies passed 14 route exchanges with and
+without counters. The [new waiter](writer/waiter.json) took 12.04 ms
+after the first upload started sending its body and 262.72 ms from
+dial. The [20 new waves](writer/waves.json.gz) recovered within
+40.11 ms. RSS peaked at 146.84 MiB and the group at 116.54 MiB.
+All quiet readings had 18 threads and the same two socket identities.
+The original waiter and wave results below belong to the old app.
+Codex reviewer `review24` independently replayed the four scored runs.
+
+## Why are three observations incomplete?
+
+A socket can close between listing the process descriptors and reading
+a link. The monitor abandoned the entire observation after three such
+races in succession. The driver still completed, but the queue history
+ended early and the final allocation counter was missing. Keep all
+three as exit 2. Each link contains the partial measurements.
+
+| Application | Scheduled per second | Queue coverage | Run |
+|---|---:|---:|---|
+| [Original](half-incomplete/) | 100 | 138.04 s | [53000235271](https://github.com/davidfowl/wirelab/actions/runs/53000235271) |
+| [Revised](writer/half-incomplete/) | 100 | 7.34 s | [53000664547](https://github.com/davidfowl/wirelab/actions/runs/53000664547) |
+| [Revised](writer/mixed-incomplete/) | 200 | 406.25 s | [53000647328](https://github.com/davidfowl/wirelab/actions/runs/53000647328) |
+
+The [observer fix](https://github.com/davidfowl/wirelab/commit/d674e3e1)
+restarts a descriptor walk only for a vanished descriptor. The original
+start time stays in the sample. The same one-second gap limit applies.
+A [test](../../../../bench/soak/origin/split/test_queueing.py) reproduced
+three successive closes and failed before the change.
+
 ## When all slots were occupied
 
 **Both one-second deadlines passed.** The [waiter run](https://github.com/davidfowl/wirelab/actions/runs/52998376867)
@@ -83,19 +180,30 @@ gh workflow run origin-recovery.yml --ref main -f revision="$revision" -f worklo
 gh workflow run origin-recovery.yml --ref main -f revision="$revision" -f workload=recovery
 ```
 
-To replay both records from the repository root without a server,
-run the following command. The [negative controls](test_waiter.py)
-reject a miss on either clock, even with a timely half-close.
+Repeat the two continuous runs with `-f workload=half` and
+`-f workload=mixed`. For the revised app append
+`-f probe_revision=65a2276205b3ba8774af704f70c7cc923979a944` to each
+of the four commands. This builds the new load app against RC10.
+
+### Replay the saved observations
 
 ```sh
-python3 -B - <<'PY'
-from evidence.server_build.b9923a21.resources import waiter
-from pathlib import Path
-from importlib import import_module
-import gzip, json
-root = Path(waiter.__file__).parent
-waiter.validate(json.loads((root / "waiter.json").read_bytes()))
-repeat = import_module("evidence.server_build.97696b55.resources.level.repeat")
-repeat.validate(json.loads(gzip.decompress((root / "waves.json.gz").read_bytes())), isolated=True)
-PY
+python3 -B -m evidence.server_build.b9923a21.resources.replay
 ```
+
+The [replay](replay.py) matches the saved load manifests and library
+hashes, recomputes both deadlines and all waves, checks each steady turn
+against nginx and compares the recalculated scores to the archived ones.
+It prints the original verdicts. Exit 1 means a measured miss. Exit 3
+means all local checks passed with a shared driver. The command itself
+succeeds when the evidence agrees, including the recorded failures.
+The incomplete observations have no score and are excluded.
+
+[Archive names](archives.csv) distinguish each job's copies. The run,
+artifact ID and digest identify the download. The replay requires no
+downloads. Rechecking executable bytes requires the load ZIP. For the
+revised app, pass its commit as `--probe-revision` to the
+[archive verifier](../../soak.py). The original [library kit](../dotnet.json)
+is the same throughout. The [measured manifest](writer/measured.json)
+differs from the [waiter manifest](writer/dotnet.json) only in the
+observer revision.

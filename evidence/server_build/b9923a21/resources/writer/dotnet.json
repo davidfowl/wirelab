@@ -1,0 +1,28 @@
+{
+  "language": "dotnet",
+  "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+  "harness": "c783cd53206d2a2160f584445a497689b3db7313",
+  "kit_sha256": "4bdd5cc821932f5446378e527c54504adec49d02fa2f20873cae7b8950716122",
+  "route_args": [
+    "64",
+    "33554432"
+  ],
+  "passed": [
+    "left",
+    "longer-right"
+  ],
+  "probe_revision": "65a2276205b3ba8774af704f70c7cc923979a944",
+  "files": {
+    "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+    "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "639105fd56b543ed5cbb01cbb28532acb68e989905667c264e3ce70f2769b336",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "1f1ebbfc3cfbd555e5e18aaf13fd17e532925626cf6ef3eff40adf86474defda",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+  },
+  "outcome_args": [
+    "64",
+    "33554432",
+    "--outcomes"
+  ]
+}
