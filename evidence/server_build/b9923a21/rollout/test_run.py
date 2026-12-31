@@ -61,3 +61,37 @@ class Rollout(TestCase):
         self.row["samples"][3]["end"] = self.row["switches"][0]["reload"] + 1
         with self.assertRaisesRegex(ValueError, "outside overlap"):
             test.measurements(self.row)
+
+
+class Retained(TestCase):
+    def setUp(self):
+        import json
+        from . import replay
+        self.replay = replay
+        self.folder = replay.HERE
+        self.report = json.loads((self.folder / "report.json").read_bytes())
+
+    def test_reject_another_application_or_edited_traffic(self):
+        check = self.replay.check
+        with self.assertRaisesRegex(ValueError, "changed offer record"):
+            check(self.report, b"changed", "", 0)
+        self.report["builds"][1]["probe_revision"] = test.RC10
+        with self.assertRaisesRegex(ValueError, "wrong applications"):
+            check(self.report, b"", "", 0)
+
+    def test_refusal_cannot_be_charged_to_the_wrong_process(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import json
+        with TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            for name in ("restart.json", "restart.trace", "refusals.json"):
+                (dest / name).write_bytes((self.folder / name).read_bytes())
+            self.replay.check_restart(dest, self.report)
+            p = dest / "refusals.json"
+            data = json.loads(p.read_bytes())
+            data["local"]["outcomes"]["Overloaded"] = 1
+            data["upstream"]["outcomes"]["Overloaded"] = 0
+            p.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "origin outcomes"):
+                self.replay.check_restart(dest, self.report)

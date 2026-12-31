@@ -35,7 +35,7 @@ The C# assemblies include the revision. We checked the new files.
 | Interoperability · pass | The private route passed. All six trailer-dependent cases failed outside the contract. |
 | Resources · accepted with exception | [Default pool, revised app](resources/#resource-decision-for-the-private-origin). David accepted the measured 3.8% allocation overrun at 100/s. The 200/s resource checks, full-slot waiter and 20 waves passed. |
 | Sustained service | Use a [separate driver](../../../bench/soak/origin/split/) for three starts at 100 and 200 offers/s plus stress at 400/s. Require [nginx costs](../../../bench/soak/origin/split/#what-did-nginx-cost) separately. |
-| Operations | The short checks passed. RC6 is for rehearsal. Sustained rollback needs an approved fallback. |
+| Operations | [144,000 requests through promotion and rollback](rollout/) passed with the revised writer. Restart and refusal checks passed. RC6 remains a rehearsal partner. Require an approved fallback and the intended supervisor under deployment pressure. |
 | Reproducibility | Clean builds agree. [Strict part 1](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279365) failed in a background client during a rustc compatibility test. An uninterrupted clean run and independent release review remain open. |
 
 Blood remains in verification for [#436](https://github.com/davidfowl/wirelab/issues/436).
@@ -112,6 +112,8 @@ Use the [archive procedure](../97696b55/results.md) at RC10 with
 observer `52b66675`. These checks ran on private Linux loopback.
 
 ## What survived a restart?
+
+The [revised writer results](rollout/#does-the-revised-app-still-distinguish-failures) use the accepted load application. The checks below used the original app.
 
 [Failed bind](restart/dotnet.json) left the original upload intact.
 Forced loss produced one 502 without retry. A fresh POST completed

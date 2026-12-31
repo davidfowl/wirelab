@@ -1,0 +1,121 @@
+{
+  "server": "C#",
+  "connections": 64,
+  "workers": null,
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "candidate": {
+    "language": "dotnet",
+    "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+    "harness": "d674e3e19a5e7aadfd11cd2280f4ddbe9c3af086",
+    "kit_sha256": "4bdd5cc821932f5446378e527c54504adec49d02fa2f20873cae7b8950716122",
+    "route_args": [
+      "64",
+      "33554432"
+    ],
+    "passed": [
+      "left",
+      "longer-right"
+    ],
+    "probe_revision": "65a2276205b3ba8774af704f70c7cc923979a944",
+    "files": {
+      "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+      "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "639105fd56b543ed5cbb01cbb28532acb68e989905667c264e3ce70f2769b336",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "1f1ebbfc3cfbd555e5e18aaf13fd17e532925626cf6ef3eff40adf86474defda",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+    },
+    "outcome_args": [
+      "64",
+      "33554432",
+      "--outcomes"
+    ],
+    "archive_sha256": "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736",
+    "root": "left"
+  },
+  "passed": true,
+  "local": {
+    "template": "13adc73bdb176afa241bdd62709569aa97866be9cdd1ffb72495a866662cf665",
+    "connections": 64,
+    "outcomes": {
+      "Completed": 67,
+      "Rejected": 0,
+      "Overloaded": 0,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "HandlerTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    },
+    "free": [
+      33554432,
+      33554320,
+      33554320,
+      33554322,
+      33554322,
+      33554432
+    ],
+    "drained": true,
+    "checked": 56,
+    "gets": [
+      503,
+      200
+    ],
+    "credit_gets": 10,
+    "last_free": 33554432,
+    "proxy": {
+      "held": 56,
+      "rejected": 1,
+      "replacement": 1,
+      "split": [
+        28,
+        28
+      ]
+    },
+    "log_rows": 58,
+    "refusal": "GET /echo?busy REJECTED - - 503"
+  },
+  "upstream": {
+    "template": "d34d56b8535bfdf8086e2d8e79596b8640d22a862fc6e76c95588a2e449ffa59",
+    "connections": 64,
+    "outcomes": {
+      "Completed": 14,
+      "Rejected": 0,
+      "Overloaded": 1,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "HandlerTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    },
+    "free": [
+      33554432,
+      0,
+      0,
+      33554432,
+      33554432
+    ],
+    "drained": true,
+    "holders": 8,
+    "reserved_each": 4194304,
+    "busy": [
+      100,
+      503
+    ],
+    "fresh": [
+      100,
+      200
+    ],
+    "proxy": [
+      "2 1 POST /sum 503 503",
+      "4 1 POST /sum 200 200"
+    ]
+  },
+  "checked_after": true
+}

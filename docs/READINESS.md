@@ -256,7 +256,9 @@ behavior and [interoperability](../evidence/server_build/b9923a21/#what-passed-t
 the [3.8% allocation overrun](../evidence/server_build/b9923a21/resources/#resource-decision-for-the-private-origin)
 at 100/s for the revised app with the default pool. The measured miss
 stands. The route excludes applications requiring request trailers.
-Separate-host performance remains open. [Strict part 1](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279365)
+The [12-minute promotion and rollback rehearsal](../evidence/server_build/b9923a21/rollout/)
+completed all 144,000 scheduled requests. RC6 lacks production fallback
+approval. Separate-host performance remains open. [Strict part 1](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279365)
 failed while a background test client was connecting.
 
 **[RC9 at 5fcf11ef](../evidence/server_build/5fcf11ef/) failed strict verification.**
