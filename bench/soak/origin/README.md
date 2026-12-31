@@ -154,6 +154,18 @@ for server in 'C#' Blood Rattle; do
 done
 ```
 
+## Does the limit survive a reload?
+
+[Three RC6 reloads](../../../evidence/server_build/1b9c934e/reload/) kept
+55 uploads on the old origin and one on its replacement. Keep the
+same shared zone and key across nginx generations. Check credit on
+each origin separately. Require the busy GET to have zero upstream
+attempts and the first GET after one release to reach the new origin.
+The [driver](reload.py) verifies both worker generations against the
+master's notices. The [Vigil check](../../../spec/vigil/edge_capacity.vigil)
+connects the recorded order to this 55 + 1 split. It leaves network
+timing and the proxy's internal counter unobserved.
+
 ## How quickly did the origin recover?
 
 [Three short checks](recovery/) observed a fresh GET through live nginx,

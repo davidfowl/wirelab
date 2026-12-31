@@ -4,6 +4,7 @@
 -- Immediate means no waiting for capacity. No network latency is modeled.
 tick 1ms
 policy capacity = 20 + 6 + 6 + 8 + 16
+policy reload = false
 pool places = capacity
 
 mutant extra "forward the overflow GET without a free place"
@@ -16,6 +17,9 @@ proc Other(n)
     on take places n
     within 0ms
       done
+  if reload
+    mark held
+    mark switched
   wait overflow
     owner driver
     holds places * n
@@ -31,12 +35,20 @@ proc Other(n)
   give all
 
 proc Probing(n)
+  if reload
+    wait replacement
+      owner driver
+      holds nothing
+      on when seen(switched)
+      forever "the old generation holds its uploads as the new workers start"
   wait initial
     owner edge
     holds nothing
     on take places n
     within 0ms
       done
+  if reload
+    mark filled
   for id in (capacity + 1)..(capacity + 2)
     wait ready
       owner other_worker
@@ -60,9 +72,20 @@ proc Probing(n)
   give places n
 
 proc Driver()
-  choose first in 1..(capacity - 1)
-  spawn Other(first)
-  spawn Probing(capacity - first)
+  if reload
+    spawn Other(capacity - 1)
+    spawn Probing(1)
+  else
+    choose first in 1..(capacity - 1)
+    spawn Other(first)
+    spawn Probing(capacity - first)
+
+always handover: not seen(switched) or seen(held)
+always generation: not seen(filled) or seen(switched)
+always full: not reload or count(refused) <= count(filled)
+always overflow: not reload or count(released) <= count(refused)
+always replacement: not reload or count(upstream) <= count(released)
+finally overlap: not reload or (count(held) == 1 and count(switched) == 1 and count(filled) == 1 and count(released) == 1)
 
 deadline immediate: from requested to decided exactly 0ms
 finally local: count(refused) == 1 and seen(refused, capacity + 1) and count(upstream) == 1
@@ -80,3 +103,13 @@ scenario "the full edge sends the next GET upstream" with extra
 scenario "the GET keeps its place after completion" with lost
   spawn Driver()
   expect violates returned, leak
+
+scenario "one active request limit across the two generations"
+  let reload = true
+  spawn Driver()
+  expect holds
+
+scenario "a new counter forgets the old generation's uploads" with extra
+  let reload = true
+  spawn Driver()
+  expect violates replacement, overflow, local

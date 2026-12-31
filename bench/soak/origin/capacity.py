@@ -87,15 +87,16 @@ async def release(i, peer, row):
     row["checked"] += 1
 
 
+async def hold(i, peer):
+    await peer.open()
+    peer.writer.write(b"POST /sum?%d HTTP/1.1\r\nHost: wirelab.test\r\nConnection: close\r\n"
+                      b"Content-Length: 2\r\n\r\n" % i + bytes([i]))
+    await peer.writer.drain()
+
+
 async def sequence(origin, port, log, row):
     holders = [run.Peer(port) for _ in range(LIMIT)]
     observer = run.Peer(origin)
-
-    async def hold(i, peer):
-        await peer.open()
-        peer.writer.write(b"POST /sum?%d HTTP/1.1\r\nHost: wirelab.test\r\nConnection: close\r\n"
-                          b"Content-Length: 2\r\n\r\n" % i + bytes([i]))
-        await peer.writer.drain()
 
     try:
         await credit(observer, 0, row)

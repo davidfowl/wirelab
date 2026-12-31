@@ -723,6 +723,26 @@ def occupancy_memory():
             assert not ok and "violates recovery" in text, text
 
 
+def edge_reload():
+    """Three RC6 origins share one nginx admission limit across a reload."""
+    model = HERE / "edge_capacity.vigil"
+    directory = HERE.parents[1] / "evidence/server_build/1b9c934e/reload"
+    for language in ("dotnet", "blood", "rattle"):
+        row = json.loads((directory / f"{language}.json").read_text())
+        assert row["drained"] and row["retired"] == 2 and row["checked"] == 56
+        # Marks are ordinal. The driver's credit and access-log checks
+        # account for the places. nginx internal timing is unobserved.
+        lines = [f'trace "{language}"', "  from scenario 4 seed 0",
+                 "  observes held, switched, filled, refused, released, upstream", "  expect holds"]
+        lines.extend(f"  {mark} {i}" for i, mark in enumerate(row["events"]))
+        trace = "\n".join(lines) + "\n"
+        ok, text = judge_text(model, trace, "ms")
+        assert ok and "every property holds" in text and "exactly these 6 marks" in text, text
+        early = trace.replace("released(1) 4\n  upstream(58, 0) 5", "upstream(58, 0) 4\n  released(1) 5")
+        ok, text = judge_text(model, early, "ms")
+        assert not ok and "replacement" in text, text
+
+
 def queue_capacity():
     """Blood split requests leave a prompt reply after the first vacancy on two builds."""
     model = HERE / "queue_capacity.vigil"
@@ -903,6 +923,6 @@ if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
                   native_listeners, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
-                  connection_budget, request_budget, shared_refund, read_cancel]:
+                  connection_budget, request_budget, shared_refund, read_cancel, edge_reload]:
         check()
         print("ok  ", " ".join(check.__doc__.split(".")[0].split()))

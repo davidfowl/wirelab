@@ -1,0 +1,60 @@
+"""Check the two worker generations and their upstreams without opening sockets."""
+import json
+from pathlib import Path
+from unittest import TestCase
+
+from evidence.server_build.edge import validate
+from evidence.server_build.test_edge import fixture
+
+from .reload import check_log
+
+WORKERS = ["11", "12", "13", "14"]
+PORTS = [8000, 8001]
+BUSY = "13 GET /echo?busy REJECTED - - 503\n"
+FRESH = "14 GET /echo?fresh PASSED 127.0.0.1:8001 200 200\n"
+
+
+def post(i):
+    slot = 2 if i == 55 else i % 2
+    return f"{WORKERS[slot]} POST /sum?{i} PASSED 127.0.0.1:{PORTS[slot // 2]} 200 200\n"
+
+
+LOG = BUSY + post(0) + FRESH + "".join(post(i) for i in range(55, 0, -1))
+
+
+class Reload(TestCase):
+    def test_saved_reload_is_bound_to_both_origins(self):
+        directory = Path(__file__).resolve().parents[3] / "evidence/server_build/1b9c934e/reload"
+        for language in ("dotnet", "blood", "rattle"):
+            single, expected = fixture(language)
+            row = json.loads((directory / f"{language}.json").read_text())
+            validate(row, *expected, across_reload=True)
+            for invalid in (single, row | {"retired": 1}, row | {"drained": False},
+                            row | {"free": [pair[::-1] for pair in row["free"]]},
+                            row | {"events": row["events"][:-1]}, row | {"files": {}},
+                            row | {"proxy": row["proxy"] | {"old": [0, 55]}}):
+                with self.assertRaises(ValueError):
+                    validate(invalid, *expected, across_reload=True)
+
+    def test_old_upload_releases_one_place_on_new_generation(self):
+        self.assertEqual(check_log(LOG, PORTS, WORKERS),
+                         dict(old=[27, 28], new=1, rejected=1, replacement=1))
+        # The replacement requests need not use both new workers.
+        self.assertEqual(check_log(LOG.replace("14 GET", "13 GET"), PORTS, WORKERS)["new"], 1)
+
+    def test_wrong_worker_route_or_order(self):
+        for before, after in (
+            ("REJECTED - -", "PASSED 127.0.0.1:8001 503"),
+            ("13 GET", "11 GET"), ("14 GET", "99 GET"),
+            (FRESH, FRESH.replace("8001", "8000")),
+            (post(55), post(55).replace("13 POST", "11 POST")),
+            (post(13), post(13).replace("8000", "8001")),
+            (post(53), post(51)), (post(1), ""), (post(2), post(2) * 2),
+            (post(0) + FRESH, FRESH + post(0)),
+            ("8000 200 200", "8000, 127.0.0.1:8000 502, 200 200"),
+        ):
+            with self.subTest(after=after), self.assertRaises(ValueError):
+                check_log(LOG.replace(before, after, 1), PORTS, WORKERS)
+        for text in (LOG.rstrip(), LOG.replace("12 POST", "11 POST")):
+            with self.assertRaises(ValueError):
+                check_log(text, PORTS, WORKERS)
