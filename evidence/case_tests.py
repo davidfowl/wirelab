@@ -38,6 +38,10 @@ def render(index, base="../"):
         "The " + link("index", "evidence/case-index.json") + " records sources, versions, proof scope and mutations. "
         "A dash means the index has no evidence for that column. Records can come from different builds.",
         "",
+        "The two ASP.NET Core records have a public test and altered builds that must fail it. Their advisories do not "
+        "confirm a cause, so we attribute no proved property to them and they are outside the "
+        f"{len(linked)}. [What remains open](#what-remains-open-for-each-case) says which nearby rule is proved.",
+        "",
         "The " + link("server matrix", "evidence/CVE-MATRIX.md") + " says which of the C#, Blood and Rattle "
         "servers passed each regression, and whether the test used the fixture or the public library.",
         "",

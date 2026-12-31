@@ -265,6 +265,13 @@ def collect():
             library = 'tests/library/chunk_metadata.py'
             require((PROJECT/library).is_file(), library)
             entries[uid]['library_regression'] = library
+        if key == 'unattributed':
+            # No confirmed cause, so no property is attributed. The requests we
+            # chose still have a public test and altered builds that must fail it.
+            library, altered = 'tests/library/cve_public.py', 'evidence/check-cve-public.py'
+            for f in (library, altered):
+                require(uid in (PROJECT/f).read_text(), f + ' does not name ' + uid)
+            entries[uid].update(library_regression=library, related_control=altered)
     require(entries.keys()==versions.keys()==sources['records'].keys()=={'CVE-'+x for x in groups},'case sets differ')
     return dict(archive_sha256=sources['archive_sha256'],records=entries)
 

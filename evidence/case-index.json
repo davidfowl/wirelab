@@ -1842,8 +1842,9 @@
       "component_proof": null,
       "end_to_end_prevention_proved": false,
       "evidence": null,
-      "evidence_limits_markdown": "[Microsoft advisory](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-55315) gives a high-level classification. The pinned Kestrel shows the fix: a [strict chunk extension parser](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/ChunkedExtensionParser.cs) behind a switch, where it once skipped to the line end. [cve_public.py](../tests/library/cve_public.py) sends the inputs of [Kestrel's tests](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L24-L72) to our three servers. We read that source and did not run it. No proof for forwarding chains.",
+      "evidence_limits_markdown": "[Microsoft advisory](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-55315) gives a high-level classification. The pinned Kestrel shows the fix: a [strict chunk extension parser](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/ChunkedExtensionParser.cs) behind a switch, where it once skipped to the line end. [cve_public.py](../tests/library/cve_public.py) sends the inputs of [Kestrel's tests](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/test/InMemory.FunctionalTests/ChunkedRequestTests.cs#L24-L72) to our three servers. We read that source and did not run it. [check-cve-public.py](check-cve-public.py) removes the rule in two ways, and the test must fail on both. A request reader accepts only hexadecimal digits on a chunk size line and refuses the rest before it parses the size. No Lean theorem covers that check. [ChunkCaller.exactCaller](../lean/ChunkCaller.lean) concerns the extension grammar our clients still read. On the [private C# route](../bench/soak/origin/README.md#private-origin-contract) the origin refuses every extension that reaches it. No proof for forwarding chains.",
       "lean": null,
+      "library_regression": "tests/library/cve_public.py",
       "native_rattle_verified": false,
       "project_policy": "For each supported intermediary chain, prove accepted messages retain their boundaries when forwarded.",
       "record": {
@@ -1856,7 +1857,7 @@
         ]
       },
       "regression": null,
-      "related_control": null,
+      "related_control": "evidence/check-cve-public.py",
       "related_property": "unattributed",
       "rfc_markdown": "[9112 \u00a711.2](https://www.rfc-editor.org/rfc/rfc9112#section-11.2) describes risks of inconsistent interpretation.",
       "signals": [
@@ -2089,8 +2090,9 @@
       "component_proof": null,
       "end_to_end_prevention_proved": false,
       "evidence": null,
-      "evidence_limits_markdown": "[Microsoft advisory](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-88092) identifies inconsistent interpretation. The root cause remains unconfirmed. The pinned Kestrel has one more smuggling fix behind a switch: [close after a request with a length and chunked](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L193-L202). Tying it to this record is our reading. We refuse such a request, and [cve_public.py](../tests/library/cve_public.py) checks that.",
+      "evidence_limits_markdown": "[Microsoft advisory](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-88092) identifies inconsistent interpretation. The root cause remains unconfirmed. The pinned Kestrel has one more smuggling fix behind a switch: [close after a request with a length and chunked](https://github.com/dotnet/aspnetcore/blob/68976ed62489d225a03ed0e267f56ad306d1e267/src/Servers/Kestrel/Core/src/Internal/Http/Http1MessageBody.cs#L193-L202). Tying it to this record is our reading. We refuse such a request, and [cve_public.py](../tests/library/cve_public.py) checks that. [check-cve-public.py](check-cve-public.py) lets chunked override a length, and the test must then fail. [FramingBridge.conflictingFields](../lean/FramingBridge.lean) proves that the framing decision refuses every request with both fields, and FramingBridge.agreement ties that decision to the compiled C# table. How the reader classifies the two fields before the decision remains assumed. The [private C# route](../bench/soak/origin/README.md#private-origin-contract) uses the same reader.",
       "lean": null,
+      "library_regression": "tests/library/cve_public.py",
       "native_rattle_verified": false,
       "project_policy": "Require evidence for the deployed parser version and its peer before attributing a particular rule.",
       "record": {
@@ -2103,7 +2105,7 @@
         ]
       },
       "regression": null,
-      "related_control": null,
+      "related_control": "evidence/check-cve-public.py",
       "related_property": "unattributed",
       "rfc_markdown": "[9112 \u00a711.2](https://www.rfc-editor.org/rfc/rfc9112#section-11.2) is a starting point only.",
       "signals": [
