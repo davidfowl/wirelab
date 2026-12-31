@@ -135,6 +135,18 @@ Rattle's rows are means of ten periods and Blood's of the last three of eight. F
 - **C# still grows at rest,** by 2.5, 2.1 and 1.5 MiB an hour. It slows down each hour, as in the first long run, but we have not seen it stop.
 - **Go** took the same traffic for four hours on another machine: 123.9 million replies, all right, 12.2 MiB at rest from the first hour to the last and 115 at its peak.
 
+**Four hours of the sixth release candidate, 1b9c934e, on 31 December** ([run](https://github.com/davidfowl/wirelab/actions/runs/52860757146), [periods](hours/)). All 311.6 million replies were right, and **all three servers kept every limit in all 480 periods**. Each server had its own machine, so do not compare their counts or times.
+
+| | Checked replies | Slowest small GET | Quiet memory, mean of each hour, MiB | Peak, MiB | Planned | Limits missed |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| C# | 194.9 million | 925 ms | 99.9, 102.4, 103.3, 104.6 | 172 | 176 | none |
+| Blood, 8 workers | 64.6 million | 114 ms | 7.9, 8.3, 8.3, 8.3 | 36.5 | 40.1 | none |
+| Native Rattle, 8 workers | 52.0 million | 106 ms | 10.6, 12.2, 12.9, 13.2 | 44.9 | 47.3 | none |
+
+- **Blood is level** from the second hour. Rattle's growth falls each hour, to 0.3 MiB in the last. C#'s was 1.3 MiB in the last.
+- **C# came within 4 MiB of its plan,** and held about 25 MiB more at rest than in the run above. The difference was there after the first 30 seconds, so it is not growth.
+- **How much C# holds at rest differs from one process to the next.** We started each version 14 times in turn on one 4-core machine, for one to three minutes of the same traffic ([all runs](hours/csharp-fresh.csv)). At 4884ec8d the processes held 55 to 83 MiB at rest, median 62. At e10a18f8, with the same server code as the candidate, they held 57 to 96, median 68. Twenty of the 28 stayed within 5 MiB all the time. One newer process read 66 MiB once between readings of 55 to 59, and that alone failed the growth limit of its three-minute run. So one process cannot tell two builds apart, and these runs do not show that the newer code needs more. The soak's 100 MiB is above all 28, and we did not repeat it on that machine.
+
 **An hour beside Go, at 819e2e5d** ([periods](hours/)), our first release candidate. It has the same two bugs. The servers ran on different machines, so do not compare their counts or times.
 
 | | Checked replies | Slowest small GET | Quiet memory, mean of each quarter, MiB | Peak, MiB | Limits missed |

@@ -292,6 +292,11 @@ For every publicly documented bug, record a separate result for C#, Blood, nativ
 
 ### What has passed so far?
 
+[Four hours of the sixth candidate](../bench/soak/README.md#does-quiet-memory-level-off),
+`1b9c934e`, passed on all three servers: 311.6 million checked replies, all
+right, and no limit missed. C# peaked at 172 MiB, 4 below its plan, and held 100
+to 105 at rest. That level differs from one process to the next.
+
 [Four hours with the 8 workers we ship](../bench/soak/README.md#does-quiet-memory-level-off)
 at `2c46ec75` did not pass. All 324.8 million checked replies matched and C# met
 every limit. Blood kept some small GETs waiting for two seconds, and Rattle let
