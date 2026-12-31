@@ -1,0 +1,18 @@
+{
+  "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+  "harness": "b1d4529b708da5d92b7826043f3002f9e8e4f65f",
+  "archive": "10334fad7e3ae8ce476b525b3da70f484a5f866b0ac9761520d4354954c7db51",
+  "library": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+  "axioms": [
+    "'HeadPaths.checked' does not depend on any axioms",
+    "'HeadPaths.handled' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "'HeadPaths.noBareLineEnd' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "'HeadPaths.reached' depends on axioms: [propext, Quot.sound]",
+    "'Observed.selectorCorrect' does not depend on any axioms",
+    "'FramingBridge.meaning' depends on axioms: [propext]",
+    "'FramingBridge.agreement' depends on axioms: [propext]",
+    "'FramingBridge.noRequestEof' depends on axioms: [propext]",
+    "'FramingBridge.conflictingFields' depends on axioms: [propext]",
+    "'FramingBridge.handoff' depends on axioms: [propext]"
+  ]
+}

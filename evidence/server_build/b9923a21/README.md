@@ -31,7 +31,7 @@ The C# assemblies include the revision. We checked the new files.
 | Decision | What needs to happen on RC10 |
 |---|---|
 | HTTP behavior · pass | Both builds passed the public profiles and private route checks below. |
-| Proof coverage | Review the [remaining reader obligations](https://github.com/davidfowl/wirelab/issues/7#issuecomment-8254263500) and compiled links independently. The owners reconciled two records. That work added no proof. |
+| Proof coverage | [HeadPaths and FramingBridge](reader/) passed on the archived DLL. Field classification and coverage of every request chunk-size line still need an independent disposition. |
 | Interoperability · pass | The private route passed. All six trailer-dependent cases failed outside the contract. |
 | Resources · accepted with exception | [Default pool, revised app](resources/#resource-decision-for-the-private-origin). David accepted the measured 3.8% allocation overrun at 100/s. The 200/s resource checks, full-slot waiter and 20 waves passed. |
 | Sustained service | Use a [separate driver](../../../bench/soak/origin/split/) for three starts at 100 and 200 offers/s plus stress at 400/s. Require [nginx costs](../../../bench/soak/origin/split/#what-did-nginx-cost) separately. |
