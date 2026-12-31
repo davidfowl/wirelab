@@ -1,0 +1,16 @@
+trace "C# RC9 rollback"
+  from scenario 6 seed 0
+  observes held, switched, filled, stopping, offline, refused, released, upstream, drained, refilled, recovered
+  expect holds
+  held 0
+  switched 1
+  filled 2
+  stopping 3
+  offline(55) 4
+  refused(57) 5
+  released(1) 6
+  upstream(58, 0) 7
+  drained 8
+  refilled(56) 9
+  refused(115) 10
+  recovered(56) 11

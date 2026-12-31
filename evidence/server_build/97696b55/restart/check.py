@@ -23,13 +23,14 @@ ORDER = ("held(1)", "bind_failed", "completed(1)", "held(2)", "lost",
          "failed(2)", "rebound", "completed(3)", "drained")
 
 
-def trace(events):
+def trace(events, revision=REVISION):
     if tuple(e["mark"] for e in events) != ORDER:
         raise ValueError("missing or reordered restart events")
     ticks = [e["elapsed_ns"] for e in events]
     if any(type(t) is not int or t < 0 for t in ticks) or ticks != sorted(ticks):
         raise ValueError("invalid observation time")
-    header = ('trace "C# RC8 origin restart"\n  from scenario 1 seed 0\n'
+    name = "RC8" if revision == REVISION else revision[:8]
+    header = (f'trace "C# {name} origin restart"\n  from scenario 1 seed 0\n'
               '  observes held, bind_failed, completed, lost, failed, rebound, drained\n  expect holds\n')
     return header + "".join(f"  {event['mark']} {i}\n" for i, event in enumerate(events))
 
@@ -69,7 +70,7 @@ def check(row, expected):
         lines.append(f"{tag} POST /sum PASSED 127.0.0.1:{row['origin_port']} {status} {status}\n")
     if row["log_rows"] != 3 or row["attempt_log"] != "".join(lines):
         raise ValueError("missing, retried or different upstream attempt")
-    return trace(row["events"])
+    return trace(row["events"], expected["candidate"]["revision"])
 
 
 @contextmanager
@@ -147,15 +148,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("archive", "nginx", "output", "trace"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--records", type=Path, default=HERE.parent)
+    parser.add_argument("--revision", default=REVISION)
     args = parser.parse_args()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     os.environ["DOTNET_GCHeapHardLimit"] = hex(run.HEAP_LIMIT)
-    expected = trial.selected(HERE.parent, args.archive, REVISION, "dotnet", "left")
+    expected = trial.selected(args.records, args.archive, args.revision, "dotnet", "left")
     check_candidate(dict(expected, collect_outcomes=True), expected)
     row = dict(expected, heap_limit=run.HEAP_LIMIT, checked_after=False, events=[], pids=[], credit=[], replies=[])
     with args.output.open("x") as out:
         try:
-            with trial.staged(expected, HERE.parent, args.archive, args.nginx) as verify:
+            with trial.staged(expected, args.records, args.archive, args.nginx) as verify:
                 verify()
                 exercise(args.nginx, row)
                 row["checked_after"] = verify() == expected

@@ -74,6 +74,14 @@ returned 32 MiB of credit and drained. Retain the earlier [1,431 ms
 miss](../../../bench/soak/origin/slots/). A short check on shared
 hardware cannot qualify a sustained run.
 
+## What happened during a process failure?
+
+The [C# operations checks](restart/) distinguished local and upstream
+refusals, preserved a pending upload across a failed bind and observed
+one 502 after forced loss. A replacement served the next POST.
+Swaps between RC6 and RC9 checked 112 uploads in each direction.
+Keep operations open for an approved fallback and sustained rollout.
+
 ## What can we reuse?
 
 Codex reviewer `review24` independently compared the frozen build inputs.

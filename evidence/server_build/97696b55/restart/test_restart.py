@@ -9,23 +9,36 @@ from . import check
 
 
 class Restart(TestCase):
-    def setUp(self):
-        records = check.HERE.parent
+    def expected_for(self, records, revision):
         load = json.loads((records / "load/dotnet.json").read_text())
         with (records / "archives.csv").open() as manifest:
             digest, = (r["sha256"] for r in csv.DictReader(manifest) if r["name"] == "load-dotnet.zip")
         nginx, = (line.split()[0] for line in (records / "interop/SHA256SUMS").read_text().splitlines()
                   if line.endswith("  peers/nginx/objs/nginx"))
-        self.assertEqual(load["revision"], check.REVISION)
-        self.expected = dict(server="C#", candidate=dict(load, archive_sha256=digest, root="left"),
-                             app={key.split("/")[-1]: value for key, value in load["files"].items()
-                                  if key.endswith(".dll")}, nginx=nginx,
-                             template=sha256(check.proxied.TEMPLATE.read_bytes()).hexdigest())
+        self.assertEqual(load["revision"], revision)
+        return dict(server="C#", candidate=dict(load, archive_sha256=digest, root="left"),
+                    app={key.split("/")[-1]: value for key, value in load["files"].items()
+                         if key.endswith(".dll")}, nginx=nginx,
+                    template=sha256(check.proxied.TEMPLATE.read_bytes()).hexdigest())
+
+    def setUp(self):
+        self.expected = self.expected_for(check.HERE.parent, check.REVISION)
         self.row = json.loads((check.HERE / "dotnet.json").read_text())
 
     def test_marks_follow_observations(self):
         trace = check.HERE.parents[3] / "spec/vigil/traces/origin_restart.trace"
         self.assertEqual(check.check(self.row, self.expected), trace.read_text())
+
+    def test_rc9_marks_match_its_own_archive(self):
+        revision = "5fcf11ef45df59f7a0766c916a72c66eeee419c3"
+        records = check.HERE.parents[1] / revision[:8]
+        expected = self.expected_for(records, revision)
+        row = json.loads((records / "restart/dotnet.json").read_text())
+        trace = (records / "restart/origin_restart.trace").read_text()
+        self.assertEqual(check.check(row, expected), trace)
+        self.assertIn(revision[:8], trace)
+        with self.assertRaises(ValueError):
+            check.check(self.row, expected)
 
     def test_retry_failure_and_wrong_process(self):
         row = self.row
