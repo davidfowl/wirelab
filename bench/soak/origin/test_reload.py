@@ -65,6 +65,21 @@ class Reload(TestCase):
         # The replacement requests need not use both new workers.
         self.assertEqual(check_log(LOG.replace("14 GET", "13 GET"), PORTS, WORKERS)["new"], 1)
 
+    def test_draining_origin_cannot_claim_a_post_stop_reading(self):
+        directory = Path(__file__).resolve().parents[3] / "evidence/server_build/1b9c934e/reload/drain"
+        for language in ("dotnet", "blood", "rattle"):
+            _, expected = fixture(language)
+            row = json.loads((directory / f"{language}.json").read_text())
+            validate(row, *expected, across_reload=True, drain=True)
+            with self.assertRaises(ValueError):
+                validate(row, *expected, across_reload=True)
+            for changes in (dict(free=row["free"][:3] + [row["free"][2]] + row["free"][4:]),
+                            dict(checked=111), dict(log_rows=114), dict(gets=[503, 200]),
+                            dict(listener=[[1, 55], [1, 55], [0, 54]]), dict(drained=False),
+                            dict(events=row["events"][:-1]), dict(proxy=row["proxy"] | {"refilled": 55})):
+                with self.assertRaises(ValueError):
+                    validate(row | changes, *expected, across_reload=True, drain=True)
+
     def test_wrong_worker_route_or_order(self):
         for before, after in (
             ("REJECTED - -", "PASSED 127.0.0.1:8001 503"),

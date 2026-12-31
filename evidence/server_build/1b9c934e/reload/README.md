@@ -39,9 +39,45 @@ omit raw logs, worker notices and wire bytes.
 six observations. The driver infers one available place from outstanding
 uploads and subtracts the new GET for the final mark. These numbers
 describe the model. The driver cannot see nginx's internal counters or
-measure its admission delay. The trial checks one reuse. It leaves
-full capacity recovery, continuous traffic during origin shutdown,
-durable effects and rollback between approved versions open.
+measure its admission delay. This first trial checks one reuse.
+
+## Can the outgoing origin stop with 55 uploads pending?
+
+**Yes. All three replacements also admitted 56 simultaneous uploads
+after the old processes exited.** The first trial waited until after
+the uploads to request shutdown. In this second trial the driver
+closed the old origin's control pipe while the clients still held
+back the last byte of each two-byte body.
+
+| RC6 application | Pending uploads per old nginx worker | Old uploads completed | First upload on replacement | Second wave on replacement |
+|---|---:|---:|---:|---:|
+| [C#](drain/dotnet.json) | 25 + 30 | 55/55 | 1/1 | 56/56 |
+| [Blood](drain/blood.json) | 26 + 29 | 55/55 | 1/1 | 56/56 |
+| [Native Rattle](drain/rattle.json) | 27 + 28 | 55/55 | 1/1 | 56/56 |
+
+1. Before stop, the old process owned the listener and charged 110 bytes.
+   The replacement charged two. Linux then showed no listener on the old
+   port and **55 established connections**. nginx refused GET 57 locally.
+2. One old upload finished. With 54 old connections still established,
+   GET 58 reached the replacement and returned 200. Only then did the
+   driver let the remaining uploads finish. Both old nginx workers and
+   the outgoing origin exited successfully.
+3. The driver held another 56 uploads at once. The replacement charged
+   112 bytes. nginx refused GET 115 locally. All replies matched the
+   expected status, length, checksum and EOF. The replacement returned
+   to 32 MiB free credit and drained cleanly.
+
+The `listener` pairs count listening and established sockets on the
+outgoing port. The `null` entries in `free` mean the driver could no
+longer query that process. [Vigil scenario 6](../../../../spec/vigil/edge_capacity.vigil)
+checks the order of 12 observations and catches a trace that refills
+before drain. The live run checked all 115 access log rows per server.
+Only summary counts and marks survive in the records.
+
+This tests one stop per language with two processes of the same build.
+It leaves sustained traffic, durable application effects and rollback
+between approved versions open. [RC4 and RC5](../#can-we-identify-the-load-app-before-a-timed-trial)
+cannot supply equivalent load archives at these limits.
 
 ## Reproduce
 
@@ -70,6 +106,11 @@ for language in dotnet blood rattle; do
     --output "$out/$language.json"
 done
 ```
+
+For the [shutdown run](https://github.com/davidfowl/wirelab/tree/d06beb349e7f062fe72393d8ed747cc74a6f81e7/bench/soak/origin),
+add `--drain` alongside `--reload` and choose a new empty output
+directory. The same host settings and archives were used on 31 December
+2026. Each language ran once and returned zero.
 
 Offline with Vigil built, check the archived summaries, deliberate
 mistakes in proxy logs and the order of the recorded marks.

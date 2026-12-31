@@ -742,6 +742,20 @@ def edge_reload():
         ok, text = judge_text(model, early, "ms")
         assert not ok and "replacement" in text, text
 
+        row = json.loads((directory / "drain" / f"{language}.json").read_text())
+        assert row["listener"] == [[1, 55], [0, 55], [0, 54]]
+        assert row["drained"] and row["retired"] == 2 and row["checked"] == 112
+        lines = [f'trace "{language} drain"', "  from scenario 6 seed 0",
+                 "  observes held, switched, filled, stopping, offline, refused, released, upstream, "
+                 "drained, refilled, recovered", "  expect holds"]
+        lines.extend(f"  {mark} {i}" for i, mark in enumerate(row["events"]))
+        trace = "\n".join(lines) + "\n"
+        ok, text = judge_text(model, trace, "ms")
+        assert ok and "every property holds" in text and "exactly these 12 marks" in text, text
+        early = trace.replace("drained 8\n  refilled(56) 9", "refilled(56) 8\n  drained 9")
+        ok, text = judge_text(model, early, "ms")
+        assert not ok and "refill" in text, text
+
 
 def queue_capacity():
     """Blood split requests leave a prompt reply after the first vacancy on two builds."""

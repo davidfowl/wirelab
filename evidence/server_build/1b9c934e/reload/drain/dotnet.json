@@ -1,0 +1,107 @@
+{
+  "server": "C#",
+  "connections": 64,
+  "workers": null,
+  "revision": "1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7",
+  "archive": "307d336265ded9102fbe69339db432306676ded3d12797a0d43a98f88ec30ce8",
+  "files": {
+    "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "e131bb654b7bdf79a376e633994fc2666f819fe48bd2e55177cb5a0ad5fa4487",
+    "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "7c58c4ee86c99f768be6d8892e914e03f119de30e107d6328b9baeb271053e7f",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "1907c62443a44c68541ff02e549ab61b663408102322ac8a02b9b6fb356b10b5",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "b9db3e03ded95b261e853b56e6266acfb7325163bc7a3ebb23d91b797cc3b563",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+  },
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "6e60f7419703fa55280a8d3d54c4de996dec5ecb7f4605b04d2a438ed73ce839",
+  "filesCheckedAfter": true,
+  "free": [
+    [
+      33554432,
+      33554432
+    ],
+    [
+      33554322,
+      33554432
+    ],
+    [
+      33554322,
+      33554430
+    ],
+    [
+      null,
+      33554430
+    ],
+    [
+      null,
+      33554430
+    ],
+    [
+      null,
+      33554430
+    ],
+    [
+      null,
+      33554432
+    ],
+    [
+      null,
+      33554320
+    ],
+    [
+      null,
+      33554320
+    ],
+    [
+      null,
+      33554432
+    ]
+  ],
+  "gets": [
+    503,
+    200,
+    503
+  ],
+  "checked": 112,
+  "drained": true,
+  "events": [
+    "held",
+    "switched",
+    "filled",
+    "stopping",
+    "offline(55)",
+    "refused(57)",
+    "released(1)",
+    "upstream(58, 0)",
+    "drained",
+    "refilled(56)",
+    "refused(115)",
+    "recovered(56)"
+  ],
+  "retired": 2,
+  "listener": [
+    [
+      1,
+      55
+    ],
+    [
+      0,
+      55
+    ],
+    [
+      0,
+      54
+    ]
+  ],
+  "proxy": {
+    "old": [
+      25,
+      30
+    ],
+    "new": 1,
+    "rejected": 2,
+    "replacement": 1,
+    "refilled": 56
+  },
+  "log_rows": 115
+}

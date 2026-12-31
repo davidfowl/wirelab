@@ -166,6 +166,13 @@ master's notices. The [Vigil check](../../../spec/vigil/edge_capacity.vigil)
 connects the recorded order to this 55 + 1 split. It leaves network
 timing and the proxy's internal counter unobserved.
 
+For [shutdown during the reload](../../../evidence/server_build/1b9c934e/reload/#can-the-outgoing-origin-stop-with-55-uploads-pending),
+use `--reload --drain`. Stop accepting on the outgoing origin while all
+55 uploads still need their last byte. Confirm that a fresh GET can finish
+on the replacement after one old upload finishes. Require a clean exit
+and fill all 56 places again. Missing credit readings after stop stay
+unknown. A successful process exit alone cannot establish reply delivery.
+
 ## How quickly did the origin recover?
 
 [Three short checks](recovery/) observed a fresh GET through live nginx,

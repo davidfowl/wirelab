@@ -1,0 +1,102 @@
+{
+  "server": "Blood",
+  "connections": 64,
+  "workers": 64,
+  "revision": "1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7",
+  "archive": "2ed6f740aec9bcc18b0d363422921475ddead962203772308c252eb16e815527",
+  "files": {
+    "bench/soak/blood/soak": "729224e4358635bb82cf47e1f2054652ae67df8c156547c722f87b57eee5c407"
+  },
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "6e60f7419703fa55280a8d3d54c4de996dec5ecb7f4605b04d2a438ed73ce839",
+  "filesCheckedAfter": true,
+  "free": [
+    [
+      33554432,
+      33554432
+    ],
+    [
+      33554322,
+      33554432
+    ],
+    [
+      33554322,
+      33554430
+    ],
+    [
+      null,
+      33554430
+    ],
+    [
+      null,
+      33554430
+    ],
+    [
+      null,
+      33554430
+    ],
+    [
+      null,
+      33554432
+    ],
+    [
+      null,
+      33554320
+    ],
+    [
+      null,
+      33554320
+    ],
+    [
+      null,
+      33554432
+    ]
+  ],
+  "gets": [
+    503,
+    200,
+    503
+  ],
+  "checked": 112,
+  "drained": true,
+  "events": [
+    "held",
+    "switched",
+    "filled",
+    "stopping",
+    "offline(55)",
+    "refused(57)",
+    "released(1)",
+    "upstream(58, 0)",
+    "drained",
+    "refilled(56)",
+    "refused(115)",
+    "recovered(56)"
+  ],
+  "retired": 2,
+  "listener": [
+    [
+      1,
+      55
+    ],
+    [
+      0,
+      55
+    ],
+    [
+      0,
+      54
+    ]
+  ],
+  "proxy": {
+    "old": [
+      26,
+      29
+    ],
+    "new": 1,
+    "rejected": 2,
+    "replacement": 1,
+    "refilled": 56
+  },
+  "log_rows": 115
+}
