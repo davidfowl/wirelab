@@ -147,6 +147,16 @@ Rattle's rows are means of ten periods and Blood's of the last three of eight. F
 - **C# came within 4 MiB of its plan,** and held about 25 MiB more at rest than in the run above. The difference was there after the first 30 seconds, so it is not growth.
 - **How much C# holds at rest differs from one process to the next.** We started each version 14 times in turn on one 4-core machine, for one to three minutes of the same traffic ([all runs](hours/csharp-fresh.csv)). At 4884ec8d the processes held 55 to 83 MiB at rest, median 62. At e10a18f8, with the same server code as the candidate, they held 57 to 96, median 68. Twenty of the 28 stayed within 5 MiB all the time. One newer process read 66 MiB once between readings of 55 to 59, and that alone failed the growth limit of its three-minute run. So one process cannot tell two builds apart, and these runs do not show that the newer code needs more. The soak's 100 MiB is above all 28, and we did not repeat it on that machine.
 
+**Four hours of C# with Native AOT, at ec1c34ea on 31 December** ([run](https://github.com/davidfowl/wirelab/actions/runs/52909197632), [periods](hours/csharp-aot-ec1c34ea-4h.csv)). The server code is that of the sixth candidate. All 99.9 million replies were right and the slowest small GET took 49 ms. **It missed two limits.**
+
+| | Quiet memory, mean of each hour, MiB | Periods above 25 MiB in each hour | Peak, MiB | Planned | Limits missed |
+| --- | --- | --- | ---: | ---: | --- |
+| C#, Native AOT | 18.3, 19.8, 20.3, 21.7 | 4, 8, 14, 25 | 98.1 | 128 | growth, and threads in 6 of 480 periods |
+
+- **It holds a fifth of what the JIT build held** after four hours, and stays 30 MiB below its plan. The peak did not move after the first 35 minutes.
+- **We have not seen it level off.** The highest reading rose from 28.9 to 32.2 MiB between the halves, 11% where we allow 10. That is one reading, but the hourly means and the number of high readings rise as well.
+- **The extra threads went away.** The process had 22 threads at first, and in two spells of a few minutes 27 to 34. It had 23 at the end. The limit starts from the first count, which was 27 with the JIT build and 22 here, so the same number of threads fails sooner. We leave both limits as they are and count this as a miss.
+
 **An hour beside Go, at 819e2e5d** ([periods](hours/)), our first release candidate. It has the same two bugs. The servers ran on different machines, so do not compare their counts or times.
 
 | | Checked replies | Slowest small GET | Quiet memory, mean of each quarter, MiB | Peak, MiB | Limits missed |
@@ -171,8 +181,8 @@ At rest Blood holds less than Go, Rattle about the same and C# five times as muc
 
 - **One pool does not help C#.** With Blood it does.
 - **Every C# number above this section comes from the JIT build,** although we recommend [Native AOT](../../src/csharp/Http11/README.md). From now on `hour.py` runs what we recommend when asked for `C# AOT`, and CI asks for that. The nightly soak keeps the JIT build, for those who use it.
-- **The CPU includes the start,** where the JIT is at work. It does not say how the two compare once warm.
-- **Three of the 16 runs with Native AOT missed the growth limit** of 10%, by going from about 16 MiB to 18 or 21. At that size a reading or two is enough. These runs are too short to call it a leak or to rule one out.
+- **The CPU includes the start,** where the JIT is at work. Once warm, AOT still needed less: 209 to 215 µs per reply against 220 to 255, in three runs each of the last four of eight periods of 20 seconds, on one quiet 4-core machine ([periods](hours/csharp-aot-warm.csv)). Two of the three AOT runs missed the growth limit there, at 21 to 26 MiB.
+- **Three of the 16 runs with Native AOT missed the growth limit** of 10%, by going from about 16 MiB to 18 or 21. At that size a reading or two is enough. These runs are too short to call it a leak or to rule one out. [Four hours](#does-quiet-memory-level-off) did not settle it.
 
 ### Why does Blood grow?
 

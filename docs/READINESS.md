@@ -316,6 +316,11 @@ For every publicly documented bug, record a separate result for C#, Blood, nativ
 right, and no limit missed. C# peaked at 172 MiB, 4 below its plan, and held 100
 to 105 at rest. That level differs from one process to the next.
 
+[Four hours of the same C# code with Native AOT](../bench/soak/README.md#does-quiet-memory-level-off)
+had 99.9 million replies right, peaked at 98 of 128 MiB and held about 20 at
+rest. It failed the growth limit and, for a few minutes, the thread limit. Its
+memory at rest still rose in the last hour. RC8 ships the JIT build.
+
 [Four hours with the 8 workers we ship](../bench/soak/README.md#does-quiet-memory-level-off)
 at `2c46ec75` did not pass. All 324.8 million checked replies matched and C# met
 every limit. Blood kept some small GETs waiting for two seconds, and Rattle let
