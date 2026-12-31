@@ -363,6 +363,23 @@ def origin_restart():
         assert not ok and {"conformance", rule} <= set(failures), text
 
 
+def supervisor_takeover():
+    """The RC10 standby takes over after primary loss and waits for both old workers."""
+    model = HERE / "supervisor_takeover.vigil"
+    trace = HERE.parents[1] / "evidence/server_build/b9923a21/rollout/takeover.trace"
+    recorded = trace.read_text()
+    ok, text = judge_text(model, recorded, "ms")
+    assert ok and count(text, "every property holds") == 1 and "exactly these 9 marks" in text, text
+    for before, after, rule in [
+        ("lost 3\n  takeover 4", "takeover 3\n  lost 4", "loss"),
+        ("exited 7\n  stopped 8", "stopped 7\n  exited 8", "barrier"),
+    ]:
+        assert recorded.count(before) == 1, before
+        ok, text = judge_text(model, recorded.replace(before, after), "ms")
+        failures = text.splitlines()[0].partition("violates ")[2].split(", ")
+        assert not ok and {"conformance", rule} <= set(failures), text
+
+
 def listener_outcomes():
     """A failed handler can drain and a completed drain can still fail cleanup."""
     model = HERE / "listener_outcomes.vigil"
@@ -956,7 +973,7 @@ def connection_budget():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
-                  native_listeners, origin_restart, generation_credit, upload_idle,
+                  native_listeners, origin_restart, supervisor_takeover, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
                   connection_budget, request_budget, shared_refund, read_cancel, edge_reload]:
         check()

@@ -36,6 +36,22 @@ class Proxy(Reload):
         self.config.write_text(template().replace("EDGE_PORT", str(self.port))
                                .replace("ORIGIN_PORT", str(self.origins[generation])))
 
+    async def reload(self, index, now, step):
+        self.route(index + 1)
+        step["reload"] = now()
+        self.master.send_signal(signal.SIGHUP)
+        def switched():
+            workers, notices = self.state()
+            gone = retired(workers, notices, index, self.width)
+            old_workers = workers[index * self.width:(index + 1) * self.width]
+            return len(gone) == 1 and all(notices[w] for w in old_workers)
+
+        await until(switched)
+        step["first"] = now()
+        workers, events = self.state()
+        worker, = retired(workers, events, index, self.width)
+        step["first_worker"] = workers.index(worker) % self.width
+
 
 class Fresh(proxied.Traffic):
     async def exchange(self, peer, index, n):
@@ -78,18 +94,7 @@ async def swap(proxy, index, old, now, step, observe=None):
         step["held"] = now()
         if observe:
             observe("held")
-        proxy.route(index + 1)
-        step["reload"] = now()
-        proxy.master.send_signal(signal.SIGHUP)
-        def switched():
-            workers, notices = proxy.state()
-            gone = retired(workers, notices, index, proxy.width)
-            old_workers = workers[index * proxy.width:(index + 1) * proxy.width]
-            return len(gone) == 1 and all(notices[w] for w in old_workers)
-
-        await until(switched)
-        step["first"] = now()
-        step["first_worker"] = proxy.state()[0].index(next(iter(reaped()))) % proxy.width
+        await proxy.reload(index, now, step)
 
         fresh.ordinal = upload.ordinal - 1
         await fresh.get(b"/echo?fresh", b"?fresh")

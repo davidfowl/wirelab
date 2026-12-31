@@ -1,0 +1,13 @@
+trace "controller loss"
+  from scenario 1 seed 0
+  observes held, reload, first, lost, takeover, fresh, released, exited, stopped
+  expect holds
+  held 0
+  reload 1
+  first 2
+  lost 3
+  takeover 4
+  fresh 5
+  released 6
+  exited 7
+  stopped 8

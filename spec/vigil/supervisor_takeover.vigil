@@ -1,0 +1,106 @@
+-- #10. One writer for each probe's stdin in each of two controllers.
+-- Losing the last writer signals shutdown. Ticks order observations.
+-- The driver checks process identities, both clean worker exits and replies.
+tick 1ms
+use "../../vigil/std/crash.vigil"
+policy copies = 2
+pool old_pipe = copies
+pool new_pipe = copies
+
+mutant missing "the standby keeps only one of the two stdin writers"
+mutant early "the standby retires the old origin on the fresh GET"
+
+routine Writers()
+  wait old_writer
+    owner launcher
+    holds nothing
+    on take old_pipe
+    forever "each controller receives one writer for each probe"
+  wait new_writer
+    owner launcher
+    holds old_pipe
+    on take new_pipe
+    forever "the launcher duplicates both writers before reload"
+
+proc Primary(id)
+  do Writers()
+  mark held
+  sleep 1ms
+  mark reload
+  wait drain
+    owner master
+    holds old_pipe, new_pipe
+    on when seen(exited)
+    forever "the primary waits for both workers unless it crashes"
+  give all
+
+proc Rehearsal()
+  wait retiring
+    owner primary
+    holds nothing
+    on when seen(reload)
+    forever "the idle worker exits after reload"
+  sleep 1ms
+  mark first
+  sleep 1ms
+  do crash("Primary", 1)
+  mark lost
+  wait replacement
+    owner standby
+    holds nothing
+    on when seen(fresh) or not alive(Standby)
+    forever "release the held POST only after the replacement answers"
+  if seen(fresh)
+    sleep 1ms
+    mark released
+    sleep 1ms
+    mark exited
+
+proc Standby()
+  do Writers()
+  if broken missing
+    choose which in {1, 2}
+    if which == 1
+      give old_pipe
+    else
+      give new_pipe
+  spawn Primary(1)
+  spawn Rehearsal()
+  wait failure
+    owner observer
+    holds old_pipe * mine(old_pipe), new_pipe * mine(new_pipe)
+    on when seen(lost)
+    forever "the observer confirms primary exit after one worker exits"
+  if held(old_pipe) == 0 or held(new_pipe) == 0
+    give all
+    done
+  sleep 1ms
+  mark takeover
+  sleep 1ms
+  mark fresh
+  wait retirement
+    owner master
+    holds old_pipe, new_pipe
+    on when seen(exited) or broken early
+    forever "the last old worker finishes the POST before exiting"
+  give old_pipe
+  sleep 1ms
+  mark stopped
+  give new_pipe
+
+always loss: count(lost) <= count(first) and count(takeover) <= count(lost)
+always service: count(fresh) <= count(takeover) and count(released) <= count(fresh)
+always barrier: count(stopped) <= count(exited) and count(exited) <= count(released)
+finally continuity: count(takeover) == 1 and count(fresh) == 1 and count(stopped) == 1
+
+scenario "the standby preserves both origins until the held upload finishes"
+  spawn Standby()
+  expect holds
+
+scenario "primary exit closes one probe's last writer" with missing
+  spawn Standby()
+  expect violates continuity
+
+scenario "the first fresh GET is mistaken for the second worker exit" with early
+  spawn Standby()
+  expect violates barrier
