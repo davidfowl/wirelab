@@ -15,7 +15,7 @@ and 512 MiB per origin. No deployment took place.
 | Check | Result | Boundary |
 |---|---|---|
 | [Strict verification](https://github.com/davidfowl/wirelab/actions/runs/52798558364) | [All three scripts](strict.json) exited zero with `keep_going=false`. | Three clean runners divided the commands. [#11](https://github.com/davidfowl/wirelab/issues/11) still asks about running the whole script on one clean machine. |
-| [Paired builds](https://github.com/davidfowl/wirelab/actions/runs/52852305253) | The two output sets matched within each language. [C#](dotnet.json), [Blood](blood.json) and [native Rattle](rattle.json) have the file hashes and suite inputs. | Two directories on one build machine per language. A separate rebuild by a reviewer remains open. |
+| [Paired builds](https://github.com/davidfowl/wirelab/actions/runs/52852305253) | The two output sets matched within each language. [C#](dotnet.json), [Blood](blood.json) and [native Rattle](rattle.json) have the file hashes and suite inputs. | A [fresh hosted rebuild](rebuild/) matched all 78 program and supporting file copies. Independent release approval remains open. |
 | [Compiled checks](https://github.com/davidfowl/wirelab/actions/runs/52852305253/job/163639016735) | Lean checked EOFIL, HeadEOF and WriterIL against the retained C# library. Each Rattle server and load executable matched its separate verdict file. | [What those checks cover](../#which-library-did-lean-check). No claim about every path through the optimizer, runtime or kernel. |
 | [Pairings](pairs.json) | Streaming echo and upload trailers passed on every combination of the three libraries. The local and hosted reports were byte-identical. | First build of each library. The full reference and intermediary matrix remains open under [#8](https://github.com/davidfowl/wirelab/issues/8). |
 | [Reference servers and nginx](interop/) | All 595 store cases and 12 direct duplex exchanges passed. | Six fixed-length uploads passed through nginx. All six that required a request trailer failed the body check. |
@@ -103,8 +103,10 @@ each on attempt 1. Codex reviewer `rc5_pin_review` independently
 checked the three strict ZIPs and ten build ZIPs against GitHub,
 regenerated the strict scripts, checked both roots and all six reports,
 matched eight Rattle verdicts and checked the load, limit and pairing
-records. This was an offline review. The reviewer did not rebuild the
-servers or execute the downloaded programs.
+records. That review was offline. The reviewer did not execute downloaded
+programs. A [second set of hosted runners](rebuild/) then rebuilt the
+same revision against the published records. The full strict suite
+still ran only in the original three parts.
 
 The strict runners used Python 3.12.3, .NET SDK 11.0.101 and runtime
 11.0.1, Blood 0.0.19, Lean 4.19.0, rustc 1.100.1, Go 1.26.11, Node
