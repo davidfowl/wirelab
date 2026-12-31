@@ -133,3 +133,44 @@ test. They say nothing about a production latency target. Keep partial
 files. Require exit zero, all 12 complete rows in order and
 `filesCheckedAfter` set to true. Compare the recorded hashes against
 GitHub's artifact metadata.
+
+## Check the public echo examples
+
+[RC6 results](../../evidence/server_build/1b9c934e/interop/#can-every-pair-reuse-the-connection-through-nginx)
+cover the example servers' `/echo` route. The [driver](echo.py) uses the
+same three archived client checks as the direct pairing run. Each sends
+fixed-length and chunked uploads, first without and then with
+`Expect: 100-continue`. The client checks the bytes and a final GET.
+Those modes come from the client code. The access log records final
+statuses and request order, without the original framing headers.
+
+The [independent reader](buffered.py) uses a single TCP connection for
+each sequence, once directly and once through nginx. It checks lengths,
+binary content, a successor and clean EOF. In the Continue case it
+withholds all five payload bytes until it reads the interim response.
+These checks use a Python reader because the standalone buffered client
+examples are outside the release ZIPs.
+
+From the repository root, use the [RC6 archive layout](../../evidence/server_build/1b9c934e/interop/#repeat-the-comparison)
+and the same nginx binary. Set `archives` to the directory containing
+`dotnet.zip`, `blood.zip` and `rattle.zip`. The [original manifest](../../evidence/server_build/1b9c934e/archives.csv)
+supplies their hashes. Use a new output path for a live comparison.
+
+```sh
+records=evidence/server_build/1b9c934e
+revision=1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7
+python3 -B -m unittest comparison.duplex.test_buffered comparison.duplex.test_echo comparison.duplex.test_proxy
+python3 -B -m comparison.duplex.echo --records "$records" --revision "$revision" \
+  --output "$records/interop/echo.json"
+
+# Optional live comparison on isolated loopback
+source env.sh
+unset BLOOD_EXAMPLE RATTLE_EXAMPLE BLOOD_CHECKS
+python3 -B tools/netns.py python3 -B -m comparison.duplex.echo \
+  --records "$records" --revision "$revision" --archives "$archives" \
+  --nginx "$nginx" --output echo.json
+```
+
+Offline replay checks the identities, all 21 ordered outcomes and each
+logged attempt. Only a live run verifies the executable files before and
+after the run and compares response bytes. Retain partial records on failure.

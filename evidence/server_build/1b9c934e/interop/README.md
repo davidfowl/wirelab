@@ -55,6 +55,33 @@ output names `direct-followup.json` and `nginx-followup.json`. Keep both
 files even when the driver exits 1. The original results above remain
 the record of the first run.
 
+## Can every pair reuse the connection through nginx?
+
+**Yes, for the example echo route.** On 31 December 2026 the
+[RC6 clients and servers](../archives.csv) passed all nine pairings
+through nginx 1.31.12 on private loopback. The same nine had already
+passed [directly](../pairs.json). Each client checked four echoes of
+262,171 bytes and then fetched `Hello World!` on the same connection.
+The examples buffer the request. A successful echo says nothing about
+whether a handler can respond before the upload finishes.
+
+| [Recorded sequences](echo.json) | Direct | Through nginx | Requests logged by nginx |
+|---|---:|---:|---:|
+| Streaming clients against the three examples | 9/9 earlier | 9/9 | 45 |
+| Independent reader checking GET, HEAD, binary echo, GET and 404 | 3/3 | 3/3 | 15 |
+| Independent reader waiting for 100 before a POST body, then GET | 3/3 | 3/3 | 6 |
+
+The [driver](https://github.com/davidfowl/wirelab/tree/2c54f03157bf68e77a27453c2858ca5fc54f12e4/comparison/duplex)
+ran these 21 new sequences once against the first root of each verified
+archive with .NET 11.0.1. All 66 proxied requests logged one attempt
+to the expected origin. Each sequence kept one downstream connection.
+The log does not identify the upstream socket or the sender of the
+interim response. The [six missing request trailers](#did-the-next-get-work-after-the-wrong-count)
+still fail on the separate duplex route. The [timed load configuration](../../../../bench/soak/origin/paced.conf.in)
+also differs from this comparison.
+
+[Reproduce the checks or replay the record](../../../../comparison/duplex/#check-the-public-echo-examples).
+
 ## How did the stores compare?
 
 All seven servers met their [store expectations](../../../../comparison/boundary/#current-store-policy)
