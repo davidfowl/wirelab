@@ -1,0 +1,145 @@
+{
+  "seconds": 90,
+  "rate": 200,
+  "switches": [
+    {
+      "launch": 30004198423,
+      "ready": 30164105235,
+      "credit_queries": 2,
+      "held": 30186273531,
+      "reload": 30197502962,
+      "first": 30313249241,
+      "first_worker": 1,
+      "fresh": 30340694163,
+      "released": 30341000786,
+      "exited": 30355712888,
+      "free": 33554432,
+      "stopped": 30393064404,
+      "steady_replies": 45
+    },
+    {
+      "launch": 60000916445,
+      "ready": 60138046941,
+      "credit_queries": 3,
+      "held": 60150984157,
+      "reload": 60152462018,
+      "first": 60273986408,
+      "first_worker": 1,
+      "fresh": 60276238752,
+      "released": 60276477114,
+      "exited": 60284332536,
+      "free": 33554432,
+      "stopped": 60320203911,
+      "steady_replies": 34
+    }
+  ],
+  "windows": [
+    {
+      "scheduled": 6000,
+      "attempted": 5996,
+      "checked": 5996,
+      "refused": 0,
+      "failed": 0,
+      "skipped": 4,
+      "unattempted": 0,
+      "rate": 200,
+      "seconds": 30,
+      "busy": 0,
+      "late": 4,
+      "slowest_get_ns": 162939070,
+      "start_lag_p99_ns": 49175095,
+      "due_to_check_p99_ns": 134188252,
+      "least_checked": 299
+    },
+    {
+      "scheduled": 6000,
+      "attempted": 6000,
+      "checked": 6000,
+      "refused": 0,
+      "failed": 0,
+      "skipped": 0,
+      "unattempted": 0,
+      "rate": 200,
+      "seconds": 30,
+      "busy": 0,
+      "late": 0,
+      "slowest_get_ns": 119538086,
+      "start_lag_p99_ns": 27515677,
+      "due_to_check_p99_ns": 81159188,
+      "least_checked": 300
+    },
+    {
+      "scheduled": 6000,
+      "attempted": 5969,
+      "checked": 5969,
+      "refused": 0,
+      "failed": 0,
+      "skipped": 31,
+      "unattempted": 0,
+      "rate": 200,
+      "seconds": 30,
+      "busy": 29,
+      "late": 2,
+      "slowest_get_ns": 210886845,
+      "start_lag_p99_ns": 45982275,
+      "due_to_check_p99_ns": 129081278,
+      "least_checked": 297
+    }
+  ],
+  "outcomes": {
+    "Completed": 6001,
+    "Rejected": 0,
+    "Overloaded": 0,
+    "ApplicationFailed": 0,
+    "TransportFailed": 0,
+    "Cancelled": 0,
+    "HeaderTimeout": 0,
+    "BodyTimeout": 0,
+    "HandlerTimeout": 0,
+    "ResponseTimeout": 0,
+    "HandoffTimeout": 0
+  },
+  "issues": [
+    "unsent or failed offers",
+    "mixed p99 over budget or absent",
+    "unsent or failed offers",
+    "mixed p99 over budget or absent"
+  ],
+  "builds": [
+    {
+      "revision": "1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7",
+      "archive": "307d336265ded9102fbe69339db432306676ded3d12797a0d43a98f88ec30ce8",
+      "files": {
+        "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "e131bb654b7bdf79a376e633994fc2666f819fe48bd2e55177cb5a0ad5fa4487",
+        "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "7c58c4ee86c99f768be6d8892e914e03f119de30e107d6328b9baeb271053e7f",
+        "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "1907c62443a44c68541ff02e549ab61b663408102322ac8a02b9b6fb356b10b5",
+        "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "b9db3e03ded95b261e853b56e6266acfb7325163bc7a3ebb23d91b797cc3b563",
+        "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+        "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+      }
+    },
+    {
+      "revision": "97696b5577fd0298012d3521e4e7ba100a55830c",
+      "archive": "5b2f923746e7eb204b80513c2ce324f0b56b00a352f5fa5d6a3ea1a63d3c7dbd",
+      "files": {
+        "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "a71948a8df464346adeb5eb67cb71abf9e9a71cc4a836c94ad4227995f32fc42",
+        "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "aa7c915570dbcb0b5c0c871cd4adb11ce8a1852e7e68c8679e426dc7bf97c0d5",
+        "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "877b186e6ef3b39dd02e573290540563e8cb54cc695abd888a6a06add447fc68",
+        "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "2cde9b4c34412d623001c86f00afee062e08677f9b7c8b3738e76f1fa0b33a5b",
+        "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+        "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+      }
+    }
+  ],
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "51760178b8ea16a36b0c3267bd6770c93249892b65d3f2239c098bab8e6a7306",
+  "final_free": 33554432,
+  "attempts": [
+    6046,
+    5998,
+    5925
+  ],
+  "drained": true,
+  "checked_after": true,
+  "failure": "ValueError"
+}
