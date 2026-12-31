@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 from conformance import writer_pressure as driver
 from spec.vigil.check import HERE, judge_producer, judge_writer
+from tests.server.writer_pressure import producer
 from tests.server.writer_pressure.producer import CHUNK, prefix
 
 
@@ -86,6 +87,34 @@ class Ordering(TestCase):
 
 
 class Producer(TestCase):
+    def test_csharp_runs_both_modes_and_retains_a_failed_judgment(self):
+        with (patch.object(producer, "identity", return_value={"Http11.dll": "hash"}),
+              patch.object(producer, "observe") as observe,
+              patch.object(producer, "judge_producer", side_effect=ValueError("order")),
+              patch("sys.stdout", new_callable=io.StringIO) as out):
+            with self.assertRaisesRegex(ValueError, "order"):
+                producer.run("C#", "Producer.dll")
+        record = json.loads(out.getvalue())
+        self.assertEqual(record["failure"], "ValueError")
+        self.assertEqual([r["mode"] for r in record["observations"]], ["timeout", "cancel"])
+        self.assertEqual([call.args for call in observe.call_args_list],
+                         [(["dotnet", "Producer.dll", "--outcomes"], cancel) for cancel in (False, True)])
+        self.assertTrue(all(call.kwargs["reset"] for call in observe.call_args_list))
+
+    def test_partial_observation_survives_a_timeout(self):
+        def stalled(command, cancel, reset, row):
+            row["events"].append("queued")
+            raise TimeoutError
+
+        with (patch.object(producer, "identity", return_value={}),
+              patch.object(producer, "observe", side_effect=stalled),
+              patch("sys.stdout", new_callable=io.StringIO) as out):
+            with self.assertRaises(TimeoutError):
+                producer.run("Blood", "checks")
+        record = json.loads(out.getvalue())
+        self.assertEqual(record["failure"], "TimeoutError")
+        self.assertEqual(record["observations"], [{"mode": "timeout", "events": ["queued"]}])
+
     def test_unfinished_chunks(self):
         for end in (8, len(CHUNK) - 1, len(CHUNK), len(CHUNK) + 5):
             data = (CHUNK * 2)[:end]
@@ -95,7 +124,7 @@ class Producer(TestCase):
                 prefix(io.BytesIO(data[8:]), data[:8])
 
     def test_end_of_a_cut_reply(self):
-        # Rattle must reset and Blood must not. Bytes that came before a reset are still checked.
+        # C# and Rattle reset. Blood closes. Check the bytes before the reset too.
         def read(data, ended_by_reset, expected_reset):
             reader = Mock(spec=["read"])
             reader.read.side_effect = [data, ConnectionResetError() if ended_by_reset else b""]

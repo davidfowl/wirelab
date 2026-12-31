@@ -360,6 +360,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.library.outcomes
   python -u evidence/check-rattle-outcomes.py --build-control
   python -B -u -m tests.server.drain_window.check
+  dotnet build tests/server/writer_pressure/csharp -c Release
   python -B -u -m tests.server.writer_pressure.producer --mode "${1:-native}"
   python -B -m tests.server.shutdown.quiet.run
   src/rattle/bazel-bin/handler_checks --server-write-budget

@@ -60,9 +60,8 @@ def recover(server, events, start):
     return elapsed
 
 
-def observe(command, cancel, reset):
-    events = []
-    row = dict(mode="cancel" if cancel else "timeout", events=events)
+def observe(command, cancel, reset, row):
+    events = row["events"]
     with host.Server(command, workers=2, memory=host.MEMORY, grace=host.SHORT if cancel else 5000,
                      write_ms=host.LONG if cancel else WRITE_SECONDS * 1000) as server, ExitStack() as stack:
         streams, ports = [], []
@@ -107,30 +106,40 @@ def observe(command, cancel, reset):
             # Keep both original readers paused throughout recovery.
             row["recovery_ms"] = recover(server, events, ended)
         row["prefix_bytes"] = [prefix(reader, initial, reset) for reader, initial in streams]
-    return row
 
 
 def run(server, binary, buffered=False):
     before = identity(server, binary)
-    command = [binary, "--outcomes-buffered" if buffered else "--outcomes"]
-    # A server resets the connection when it gives up on a reply (spec/TEARDOWN.md).
-    # Blood's standard library has no call for that yet (#436).
-    rows = [observe(command, cancel, reset=server != "Blood") for cancel in (False, True)]
-    if identity(server, binary) != before:
-        raise ValueError("build changed during check")
-    judge_producer(rows)
-    print(json.dumps(dict(server=server + (" buffered" if buffered else ""),
-                          builds=before, observations=rows)), flush=True)
+    command = ["dotnet", binary] if server == "C#" else [binary]
+    command.append("--outcomes-buffered" if buffered else "--outcomes")
+    rows = []
+    record = dict(server=server + (" buffered" if buffered else ""), builds=before, observations=rows)
+    try:
+        for mode in ("timeout", "cancel"):
+            rows.append(dict(mode=mode, events=[]))
+            # A server resets the connection when it gives up on a reply (spec/TEARDOWN.md).
+            # Blood's standard library has no call for that yet (#436).
+            observe(command, mode == "cancel", reset=server != "Blood", row=rows[-1])
+        if identity(server, binary) != before:
+            raise ValueError("build changed during check")
+        judge_producer(rows)
+    except Exception as error:
+        # Keep the observed prefix even if the host stops or Vigil rejects it.
+        print(json.dumps(dict(record, failure=type(error).__name__)), flush=True)
+        raise
+    print(json.dumps(record), flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--blood", type=Path, default=ROOT / "tests/library/blood/checks")
+    parser.add_argument("--csharp", type=Path, default=Path(__file__).parent / "csharp/bin/Release/net11.0/Producer.dll")
     parser.add_argument("--rattle", type=Path, default=ROOT / "src/rattle/bazel-bin/handler_checks")
     parser.add_argument("--mode", choices=("native", "compat"), default="native",
                         help="compat runs without Rattle and makes no native verdict claim")
     args = parser.parse_args()
     run("Blood", args.blood)
+    run("C#", args.csharp)
     if args.mode == "native":
         run("Rattle", args.rattle)
         run("Rattle", args.rattle, buffered=True)
