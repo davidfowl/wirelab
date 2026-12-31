@@ -121,10 +121,17 @@ def inputs(name, nginx):
 
 
 def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None, verify_candidate=None,
-            origin_group=None, samples=None, report_outcomes=False):
+            origin_group=None, samples=None, report_outcomes=False, control_workers=None):
     if rate <= 0 or rate % run.STEADY or seconds < 3:
         raise ValueError("use a positive rate divisible by 20 and at least three seconds")
     result = dict(server=name, **settings(name), drained=False)
+    if control_workers is not None:
+        # A diagnostic must never substitute another worker count in a planned run.
+        if plan_path is not None or verify_candidate is not None:
+            raise ValueError("worker controls cannot use a release plan")
+        if name not in ("Blood", "Rattle") or type(control_workers) is not int or not 1 <= control_workers < WORKERS:
+            raise ValueError("expected fewer workers on a native origin")
+        result["workers"] = control_workers
     if verify_candidate and (not plan_path or origin_group is None or samples is None):
         raise ValueError("candidate capture requires a plan, origin cgroup and sample path")
     if plan_path:
@@ -158,8 +165,9 @@ def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None
         try:
             selected = origin_group.stat().st_ino if verify_candidate else None
             totals = {} if report_outcomes else None
-            with admission.origin_server(name, WORKERS, run.BUDGET, connections=result["connections"],
-                                         group=origin_group, totals=totals) as (origin, pid):
+            with admission.origin_server(name, result["workers"] or WORKERS, run.BUDGET,
+                                         connections=result["connections"], group=origin_group,
+                                         totals=totals) as (origin, pid):
                 if plan_path:
                     result["origin_identity"] = origin_identity(pid)
                     if verify_candidate and result["origin_identity"]["group_inode"] != selected:
@@ -229,8 +237,11 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--plan", type=Path, help="bind traffic to a predeclared traffic and CPU schedule")
     parser.add_argument("--outcomes", action="store_true", help="collect final origin counts in an unplanned control")
+    parser.add_argument("--control-workers", type=int,
+                        help="reduce native workers for an unplanned diagnostic, retaining all connection slots")
     args = parser.parse_args()
     if args.start_ns is not None and args.start_ns <= 0:
         parser.error("use a positive monotonic start in nanoseconds")
     raise SystemExit(measure(args.server, args.nginx, args.rate, args.seconds, args.output,
-                             start_ns=args.start_ns, plan_path=args.plan, report_outcomes=args.outcomes))
+                             start_ns=args.start_ns, plan_path=args.plan, report_outcomes=args.outcomes,
+                             control_workers=args.control_workers))

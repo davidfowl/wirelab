@@ -140,3 +140,41 @@ returned before the GET finished and only that slot accepted a new
 connection. A null read EOF means no server-side EOF mark.
 These intervals include scheduling and client delays. The original
 1,431 ms miss has no server timestamps and remains unexplained.
+
+## Can the driver miss a deadline after the response arrives?
+
+**Yes.** We delayed only the code that checks the waiting GET by
+1.05 seconds. A separate thread polled the same socket for Linux
+`POLLRDHUP` without reading any bytes. It observed the remote half-close
+within 37 ms. The GET check still missed its deadline.
+
+| [Time after the release trigger](observer.jsonl) | First slot released | GET accepted | Half-close observed | GET checked |
+|---|---:|---:|---:|---:|
+| Prompt | 53.146 ms | 53.196 ms | 57.671 ms | 56.173 ms |
+| Delayed check | 34.741 ms | 34.782 ms | 36.457 ms | 1,053.014 ms |
+
+These two runs used the same instrumented C# binaries as the trace above
+on private loopback. Each host completed all 66 exchanges, returned
+32 MiB and drained. The observer can run late too, as the prompt row
+shows. Its time is an upper bound on arrival. Only a timely observation
+and a subsequently validated response can establish a client-side delay.
+The original 1,431 ms miss lacked this observation and remains open.
+
+[Run the diagnostic](../waiter_clock.py) on Linux with an ordinary
+load app that reports outcomes. The second command is a negative control
+and succeeds only if the client misses the deadline while the independent
+observer sees the half-close within the original budget. The ordinary
+check always rejects a missed deadline.
+
+```sh
+python3 -B tools/netns.py python3 -B -m bench.soak.origin.waiter_clock 'C#'
+python3 -B tools/netns.py python3 -B -m bench.soak.origin.waiter_clock 'C#' --delay-control
+```
+
+The [ordinary .NET 11 development app](dotnet.jsonl) also passed the
+prompt check and detected the deliberate miss. On CPUs 0–1 the prompt
+GET checked at 111.75 ms. With the delay enabled the observer saw the
+half-close by 37.24 ms and the checker finished at 1,063.81 ms. Each
+host reported 66 completions, returned all credit and drained. These
+[JIT binaries](../../../../evidence/server_build/536dad52/slots.jsonl)
+ran with `DOTNET_PROCESSOR_COUNT=2`. No Native AOT build was tested here.

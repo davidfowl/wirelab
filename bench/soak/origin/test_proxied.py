@@ -1,5 +1,6 @@
 """Check proxied offers and the retained nginx log without opening sockets."""
 import asyncio
+import json
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,6 +22,26 @@ INVALID = (AssertionError, ValueError)
 def reply(status, body, fields):
     line = b"200 OK" if status == 200 else b"503 Service Unavailable"
     return b"HTTP/1.1 %s\r\nContent-Length: %d\r\n%s\r\n%s" % (line, len(body), fields, body)
+
+
+class WorkerControl(TestCase):
+    def test_capture_keeps_the_requested_settings_on_launch_failure(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "traffic.jsonl"
+            with patch.object(proxied.admission, "origin_server", side_effect=OSError) as launch:
+                with self.assertRaises(OSError):
+                    proxied.measure("Rattle", proxied.TEMPLATE, 200, 600, output, control_workers=8)
+            launch.assert_called_once_with("Rattle", 8, run.BUDGET, connections=64, group=None, totals=None)
+            report = json.loads(output.read_text())
+            self.assertEqual((report["workers"], report["connections"], report["drained"]), (8, 64, False))
+
+    def test_control_cannot_change_a_plan_or_the_csharp_connection_limit(self):
+        for kwargs in (dict(plan_path=Path("plan.json")), dict(verify_candidate=Mock())):
+            with self.assertRaisesRegex(ValueError, "release plan"):
+                proxied.measure("Rattle", None, 200, 600, None, control_workers=8, **kwargs)
+        for name, count in (("C#", 8), ("Blood", 0), ("Rattle", True), ("Rattle", 64)):
+            with self.subTest(name=name, count=count), self.assertRaisesRegex(ValueError, "fewer workers"):
+                proxied.measure(name, None, 200, 600, None, control_workers=count)
 
 
 class RecordedEdge(TestCase):

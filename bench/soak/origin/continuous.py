@@ -1,7 +1,9 @@
 """Score steady demand in one uninterrupted proxied run. No resource or release verdict."""
 import argparse
+import gzip
 import json
 from pathlib import Path
+import zlib
 
 from ..run import BUDGET, SLOWEST
 from . import attempts, demand, outcomes, recovery, replay, settings, sockets
@@ -66,7 +68,9 @@ def reconcile(row, summary, issues, start_ns):
 
 
 def score(path, rate, *, start_ns=None):
-    record, summary = (json.loads(line) for line in path.read_text().splitlines())
+    # Retain all turns and the nginx log without storing a large uncompressed copy.
+    with (gzip.open(path, "rt") if path.suffix == ".gz" else path.open()) as stream:
+        record, summary = (json.loads(line) for line in stream)
     if record["server"] not in ("C#", "Blood", "Rattle") or summary["server"] != record["server"]:
         raise ValueError("missing or mismatched application")
     row = record["offers"]
@@ -144,7 +148,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         report = score(args.record, args.rate, start_ns=args.start_ns)
-    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+    except (OSError, EOFError, zlib.error, ValueError, TypeError, KeyError, AttributeError) as error:
         print(f"Incomplete continuous evidence ({type(error).__name__})")
         raise SystemExit(2)
     print(json.dumps(report, indent=2))

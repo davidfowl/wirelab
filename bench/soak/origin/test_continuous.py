@@ -1,4 +1,5 @@
 """Score contiguous windows on one simulated offer clock, without traffic."""
+import gzip
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -58,6 +59,23 @@ class Continuous(TestCase):
             path = Path(directory) / "traffic.jsonl"
             path.write_text(json.dumps(dict(server="C#", offers=row)) + "\n" + json.dumps(result) + "\n")
             return continuous.review(path, 200)
+
+    @patch.object(demand, "PERIODS", 1)
+    def test_reduced_workers_cannot_qualify_the_default_profile(self):
+        row = uninterrupted()
+        result = dict(summary(row), server="Rattle", workers=8)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "control.jsonl"
+            path.write_text(json.dumps(dict(server="Rattle", offers=row)) + "\n" + json.dumps(result) + "\n")
+            report = continuous.score(path, 200)
+            compressed = path.with_suffix(".jsonl.gz")
+            compressed.write_bytes(gzip.compress(path.read_bytes()))
+            self.assertEqual(continuous.score(compressed, 200), report)
+            compressed.write_bytes(compressed.read_bytes()[:-4])
+            with self.assertRaises(EOFError):
+                continuous.score(compressed, 200)
+            self.assertEqual(report["windows"][0]["checked"], 6000)
+            self.assertEqual(report["steady_offer_issues"], ["missing or different worker or connection settings"])
 
     def test_ten_minutes_with_a_late_start_across_the_boundary(self):
         row = uninterrupted()

@@ -100,3 +100,37 @@ class Deadline(TestCase):
                     self.assertRaisesRegex(ValueError, "deadline"):
                 slots.exercise("C#", 8, 8)
             self.assertEqual(drained, [True])
+
+
+class ClientClock(TestCase):
+    def test_only_an_early_half_close_can_isolate_a_delayed_check(self):
+        from . import waiter_clock
+
+        # GET checked after 1.05 s, plus the 250 ms quiet interval.
+        delayed = dict(delay_control=True, resumed_ns=1_050_000_000, fin_observed_ns=749_999_999,
+                       upload_ns=30_000_000, get_head_ns=1_050_000_000,
+                       get_ns=1_050_000_000, waiter_ns=1_050_000_000,
+                       dial_to_get_ns=1_300_000_000, free=run.BUDGET, admitted=64, finished=64,
+                       outcomes={"Completed": 66})
+        waiter_clock.verify(delayed)
+        self.assertFalse(delayed["deadline_met"])
+        for change in (dict(fin_observed_ns=750_000_000), dict(upload_ns=1_000_000_000),
+                       dict(fin_observed_ns=None), dict(delay_control=False), dict(get_head_ns=900_000_000),
+                       dict(outcomes={"Completed": 66, "Rejected": 1})):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                waiter_clock.verify(delayed | change)
+
+    def test_half_close_does_not_consume_the_reply(self):
+        import select
+        import socket
+        from . import waiter_clock
+
+        if not hasattr(select, "POLLRDHUP"):
+            self.skipTest("requires Linux POLLRDHUP")
+        peer, client = socket.socketpair()
+        with peer, client:
+            peer.sendall(b"ok")
+            peer.shutdown(socket.SHUT_WR)
+            self.assertIsNotNone(waiter_clock.half_close(client.dup(), 0))
+            self.assertEqual(client.recv(2), b"ok")
+            self.assertEqual(client.recv(1), b"")

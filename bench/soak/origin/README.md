@@ -627,7 +627,15 @@ measured delays or build traces.
 **Offline controls.** Simulated 60,000 and 120,000 offer records passed.
 Changing 61 replies in the second 6,000-offer window from 10 to 101 ms
 left the overall p99 at 10 ms. The second window failed at 101 ms.
-All three short nginx records still fail. No sustained traffic was sent.
+All three short nginx records still fail.
+
+**Ten-minute diagnostic.** [Eight native Rattle workers with 64 slots](retained/rattle-eight/)
+checked 102,166 of 120,000 offers through nginx. RSS and recovery held.
+Every window missed the scheduled latency and completion targets. The
+[retained comparison](retained/rattle-eight/#how-to-replay-the-observations)
+includes a separate driver CPU and instructions for replaying both logs.
+Use `--control-workers` only for unplanned diagnostics. The release
+scorer still requires the declared worker and connection limits.
 
 The [retained nginx log](retained/) lets replay match individual attempts
 even when two uploads trade statuses and every total stays the same.

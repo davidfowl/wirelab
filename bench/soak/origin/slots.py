@@ -12,7 +12,11 @@ QUIET_SECONDS = .25
 WINDOW_SECONDS = 1
 
 
-async def check(port, occupied, limit, row):
+def met_deadline(row):
+    return max(row["waiter_ns"], row["dial_to_get_ns"]) < WINDOW_SECONDS * 1_000_000_000
+
+
+async def check(port, occupied, limit, row, *, before_reply=None):
     peers = [run.Peer(port) for _ in range(occupied)]
     waiter = run.Peer(port)
     row.update(occupied=occupied, connections=limit, admitted=0, finished=0)
@@ -31,6 +35,8 @@ async def check(port, occupied, limit, row):
         row["finished"] += 1
 
     async def reply():
+        if before_reply is not None:
+            await before_reply(waiter, start)
         status, head = await waiter.head()
         row["get_head_ns"] = monotonic_ns() - start
         if status != 200 or b"content-length: 8" not in head.split(b"\r\n"):
@@ -76,7 +82,7 @@ def exercise(name, occupied, limit):
         row["drained"] = True
         if row["free"] != run.BUDGET:
             raise ValueError("missing upload credit")
-        if max(row["waiter_ns"], row["dial_to_get_ns"]) >= WINDOW_SECONDS * 1_000_000_000:
+        if not met_deadline(row):
             raise ValueError("waiter deadline missed")
     finally:
         print(json.dumps(row), flush=True)
