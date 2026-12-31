@@ -23,7 +23,9 @@ def selected(records, archive, revision, language, root):
     record = json.loads((records / "load" / kit.name).read_text())
     with (records / "archives.csv").open() as source:
         digest, = [r["sha256"] for r in csv.DictReader(source) if r["name"] == f"load-{language}.zip"]
-    if soak.verify(archive, digest, kit, language, revision, record["harness"]) != record:
+    # Pin both workload inputs from the reviewed local record, never the ZIP or plan.
+    if soak.verify(archive, digest, kit, language, revision, record["harness"],
+                   probe_revision=record.get("probe_revision")) != record:
         raise ValueError("different retained load manifest")
     lines = (records / "interop/SHA256SUMS").read_text().splitlines()
     nginx, = [line.split()[0] for line in lines if line.endswith("  peers/nginx/objs/nginx")]
@@ -41,7 +43,8 @@ def staged(expected, records, archive, nginx):
     """Launch only from a fresh tree. Keep the full inventory for the post-drain check."""
     candidate = expected["candidate"]
     language, name = candidate["language"], expected["server"]
-    kit, digest = soak.read_record(records / f"{language}.json", language, candidate["revision"])
+    kit, digest = soak.read_record(records / f"{language}.json", language, candidate["revision"],
+                                   probe_revision=candidate.get("probe_revision"))
     if digest != candidate["kit_sha256"]:
         raise ValueError("changed candidate kit")
     with TemporaryDirectory() as tmp:

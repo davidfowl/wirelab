@@ -44,7 +44,10 @@ def files(root, record, *, downloaded=False):
     digests = {}
     for path in inventory:
         data = (root / path).read_bytes()
-        if not data or (path.suffix == ".dll" and record["revision"].encode() not in data):
+        revision = record["revision"]
+        if path == PROGRAM["dotnet"]:
+            revision = record.get("probe_revision", revision)
+        if not data or (path.suffix == ".dll" and revision.encode() not in data):
             raise ValueError(f"empty output or missing revision in {path}")
         digest = sha256(data).hexdigest()
         if path.name in ("Http11.dll", "Http11.pdb") and digest != record["files"][path.name]:
@@ -134,29 +137,46 @@ def prepare(work, record, destination):
     language, revision = record["language"], record["revision"]
     roots = [work / "left", work / "longer-right"]
     expected = check.inputs(check.archive(language, revision))
+    probe = record.get("probe_revision", revision)
+    if probe != revision:
+        commit = subprocess.check_output(["git", "rev-parse", "--verify", probe + "^{commit}"],
+                                         cwd=check.ROOT, text=True).strip()
+        if commit != probe:
+            raise ValueError("expected a Probe commit")
     for root in roots:
         if check.inspect(root, language, revision, expected) != record["files"]:
             raise ValueError("candidate differs before building load app")
-        additional = compile_app(root, language, revision)
+        additional = compile_app(root, language, probe)
         if check.inspect(root, language, revision, expected | additional) != record["files"]:
             raise ValueError("candidate differs after building load app")
     return stage(roots, record, destination)
 
 
-def read_record(record_path, language, revision):
+def read_record(record_path, language, revision, *, probe_revision=None):
     data = record_path.read_bytes()
     record = json.loads(data)
     if (not re.fullmatch("[a-f0-9]{40}", revision) or type(record["roots"]) is not int or
             (record["language"], record["revision"], record["roots"]) != (language, revision, 2)):
         raise ValueError("expected the requested paired kit")
+    # A separate workload revision is an explicit input. The paired kit
+    # and its digest always describe the original library and symbols.
+    if "probe_revision" in record:
+        raise ValueError("unexpected Probe override in candidate kit")
+    if probe_revision is not None:
+        if (language != "dotnet" or not re.fullmatch("[a-f0-9]{40}", probe_revision)
+                or probe_revision == revision):
+            raise ValueError("expected a distinct full C# Probe revision")
+        record["probe_revision"] = probe_revision
     return record, sha256(data).hexdigest()
 
 
-def qualify(work, record_path, language, revision, destination):
-    record, digest = read_record(record_path, language, revision)
+def qualify(work, record_path, language, revision, destination, *, probe_revision=None):
+    record, digest = read_record(record_path, language, revision, probe_revision=probe_revision)
     harness = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=check.ROOT, text=True).strip()
     result = dict(language=language, revision=revision, harness=harness,
                   kit_sha256=digest, route_args=route_args(language), passed=[])
+    if probe_revision is not None:
+        result["probe_revision"] = probe_revision
     destination.mkdir()
     try:
         apps = destination / "apps"
@@ -182,11 +202,11 @@ def qualify(work, record_path, language, revision, destination):
         (destination / "soak.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
-def verify(path, digest, record_path, language, revision, harness):
+def verify(path, digest, record_path, language, revision, harness, *, probe_revision=None):
     """Read an authenticated download without restoring modes or running its programs."""
     if not re.fullmatch("[a-f0-9]{40}", harness):
         raise ValueError("expected the full workflow commit")
-    record, kit_digest = read_record(record_path, language, revision)
+    record, kit_digest = read_record(record_path, language, revision, probe_revision=probe_revision)
     data = path.read_bytes()
     if sha256(data).hexdigest() != digest:
         raise ValueError("download differs from the GitHub artifact digest")
@@ -205,7 +225,9 @@ def verify(path, digest, record_path, language, revision, harness):
             wanted = dict(language=language, revision=revision, harness=harness, kit_sha256=kit_digest,
                           route_args=route_args(language), passed=["left", "longer-right"], files=hashes)
             # RC6 can still be inspected and used without outcome collection.
-            if "outcome_args" in result:
+            if probe_revision is not None:
+                wanted["probe_revision"] = probe_revision
+            if probe_revision is not None or "outcome_args" in result:
                 wanted["outcome_args"] = [*wanted["route_args"], "--outcomes"]
             if result != wanted:
                 raise ValueError("different kit, load app or check result")
@@ -216,6 +238,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--language", choices=check.NAMES, required=True)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--probe-revision", help="distinct full commit for the C# load app alone")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--work", type=Path, help="existing paired build directory")
     source.add_argument("--verify", type=Path, help="downloaded load ZIP")
@@ -227,11 +250,13 @@ if __name__ == "__main__":
     if args.verify:
         if not args.digest or not args.harness or args.output:
             parser.error("verification needs --digest and --harness only with the kit record")
-        print(json.dumps(verify(args.verify, args.digest, args.record, args.language, args.revision, args.harness)))
+        print(json.dumps(verify(args.verify, args.digest, args.record, args.language, args.revision, args.harness,
+                                probe_revision=args.probe_revision)))
         raise SystemExit()
     if not args.output or args.digest or args.harness:
         parser.error("building needs --output and no verification options")
     if args.language == "blood" and any(os.environ.get(k) for k in
                                         ("BLOOD_DB", "BLOOD_STORE_BRANCH", "BLOOD_OBJ_CACHE")):
         parser.error("unset Blood store and object cache overrides first")
-    qualify(args.work.resolve(strict=True), args.record, args.language, args.revision, args.output.resolve())
+    qualify(args.work.resolve(strict=True), args.record, args.language, args.revision, args.output.resolve(),
+            probe_revision=args.probe_revision)

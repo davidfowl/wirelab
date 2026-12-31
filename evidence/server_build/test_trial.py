@@ -15,14 +15,16 @@ from .trial import fingerprint, proxied, scoring
 
 
 class PlannedOrigin(TestCase):
-    def archive(self, language):
-        roots, kept, kit, files = test_soak.Soak.pair(self, language)
+    def archive(self, language, *, probe_revision=None):
+        roots, kept, kit, files = test_soak.Soak.pair(self, language, probe_revision=probe_revision)
         base = kept.parent
         record = base / f"{language}.json"
         record.write_text(json.dumps(kit))
         manifest = dict(language=language, revision=kit["revision"], harness="b" * 40,
                         kit_sha256=fingerprint(record), route_args=soak.route_args(language),
                         passed=list(trial.ROOTS), files=files)
+        if probe_revision:
+            manifest.update(probe_revision=probe_revision, outcome_args=[*manifest["route_args"], "--outcomes"])
         (base / "load").mkdir()
         (base / "load" / record.name).write_text(json.dumps(manifest))
         nginx = base / "nginx"
@@ -41,6 +43,32 @@ class PlannedOrigin(TestCase):
     def select(self, base, archive, language, root):
         with patch.object(trial.subprocess, "check_output", return_value=proxied.TEMPLATE.read_bytes()):
             return trial.selected(base, archive, "a" * 40, language, root)
+
+    def test_separate_probe_must_match_the_reviewed_record(self):
+        probe = "c" * 40
+        base, archive, nginx = self.archive("dotnet", probe_revision=probe)
+        expected = self.select(base, archive, "dotnet", "left")
+        manifest = base / "load/dotnet.json"
+        original = json.loads(manifest.read_bytes())
+        args = archive, fingerprint(archive), base / "dotnet.json", "dotnet", "a" * 40, "b" * 40
+        self.assertEqual(soak.verify(*args, probe_revision=probe), original)
+        with self.assertRaises(ValueError):
+            soak.verify(*args)
+        with trial.staged(expected, base, archive, nginx) as verify:
+            self.assertEqual(verify()["candidate"]["probe_revision"], probe)
+            program = Path(trial.run.SERVERS["C#"][-1])
+            program.write_text("Probe" + "a" * 40)
+            with self.assertRaises(ValueError):
+                verify()
+        for other in ("d" * 40, None):
+            changed = dict(original, probe_revision=other)
+            if not other:
+                del changed["probe_revision"]
+            manifest.write_text(json.dumps(changed))
+            with self.subTest(other=other), self.assertRaises(ValueError):
+                self.select(base, archive, "dotnet", "left")
+            with self.assertRaises(ValueError):
+                scoring.check_candidate(dict(expected, candidate=changed), expected)
 
     def test_check_supporting_files_and_restore_command(self):
         for language, changed in (("dotnet", "Probe.runtimeconfig.json"),

@@ -51,12 +51,12 @@ class Soak(TestCase):
                     with self.assertRaises(ValueError):
                         soak.exercise(Path("staged"), language, arguments)
 
-    def pair(self, language):
+    def pair(self, language, *, probe_revision=None):
         roots, kept, record = test_retain.RetainedBuilds.pair(self, language)
         if language == "dotnet":
             checks = roots[0] / "tests/library/csharp/bin/Release/net11.0"
             data = {DOTNET / name: (checks / name).read_bytes() for name in ("Http11.dll", "Http11.pdb")}
-            data.update({DOTNET / "Probe.dll": b"Probe" + record["revision"].encode(),
+            data.update({DOTNET / "Probe.dll": b"Probe" + (probe_revision or record["revision"]).encode(),
                          DOTNET / "Probe.pdb": b"symbols", DOTNET / "Probe.deps.json": b"{}",
                          DOTNET / "Probe.runtimeconfig.json": b"{}"})
         else:
@@ -110,6 +110,44 @@ class Soak(TestCase):
                     record["files"][name] = sha256(b"stale").hexdigest()
                 with self.assertRaises(ValueError):
                     soak.files(roots[0], record)
+
+    def test_workload_commit_changes_only_the_probe(self):
+        probe = "c" * 40
+        roots, destination, record, expected = self.pair("dotnet", probe_revision=probe)
+        base = destination.parent
+        kit = base / "dotnet.json"
+        kit.write_text(json.dumps(record))
+        revision = record["revision"]
+        with (patch.object(soak.subprocess, "check_output", side_effect=["b" * 40, probe]),
+              patch.object(soak.check, "archive", return_value=b"") as archive,
+              patch.object(soak.check, "inputs", return_value={}),
+              patch.object(soak.check, "inspect", return_value=record["files"]) as inspect,
+              patch.object(soak, "compile_app", return_value={}) as compile_app,
+              patch.object(soak, "exercise") as exercise):
+            soak.qualify(base, kit, "dotnet", revision, destination, probe_revision=probe)
+        archive.assert_called_once_with("dotnet", revision)
+        self.assertEqual([call.args[2] for call in inspect.call_args_list], [revision] * 4)
+        self.assertEqual([call.args for call in compile_app.call_args_list],
+                         [(root, "dotnet", probe) for root in roots])
+        self.assertEqual(exercise.call_count, 4)
+        manifest = json.loads((destination / "soak.json").read_text())
+        self.assertEqual(manifest["revision"], revision)
+        self.assertEqual(manifest["probe_revision"], probe)
+        self.assertEqual(manifest["kit_sha256"], sha256(kit.read_bytes()).hexdigest())
+        self.assertEqual(manifest["files"], expected)
+        selected, _ = soak.read_record(kit, "dotnet", revision, probe_revision=probe)
+        for name in ("Http11.dll", "Http11.pdb"):
+            with self.subTest(name=name), patch.dict(selected["files"], {name: "0" * 64}), self.assertRaises(ValueError):
+                soak.files(roots[0], selected)
+        for bad in ("", revision, probe[:8], "z" * 40):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                soak.read_record(kit, "dotnet", revision, probe_revision=bad)
+        kit.write_text(json.dumps(dict(record, probe_revision=probe)))
+        with self.assertRaises(ValueError):
+            soak.read_record(kit, "dotnet", revision)
+        kit.write_text(json.dumps(dict(record, language="blood")))
+        with self.assertRaises(ValueError):
+            soak.read_record(kit, "blood", revision, probe_revision=probe)
 
     def test_native_executables(self):
         for language, name in (("blood", BLOOD), ("rattle", RATTLE)):
