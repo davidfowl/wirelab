@@ -154,7 +154,13 @@ RC10 failure in place and gives no native Rattle verdict.
 
 Codex `review24` independently checked the script split and Bash syntax.
 Each of 130 assigned commands occurs once. All three machines run
-the other lines. These hashes identify expected scripts only.
+the other lines. The [receipts](archives.csv) for parts 1 and 3 match
+their scripts and the pinned Rattle compiler. [Part 3](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039278827)
+exited zero. Its log includes the public metadata and deadline checks
+on rebuilt programs at lines 14759–14766. The separate [archived
+checks](reader/public.json) ran against both shipped copies. Keep the
+part 1 failure. A split run cannot establish uninterrupted verification
+on one clean host.
 
 | Part | Assigned commands | Expected SHA-256 |
 |---|---:|---|
