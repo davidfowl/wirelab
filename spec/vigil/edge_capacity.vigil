@@ -5,10 +5,13 @@
 tick 1ms
 policy capacity = 20 + 6 + 6 + 8 + 16
 policy reload = false
+policy retire = false
 pool places = capacity
 
 mutant extra "forward the overflow GET without a free place"
 mutant lost "finish the forwarded GET without returning its place"
+mutant early_drain "mistake listener closure for completed work"
+mutant early_refill "start the second wave before observing the old process exit"
 
 proc Other(n)
   wait initial
@@ -34,6 +37,22 @@ proc Other(n)
     forever "the remaining holders finish after the next GET"
   give all
 
+routine Probe(id)
+  mark requested(id)
+  wait admit
+    owner edge
+    holds outer
+    on take places
+      mark upstream(id, free(places))
+      if not broken lost
+        give places
+    within 0ms
+      if broken extra
+        mark upstream(id, free(places))
+      else
+        mark refused(id)
+  mark decided(id)
+
 proc Probing(n)
   if reload
     wait replacement
@@ -49,27 +68,41 @@ proc Probing(n)
       done
   if reload
     mark filled
+  if retire
+    -- Stopping the listener leaves all the old uploads in the pool.
+    mark stopping
+    mark offline(held(places) - mine(places))
+    if broken early_drain
+      mark drained
   for id in (capacity + 1)..(capacity + 2)
     wait ready
       owner other_worker
       holds places * n
       on when free(places) == id - capacity - 1
       forever "both groups fill the cap, then one request finishes"
-    mark requested(id)
-    wait admit
-      owner edge
-      holds places * n
-      on take places
-        mark upstream(id, free(places))
-        if not broken lost
-          give places
-      within 0ms
-        if broken extra
-          mark upstream(id, free(places))
-        else
-          mark refused(id)
-    mark decided(id)
+    do Probe(id)
   give places n
+  if retire
+    wait completed
+      owner driver
+      holds nothing
+      on when free(places) == capacity
+      forever "finish the old uploads and the replacement's initial upload"
+    if not broken early_drain and not broken early_refill
+      mark drained
+    wait refill_wave
+      owner edge
+      holds nothing
+      on take places capacity
+      within 0ms
+        done
+    mark refilled(mine(places))
+    if broken early_refill
+      yield
+      mark drained
+    do Probe(2 * capacity + 3)
+    give places capacity
+    mark recovered(free(places))
 
 proc Driver()
   if reload
@@ -82,15 +115,22 @@ proc Driver()
 
 always handover: not seen(switched) or seen(held)
 always generation: not seen(filled) or seen(switched)
-always full: not reload or count(refused) <= count(filled)
+always full: not reload or count(refused) <= count(filled) + count(refilled)
 always overflow: not reload or count(released) <= count(refused)
 always replacement: not reload or count(upstream) <= count(released)
 finally overlap: not reload or (count(held) == 1 and count(switched) == 1 and count(filled) == 1 and count(released) == 1)
 
 deadline immediate: from requested to decided exactly 0ms
-finally local: count(refused) == 1 and seen(refused, capacity + 1) and count(upstream) == 1
+finally local: count(refused) == (if retire then 2 else 1) and seen(refused, capacity + 1) and count(upstream) == 1
 finally reused: seen(released, 1) and seen(upstream, capacity + 2, 0)
 finally returned: free(places) == capacity
+
+always shutdown: count(stopping) <= count(filled) and count(offline) <= count(stopping)
+always pending: not retire or not seen(refused, capacity + 1) or seen(offline, capacity - 1)
+always drain: not seen(drained) or seen(upstream, capacity + 2, 0)
+always refill: count(refilled) <= count(drained)
+always recover: not seen(recovered, capacity) or seen(refused, 2 * capacity + 3)
+finally retirement: not retire or (count(stopping) == 1 and count(offline) == 1 and count(drained) == 1 and seen(refilled, capacity) and seen(recovered, capacity))
 
 scenario "one returned place admits a new GET before the other holders finish"
   spawn Driver()
@@ -113,3 +153,21 @@ scenario "a new counter forgets the old generation's uploads" with extra
   let reload = true
   spawn Driver()
   expect violates replacement, overflow, local
+
+scenario "drain the old origin under the shared limit and fill the replacement"
+  let reload = true
+  let retire = true
+  spawn Driver()
+  expect holds
+
+scenario "the listener is offline while the old uploads still need replies" with early_drain
+  let reload = true
+  let retire = true
+  spawn Driver()
+  expect violates drain
+
+scenario "the replacement refills without waiting for clean exit" with early_refill
+  let reload = true
+  let retire = true
+  spawn Driver()
+  expect violates refill

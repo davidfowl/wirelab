@@ -10,7 +10,7 @@ from bench.rollout.canary.trial import free_port
 from bench.rollout.receipts.reload.outcome import retired
 from bench.rollout.receipts.reload.run import Reload, until
 from bench.soak import run
-from . import CONNECTIONS, WORKERS, admission, capacity
+from . import CONNECTIONS, WORKERS, admission, capacity, sockets
 from .capacity import LIMIT
 
 OLD = LIMIT - 1
@@ -67,7 +67,67 @@ def check_log(text, ports, workers):
     return dict(old=sorted(split), new=1, rejected=1, replacement=1)
 
 
-async def sequence(edge, row):
+def check_refill(text, ports, workers):
+    """After the outgoing workers exit, every place belongs to the replacement."""
+    lines = text.splitlines(keepends=True)
+    first = LIMIT + 2
+    result = check_log("".join(lines[:first]), ports, workers)
+    if len(lines) != first + LIMIT + 1 or not text.endswith("\n"):
+        raise ValueError("expected a full refill and one local refusal")
+    requests = []
+    for line in lines[first:]:
+        pid, _, request = line.rstrip("\n").partition(" ")
+        if pid not in workers[2:]:
+            raise ValueError("retired worker served a new request")
+        requests.append(request)
+    expected = [f"POST /sum?{i} PASSED 127.0.0.1:{ports[1]} 200 200" for i in range(LIMIT, 2 * LIMIT)]
+    if requests[0] != "GET /echo?full REJECTED - - 503" or sorted(requests[1:]) != sorted(expected):
+        raise ValueError("wrong refill route, order or upload identity")
+    return dict(result, refilled=LIMIT, rejected=2)
+
+
+def endpoint(table, port):
+    """Inspect the old loopback port in this trial's private Linux namespace."""
+    target = f"{sockets.LOOPBACK:08X}:{port:04X}"
+    states = []
+    lines = table.splitlines()
+    if not lines or lines[0].split()[1:4] != ["local_address", "rem_address", "st"]:
+        raise ValueError("expected the IPv4 TCP table")
+    for line in lines[1:]:
+        fields = line.split()
+        if len(fields) < 10:
+            raise ValueError("truncated TCP entry")
+        if fields[1] == target:
+            states.append(fields[3])
+    return [states.count(sockets.LISTEN), states.count("01")]
+
+
+async def observe(old, port, row, expected):
+    table = Path("/proc") / str(old.pid) / "net/tcp"
+
+    def reached():
+        if old.poll() is not None:
+            raise ValueError("outgoing origin exited with uploads pending")
+        row["pending"] = endpoint(table.read_text(), port)
+        return row["pending"] == expected
+
+    await until(reached)
+    if old.poll() is not None:
+        raise ValueError("outgoing origin exited during observation")
+    row["listener"].append(row.pop("pending"))
+
+
+async def stop_accepting(old, port, row):
+    row["listener"] = []
+    await observe(old, port, row, [1, OLD])
+    row["events"].append("stopping")
+    old.stdin.close()
+    old.stdin = None  # communicate() will still check the drain report and exit.
+    await observe(old, port, row, [0, OLD])
+    row["events"].append(f"offline({OLD})")
+
+
+async def sequence(edge, row, draining=None):
     log = edge.root / "attempts.log"
     clients = [run.Peer(edge.port) for _ in range(LIMIT)]
     observers = [run.Peer(port) for port in edge.origins]
@@ -76,8 +136,10 @@ async def sequence(edge, row):
     async def credits(old, new):
         readings = [dict(free=[]), dict(free=[])]
         await asyncio.gather(*(capacity.credit(peer, held, data)
-                               for peer, held, data in zip(observers, (old, new), readings)))
-        row["free"].append([data["last_free"] for data in readings])
+                               for peer, held, data in zip(observers, (old, new), readings)
+                               if held is not None))
+        # After stop there is no old listener to query. Never invent a refund.
+        row["free"].append([data.get("last_free") for data in readings])
 
     try:
         await credits(0, 0)
@@ -95,43 +157,74 @@ async def sequence(edge, row):
         await capacity.hold(OLD, clients[OLD])
         await credits(OLD, 1)
         mark("filled")
+        if draining is not None:
+            # Match the listener inode before closing either control channel.
+            sockets.snapshot(draining.pid, edge.origins[0])
+            observers[0].close()
+            await stop_accepting(draining, edge.origins[0], row)
         await capacity.probe(edge.port, b"?busy", 503, b"busy\n", row)
         await capacity.logged(log, 1)
-        await credits(OLD, 1)
+        await credits(OLD if draining is None else None, 1)
         mark(f"refused({LIMIT + 1})")
         await capacity.release(0, clients[0], row)
         await capacity.logged(log, 2)
-        await credits(OLD - 1, 1)
+        remaining = OLD - 1
+        await credits(remaining if draining is None else None, 1)
         # Infer the abstract places from the outstanding two-byte bodies.
         # The access log independently checks every upstream attempt.
-        available = LIMIT - sum((run.BUDGET - value) // 2 for value in row["free"][-1])
+        old_free, new_free = row["free"][-1]
+        if old_free is None:
+            # The checksum and EOF account for the first release. Count the
+            # remaining sockets independently before probing the replacement.
+            await observe(draining, edge.origins[0], row, [0, remaining])
+        else:
+            remaining = (run.BUDGET - old_free) // 2
+        available = LIMIT - remaining - (run.BUDGET - new_free) // 2
         mark(f"released({available})")
         await capacity.probe(edge.port, b"?fresh", 200, b"?fresh", row)
         await capacity.logged(log, 3)
-        await credits(OLD - 1, 1)
+        await credits(remaining if draining is None else None, 1)
         mark(f"upstream({LIMIT + 2}, {available - 1})")
         await asyncio.gather(*(capacity.release(i, clients[i], row) for i in range(1, LIMIT)))
         await capacity.logged(log, LIMIT + 2)
-        await credits(0, 0)
+        await credits(0 if draining is None else None, 0)
         await until(edge.finished)
         row["retired"] = len(retired(*edge.state(), 0, edge.width))
-        row["proxy"] = check_log(log.read_text(), edge.origins, edge.state()[0])
+        if draining is None:
+            row["proxy"] = check_log(log.read_text(), edge.origins, edge.state()[0])
+            return
+        await until(lambda: draining.poll() is not None)
+        if draining.returncode:
+            raise ValueError("outgoing origin failed during drain")
+        mark("drained")
+        await asyncio.gather(*(capacity.hold(LIMIT + i, peer) for i, peer in enumerate(clients)))
+        await credits(None, LIMIT)
+        mark(f"refilled({LIMIT})")
+        await capacity.probe(edge.port, b"?full", 503, b"busy\n", row)
+        await capacity.logged(log, LIMIT + 3)
+        await credits(None, LIMIT)
+        mark(f"refused({2 * LIMIT + 3})")
+        await asyncio.gather(*(capacity.release(LIMIT + i, peer, row) for i, peer in enumerate(clients)))
+        await capacity.logged(log, 2 * LIMIT + 3)
+        await credits(None, 0)
+        row["proxy"] = check_refill(log.read_text(), edge.origins, edge.state()[0])
+        mark(f"recovered({LIMIT})")
     finally:
         for peer in clients + observers:
             peer.close()
 
 
-def check(name, nginx, row):
+def check(name, nginx, row, *, drain=False):
     row.update(events=[], retired=0)
 
     def origin():
-        return admission.origin_server(name, WORKERS, run.BUDGET, connections=CONNECTIONS)
+        return admission.origin_process(name, WORKERS, run.BUDGET, connections=CONNECTIONS)
 
     with TemporaryDirectory() as root, ExitStack() as stack, origin() as new, origin() as old:
         edge = Edge(Path(root), [free_port(), old[0], new[0]], 2)
         edge.start(nginx, stack)
         try:
-            asyncio.run(asyncio.wait_for(sequence(edge, row), timeout=10))
+            asyncio.run(asyncio.wait_for(sequence(edge, row, old[1] if drain else None), timeout=10))
         finally:
             row["log_rows"] = (edge.root / "attempts.log").read_text().count("\n")
     row["drained"] = True

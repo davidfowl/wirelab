@@ -19,7 +19,7 @@ def fingerprint(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def validate(row, language, revision, record, digest, nginx_digest, *, across_reload=False):
+def validate(row, language, revision, record, digest, nginx_digest, *, across_reload=False, drain=False):
     """The saved summary cannot replace the live body and upstream log checks."""
     if (record["language"] != language or record["revision"] != revision
             or record["route_args"] != soak.route_args(language)
@@ -42,6 +42,8 @@ def validate(row, language, revision, record, digest, nginx_digest, *, across_re
                     checked=limit, gets=[503, 200], free=free, last_free=run.BUDGET,
                     log_rows=limit + 2,
                     proxy=dict(held=limit, rejected=1, replacement=1, split=split))
+    if drain and not across_reload:
+        raise ValueError("drain requires a reload")
     if across_reload:
         old = reload.OLD
         held = [(0, 0), (old, 0), (old, 1), (old, 1), (old - 1, 1), (old - 1, 1), (0, 0)]
@@ -51,12 +53,21 @@ def validate(row, language, revision, record, digest, nginx_digest, *, across_re
                         events=["held", "switched", "filled", f"refused({limit + 1})",
                                 "released(1)", f"upstream({limit + 2}, 0)"],
                         proxy=dict(old=split, new=1, rejected=1, replacement=1))
+        if drain:
+            # After stdin EOF, only the replacement's credit can be observed.
+            expected["free"][3:] = [[None, run.BUDGET - 2 * n] for n in (1, 1, 1, 0, limit, limit, 0)]
+            expected["events"][3:3] = ["stopping", f"offline({old})"]
+            expected["events"].extend(["drained", f"refilled({limit})", f"refused({2 * limit + 3})",
+                                       f"recovered({limit})"])
+            expected["proxy"].update(refilled=limit, rejected=2)
+            expected.update(listener=[[1, old], [0, old], [0, old - 1]], checked=2 * limit,
+                            log_rows=2 * limit + 3, gets=[503, 200, 503])
     # JSON distinguishes a count of 1 from a boolean success flag.
     if json.dumps(row, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError("incomplete or different nginx capacity result")
 
 
-def exercise(root, archive, kit, record, digest, nginx, nginx_digest, row, *, across_reload=False):
+def exercise(root, archive, kit, record, digest, nginx, nginx_digest, row, *, across_reload=False, drain=False):
     language, revision = record["language"], record["revision"]
     verified = soak.verify(archive, digest, kit, language, revision, record["harness"])
     if verified != record:
@@ -80,8 +91,10 @@ def exercise(root, archive, kit, record, digest, nginx, nginx_digest, row, *, ac
     previous = run.SERVERS[name]
     run.SERVERS[name] = ["dotnet", str(program)] if language == "dotnet" else [str(program)]
     try:
-        driver = reload if across_reload else capacity
-        driver.check(name, nginx, row)
+        if across_reload:
+            reload.check(name, nginx, row, drain=drain)
+        else:
+            capacity.check(name, nginx, row)
     finally:
         run.SERVERS[name] = previous
         check_inputs()
@@ -97,10 +110,13 @@ def main():
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--nginx", type=Path)
     parser.add_argument("--reload", action="store_true", help="hold the shared cap across nginx reload")
+    parser.add_argument("--drain", action="store_true", help="stop the old origin during reload, then refill")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--output", type=Path)
     mode.add_argument("--replay", type=Path)
     args = parser.parse_args()
+    if args.drain and not args.reload:
+        parser.error("--drain requires --reload")
     language, revision = args.language, args.revision
     kit = args.records / f"{language}.json"
     _, kit_hash = soak.read_record(kit, language, revision)
@@ -114,7 +130,7 @@ def main():
     if args.replay:
         if args.archive or args.nginx:
             parser.error("replay takes no programs")
-        validate(json.loads(args.replay.read_text()), *expected, across_reload=args.reload)
+        validate(json.loads(args.replay.read_text()), *expected, across_reload=args.reload, drain=args.drain)
         return
     if not args.archive or not args.nginx:
         parser.error("live check needs --archive and --nginx")
@@ -126,8 +142,8 @@ def main():
     with TemporaryDirectory() as tmp, args.output.open("x") as output:
         try:
             exercise(Path(tmp).resolve(), args.archive, kit, record, digest,
-                     args.nginx.resolve(), args.nginx_digest, row, across_reload=args.reload)
-            validate(row, *expected, across_reload=args.reload)
+                     args.nginx.resolve(), args.nginx_digest, row, across_reload=args.reload, drain=args.drain)
+            validate(row, *expected, across_reload=args.reload, drain=args.drain)
         finally:
             print(json.dumps(row, indent=2), file=output)
 

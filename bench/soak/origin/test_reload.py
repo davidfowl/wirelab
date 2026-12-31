@@ -6,7 +6,8 @@ from unittest import TestCase
 from evidence.server_build.edge import validate
 from evidence.server_build.test_edge import fixture
 
-from .reload import check_log
+from .reload import check_log, check_refill, endpoint
+from .test_sockets import HEADER, entry
 
 WORKERS = ["11", "12", "13", "14"]
 PORTS = [8000, 8001]
@@ -23,6 +24,28 @@ LOG = BUSY + post(0) + FRESH + "".join(post(i) for i in range(55, 0, -1))
 
 
 class Reload(TestCase):
+    def test_listener_retires_before_the_old_readers(self):
+        active = entry("01", 82) * 55 + entry("01", 85, port=8001) + entry("06", 0)
+        self.assertEqual(endpoint(HEADER + entry("0A", 71) + active, 8000), [1, 55])
+        self.assertEqual(endpoint(HEADER + active, 8000), [0, 55])
+        for text in ("", active, HEADER + "truncated\n"):
+            with self.assertRaises(ValueError):
+                endpoint(text, 8000)
+
+    def test_only_the_replacement_can_refill_all_places(self):
+        full = "14 GET /echo?full REJECTED - - 503\n"
+        uploads = "".join(f"13 POST /sum?{i} PASSED 127.0.0.1:8001 200 200\n" for i in range(56, 112))
+        log = LOG + full + uploads
+        self.assertEqual(check_refill(log, PORTS, WORKERS),
+                         dict(old=[27, 28], new=1, rejected=2, replacement=1, refilled=56))
+        for change in (uploads.replace("13 POST", "12 POST", 1), uploads.replace("8001", "8000", 1),
+                       uploads.replace("?56 ", "?55 "), uploads.replace("?111 ", "?110 "), uploads.rstrip()):
+            with self.assertRaises(ValueError):
+                check_refill(LOG + full + change, PORTS, WORKERS)
+        for invalid in (LOG, LOG + uploads + full, log.replace("?full REJECTED - -", "?full PASSED 127.0.0.1:8001 503")):
+            with self.assertRaises(ValueError):
+                check_refill(invalid, PORTS, WORKERS)
+
     def test_saved_reload_is_bound_to_both_origins(self):
         directory = Path(__file__).resolve().parents[3] / "evidence/server_build/1b9c934e/reload"
         for language in ("dotnet", "blood", "rattle"):

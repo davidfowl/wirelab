@@ -126,6 +126,13 @@ def group_command(group, args, mount=Path("/sys/fs/cgroup")):
 
 @contextmanager
 def origin_server(name, workers, capacity, *, connections=None, group=None):
+    with origin_process(name, workers, capacity, connections=connections, group=group) as (origin, child):
+        yield origin, child.pid
+
+
+@contextmanager
+def origin_process(name, workers, capacity, *, connections=None, group=None):
+    """The reload check can signal stdin EOF before the last upload finishes."""
     if name == "Rattle":
         run.require_native()
     origin = trial.free_port()
@@ -140,7 +147,7 @@ def origin_server(name, workers, capacity, *, connections=None, group=None):
                 _, _, current = identity(Path("/proc") / str(child.pid), Path("/sys/fs/cgroup"))
                 if current != inode:
                     raise ValueError("origin did not enter the selected cgroup")
-            yield origin, child.pid
+            yield origin, child
             output, _ = child.communicate(timeout=10)
             if child.returncode or output != b"stopped\n":
                 raise ValueError("origin did not drain")
