@@ -296,8 +296,9 @@ if (diagnostic)
         _ => args[1..]
     };
 }
-// The methods between the socket and a parsed line, for head_reads.py.
-bool reading = args is ["read-path", "LineBytes" or "ReadLineBytes" or "TryBufferedLine" or "ReadMore" or "Fill", _];
+// The line reader and the field and size decisions on the request path.
+bool reading = args is ["read-path", "LineBytes" or "ReadLineBytes" or "TryBufferedLine" or "ReadMore" or "Fill"
+    or "PayloadAvailable" or "Pump" or "ProtocolName" or "Field" or "Push" or "Finish", _];
 if (reading) args = args[1..];
 MethodInfo? declarationMethod = null;
 bool runtimeAsync = false;
@@ -319,7 +320,15 @@ var wire=asm.GetType("Wire",true)!;
 Dictionary<MemberInfo, string>? chunkCalls = null;
 MethodInfo method;
 if (reading) {
-    method = wire.GetMethod(args[0], BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!;
+    var flags = BindingFlags.NonPublic | BindingFlags.DeclaredOnly |
+        (args[0] is "ProtocolName" or "Field" ? BindingFlags.Static : BindingFlags.Instance);
+    method = args[0] switch
+    {
+        "Field" => wire.GetMethods(flags).Single(m => m.Name == "Field" && m.GetParameters().Length == 3),
+        "Push" or "Finish" => asm.GetType("Wire+TransferChain", true)!
+            .GetMethod(args[0], BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!,
+        _ => wire.GetMethod(args[0], flags)!
+    };
     // An async method must hold its own body. A generated state machine would hide it.
     if (method.IsGenericMethod || method.GetCustomAttribute<AsyncStateMachineAttribute>() is not null)
         throw new InvalidDataException("Unexpected line reader");
@@ -533,16 +542,20 @@ for(int pc=0;pc<bytes.Length;) {
     else if(op.OperandType==OperandType.InlineType) symbol=method.Module.ResolveType(BitConverter.ToInt32(bytes,pc)).FullName;
     else if(op.OperandType is OperandType.InlineMethod or OperandType.InlineField) {
         var member=method.Module.ResolveMember(BitConverter.ToInt32(bytes,pc))!;
-        if (args is ["declaration", _] && op == OpCodes.Ldsflda) {
+        if (args is ["declaration" or "ProtocolName", _] && op == OpCodes.Ldsflda) {
             // Read the UTF-8 literal from the same RVA field used by the span constructor.
             if (member is not FieldInfo field || field.Module != method.Module ||
                 !field.IsStatic || !field.IsInitOnly || (field.Attributes & FieldAttributes.HasFieldRVA) == 0)
                 throw new InvalidDataException("Unexpected declaration literal field");
             var literal = RuntimeHelpers.CreateSpan<byte>(field.FieldHandle);
-            if (literal.Length != 3 || literal[2] != 0 || !System.Text.Ascii.IsValid(literal))
-                throw new InvalidDataException("Expected two ASCII declaration bytes and a null terminator");
-            symbol = Convert.ToHexString(literal[..2]);
+            if ((args[0] == "declaration" && literal.Length != 3) ||
+                literal.Length < 2 || literal[^1] != 0 || !System.Text.Ascii.IsValid(literal))
+                throw new InvalidDataException("Expected an ASCII literal and a null terminator");
+            symbol = Convert.ToHexString(literal[..^1]);
         }
+        else if (reading && args[0] == "PayloadAvailable" &&
+                 member == typeof(char).GetMethod("IsAsciiHexDigit", [typeof(char)]))
+            symbol = "runtime.hexDigit";
         else if (chunkCalls == null) symbol=member.DeclaringType+"::"+member;
         else if (!chunkCalls.TryGetValue(member, out symbol))
             throw new InvalidDataException($"Unexpected chunk call at {start}: {member}");
@@ -681,6 +694,11 @@ if (separators || ordinary || (dispatch && args[0] is not ("RequestLine" or "Pro
         bytes=Convert.ToHexString(bytes),rows,roots,locals=body.LocalVariables.Select(v => v.LocalType.FullName),
         closing=Flag("Closing"),nomination=Flag("Nominated")
     }));
+    return;
+}
+if (reading && args[0] == "PayloadAvailable") {
+    var digits = Enumerable.Range(0, 256).Where(b => char.IsAsciiHexDigit((char)b));
+    Console.WriteLine(JsonSerializer.Serialize(new {bytes = Convert.ToHexString(bytes), rows, roots, digits}));
     return;
 }
 if (switching) {

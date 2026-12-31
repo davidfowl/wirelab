@@ -1,8 +1,10 @@
 """Exercise the reader proof boundary offline with the paired kit fixture."""
 from hashlib import sha256
+from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests.library import chunk_metadata, cve_public, deadlines
 from . import reader, test_writer
 
 
@@ -47,3 +49,51 @@ class Reader(TestCase):
         for lines in ([], [ok, ok], [ok.replace("propext", "sorryAx")], [ok.replace("Correct", "Other")]):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 reader.reports(lines, "Observed", ("selectorCorrect",))
+
+    def public_check(self):
+        self.enterContext(patch.object(reader.socket, "if_nameindex", return_value=[(1, "lo")]))
+        self.enterContext(patch.object(reader, "_runtime", return_value="11.0.1"))
+        def metadata(name, command):
+            self.assertEqual(name, "csharp")
+            self.assertEqual(sha256(Path(command[1]).read_bytes()).hexdigest(), self.record["files"]["Checks.dll"])
+            print("csharp passed buffered and streaming chunk metadata at limit - 1, limit and limit + 1")
+
+        self.enterContext(patch.object(chunk_metadata, "check", side_effect=metadata))
+        self.enterContext(patch.object(deadlines, "check", side_effect=lambda name: print(
+            "csharp idle after a reply 10 s, fresh connection served")))
+        return self.enterContext(patch.object(cve_public, "check"))
+
+    def test_public_uses_both_archived_examples(self):
+        seen = []
+        def inspect(name):
+            seen.append(Path.cwd())
+            self.assertEqual(name, "csharp")
+            dll = Path(cve_public.EXAMPLES[name][0][1])
+            self.assertEqual(sha256(dll.read_bytes()).hexdigest(), self.record["files"]["Example.dll"])
+            print(reader.PUBLIC)
+        self.public_check().side_effect = inspect
+        result = reader.public(self.archives, self.revision)
+        self.assertEqual(seen, [seen[0], seen[0] / "longer-right"])
+        for key in ("left", "longer-right"):
+            self.assertEqual(result["roots"][key]["cases"], reader.PUBLIC)
+        self.assertEqual(result["example"], self.record["files"]["Example.dll"])
+        self.prove.assert_not_called()
+
+    def test_public_rejects_another_network_or_command(self):
+        case = self.public_check()
+        with patch.object(reader.socket, "if_nameindex", return_value=[(1, "lo"), (2, "eth0")]), \
+                self.assertRaisesRegex(ValueError, "loopback"):
+            reader.public(self.archives, self.revision)
+        with patch.dict(cve_public.EXAMPLES, csharp=(["dotnet", "other.dll"], 18096)), \
+                self.assertRaisesRegex(ValueError, "command"):
+            reader.public(self.archives, self.revision)
+        case.assert_not_called()
+
+    def test_public_requires_summary_and_rechecks_example(self):
+        case = self.public_check()
+        case.side_effect = lambda name: print("csharp summary")
+        with self.assertRaisesRegex(ValueError, "summary"):
+            reader.public(self.archives, self.revision)
+        case.side_effect = lambda name: Path(cve_public.EXAMPLES[name][0][1]).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "kit differs"):
+            reader.public(self.archives, self.revision)
