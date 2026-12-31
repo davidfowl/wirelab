@@ -24,11 +24,22 @@ def read_plan(path):
     return plan, sha256(data).hexdigest()
 
 
-def score(plan_path, traffic_path, samples_path):
+def check_candidate(plan, expected):
+    """Only the archive reader supplies an independent set of candidate inputs."""
+    if expected is None:
+        if "candidate" in plan:
+            raise ValueError("use the release archive reader for a candidate plan")
+    elif not expected.get("candidate") or any(plan.get(k) != v for k, v in expected.items()):
+        raise ValueError("plan differs from the selected candidate")
+
+
+def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
     from . import continuous, resources
 
     plan, digest = read_plan(plan_path)
+    check_candidate(plan, candidate_inputs)
     traffic = continuous.score(traffic_path, plan["rate"], start_ns=plan["driver_start_ns"])
+    check_candidate(traffic, candidate_inputs)
     if (traffic.get("plan_sha256") != digest or
             any(traffic.get(k) != plan[k] for k in ("server", "nginx", "template", "app"))):
         raise ValueError("traffic differs from the plan")
@@ -47,12 +58,15 @@ def score(plan_path, traffic_path, samples_path):
                 or offers["rate"] != plan["rate"] or offers["seconds"] != demand.SECONDS):
             raise ValueError("different traffic and CPU intervals")
         windows.append(dict(traffic=offers, cpu=cost))
-    return dict(plan_sha256=digest, server=traffic["server"], origin_identity=origin,
+    result = dict(plan_sha256=digest, server=traffic["server"], origin_identity=origin,
                 driver_start_ns=traffic["start_ns"], ready_ns=traffic["ready_ns"],
                 origin_start_ns=cpu["start_ns"], uncertainty_ns=cpu["uncertainty_ns"],
                 windows=windows, steady_offer_issues=traffic["steady_offer_issues"],
                 peak_bytes=cpu["peak_bytes"], hwm_kib=cpu["hwm_kib"], rss_limit_kib=cpu["rss_limit_kib"],
                 misses=cpu["misses"], uncertain_windows=cpu["uncertain_windows"])
+    if candidate_inputs is not None:
+        result["candidate"] = traffic["candidate"]
+    return result
 
 
 def status(result):

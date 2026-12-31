@@ -361,6 +361,14 @@ alongside their existing arguments. Use a distinct plan per trial.
 | `nginx`, `template` | Lowercase SHA-256 of the proxy executable and [unexpanded template](paced.conf.in) |
 | `app` | Object mapping each file name to its lowercase SHA-256 from the [verified load record](../../../evidence/server_build/#check-a-load-zip-offline). Use `Probe.dll` and `Http11.dll` for C#, or `soak` for either native app. |
 
+For candidate evidence use the [release archive reader](../../../evidence/server_build/#which-build-did-the-trial-use)
+to supply the program and proxy hashes and a `candidate` field. It pins
+the archive, root, workflow, source revision, kit, launch arguments and
+complete load file inventory. The driver records that field only after
+verifying the staged files again following drain. Use the same reader
+for replay. The ordinary commands below handle local controls without
+a candidate identity. The CPU observer accepts either plan format.
+
 The current live driver starts a local origin and requires equal starts.
 It prints the PID and port for the observer and checks the application
 and proxy files before and after traffic. The observer must run outside

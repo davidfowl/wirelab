@@ -10,7 +10,7 @@ import time
 from bench.rollout.canary import trial
 from bench.soak import paced, run
 from . import WORKERS, admission, attempts, capacity, demand, limits, recovery, replay, settings
-from .trial import read_plan
+from .trial import check_candidate, read_plan
 
 TEMPLATE = Path(__file__).with_name("paced.conf.in")
 
@@ -120,12 +120,15 @@ def inputs(name, nginx):
                 nginx=sha256(nginx.read_bytes()).hexdigest(), template=sha256(TEMPLATE.read_bytes()).hexdigest())
 
 
-def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None):
+def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None, verify_candidate=None):
     if rate <= 0 or rate % run.STEADY or seconds < 3:
         raise ValueError("use a positive rate divisible by 20 and at least three seconds")
     result = dict(server=name, **settings(name), drained=False)
+    if verify_candidate and not plan_path:
+        raise ValueError("candidate capture requires a plan")
     if plan_path:
         plan, digest = read_plan(plan_path)
+        check_candidate(plan, verify_candidate() if verify_candidate else None)
         # This driver starts the origin on the same monotonic clock.
         if plan["driver_start_ns"] != plan["origin_start_ns"]:
             raise ValueError("the loopback driver and origin share one clock")
@@ -183,6 +186,11 @@ def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None
                 if plan_path and (origin_identity(pid) != result["origin_identity"] or inputs(name, nginx) != expected):
                     raise ValueError("origin or inputs changed during traffic")
             result["drained"] = True
+            if verify_candidate:
+                # #501. A partial recording cannot claim the final file check.
+                checked = verify_candidate()
+                check_candidate(plan, checked)
+                result["candidate"] = checked["candidate"]
         finally:
             print(json.dumps(result), file=stream, flush=True)
     return int(bool(traffic.errors) or result["free"] != run.BUDGET or

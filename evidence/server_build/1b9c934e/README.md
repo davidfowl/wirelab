@@ -78,6 +78,28 @@ still blocks Blood teardown. The [hosted comparisons](../../../bench/scale/#all-
 use a different workload from [#9](https://github.com/davidfowl/wirelab/issues/9).
 Confirm service budgets before sustained qualification.
 
+## Can we identify the load app before a timed trial?
+
+[Offline inspection](../#which-build-did-the-trial-use) matched both
+build roots of all three [original load ZIPs](archives.csv) on 31
+December 2026. The driver checked the 64-slot arguments, six files per
+C# root, one per Blood root and two per native Rattle root. The local
+nginx executable matched the [comparison record](interop/SHA256SUMS).
+The paced template matched the candidate commit.
+
+All three [rebuild ZIPs](rebuild/archives.csv) were rejected when supplied
+as the originals. Their program bytes match, but their archives and
+workflow revisions differ. All three first-root plans were also rejected
+when the reviewer selected the second root. [Simulated capture](../test_trial.py)
+with a failed post-drain file check left no candidate identity for replay.
+No workload ran for [#501](https://github.com/davidfowl/wirelab/issues/501).
+The earlier missed offers remain open.
+
+A cross-version test needs another build at the same limits. RC4
+predates the [64-slot option](../../../bench/soak/origin/slots/) on
+Blood and Rattle. Their three-argument load apps allowed 512 connections
+with 64 workers. [RC5](../e204023f/) stopped before paired builds.
+
 ## Did nginx stop forwarding after an outage?
 
 [Yes on all three examples](rollback.jsonl). The driver stopped each

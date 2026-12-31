@@ -106,6 +106,8 @@ def score(path, rate, *, start_ns=None):
         for key in ("plan_sha256", "origin_identity"):
             if not record.get(key) or record[key] != summary.get(key):
                 raise ValueError("different traffic batch and summary")
+        if "candidate" in summary:
+            result["candidate"] = summary["candidate"]
         for key in ("plan_sha256", "nginx", "template", "app", "origin_identity"):
             result[key] = summary.get(key)
     return result

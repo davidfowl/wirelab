@@ -161,6 +161,53 @@ outcomes. It runs no downloaded code. GitHub ZIPs lose executable
 permissions. The builder checks those before upload. The archive
 cannot prove which program a separate load generator contacted.
 
+### Which build did the trial use?
+
+Two programs can have identical bytes and come from different workflows.
+Select the full revision, trusted release records, load ZIP and build
+root **before** choosing the start time. The [trial reader](trial.py)
+checks both copies against the archive digest, candidate kit and load
+manifest. It stages one root and checks every file, the launch arguments,
+the nginx digest from the interoperability record and the paced template
+from the selected Git commit. The commit must be available locally.
+
+From the repository root, set `archives` to the directory containing the
+ZIPs and `nginx` to the local executable. This Bash example inspects
+the first C# build without starting a program from the archive.
+
+```bash
+inputs=(--records evidence/server_build/1b9c934e
+        --revision 1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7
+        --language dotnet --root left --archive "$archives/load-dotnet.zip")
+python3 -B -m evidence.server_build.trial "${inputs[@]}" --nginx "$nginx"
+```
+
+Use `dotnet`, `blood` or `rattle` with the matching ZIP. Choose `left` or
+`longer-right`. Save the printed fields and add the four [schedule
+fields](../../bench/soak/origin/#which-cpu-readings-belong-to-a-traffic-window)
+to the same JSON object. Give the identical plan bytes to the CPU
+observer. Adding `--plan "$plan"` to the inspection command checks
+that choice offline.
+
+Only explicit `--capture "$traffic"` with a plan starts a local trial.
+The driver, nginx and staged origin share one host. After drain the driver
+rechecks all files before writing the candidate identity in the final
+traffic record. A failed final check leaves the observations available
+for diagnosis. Replay verifies the ZIP again using the reviewer's inputs.
+
+```bash
+python3 -B -m evidence.server_build.trial "${inputs[@]}" \
+  --plan "$plan" --replay "$traffic" "$samples"
+```
+
+Exit 1 retains a definite miss. Exit 2 indicates inconsistent, missing
+or uncertain evidence. Exit 0 from replay covers only the [combined
+checks](../../bench/soak/origin/#which-cpu-readings-belong-to-a-traffic-window).
+A recorded root identifies the driver's selection. File comparisons
+cannot independently establish which process answered, verify the host
+runtime, or establish production readiness. Local capture still requires
+one clock and cannot qualify the separate-host profile.
+
 ### Can two nginx workers share one origin limit?
 
 [RC6 passed on all three origins](1b9c934e/interop/#what-happens-to-request-57).
