@@ -539,8 +539,10 @@ python -u evidence/check-soak.py
   # The C# server again, compiled ahead of time.
   python -u -m tests.library.native bash -e -c '
     python conformance/suite.py conformance/project.json --servers-only ".NET 11"
-    for name in cve_public rfc9112 framing_edges deadlines idle_slots; do python -u -m tests.library.$name csharp; done
-    for mode in watch waiting-client request-body response-edges listener-stop; do dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll $mode; done'
+    for name in cve_public rfc9112 framing_edges deadlines idle_slots duplex cut_replies early_hints handlers teardown; do python -u -m tests.library.$name csharp; done
+    for mode in watch waiting-client request-body response-edges listener-stop client server-handoff-lifetime \
+      write-lifetime simulation accept-retry schedule stream-schedule exchange-schedule body-lifetime response-writer async-response \
+      metrics producer-close early-hints pipeline retirement request-line field-names span-checks chunk-line close-delimited; do dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll $mode; done'
   python -u -m tests.library.upgrade_required
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py
