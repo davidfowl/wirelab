@@ -1,4 +1,5 @@
 """Replay saved nginx capacity results against the RC6 load manifests, without sockets."""
+from contextlib import contextmanager
 import csv
 from hashlib import sha256
 import json
@@ -24,6 +25,98 @@ def fixture(language):
 
 
 class Edge(TestCase):
+    def test_replay_preserves_direction_and_requires_distinct_matching_builds(self):
+        directory = Path(__file__).with_name("1b9c934e")
+        for language in edge.SERVERS:
+            _, expected = fixture(language)
+            _, revision, record, digest, nginx = expected
+            current = edge.select(directory, language, revision)
+            row = json.loads((directory / "reload/drain" / f"{language}.json").read_bytes())
+            program = str(edge.soak.PROGRAM[language])
+            changed = dict(record, revision="a" * 40, files=record["files"] | {program: "b" * 64})
+            replacement = edge.Target(current.kit, changed, "c" * 64)
+            sample = dict(row, replacement=replacement.identity())
+            mode = dict(across_reload=True, drain=True)
+            validate(sample, *expected, **mode, replacement=replacement)
+            with self.assertRaises(ValueError):
+                validate(row, *expected, **mode, replacement=replacement)
+            with self.assertRaises(ValueError):
+                validate(sample, language, changed["revision"], changed, replacement.digest,
+                         nginx, **mode, replacement=current)
+            for altered in (dict(revision=revision), dict(files=record["files"]),
+                            dict(route_args=["512"]), dict(passed=["left"])):
+                other = edge.Target(current.kit, changed | altered, replacement.digest)
+                with self.subTest(language=language, altered=altered), self.assertRaises(ValueError):
+                    edge.distinct(record, digest, other)
+            with self.assertRaises(ValueError):
+                edge.distinct(record, digest, edge.Target(current.kit, changed, digest))
+
+    def test_launches_the_right_files_and_rechecks_the_replacement(self):
+        # Two real ZIP inventories with synthetic programs. No sockets or processes.
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            program = edge.soak.PROGRAM["blood"]
+            nginx = root / "nginx"
+            nginx.write_bytes(b"proxy")
+            previous = edge.run.SERVERS["Blood"]
+
+            def bundle(label):
+                folder = root / label
+                (folder / "load").mkdir(parents=True)
+                archive = folder / "load-blood.zip"
+                kit = folder / "blood.json"
+                revision = label * 40
+                kit.write_text(json.dumps(dict(language="blood", roots=2, revision=revision)))
+                files = {str(program): sha256(label.encode()).hexdigest()}
+                manifest = dict(language="blood", revision=revision, harness="f" * 40,
+                                kit_sha256=edge.fingerprint(kit), route_args=edge.soak.route_args("blood"),
+                                passed=["left", "longer-right"], files=files)
+                (folder / "load/blood.json").write_text(json.dumps(manifest))
+                with ZipFile(archive, "w") as source:
+                    source.writestr("soak.json", json.dumps(manifest))
+                    for prefix in ("apps/", "apps/longer-right/"):
+                        source.writestr(prefix + str(program), label)
+                (folder / "archives.csv").write_text(f"name,sha256\n{archive.name},{edge.fingerprint(archive)}\n")
+                return edge.select(folder, "blood", revision), archive
+
+            a, b = bundle("a"), bundle("b")
+            for first, second, mutate in ((a, b, False), (b, a, False), (a, b, True)):
+                old, archive = first
+                new, next_archive = second
+                row = dict(server="Blood", template=edge.reload.digest(), filesCheckedAfter=False)
+                launched = {}
+
+                @contextmanager
+                def process(name, workers, capacity, *, connections):
+                    path = Path(edge.run.SERVERS[name][0])
+                    port = 8000 + len(launched)
+                    launched[port] = path.read_text()
+                    yield port, path
+                    if mutate and launched[port] == new.record["revision"][0]:
+                        path.write_bytes(b"changed")
+
+                async def sequence(proxy, result, stopping):
+                    self.assertEqual([launched[p] for p in proxy.origins],
+                                     [old.record["revision"][0], new.record["revision"][0]])
+                    self.assertEqual(stopping.read_text(), old.record["revision"][0])
+                    (proxy.root / "attempts.log").touch()
+
+                def exercise():
+                    edge.exercise(root / "stage", archive, old.kit, old.record, old.digest,
+                                  nginx, edge.fingerprint(nginx), row, across_reload=True, drain=True,
+                                  replacement=new, replacement_archive=next_archive)
+
+                with (patch.object(edge.reload.admission, "origin_process", process),
+                      patch.object(edge.reload, "free_port", return_value=9000),
+                      patch.object(edge.reload.Edge, "start"), patch.object(edge.reload, "sequence", sequence)):
+                    if mutate:
+                        with self.assertRaisesRegex(ValueError, "load app"):
+                            exercise()
+                    else:
+                        exercise()
+                    self.assertEqual(row["filesCheckedAfter"], not mutate)
+                    self.assertIs(edge.run.SERVERS["Blood"], previous)
+
     def test_all_three_load_apps(self):
         for language in ("dotnet", "blood", "rattle"):
             with self.subTest(language=language):

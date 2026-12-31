@@ -1,6 +1,7 @@
-"""Check nginx admission on one verified load app or replay its saved observations."""
+"""Check nginx admission and drain on verified load applications or replay a report."""
 import argparse
 import csv
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -19,7 +20,43 @@ def fingerprint(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def validate(row, language, revision, record, digest, nginx_digest, *, across_reload=False, drain=False):
+@dataclass(frozen=True)
+class Target:
+    kit: Path
+    record: dict
+    digest: str
+
+    def identity(self):
+        return dict(revision=self.record["revision"], archive=self.digest, files=self.record["files"])
+
+
+def select(records, language, revision):
+    kit = records / f"{language}.json"
+    _, kit_hash = soak.read_record(kit, language, revision)
+    record = json.loads((records / "load" / kit.name).read_text())
+    with (records / "archives.csv").open() as stream:
+        digest, = [r["sha256"] for r in csv.DictReader(stream) if r["name"] == f"load-{language}.zip"]
+    if (record["kit_sha256"] != kit_hash or record["language"] != language or record["revision"] != revision
+            or not re.fullmatch("[0-9a-f]{64}", digest) or record["route_args"] != soak.route_args(language)
+            or record["passed"] != ["left", "longer-right"]):
+        raise ValueError("expected matching candidate, load profile and archive digest")
+    return Target(kit, record, digest)
+
+
+def distinct(record, digest, replacement):
+    language = record["language"]
+    other = replacement.record
+    program = str(soak.PROGRAM[language])
+    if (language != other["language"] or record["route_args"] != other["route_args"]
+            or other["passed"] != ["left", "longer-right"]):
+        raise ValueError("different replacement profile")
+    if (record["revision"] == other["revision"] or digest == replacement.digest
+            or record["files"][program] == other["files"][program]):
+        raise ValueError("expected two different revisions, archives and load programs")
+
+
+def validate(row, language, revision, record, digest, nginx_digest, *, across_reload=False, drain=False,
+             replacement=None):
     """The saved summary cannot replace the live body and upstream log checks."""
     if (record["language"] != language or record["revision"] != revision
             or record["route_args"] != soak.route_args(language)
@@ -44,6 +81,11 @@ def validate(row, language, revision, record, digest, nginx_digest, *, across_re
                     proxy=dict(held=limit, rejected=1, replacement=1, split=split))
     if drain and not across_reload:
         raise ValueError("drain requires a reload")
+    if replacement is not None:
+        if not drain:
+            raise ValueError("a version change requires a drain")
+        distinct(record, digest, replacement)
+        expected["replacement"] = replacement.identity()
     if across_reload:
         old = reload.OLD
         held = [(0, 0), (old, 0), (old, 1), (old, 1), (old - 1, 1), (old - 1, 1), (0, 0)]
@@ -67,7 +109,8 @@ def validate(row, language, revision, record, digest, nginx_digest, *, across_re
         raise ValueError("incomplete or different nginx capacity result")
 
 
-def exercise(root, archive, kit, record, digest, nginx, nginx_digest, row, *, across_reload=False, drain=False):
+def stage(root, archive, target):
+    kit, record, digest = target.kit, target.record, target.digest
     language, revision = record["language"], record["revision"]
     verified = soak.verify(archive, digest, kit, language, revision, record["harness"])
     if verified != record:
@@ -81,18 +124,40 @@ def exercise(root, archive, kit, record, digest, nginx, nginx_digest, row, *, ac
         program.chmod(0o700)
     candidate, _ = soak.read_record(kit, language, revision)
 
+    def check_files():
+        if soak.files(root, candidate) != record["files"] or fingerprint(archive) != digest:
+            raise ValueError("load app or archive differs")
+
+    return (["dotnet", str(program)] if language == "dotnet" else [str(program)]), check_files
+
+
+def exercise(root, archive, kit, record, digest, nginx, nginx_digest, row, *, across_reload=False, drain=False,
+             replacement=None, replacement_archive=None):
+    if (replacement is None) != (replacement_archive is None) or (replacement and not (across_reload and drain)):
+        raise ValueError("a replacement requires two archives, reload and drain")
+    command, check_original = stage(root, archive, Target(kit, record, digest))
+    checks = [check_original]
+    next_command = None
+    if replacement is not None:
+        distinct(record, digest, replacement)
+        next_command, check_next = stage(root / "replacement", replacement_archive, replacement)
+        checks.append(check_next)
+        row["replacement"] = replacement.identity()
+
     def check_inputs():
-        if (soak.files(root, candidate) != record["files"] or fingerprint(nginx) != nginx_digest
+        for check_files in checks:
+            check_files()
+        if (fingerprint(nginx) != nginx_digest
                 or (reload.digest() if across_reload else fingerprint(capacity.TEMPLATE)) != row["template"]):
-            raise ValueError("load app, nginx or template differs")
+            raise ValueError("nginx or template differs")
 
     check_inputs()
     name = row["server"]
     previous = run.SERVERS[name]
-    run.SERVERS[name] = ["dotnet", str(program)] if language == "dotnet" else [str(program)]
+    run.SERVERS[name] = command
     try:
         if across_reload:
-            reload.check(name, nginx, row, drain=drain)
+            reload.check(name, nginx, row, drain=drain, replacement=next_command)
         else:
             capacity.check(name, nginx, row)
     finally:
@@ -111,6 +176,9 @@ def main():
     parser.add_argument("--nginx", type=Path)
     parser.add_argument("--reload", action="store_true", help="hold the shared cap across nginx reload")
     parser.add_argument("--drain", action="store_true", help="stop the old origin during reload, then refill")
+    parser.add_argument("--replacement-records", type=Path)
+    parser.add_argument("--replacement-revision")
+    parser.add_argument("--replacement-archive", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--output", type=Path)
     mode.add_argument("--replay", type=Path)
@@ -118,19 +186,24 @@ def main():
     if args.drain and not args.reload:
         parser.error("--drain requires --reload")
     language, revision = args.language, args.revision
-    kit = args.records / f"{language}.json"
-    _, kit_hash = soak.read_record(kit, language, revision)
-    record = json.loads((args.records / "load" / kit.name).read_text())
-    with (args.records / "archives.csv").open() as stream:
-        digest, = [r["sha256"] for r in csv.DictReader(stream) if r["name"] == f"load-{language}.zip"]
-    if (record["kit_sha256"] != kit_hash or record["language"] != language or record["revision"] != revision
-            or not all(re.fullmatch("[0-9a-f]{64}", d) for d in (digest, args.nginx_digest))):
-        parser.error("expected matching candidate, archive and nginx digests")
+    if not re.fullmatch("[0-9a-f]{64}", args.nginx_digest):
+        parser.error("expected nginx digest")
+    current = select(args.records, language, revision)
+    kit, record, digest = current.kit, current.record, current.digest
+    replacement = None
+    if args.replacement_records or args.replacement_revision or args.replacement_archive:
+        if not (args.drain and args.replacement_records and args.replacement_revision):
+            parser.error("replacement requires --drain and both replacement records and revision")
+        if bool(args.replacement_archive) != bool(args.output):
+            parser.error("supply the replacement archive only for a live check")
+        replacement = select(args.replacement_records, language, args.replacement_revision)
+        distinct(record, digest, replacement)
+    options = dict(across_reload=args.reload, drain=args.drain, replacement=replacement)
     expected = language, revision, record, digest, args.nginx_digest
     if args.replay:
         if args.archive or args.nginx:
             parser.error("replay takes no programs")
-        validate(json.loads(args.replay.read_text()), *expected, across_reload=args.reload, drain=args.drain)
+        validate(json.loads(args.replay.read_text()), *expected, **options)
         return
     if not args.archive or not args.nginx:
         parser.error("live check needs --archive and --nginx")
@@ -142,8 +215,9 @@ def main():
     with TemporaryDirectory() as tmp, args.output.open("x") as output:
         try:
             exercise(Path(tmp).resolve(), args.archive, kit, record, digest,
-                     args.nginx.resolve(), args.nginx_digest, row, across_reload=args.reload, drain=args.drain)
-            validate(row, *expected, across_reload=args.reload, drain=args.drain)
+                     args.nginx.resolve(), args.nginx_digest, row, replacement_archive=args.replacement_archive,
+                     **options)
+            validate(row, *expected, **options)
         finally:
             print(json.dumps(row, indent=2), file=output)
 

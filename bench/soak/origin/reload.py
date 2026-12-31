@@ -1,4 +1,4 @@
-"""Hold the shared nginx limit across one reload between identical origin builds."""
+"""Hold the shared nginx limit across one reload between two origin processes."""
 import asyncio
 from contextlib import ExitStack
 from hashlib import sha256
@@ -214,13 +214,23 @@ async def sequence(edge, row, draining=None):
             peer.close()
 
 
-def check(name, nginx, row, *, drain=False):
+def start(stack, name, command):
+    # Resolve the executable and its native verdict at process launch. Restore
+    # the previous command before starting the other generation.
+    previous = run.SERVERS[name]
+    run.SERVERS[name] = command
+    try:
+        return stack.enter_context(admission.origin_process(name, WORKERS, run.BUDGET, connections=CONNECTIONS))
+    finally:
+        run.SERVERS[name] = previous
+
+
+def check(name, nginx, row, *, drain=False, replacement=None):
     row.update(events=[], retired=0)
-
-    def origin():
-        return admission.origin_process(name, WORKERS, run.BUDGET, connections=CONNECTIONS)
-
-    with TemporaryDirectory() as root, ExitStack() as stack, origin() as new, origin() as old:
+    with TemporaryDirectory() as root, ExitStack() as stack, ExitStack() as hosts:
+        # Stop the origins before the edge, as in the single-build rehearsal.
+        new = start(hosts, name, run.SERVERS[name] if replacement is None else replacement)
+        old = start(hosts, name, run.SERVERS[name])
         edge = Edge(Path(root), [free_port(), old[0], new[0]], 2)
         edge.start(nginx, stack)
         try:

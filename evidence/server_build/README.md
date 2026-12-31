@@ -254,6 +254,31 @@ result with the same revision, language, records and nginx digest. Replace
 Replay checks the summary against the manifests and current template.
 Only the live driver checks the response bytes and upstream attempts.
 
+### How do we check a change of release?
+
+Run the [same drain and refill schedule](../../spec/vigil/edge_capacity.vigil)
+with two verified load archives for the same language. The old origin
+receives the initial uploads and the shutdown signal. The replacement
+takes the new traffic. Both use 64 connection slots and run with outcome
+reporting off so older builds can take part.
+
+```sh
+python3 -B tools/netns.py taskset -c 0,1 python3 -B -m evidence.server_build.edge \
+  --reload --drain --language "$language" \
+  --records "$old_records" --revision "$old_revision" --archive "$old_zip" \
+  --replacement-records "$new_records" --replacement-revision "$new_revision" \
+  --replacement-archive "$new_zip" --nginx "$nginx" \
+  --nginx-digest "$nginx_digest" --output "$out"
+```
+
+For rollback, swap the two sets of inputs and use a fresh output path.
+Each invocation checks one direction. The revisions, ZIP hashes and load
+program hashes must differ. The HTTP library itself may be unchanged.
+To replay, keep both sets of records and revisions, omit both archives
+and `--nginx`, and replace `--output "$out"` with `--replay "$out"`.
+The [offline tests](test_edge.py) simulate both directions. A release
+decision still needs live evidence and an approved fallback.
+
 ### What has run locally?
 
 On 30 December 2026 the [harness](https://github.com/davidfowl/wirelab/commit/1ca6b8dc77951b176763b4a02f88a163db843a2d)
