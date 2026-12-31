@@ -1,0 +1,45 @@
+{
+  "slot": 0,
+  "upload": {
+    "accept_return": -359237593,
+    "before_send_shutdown": 72761428,
+    "after_send_shutdown": 72840645,
+    "read_eof": 82335192,
+    "before_release": 83158190,
+    "after_release": 83163067
+  },
+  "waiter": {
+    "accept_return": 83297716,
+    "before_send_shutdown": 354339406,
+    "after_send_shutdown": 357819534,
+    "read_eof": null,
+    "before_release": 680133500,
+    "after_release": 680136915
+  },
+  "release_to_accept_ns": 134649,
+  "accept_to_send_shutdown_start_ns": 271041690,
+  "send_shutdown_end_to_get_ns": 132977727,
+  "upload_ns": 80622829,
+  "get_head_ns": 369416022,
+  "get_ns": 490797261,
+  "dial_to_get_ns": 744992858,
+  "outcomes": {
+    "Completed": 66,
+    "Rejected": 0,
+    "Overloaded": 0,
+    "ApplicationFailed": 0,
+    "TransportFailed": 0,
+    "Cancelled": 0,
+    "HeaderTimeout": 0,
+    "BodyTimeout": 0,
+    "HandlerTimeout": 0,
+    "ResponseTimeout": 0,
+    "HandoffTimeout": 0
+  },
+  "free": 33554432,
+  "drained": true,
+  "digests": {
+    "Probe.dll": "30e29056e97f34d94d5d372915198c183ceefbf65beefdae89823ce1f9220cfd",
+    "Http11.dll": "799e83ebfd27d71946e846fd73558b2a5ae4ed8cf23b07a01f0431c5b9bfb152"
+  }
+}

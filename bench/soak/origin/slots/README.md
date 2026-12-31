@@ -72,3 +72,71 @@ All three also passed the [original route check](../../rattle/routes.py)
 with three arguments. These are single runs on private loopback without
 nginx, resource isolation or paired release builds. No speed ranking or
 release decision follows.
+
+## How many workers does a 64-slot origin need?
+
+**Eight is worth testing on the target host.** With the same native
+Rattle program and 64 slots, eight workers kept peak RSS within the
+[origin budget](../#proposed-limits). The 64-worker run exceeded it by
+5,624 KiB. The worst period's small GET p99 was higher with eight.
+Keep the 64-worker result and the current release settings.
+
+| [Four periods per process](workers.csv) | Peak / limit MiB | Final quiet MiB | Server CPU seconds | Checked successes | Refused | Worst period p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| 64 workers | 71.25 / 65.75 | 45.54 | 36.15 | 37,574 | 147 | 183.82 ms |
+| 8 workers | 36.85 / 65.29 | 7.61 | 39.32 | 40,753 | 180 | 236.99 ms |
+
+On 31 December 2026 we ran the [mixed driver](../../run.py) directly
+on private Linux loopback. Each process ran four six-second periods.
+All 20 steady clients progressed in each period, no response check failed,
+32 MiB of credit returned each time and both processes drained.
+The ceiling was startup RSS plus 64 MiB throughout. The driver and
+server shared CPUs 2–4. The test ran 64 workers first, then eight.
+Clients issued more work as responses arrived. Neither CPU totals nor
+p99 establish a ranking from one pair on a shared machine.
+
+In a separate [full-slot check](../slots.py) with eight workers,
+all 64 uploads reached Continue. One release let the waiting GET
+finish in 0.948 ms from the trigger, 252.142 ms from dial. The host
+reported 66 completions and no other outcomes, restored all credit
+and drained. This checks whether fewer workers can keep all slots busy.
+
+The recorded pair used the [ed17ede0 driver](https://github.com/davidfowl/wirelab/blob/ed17ede0/bench/soak/run.py)
+with the worker and slot arguments supplied at launch. We verified the
+executable and arguments in procfs each period and added those limits to
+the CSV. The [program hashes](../../../../evidence/server_build/536dad52/slots.jsonl)
+match the development hosts. To reproduce with the built-in options,
+run both commands even if the first reports a miss.
+
+```sh
+python3 -B tools/netns.py taskset -c 2,3,4 python3 -B -m bench.soak.run \
+  --servers Rattle --origin-limits --periods 4 --seconds 6 --csv full.csv
+python3 -B tools/netns.py taskset -c 2,3,4 python3 -B -m bench.soak.run \
+  --servers Rattle --origin-limits --control-workers 8 --periods 4 --seconds 6 --csv reduced.csv
+```
+
+[Launch checks](launch.csv) used one three-second period on CPUs 0–1
+with the new options for all three hosts and the Rattle control.
+An empty worker column means .NET schedules the work. Nightly runs keep
+their original arguments and columns. None of these runs includes nginx,
+a separate driver or sustained qualification.
+
+## Where did the C# waiter spend its time?
+
+In [one instrumented run](csharp-clock.json) of the 64-slot check,
+the first slot returned 83.163 ms after the trigger. Its next
+`AcceptAsync` returned 0.135 ms later. Another 271.042 ms elapsed
+before the server called `Shutdown(Send)`. The driver observed GET
+headers at 369.416 ms and EOF at 490.797 ms, 744.993 ms from dial.
+All 66 exchanges completed, credit returned and the process drained.
+
+We instrumented a temporary copy of [RC7](https://github.com/davidfowl/wirelab/blob/536dad52/src/csharp/Server.cs)
+on .NET 11.0.1 with two processors on CPUs 0–1. We captured
+`Stopwatch.GetTimestamp()` in preallocated arrays around release and
+send shutdown, after accept and at read EOF, writing after drain.
+Python and .NET used Linux monotonic nanoseconds. Values are relative
+to the driver sending the first body. Only one of the 64 occupied slots
+returned before the GET finished and only that slot accepted a new
+connection. A null read EOF means no server-side EOF mark.
+These intervals include scheduling and client delays. The original
+1,431 ms miss has no server timestamps and remains unexplained.

@@ -17,6 +17,7 @@ import sys
 import time
 
 from bench.library import memory, process_clock
+from bench.soak import origin
 
 HERE = Path(__file__).parent
 DEFAULT_SERVERS = ("C#", "Blood")
@@ -283,17 +284,26 @@ def quiet(pid, port, first):
 
 # Periods before `warm` run and are recorded, but set no baseline.
 def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic_factory=Traffic,
-         settle=None, observe=None, rss_warm=None):
+         settle=None, observe=None, rss_warm=None, origin_limits=False, control_workers=None):
     # A longer RSS warmup must not move the first socket or thread sample.
     if rss_warm is None:
         rss_warm = warm
     elif not warm <= rss_warm <= periods - 2:
         raise ValueError("need two RSS samples after warmup")
+    limits = origin.settings(name) if origin_limits else {}
+    # Keep the same mixed RSS ceiling for the reduced-worker control.
+    if origin_limits and (origin.WORKERS != WORKERS or origin.CONNECTIONS != WORKERS):
+        raise ValueError("origin settings do not match the mixed soak memory plan")
+    if control_workers is not None:
+        if not origin_limits or name not in ("Blood", "Rattle") or not 1 <= control_workers < WORKERS:
+            raise ValueError("expected fewer workers on a native origin")
+        limits["workers"] = control_workers
     if name == "Rattle":
         require_native()
     with socket.create_server(("127.0.0.1", 0)) as probe:
         port = probe.getsockname()[1]
-    child = subprocess.Popen([*SERVERS[name], *map(str, (port, WORKERS, BUDGET))],
+    args = origin.arguments(name, port, limits.get("workers", WORKERS), BUDGET, limits.get("connections"))
+    child = subprocess.Popen([*SERVERS[name], *args],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                              env={**os.environ, "DOTNET_GCHeapHardLimit": hex(HEAP_LIMIT)})
     rows, missed, first = [], [], None
@@ -337,6 +347,7 @@ def soak(name, periods, seconds, note=print, warm=0, *, resources=False, traffic
                    "p50_ms": round(small[len(small) // 2] * 1000, 2), "p99_ms": round(small[len(small) * 99 // 100] * 1000, 2),
                    "slowest_ms": round(small[-1] * 1000, 2), "empty_kib": empty, "quiet_kib": memory(child.pid, "status", "VmRSS"),
                    "peak_kib": memory(child.pid, "status", "VmHWM"), "ceiling_kib": ceiling, **now}
+            row.update(limits)
             if resources:
                 # A steady client can reconnect. Count only checked successes,
                 # never a refusal or an unrelated burst upload.
@@ -387,11 +398,19 @@ if __name__ == "__main__":
     parser.add_argument("--csv", default="soak.csv")
     parser.add_argument("--resources", action="store_true",
                         help="include active duration and both process CPU times in the local CSV")
+    parser.add_argument("--origin-limits", action="store_true",
+                        help="use the private origin worker and slot limits, recording both and CPU in the CSV")
+    parser.add_argument("--control-workers", type=int,
+                        help="use fewer native workers with --origin-limits, retaining the same RSS ceiling")
     args = parser.parse_args()
+    if args.control_workers is not None and (not args.origin_limits or "C#" in args.servers
+                                            or not 1 <= args.control_workers < WORKERS):
+        parser.error("--control-workers needs --origin-limits and only native servers with fewer workers")
     rows, failed = [], False
     for name in args.servers:
         result, missed = soak(name, args.periods, args.seconds, lambda row: print(row, flush=True),
-                              resources=args.resources)
+                              resources=args.resources or args.origin_limits, origin_limits=args.origin_limits,
+                              control_workers=args.control_workers)
         rows += result
         failed |= bool(missed)
         print(f"{name}: " + ("every limit held" if not missed else "missed limits\n  " + "\n  ".join(missed)), flush=True)

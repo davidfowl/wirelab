@@ -11,7 +11,7 @@ import time
 from bench.rollout.canary import trial
 from bench.soak import run
 from comparison.duplex.proxy import observations
-from . import outcomes
+from . import arguments, outcomes
 
 TEMPLATE = Path(__file__).with_name("nginx.conf.in")
 HOLDER, UPLOAD = b"reserved", b"original"
@@ -105,13 +105,7 @@ def check_attempts(lines):
 
 
 def command(name, origin, workers, capacity, connections=None):
-    # The C# adapter takes a connection limit in place of the native worker count.
-    args = [*run.SERVERS[name], str(origin)]
-    if connections is None:
-        return [*args, str(workers), str(capacity)]
-    if name == "C#":
-        return [*args, str(connections), str(capacity)]
-    return [*args, str(workers), str(capacity), str(connections)]
+    return [*run.SERVERS[name], *arguments(name, origin, workers, capacity, connections)]
 
 
 def group_command(group, args, mount=Path("/sys/fs/cgroup")):

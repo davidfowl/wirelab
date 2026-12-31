@@ -28,10 +28,11 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #488: nightly keeps its relative duration and the same 41 lane deadlines.
 # #489: only the short leak check delays RSS scoring. Nightly still scores all 20 periods.
 # #10: nightly still uses three arguments. Neither host enables outcome counters.
-REVIEWED = "11760d683ee916035f7d02e9452222e8552444d3a9c922548e010330d35f5479"
+# #506: include the shared argument builder. Nightly retains its three arguments and CSV.
+REVIEWED = "ccd529235c4c45b0332889c2b1d67ad77a7da740b0bcf9ee5426cf1dff910e2f"
 PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
-                 "scripts/setup-dotnet.sh")
+                 "scripts/setup-dotnet.sh", "bench/soak/origin/__init__.py")
 
 
 def profile(sha):

@@ -13,9 +13,9 @@ the hold.
 
 | Server | Decision | What still needs an answer |
 |---|---|---|
-| C# on .NET 11 | Hold | The [first waiter](../../../bench/soak/origin/slots/) took 1,431.28 ms against a 1,000 ms limit. Its driver read two replies sequentially. Separate server slot release, acceptance and client receipt before attributing the miss. |
+| C# on .NET 11 | Hold | The [first waiter](../../../bench/soak/origin/slots/) took 1,431.28 ms against a 1,000 ms limit. Its driver read two replies sequentially. A [later trace](../../../bench/soak/origin/slots/#where-did-the-c-waiter-spend-its-time) separated release and acceptance by 0.135 ms. It cannot explain the earlier miss. |
 | Blood | Hold | After timeout, [paused readers](../1b9c934e/producers/) could still read over 3.7 million bytes each. Workers returned. [Blood 0.0.19 lacks a supported abortive close](../../../spec/TEARDOWN.md#what-if-we-give-up-on-a-reply). [#436](https://github.com/davidfowl/wirelab/issues/436) remains open. |
-| Native Rattle | Hold | The [earlier 64-worker run](../../../bench/soak/hours/rattle-f35315b7-4h.csv) peaked at 99.4 MiB against its 65.7 MiB RSS allowance. The [later pass](../../../bench/soak/hours/rattle-4884ec8d-4h.csv) used eight workers. Both allowed 512 connections. Measure RC7 with 64 workers and 64 slots. |
+| Native Rattle | Hold | The [earlier 64-worker run](../../../bench/soak/hours/rattle-f35315b7-4h.csv) peaked at 99.4 MiB against its 65.7 MiB RSS allowance. The [later pass](../../../bench/soak/hours/rattle-4884ec8d-4h.csv) used eight workers. Both allowed 512 connections. At [64 slots on a development build](../../../bench/soak/origin/slots/#how-many-workers-does-a-64-slot-origin-need), 64 workers exceeded the RSS limit by 5,624 KiB. Eight stayed within it. Qualify the chosen settings on release binaries. |
 
 These are unresolved observations from earlier builds. The
 [new local results](#did-freeing-one-slot-let-the-waiting-get-finish) below

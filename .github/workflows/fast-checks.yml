@@ -38,6 +38,7 @@ on:
       - '.github/workflows/soak-dashboard.yml'
       - 'bench/library.py'
       - 'bench/soak/*.py'
+      - 'bench/soak/origin/__init__.py'
       - 'bench/soak/results.csv'
       - 'bench/soak/blood/**'
       - 'bench/soak/csharp/**'

@@ -16,6 +16,52 @@ class Arguments(TestCase):
                 self.assertEqual(admission.command(name, 1234, 8, 4096, 9), [*program, "1234", *tail])
                 self.assertEqual(settings(name), dict(connections=64, workers=None if name == "C#" else 64))
 
+    def test_mixed_driver_passes_and_records_the_limits(self):
+        async def traffic(instance, seconds):
+            instance.small.append(.001)
+            instance.completed = [1] * run.STEADY
+
+        settled = dict(free=run.BUDGET, threads=2, sockets=1)
+        for name, program in run.SERVERS.items():
+            trials = [(False, None), (True, None)]
+            if name != "C#":
+                trials.append((True, 8))
+            for enabled, control in trials:
+                with (self.subTest(server=name, enabled=enabled, control=control),
+                      patch.object(run, "require_native"),
+                      patch.object(run.subprocess, "Popen") as start,
+                      patch.object(run, "ask", return_value=b""),
+                      patch.object(run, "memory", return_value=3000),
+                      patch.object(run, "quiet", return_value=settled),
+                      patch.object(run.Traffic, "run", traffic)):
+                    child = start.return_value
+                    child.communicate.return_value = ("stopped\n", None)
+                    child.returncode = 0
+                    rows, missed = run.soak(name, 1, 1, Mock(), origin_limits=enabled, control_workers=control)
+                    self.assertEqual(missed, [])
+                    args = start.call_args.args[0]
+                    extra = ["64"] if enabled and name != "C#" else []
+                    self.assertEqual(args[:len(program)], program)
+                    self.assertEqual(args[len(program) + 1:], [str(control or 64), str(run.BUDGET), *extra])
+                    recorded = {k: rows[0][k] for k in ("workers", "connections") if k in rows[0]}
+                    expected = settings(name) if enabled else {}
+                    if control:
+                        expected["workers"] = control
+                        self.assertEqual(rows[0]["ceiling_kib"], 3000 + 64 * 1024)
+                    self.assertEqual(recorded, expected)
+
+    def test_control_must_reduce_native_workers_in_origin_mode(self):
+        for name, enabled, workers in (("C#", True, 8), ("Blood", False, 8),
+                                       ("Blood", True, 0), ("Rattle", True, 64)):
+            with self.subTest(name=name, workers=workers), self.assertRaisesRegex(ValueError, "fewer workers"):
+                run.soak(name, 1, 1, origin_limits=enabled, control_workers=workers)
+
+    def test_mismatched_memory_plan_is_rejected_before_launch(self):
+        with (patch.object(run, "WORKERS", 8), patch.object(run.subprocess, "Popen") as start,
+              self.assertRaisesRegex(ValueError, "memory plan")):
+            run.soak("Blood", 1, 1, origin_limits=True)
+        start.assert_not_called()
+
 
 class Waiter(IsolatedAsyncioTestCase):
     async def test_early_data_or_eof_fails_before_any_release(self):
