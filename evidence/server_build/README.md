@@ -1,6 +1,10 @@
 # Which server passed the suite?
 
-[**Server RC8 at 97696b55**](97696b55/) is frozen. Qualify C# on .NET 11
+[**Server RC9 at 5fcf11ef**](5fcf11ef/) is frozen. It names the exact
+rustc check on a failure. The C# sources match RC8. Require the new
+archive and strict results before release.
+
+[**Server RC8 at 97696b55**](97696b55/) is on hold. Qualify C# on .NET 11
 JIT first for the private nginx origin. [All six builds](97696b55/results.md)
 passed the server suite. C# passes the HTTP behavior and interoperability
 decisions for this route. [Strict part 1 failed](97696b55/#why-did-part-1-stop)

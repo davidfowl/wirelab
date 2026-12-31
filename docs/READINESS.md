@@ -248,17 +248,21 @@ and independent rebuild checks remain blockers even if load tests pass.
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
-**C# private origin — 2 of 7 decisions passed.** The [archive results](../evidence/server_build/97696b55/results.md)
+**[RC9 at 5fcf11ef](../evidence/server_build/5fcf11ef/) is frozen.**
+Qualify the C# private origin first. Paired builds and strict verification
+were requested together. No RC9 decisions have passed yet.
+
+**RC8 C# private origin — 2 of 7 decisions passed.** The [archive results](../evidence/server_build/97696b55/results.md)
 cover HTTP behavior and interoperability for the selected route.
 The six [request trailer mismatches](../evidence/server_build/97696b55/results.md#can-these-clients-use-the-private-origin)
 fall outside that contract. The broader [client](https://github.com/davidfowl/wirelab/issues/6)
 and [interoperability](https://github.com/davidfowl/wirelab/issues/8) issues stay open. Release still requires all seven decisions on the same
 candidate, including verification and independent review.
 
-**[RC8 at 97696b55](../evidence/server_build/97696b55/) is frozen.
+**[RC8 at 97696b55](../evidence/server_build/97696b55/) failed verification.
 All three servers remain on hold.** [Strict part 1](../evidence/server_build/97696b55/#why-did-part-1-stop)
 failed during a rustc compatibility test. The reporter lost the original
-reason. Both possible tests passed locally. Keep RC8 on hold.
+reason. Both possible tests passed locally.
 Qualify C# on .NET 11 JIT first.
 Use the [private nginx route](../bench/soak/origin/#private-origin-contract)
 and [fixed budgets](../bench/soak/origin/#release-limits). Keep separate
