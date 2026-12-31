@@ -248,6 +248,11 @@ and independent rebuild checks remain blockers even if load tests pass.
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
+**[RC10 at b9923a21](../evidence/server_build/b9923a21/) is frozen.**
+The server sources match RC9. The Blood check now follows the saved
+decision through cancellation and expiry. The previous two C# passes
+await verification of the new archives.
+
 **[RC9 at 5fcf11ef](../evidence/server_build/5fcf11ef/) failed strict verification.**
 The [Blood duplex observer](../evidence/server_build/5fcf11ef/#why-did-the-blood-proof-check-stop)
 expected an immediate branch. The producer now saves the decision first.
