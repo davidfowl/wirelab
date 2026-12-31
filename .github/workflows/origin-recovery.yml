@@ -14,6 +14,10 @@ on:
           - waiter
           - mixed
           - half
+      cache_upload_blocks:
+        description: Allow 64 shared arrays per partition on the four CPU VM
+        type: boolean
+        default: false
       probe_revision:
         description: Optional full commit for a different C# load app on the frozen library
         required: false
@@ -38,6 +42,7 @@ jobs:
     timeout-minutes: 25
     env:
       WORKLOAD: ${{ inputs.workload }}
+      CACHE_UPLOAD_BLOCKS: ${{ inputs.cache_upload_blocks }}
       REVISION: ${{ inputs.revision }}
       PROBE: ${{ inputs.probe_revision }}
     steps:
@@ -191,8 +196,15 @@ jobs:
               ;;
             *) exit 2 ;;
           esac
+          pool=()
+          if [[ "$CACHE_UPLOAD_BLOCKS" == true ]]; then
+            # 4 partitions x 64 arrays x 128 KiB can hold 32 MiB of
+            # upload blocks. This runtime setting applies to all buckets.
+            pool=(DOTNET_SYSTEM_BUFFERS_SHAREDARRAYPOOL_MAXARRAYSPERPARTITION=64)
+            printf '%s\n' "${pool[@]}" > "$results/array-pool.txt"
+          fi
           status=0
-          sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" DOTNET_PROCESSOR_COUNT=4 \
+          sudo env "${pool[@]}" "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" DOTNET_PROCESSOR_COUNT=4 \
             DOTNET_GCHeapHardLimit=0x6000000 DOTNET_CLI_TELEMETRY_OPTOUT=1 \
             GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" \
             prlimit --nofile=512:512 python3 -B tools/netns.py python3 -B -m "$observer" \
