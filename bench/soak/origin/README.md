@@ -315,6 +315,56 @@ continuous for a sustained trial and measure recovery separately after
 cutoff. Repeat during drain and rollback. The historical soak pauses
 between periods and can force a collection. Keep it as a regression test.
 
+### C# application budgets
+
+These are release choices for the [RC8 buffered origin](../csharp/Program.cs)
+at 100 and 200 offers/s. Fix them before the first qualifying run. Keep
+the same settings at 400/s and report where service degrades. A short
+control or a score from the [split driver](split/) alone cannot pass them.
+
+| Resource | Limit | Why |
+|---|---|---|
+| Completed connections waiting for accept | Keep the configured backlog of 1,024. Require at most 56 queued at each observation, no listen drops or overflows, and zero queued at baseline and within five seconds after cutoff. | One full nginx cohort may arrive together. A backlog large enough to absorb a burst is no reason to tolerate a long wait. |
+| Origin file descriptors | Set the soft and hard limits to 512 before launch. At most 448 open at each sample, with at most 64 socket descriptors above the idle count. Return sockets to baseline within five seconds. | Keep the [64-descriptor reserve](../../../src/csharp/ServerOptions.cs) available for the runtime and handlers even when every slot is occupied. |
+| Managed allocation above checked upload bytes | At most **96 KiB** per checked steady response at 100/s and **48 KiB** at 200/s over each uninterrupted ten-minute trial. | The same background traffic runs at both rates. Both budgets allow about 9.3 MiB/s beyond payloads at the 99% success floor. |
+
+Record the effective listen limits and take [socket and queue readings](sockets.py)
+at baseline, at least once a second during traffic and through recovery.
+Read Linux `ListenDrops` and `ListenOverflows` in the isolated network
+namespace. Record half-open connections separately. Sampling can miss
+transient peaks. Retain every [waiter measurement](slots/) and the
+one-second limit from releasing a slot to checking the waiting GET.
+The original 1,431 ms miss stays in the record. The [short RC8 check](../../../evidence/server_build/97696b55/resources/)
+saw 51 to 59 descriptors and back. It set the limit after startup.
+
+**Count allocations across the whole origin.** Take the cumulative
+managed bytes allocated before traffic and after recovery on the same
+process. Include refusals, aborted work, GC overhead visible to the
+counter and all background activity. Report both the gross delta per
+checked steady response and the following comparison, in bytes.
+
+```text
+allocated delta ≤ checked upload payload bytes + allowance × checked steady responses
+```
+
+The [buffered handler](../../../src/csharp/Application.cs) may retain
+a private array for each upload. Credit that payload once. Sum the
+actual [scheduled POST sizes](../paced.py) for checked steady uploads
+and add 4 MiB for each checked burst POST. Give no payload credit for
+a refusal, a reset or a streamed download. Missing counters, a changed
+process, zero checked replies or inconsistent counts leave the result
+unknown. Keep the heap, RSS, throughput and recovery limits unchanged.
+
+For example, each 80 steady offers contain twelve POSTs totalling
+1,099,611 bytes. If all 120,000 target offers succeed, steady uploads
+account for 1,649,416,500 bytes. The allowance adds 5,898,240,000
+bytes over ten minutes. A second full copy of every successful burst
+body could consume that allowance quickly. An [earlier upload experiment](../../csharp/uploads/)
+recorded 16.4 MiB of large pool allocations for 32 uploads of 8 MiB.
+At the maximum burst payload rate of 64 MiB/s that ratio would cost
+about 4.1 MiB/s. The remaining allowance covers other work and churn.
+This estimate informed the budget. RC8 has no qualifying measurement yet.
+
 ## Check the origin before offering work
 
 On the host, use a fresh Linux cgroup v2 leaf containing just the origin.
@@ -696,7 +746,7 @@ still fail, including the 111 unsent offers.
 
 **Still needed for [release](../../../docs/READINESS.md#how-to-qualify-one-deployment).**
 The [nginx runs](mixed/) matched 1,617 steady replies to one upstream
-attempt each and missed 183 starts. Both drivers still use loopback.
-We need separate hosts and continuous windows on the candidate, with
-recovery measured from the scheduled cutoff. Set queue, descriptor and allocation
-budgets for the actual application before a qualifying run.
+attempt each and missed 183 starts. Those drivers used loopback.
+Run the [separate driver](split/) on the candidate and check the
+[C# application budgets](#c-application-budgets) alongside the continuous
+windows. Measure recovery from the scheduled cutoff.

@@ -59,8 +59,10 @@ languages in verification and record a separate decision for each.
    passed. The uninterrupted clean-host check and final review remain open.
 2. **[#4](https://github.com/davidfowl/wirelab/issues/4) and [#9](https://github.com/davidfowl/wirelab/issues/9)**
    Check admission, resource recovery and all sustained windows on
-   isolated hardware. Preserve skipped offers and background errors.
-   Stop if the host fails the resource check.
+   isolated hardware with the [separate driver](../../../bench/soak/origin/split/).
+   Apply the [C# queue, descriptor and allocation budgets](../../../bench/soak/origin/#c-application-budgets).
+   Preserve skipped offers and background errors. Stop if the host fails
+   the resource check.
 3. **[#10](https://github.com/davidfowl/wirelab/issues/10)** Use RC6 only
    for a version-swap rehearsal. Production needs an approved fallback
    and a successful drain, restart and rollback under load. None is approved.
