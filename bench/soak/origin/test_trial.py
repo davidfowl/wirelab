@@ -45,10 +45,10 @@ class Trial(SyntheticOrigin):
         for key in ("baseline", "first", "last"):
             self.summary["recovery"][key] = dict(self.summary["recovery"][key], listener=LISTENER)
 
-    def score(self):
+    def score(self, candidate_inputs=None):
         self.traffic.write_text(json.dumps(self.batch) + "\n" + json.dumps(self.summary) + "\n")
         self.samples.write_text("".join(json.dumps(row) + "\n" for row in [self.header, *self.rows]))
-        return trial.score(self.plan, self.traffic, self.samples)
+        return trial.score(self.plan, self.traffic, self.samples, candidate_inputs=candidate_inputs)
 
     def test_plan_requires_a_matching_report(self):
         totals = dict.fromkeys((*OUTCOMES, "HandlerTimeout"), 0)
@@ -88,6 +88,39 @@ class Trial(SyntheticOrigin):
         self.assertEqual(trial.status(result), 0)
         self.assertEqual([(w["traffic"]["window"], w["cpu"]["window"]) for w in result["windows"]],
                          [(0, 1), (1, 2)])
+
+    def test_separate_candidate_requires_both_receipts_and_full_recovery_margin(self):
+        from .split import receipt
+
+        plan = json.loads(self.plan.read_bytes())
+        expected = {k: plan[k] for k in ("server", "app", "nginx", "template")}
+        expected["candidate"] = dict(route_args=["64"], outcome_args=["64", "--outcomes"])
+        plan.update(expected, split_driver=True, collect_outcomes=True)
+        self.plan.write_text(json.dumps(plan))
+        digest = sha256(self.plan.read_bytes()).hexdigest()
+        for record in (self.header, self.batch, self.summary):
+            record["plan_sha256"] = digest
+        totals = dict.fromkeys((*OUTCOMES, "HandlerTimeout"), 0)
+        totals["Completed"] = self.summary["checked"] + self.summary["burst_checked"] + 3
+        self.rows[1].update(began_ns=START - 3 * MS, ended_ns=START - 2 * MS)
+        start = receipt.recovery_start(plan)
+        self.assertEqual(start, START - ERROR - 2500)
+        tail = self.summary["recovery"]["tail_ns"]
+        opening = dict(sample=resources.opening(self.header, *self.rows[:2]),
+                       accepted_ns=START - 2 * MS, driver_accepted_ns=plan["driver_start_ns"] - MS,
+                       driver_tail_ns=tail - MS, origin_tail_ns=start + tail, recovery_start_ns=start)
+        self.summary.update(opening=opening, outcomes=totals, candidate=expected["candidate"])
+        self.assertEqual(trial.status(self.score(expected)), 0)
+        for change in (dict(driver_accepted_ns=plan["driver_start_ns"]), dict(accepted_ns=START - ERROR),
+                       dict(driver_tail_ns=tail + 1), dict(driver_tail_ns=0),
+                       dict(recovery_start_ns=start + 1, origin_tail_ns=start + tail + 1)):
+            with self.subTest(change=change), patch.dict(opening, change), self.assertRaises(ValueError):
+                self.score(expected)
+        for change in (dict(split_driver=False), dict(control_archive="hash"), dict(collect_outcomes=False),
+                       dict(clock_exchange=dict(self.exchange, drift_ppb=0)),
+                       dict(clock_exchange=dict(self.exchange, error_ns=0))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                clock.check(plan | change)
 
     def test_exchange_covers_setup_and_all_twenty_windows(self):
         plan = json.loads(self.plan.read_bytes())

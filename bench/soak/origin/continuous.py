@@ -117,6 +117,9 @@ def score(path, rate, *, start_ns=None):
         if "candidate" in summary:
             result["candidate"] = summary["candidate"]
             result["opening"] = summary["opening"]
+            if "driver_accepted_ns" in result["opening"]:
+                from .split.receipt import check_tail
+                check_tail(row, summary["recovery"], result["opening"])
         observed = summary.get("recovery", {})
         listener = observed.get("baseline", {}).get("listener")
         if listener is not None:

@@ -62,9 +62,16 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
         raise ValueError("missing or different upstream listener in CPU samples")
     if candidate_inputs is not None:
         receipt = traffic["opening"]
-        if receipt["sample"] != cpu["opening"] or plan["origin_start_ns"] != plan["driver_start_ns"]:
+        if receipt["sample"] != cpu["opening"]:
             raise ValueError("candidate capture and observer opening differ")
-        resources.check_opening(receipt["sample"], origin, receipt["accepted_ns"], plan["driver_start_ns"])
+        deadline = plan["origin_start_ns"]
+        if plan.get("split_driver"):
+            from .split.receipt import check
+            check(plan, receipt)
+            deadline -= plan["uncertainty_ns"]
+        elif "driver_accepted_ns" in receipt or deadline != plan["driver_start_ns"]:
+            raise ValueError("unexpected separate driver")
+        resources.check_opening(receipt["sample"], origin, receipt["accepted_ns"], deadline)
 
     windows = []
     # #496. Traffic labels a window by its opening boundary. The CPU

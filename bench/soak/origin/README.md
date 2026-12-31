@@ -510,9 +510,10 @@ Exit 0 means both recorded sets of checks passed. A definite miss
 or rejected host gives 1. Uncertainty alone or inconsistent evidence
 gives 2. The observer brackets the scheduled traffic period. It cannot
 attribute CPU to individual replies or cover the entire shutdown.
-Separate hosts still need a driver on the other machine, independent
-clock calibration and evidence linking that driver to the observed
-upstream. The simulation cannot qualify a release.
+The [separate driver](split/) binds the schedule and observer to
+one retained archive. A release still needs two measured hosts,
+independent clock bounds and evidence linking the driver route to
+the observed upstream. The simulation cannot qualify a release.
 
 ## Whose CPU did we measure?
 
@@ -612,8 +613,9 @@ in parts per billion over the whole interval. A single exchange cannot
 measure either bound. Keep the raw readings and reject clock steps or
 unexplained pauses. The [plan reader](trial.py) checks the arithmetic.
 Older plans with unequal starts and no exchange cannot establish it.
-The local driver and candidate checks still require one shared clock,
-even if two machines happen to give the same start number.
+The local driver requires one shared clock. A [separate driver](split/)
+requires an exchange and two start receipts even if both clocks happen
+to give the same start number.
 
 ## How do we score ten uninterrupted minutes?
 

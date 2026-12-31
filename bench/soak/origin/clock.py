@@ -28,14 +28,19 @@ def bounds(exchange, start):
 def check(plan):
     start = plan["driver_start_ns"]
     origin = plan["origin_start_ns"]
+    if "split_driver" in plan and (plan["split_driver"] is not True or "clock_exchange" not in plan):
+        raise ValueError("a separate driver requires a clock exchange")
     if "clock_exchange" not in plan:
         if start != origin:
             raise ValueError("different clocks require a pre-start exchange")
         return
-    if "candidate" in plan:
+    if "candidate" in plan and not plan.get("split_driver"):
         raise ValueError("candidate capture requires one local clock")
     exchange = plan["clock_exchange"]
     low, high = bounds(exchange, start)
+    if "candidate" in plan and (not exchange["drift_ppb"] or not exchange["error_ns"]
+                               or plan.get("collect_outcomes") is not True or "control_archive" in plan):
+        raise ValueError("split candidate requires measured clock bounds and origin outcomes")
     offset = origin - start
     uncertainty = plan["uncertainty_ns"]
     if exchange["stamp_ns"] >= origin - uncertainty:
