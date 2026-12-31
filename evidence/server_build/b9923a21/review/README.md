@@ -11,12 +11,12 @@ test credited to the exact file it ran on.
 |---|---|---|
 | Kit and origin `Http11.dll` | `f0590cb2` | [Reader](../reader/), [writer](../writer.json), [public checks](../reader/public.json) and [cancellation](../rollout/cancellation.json) |
 | Revised `Probe.dll` | `639105fd` | [Measured app](../resources/writer/measured.json) at 65a22762, including [rollout](../rollout/) |
-| Strict `Http11.dll` | `948bacd3` | [Part 1 failed](../#why-did-strict-part-1-stop). [Part 3 passed](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039278827). |
+| Strict `Http11.dll` | `948bacd3` | [Part 1 failed](../#why-did-strict-part-1-stop). [Part 2](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279181) and [part 3 passed](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039278827). |
 
 ## Independent release decision
 
 Codex `candidate_review`, a non-author, reviewed the records at
-`e629a157` and recommended holding RC10. The reviewer verified the C#
+`e629a157` before part 2 finished and recommended holding RC10. The reviewer verified the C#
 [first](../archives.csv) and [repeat](../rebuild/archives.csv) kit archives, 44 manifest
 entries each and four reports of 3,908 schedules. Only measurement times
 and the manifests covering those reports differed. This was an offline
