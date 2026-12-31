@@ -1,0 +1,58 @@
+{
+  "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+  "harness": "dd701d7fc8b84dea8f3cb37f8c4ec3a224bfa319",
+  "observer": "f12e663b81939b2a39f14a44d35ea68b2a5c1710a34f58063a8ef3c14e3b8da1",
+  "archive": "10334fad7e3ae8ce476b525b3da70f484a5f866b0ac9761520d4354954c7db51",
+  "dotnet": "11.0.1",
+  "checks": "7994fe6eb93efb5f546aa362715ce6eafad75bd54f7ef67a32cf68c201542d18",
+  "library": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+  "vigil": "ea308a741fc7219b87a8f6b1fe0f433f790736b9d04e4a415e71f34c750a020a",
+  "controls": [
+    "expiry",
+    "refusal",
+    "refund",
+    "separate",
+    "outer",
+    "disposed"
+  ],
+  "roots": {
+    "left": {
+      "generation-credit": {
+        "trace": "generation_credit.trace",
+        "marks": 81,
+        "sha256": "05a6ac12c348ba4d8aaeabf64f5ceb5f2a02565b84fb2aaab4dd56496a54e21a"
+      },
+      "listener-stop": {
+        "trace": "listener_outcomes.trace",
+        "marks": 7,
+        "sha256": "cabc276db5c862c15139cc88868e0f8485b73c8cbbe77ec5e41444e3258350b8"
+      },
+      "body-budget": [
+        "18 shared body budget checks passed."
+      ],
+      "early-hints": [
+        "One response budget for HTTP/1.1 and HTTP/1.0 at offsets -1, 0, 1.",
+        "Early Hints passed count, invalid metadata, partial write, flush, deadline and ownership checks."
+      ]
+    },
+    "longer-right": {
+      "generation-credit": {
+        "trace": "generation_credit.trace",
+        "marks": 81,
+        "sha256": "05a6ac12c348ba4d8aaeabf64f5ceb5f2a02565b84fb2aaab4dd56496a54e21a"
+      },
+      "listener-stop": {
+        "trace": "listener_outcomes.trace",
+        "marks": 7,
+        "sha256": "cabc276db5c862c15139cc88868e0f8485b73c8cbbe77ec5e41444e3258350b8"
+      },
+      "body-budget": [
+        "18 shared body budget checks passed."
+      ],
+      "early-hints": [
+        "One response budget for HTTP/1.1 and HTTP/1.0 at offsets -1, 0, 1.",
+        "Early Hints passed count, invalid metadata, partial write, flush, deadline and ownership checks."
+      ]
+    }
+  }
+}

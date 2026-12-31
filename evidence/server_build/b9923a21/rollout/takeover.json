@@ -1,0 +1,133 @@
+{
+  "build": {
+    "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+    "archive": "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736",
+    "files": {
+      "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+      "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "639105fd56b543ed5cbb01cbb28532acb68e989905667c264e3ce70f2769b336",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "1f1ebbfc3cfbd555e5e18aaf13fd17e532925626cf6ef3eff40adf86474defda",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+    },
+    "probe_revision": "65a2276205b3ba8774af704f70c7cc923979a944"
+  },
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "runtime": "11.0.1",
+  "processors": 4,
+  "heap": 100663296,
+  "nofile": [
+    512,
+    512
+  ],
+  "observer": "dd701d7fc8b84dea8f3cb37f8c4ec3a224bfa319",
+  "template": "51760178b8ea16a36b0c3267bd6770c93249892b65d3f2239c098bab8e6a7306",
+  "step": {
+    "credit_queries": 3,
+    "held": 114527530,
+    "reload": 119352856,
+    "first": 232224281,
+    "first_worker": 1,
+    "writers": [
+      24774519,
+      24774531
+    ],
+    "lost": 240361590,
+    "controller_exit": -9,
+    "retained": [
+      24774519,
+      24774531
+    ],
+    "at_loss": {
+      "workers": [
+        "1073571",
+        "1073572",
+        "1073581",
+        "1073582"
+      ],
+      "events": {
+        "1073571": [
+          "gracefully shutting down"
+        ],
+        "1073572": [
+          "gracefully shutting down",
+          "exiting",
+          "exit",
+          "retired"
+        ],
+        "1073581": [],
+        "1073582": []
+      }
+    },
+    "held_after_loss": 33554430,
+    "takeover": 245210596,
+    "fresh": 293608154,
+    "released": 293983089,
+    "exited": 303262211,
+    "free": 33554432,
+    "stopped": 329155771
+  },
+  "outcomes": [
+    {
+      "Completed": 4,
+      "Rejected": 0,
+      "Overloaded": 0,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "HandlerTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    },
+    {
+      "Completed": 2,
+      "Rejected": 0,
+      "Overloaded": 0,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "HandlerTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    }
+  ],
+  "free": 33554432,
+  "workers": [
+    "1073571",
+    "1073572",
+    "1073581",
+    "1073582"
+  ],
+  "events": {
+    "1073571": [
+      "gracefully shutting down",
+      "exiting",
+      "exit",
+      "retired"
+    ],
+    "1073572": [
+      "gracefully shutting down",
+      "exiting",
+      "exit",
+      "retired"
+    ],
+    "1073581": [],
+    "1073582": []
+  },
+  "ports": [
+    40165,
+    38143
+  ],
+  "attempts": [
+    "1073581 -2 GET /echo PASSED 127.0.0.1:38143 200 200",
+    "1073571 -1 POST /sum PASSED 127.0.0.1:40165 200 200"
+  ],
+  "exits": [
+    0,
+    0
+  ]
+}

@@ -66,12 +66,71 @@ ran outside the hosted resource groups.
   an upstream 503. The origin counted one overload. Each test completed
   a fresh request and returned all credit.
 
+## What survives loss of the reload controller?
+
+**The pending POST and a fresh GET both completed.** In one Linux
+[private loopback run](takeover.json), the primary controller wrote the
+replacement nginx configuration and requested a reload. Both controllers
+held writers for the two probes' stdin pipes. Closing the last writer
+requests shutdown. After one old worker exited cleanly we killed the
+primary with SIGKILL. The standby owned the process handles throughout.
+
+| Time from confirmed controller loss | What the standby observed |
+|---:|---|
+| 4.85 ms | Both origins remained alive. The master had reaped one old worker. The other still held the two-byte upload reservation. |
+| 53.25 ms | A new worker served the GET through the replacement. |
+| 53.62 ms | The uploader released the last byte on the original connection. |
+| 62.90 ms | Both old workers had exited cleanly. The original POST returned the correct checksum. |
+| 88.79 ms | The old origin had all 32 MiB of credit back and exited cleanly. |
+
+The [driver](takeover.py) checked both pipe identities, the notices
+from the same nginx master, one upstream attempt per probe, final
+credit and outcome counts. It used the same revised RC10 build for
+both processes. The [Vigil scenario](../../../../spec/vigil/supervisor_takeover.vigil)
+matched all [nine marks](takeover.trace) in order. It caught early
+retirement and loss of either standby writer. The ticks only order
+observations. The table uses monotonic observation times.
+
+The standby was already running, had both writers and could read the
+master's log. This does not cover losing both controllers, a dead
+master, a full accept queue, a production service manager or a
+different fallback build. The local processes used four logical
+processors, 96 MiB managed heap limits and 512 descriptors. These
+observations do not qualify resource use or sustained traffic.
+
+## Who owns an upload after cancellation?
+
+On both [archived C# test adapters](cancellation.json), eight handlers
+held eight 64 KiB uploads past a 150 ms grace period. All eight peers
+closed and all eight tokens were cancelled. Each replacement refused
+a new upload while still serving a health GET. Only after the old
+handlers checked their original bytes and returned could all 512 KiB
+be reused. Each adapter repeated this for 16 generations and then
+drained a final successful wave.
+
+Vigil judged 81 [generation marks](../../../../spec/vigil/generation_credit.vigil)
+and seven [listener outcomes](../../../../spec/vigil/listener_outcomes.vigil)
+per adapter. Six changed traces failed. Both copies also passed 18
+[shared budget checks](../../../../tests/library/csharp/BodyBudgetChecks.cs)
+including races between cancellation and a handler, producer or
+pending terminal write. The [Early Hints checks](../../../../tests/library/csharp/EarlyHintsChecks.cs)
+cover a suspended continuation. These tests use the same library
+as the probe with controlled handlers and limits. The handlers
+eventually return. The checks cannot guarantee termination of arbitrary
+application code.
+
+Codex `field_link` independently reviewed both local receipts from
+`dd701d7f`. The reviewer matched the three recordings and checked
+14 Vigil scenarios and eight altered traces. The review used the
+retained files. It did not repeat the live runs.
+
 ## What is still open?
 
 **Keep #10 open.** RC6 is a rehearsal partner. The release still needs
 an approved fallback and the intended supervisor under deployment
-pressure, including supervisor loss, cancellation races and handlers
-that ignore cancellation. This run checked a stateless fixture. It
+pressure, including takeover with a full queue. Carry the archived
+cancellation evidence only for the tested handler lifetimes.
+The rehearsal checked a stateless fixture. It
 cannot establish durable application effects, downstream reuse or
 [separate-host service](../../../../bench/soak/origin/split/). The
 background stalls, resets and bursts in the service trial were absent.
@@ -101,3 +160,22 @@ both archives before starting. The [offline replay](replay.py) checks
 the saved identities, turns, timing, worker routing, retirement order,
 resource samples and counts. It relies on the live checks for actual
 payloads, byte equality of the programs and worker exit notices.
+
+## Repeat the local controls
+
+Use observer [dd701d7f](https://github.com/davidfowl/wirelab/tree/dd701d7f),
+the [C# kit](../reader/#repeat-on-the-kit), the revised writer ZIP
+and the same nginx executable as above. Use a new directory for the
+results. The [cancellation check](cancellation.py) compares the
+recorded marks to the existing traces after removing the earlier
+build identifiers, then judges the new recordings.
+
+```sh
+source env.sh
+python3 -B tools/netns.py python3 -B -m evidence.server_build.b9923a21.rollout.cancellation \
+  "$archives/dotnet.zip" > "$out/cancellation.json"
+export DOTNET_PROCESSOR_COUNT=4 DOTNET_GCHeapHardLimit=0x6000000
+prlimit --nofile=512:512 python3 -B tools/netns.py python3 -B -m evidence.server_build.b9923a21.rollout.takeover \
+  "$archives/writer-half-load.zip" "$nginx" "$out/takeover.json" > "$out/takeover.trace"
+vigil/bin/vigil judge spec/vigil/supervisor_takeover.vigil "$out/takeover.trace" --unit ms
+```
