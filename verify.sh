@@ -383,6 +383,7 @@ if [[ ${1:-native} == native ]]; then
   python -u -m tests.server.hints.ir
   python -u -m tests.library.early_hints blood rattle
   python -u evidence/check-rattle-hints.py
+  python -B -m unittest tests.library.test_duplex
   python -u -m tests.library.duplex
   python -u -m tests.library.cut_replies
   python -u evidence/check-rattle-duplex.py

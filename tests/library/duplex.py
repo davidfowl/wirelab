@@ -44,6 +44,9 @@ DIFFERENCES = {
     # the server refuses before any 103. In C# and Rattle the step after a
     # flushed hint returns the duplex reply, so the 103 is already sent.
     "hint before refusal": {"csharp": HINT, "rattle": HINT, "blood": b""},
+    # Blood cannot reset a connection yet (#436). It closes on time, but if all
+    # input was read then, the client is not told and the kernel keeps the reply.
+    "client told": {"csharp": True, "rattle": True, "blood": False},
 }
 
 
@@ -337,6 +340,24 @@ def trickle(port, library):
         raise ValueError(f"expected only echoed records before the close, got {reply[-64:]!r}")
 
 
+def kernel(port, peer):
+    """What the server's end holds: its state, the bytes unsent and the bytes unread."""
+    ends = (f":{port:04X}", f":{peer:04X}")
+    with open("/proc/net/tcp") as table:
+        for line in table:
+            field = line.split()
+            if field[1].endswith(ends[0]) and field[2].endswith(ends[1]):
+                return field[3], *(int(count, 16) for count in field[4].split(":"))
+    return None
+
+
+def silent_close(port, peer):
+    """Whether the server has closed its end, with all input read and part of its reply unsent."""
+    state, unsent, unread = kernel(port, peer.getsockname()[1]) or ("", 0, 0)
+    # The FIN alone counts as one byte until the client has it.
+    return state == "04" and unsent > 1 and unread == 0
+
+
 def blocked(port, library):
     """The client uploads without reading. The reply cannot finish and must end at the deadline."""
     size = 16 << 20
@@ -349,7 +370,10 @@ def blocked(port, library):
         try:
             peer.sendall(request(b"POST", b"/echo", b"Content-Length: %d\r\n" % size) + bytes(size))
         except socket.timeout:
-            raise ValueError("the server was still open after the upload stalled") from None
+            if silent_close(port, peer) and not different("client told", library):
+                print(library, "closed without telling the client (#436)", flush=True)
+                return
+            raise ValueError(f"the server was still open after the upload stalled: {kernel(port, peer.getsockname()[1])}") from None
         except OSError:
             pass
         tail = b""

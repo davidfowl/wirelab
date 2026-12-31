@@ -9,23 +9,12 @@ import sys
 import time
 
 from tests.library import duplex
-from tests.library.duplex import CHUNKED, HOST, LAST, SHORT_SECONDS, chunk, request
+from tests.library.duplex import CHUNKED, HOST, LAST, SHORT_SECONDS, chunk, kernel, request
 
 # Blood's standard library has no call that resets a connection. See the same section.
 LIBRARIES = ("csharp", "rattle")
 # Far above the time a loaded machine needs, and far below the minutes that the kernel waits.
 SOON = 5
-
-
-def kernel(port, peer):
-    """What the server's end holds: its state, the bytes unsent and the bytes unread."""
-    ends = (f":{port:04X}", f":{peer:04X}")
-    with open("/proc/net/tcp") as table:
-        for line in table:
-            field = line.split()
-            if field[1].endswith(ends[0]) and field[2].endswith(ends[1]):
-                return field[3], *(int(count, 16) for count in field[4].split(":"))
-    return None
 
 
 def upload(port):
