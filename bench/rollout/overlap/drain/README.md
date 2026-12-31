@@ -10,6 +10,11 @@ The gap was deliberate. This method cannot guarantee uninterrupted
 acceptance. A supervisor that [keeps the listener open](../../#what-changes-when-the-supervisor-owns-the-port)
 can preserve the backlog.
 
+[The RC6 comparison](../../../../evidence/server_build/1b9c934e/drain/)
+checked the same schedule in both directions against the held RC4
+build. All six handoffs finished the original replies. Each still
+had a gap in acceptance.
+
 | [One run per pair](results.jsonl) | RC3 GET complete | RC4 writer 2 EOF | RC4 writer 1 EOF | RC4 drained |
 |---|---:|---:|---:|---:|
 | C# .NET 11 | 296.6 ms | 341.4 ms | 362.9 ms | 470.4 ms |

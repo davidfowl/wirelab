@@ -96,6 +96,16 @@ resource measurements during overlap under the intended supervisor.
 The earlier [two-worker rehearsal](../../../bench/rollout/receipts/reload/workers/)
 used different applications.
 
+## Could both versions finish work during a direct handoff?
+
+[All six handoffs](drain/) between RC6 and the held RC4 control
+finished an upload and two delayed 16 MiB replies on the original
+connections. Both processes restarted. Each run deliberately observed
+one refused connection before the new bind. This rules out a bare
+port rebind where the service must keep accepting new connections.
+The Blood executables were identical. The intended supervisor and
+approved rollback pair remain open.
+
 ## How can a reviewer check the record?
 
 [Archive IDs, sizes and SHA-256 values](archives.csv) bind both runs,
