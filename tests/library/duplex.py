@@ -5,13 +5,14 @@ tests/library/csharp/DuplexHost.cs, tests/library/blood/duplex.blood).
 Run with python -m tests.library.duplex [csharp] [blood] [rattle].
 The expected differences between the libraries are in DIFFERENCES."""
 from contextlib import contextmanager
+from io import BytesIO
 import select
 import socket
 import subprocess
 import sys
 import time
 
-from conformance.run import HOST, TIMEOUT, child, equal, line, read_exact
+from conformance.run import HOST, TIMEOUT, child, equal, line, read_exact, reply
 from tests.library.consumers import request
 from tests.library.early_hints import NEXT, QUIET_SECONDS, check_date
 from tests.library.handlers import APPS
@@ -32,6 +33,7 @@ SHORT_SECONDS = 0.6
 EARNING_BYTES = 65536
 # Generous for a loaded machine, and far below the 30 second defaults.
 ENDED_SECONDS = 8
+BLOCKED_BYTES = 16 << 20
 
 # evidence/check-rattle-duplex.py silences the assertions of its altered hosts.
 HOST_STDERR = None
@@ -358,9 +360,55 @@ def silent_close(port, peer):
     return state == "04" and unsent > 1 and unread == 0
 
 
+# /outcomes returns host totals before counting this query. A client timeout
+# alone cannot tell us whether the server already ended the exchange (#436).
+OUTCOMES = ("Completed", "Rejected", "ApplicationFailed", "TransportFailed", "BodyTimeout", "ResponseTimeout")
+REPORT_SECONDS = 2
+REPORT_BYTES = 1024
+
+
+def timeout_report(port, operation, start):
+    """One independent observation before closing the stalled peer, only on failure."""
+    now = time.monotonic()
+    deadline = now + REPORT_SECONDS
+
+    def remaining():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        return left
+
+    try:
+        with socket.socket() as probe:
+            probe.settimeout(remaining())
+            probe.connect((HOST, port))
+            probe.settimeout(remaining())
+            probe.sendall(request(b"GET", b"/outcomes", CLOSE))
+            response = bytearray()
+            # The fixture returns a small fixed head and six decimal counters.
+            while len(response) < REPORT_BYTES:
+                probe.settimeout(remaining())
+                part = probe.recv(REPORT_BYTES - len(response))
+                if not part:
+                    break
+                response.extend(part)
+            else:
+                raise ValueError("oversized outcome report")
+            remaining()
+        _, _, body = response.partition(b"\r\n\r\n")
+        reply(BytesIO(response), {"status": 200, "length": len(body)}, body)
+        counts = body.split()
+        if len(counts) != len(OUTCOMES) or not all(n.isdigit() for n in counts):
+            raise ValueError("invalid outcome report")
+        report = " ".join(f"{name}={int(n)}" for name, n in zip(OUTCOMES, counts))
+    except (OSError, ValueError) as error:
+        report = f"unavailable ({type(error).__name__})"
+    return f"client {operation} timed out at {now - start:.2f}s, host /outcomes totals {report}"
+
+
 def blocked(port, library):
     """The client uploads without reading. The reply cannot finish and must end at the deadline."""
-    size = 16 << 20
+    size = BLOCKED_BYTES
     with socket.socket() as peer:
         # A small receive buffer, so the echoed bytes soon have nowhere to go.
         peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
@@ -373,7 +421,9 @@ def blocked(port, library):
             if silent_close(port, peer) and not different("client told", library):
                 print(library, "closed without telling the client (#436)", flush=True)
                 return
-            raise ValueError(f"the server was still open after the upload stalled: {kernel(port, peer.getsockname()[1])}") from None
+            state = kernel(port, peer.getsockname()[1])
+            detail = timeout_report(port, "sendall", start)
+            raise ValueError(f"the server was still open after the upload stalled: {state} ({detail})") from None
         except OSError:
             pass
         tail = b""
@@ -381,7 +431,8 @@ def blocked(port, library):
             while part := peer.recv(1 << 16):
                 tail = (tail + part)[-16:]
         except socket.timeout:
-            raise ValueError("the server was still open after its output stalled") from None
+            detail = timeout_report(port, "recv", start)
+            raise ValueError(f"the server was still open after its output stalled ({detail})") from None
         except OSError:
             pass
         waited = time.monotonic() - start
@@ -392,7 +443,7 @@ def blocked(port, library):
 def outcomes(port, library, *expected):
     """How the earlier exchanges on this host ended: completed, rejected, application failed,
     transport failed, body timeout, response timeout. Each query is itself completed."""
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + REPORT_SECONDS
     queries = 0
     while True:
         with connect(port) as (peer, reader):
@@ -498,11 +549,13 @@ def run(library, only=None, report=print):
         if not cases:
             continue
         with host(library, mode) as port:
-            for label, case, *arguments in cases:
+            for prior, (label, case, *arguments) in enumerate(cases):
                 try:
                     case(port, library, *arguments)
                 except (ValueError, OSError) as error:
-                    raise ValueError(f"{library} {mode}: {label}: {error or type(error).__name__}") from error
+                    # A filtered run may have omitted some of the prior exchanges.
+                    context = f" ({prior} earlier {mode} cases)" if case is blocked else ""
+                    raise ValueError(f"{library} {mode}: {label}: {error or type(error).__name__}{context}") from error
                 report(library, mode, "passed", label, flush=True)
 
 
