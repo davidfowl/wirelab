@@ -27,6 +27,34 @@ allows intermediaries to discard trailers. Keep required data in the
 body on this route. The six failures remain part of the application
 result. This comparison does not qualify the load profile in [#9](https://github.com/davidfowl/wirelab/issues/9).
 
+## Did the next GET work after the wrong count?
+
+**Yes, six times out of six.** On 31 December 2026 we changed the
+[Go and Node observers](https://github.com/davidfowl/wirelab/tree/850366cdbee216f3de830d297deefd773cb3e1a3/comparison/duplex)
+to finish checking the response and send the next GET after the exact
+count mismatch. The server archives, nginx binary and configuration
+were unchanged. Each row below covers two clients and three servers.
+
+| RC6 follow-up | Exact application body | `X-Complete: yes` | Empty 204 on the same client connection |
+|---|---:|---:|---:|
+| [Direct](direct-followup.json), fixed | 6/6 | 6/6 | 6/6 |
+| Direct, chunked with trailer | 6/6 | 6/6 | 6/6 |
+| [nginx](nginx-followup.json), fixed | 6/6 | 6/6 | 6/6 |
+| nginx, chunked with trailer | 0/6 | 6/6 | 6/6 |
+
+Both clients read `abend:0` from every server through nginx in the chunked cases.
+The handler reported zero request trailers. Each nginx log shows one
+upstream attempt per request and a downstream connection reused for
+the GET. It cannot tell us whether nginx reused its origin connection.
+All six client runs exited 1 and the proxy comparison failed. A route
+that needs the request trailer still fails its application contract.
+
+To reproduce [#497](https://github.com/davidfowl/wirelab/issues/497),
+use harness `850366cd` and the two duplex commands below with fresh
+output names `direct-followup.json` and `nginx-followup.json`. Keep both
+files even when the driver exits 1. The original results above remain
+the record of the first run.
+
 ## How did the stores compare?
 
 All seven servers met their [store expectations](../../../../comparison/boundary/#current-store-policy)

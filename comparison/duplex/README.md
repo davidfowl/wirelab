@@ -83,6 +83,22 @@ warns that intermediaries can discard trailers. Put required data in the
 request body or choose a path that preserves it and demonstrate that
 behavior. Keep the failed rows when qualifying the application.
 
+## Can the client still use the connection?
+
+**Yes in [six RC6 follow-ups](../../evidence/server_build/1b9c934e/interop/#did-the-next-get-work-after-the-wrong-count).**
+When the complete response to the chunked upload is exactly `abend:0`,
+the clients now record `request-trailers:0`. They still require
+`X-Complete: yes` and an empty 204 on the original client connection.
+The marks `response-trailer` and `reused` record those checks. The
+client exits 1 even when both succeed. A read error or any other wrong
+body stops the exchange before the GET.
+
+For a new server, check the application result and the next exchange
+separately. The count tells the application whether it received the
+expected number of trailers. The next GET tests whether both ends
+agree where the response ended. A proxy can open a new upstream
+connection for that GET.
+
 This comparison checks a routing choice on loopback. It does not
 measure the four-vCPU, 512 MiB origin budget in [#9](https://github.com/davidfowl/wirelab/issues/9).
 
