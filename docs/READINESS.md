@@ -7,11 +7,12 @@
 The [RFC audit](../evidence/RFC9112.md) counts 118 server requirements
 and 96 client requirements in scope. Public tests cover 108 server rules
 and 86 client rules. Two more server rules rely on a fixture or proof alone.
-The [RC4 review](../evidence/server_build/b0365fd0/#which-rfc-choices-matter-behind-nginx)
-explains the eight server exceptions and both fixture rows for the proposed
-origin. The input contract still needs approval. The ten client exceptions
-need a separate review. Even a correct decision on each request leaves
-three questions about a running server.
+The [RC6 review](../evidence/server_build/1b9c934e/#which-requests-can-this-origin-accept)
+traces all 118 rows to test modules invoked in every strict job. Two
+choices among the eight exceptions still need approval for the origin.
+It rejects chunk extensions and empty members in `Transfer-Encoding`.
+The ten client exceptions need a separate review. Even a correct decision
+on each request leaves three questions about a running server.
 
 | Question | Evidence we have | Evidence still missing |
 | --- | --- | --- |

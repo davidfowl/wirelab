@@ -37,8 +37,63 @@ deliberate leaks were detected on RC6.
 Each server report covers 297 general, 28 storage, 11 streaming,
 4 admission, 10 pressure, 24 shutdown, 48 request body and 3,486
 handoff schedules. The 23,448 results across six builds repeat the
-same 3,908 schedules. They do not settle the [origin's RFC exceptions](../b0365fd0/#which-rfc-choices-matter-behind-nginx)
+same 3,908 schedules. They do not settle the [origin's RFC exceptions](#which-requests-can-this-origin-accept)
 or replace the proof review in [#7](https://github.com/davidfowl/wirelab/issues/7).
+
+## Which requests can this origin accept?
+
+**Two compatibility decisions remain for [#6](https://github.com/davidfowl/wirelab/issues/6).**
+RC6 rejects a request with a chunk extension, even an unknown one
+that [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1)
+requires recipients to ignore. It also rejects an empty list member in
+`Transfer-Encoding` where [RFC 9110 §5.6.1.2](https://www.rfc-editor.org/rfc/rfc9110#section-5.6.1.2)
+requires tolerance. Both examples below get a 400 and close on the
+direct origin connection.
+
+| What the origin receives | What the proposed application may rely on |
+|---|---|
+| [A chunk starting with `5;novalue`](../../../tests/library/cve_public.py) | Use a bare chunk size such as `5`. |
+| [A field `Transfer-Encoding: ,chunked`](../../../tests/library/framing_edges.py) | Use one `Transfer-Encoding: chunked` field with no empty members. |
+
+These cover three of the [eight exception rows](../b0365fd0/#which-rfc-choices-matter-behind-nginx).
+The other five address optional whitespace or control characters, repeated
+equal lengths and retirement of idle connections. The two fixture-only
+rows concern date parsing. The load handlers do not interpret request dates.
+The owner still needs to accept the restrictions on the origin leg or
+require wider support. No claim that nginx forwards either example unchanged.
+
+Since RC4, [#478](https://github.com/davidfowl/wirelab/issues/478) changed
+how long native Rattle waits before retiring a quiet connection. The
+[timed nginx configuration](../../../bench/soak/origin/paced.conf.in)
+sends `Connection: close` upstream and removes `Expect`. A passing load
+run cannot establish origin reuse or an end-to-end 100 Continue handshake.
+The [separate duplex experiment](interop/) also showed why the application
+cannot depend on request trailers through that proxy configuration.
+
+### Which tests actually ran?
+
+The [server inventory](../../RFC9112.md#requirements-on-a-server) and
+its 25 linked test files match RC4 byte for byte. All 118 rows link to
+at least one of 23 Python modules invoked in **each** of the three
+[strict logs](strict.json). Of those rows, 108 cite public tests, two
+cite fixtures or proofs and eight describe exceptions. A module launch
+does not prove that every branch or individual assertion ran.
+
+To check this, verify the [three archive digests](archives.csv) first.
+For each `verify.log`, take the module names from timestamped shell
+commands starting with `python -m` or `python -u -m`, allowing `-B`.
+Ignore shell no-ops for work assigned to other jobs. Replace dots with
+slashes and append `.py`. Intersect those paths with the test links in
+each server row. Two additional files are called indirectly.
+[Interop](../../../tests/interop.py) and [direct checks](../../../tests/direct_checks.py)
+call the authority helper. The [upgrade host](../../../tests/server/upgrade/Program.cs)
+calls `Loopback.Check()`.
+
+The release archives have separate evidence. All 12 reports across
+[two hosted runs](rebuild/) passed six server profiles,
+48 request body schedules and 3,486 handoffs per report. The strict jobs
+built their own executables. Their logs cannot establish that all 118 rows
+were exercised on the archived binaries.
 
 ## When did the next request finish?
 
