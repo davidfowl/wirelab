@@ -65,6 +65,8 @@ def prepare(reader, writer, args, expected, path):
                     drift_ppb=args.drift_ppb, error_ns=args.error_ns)
     plan = dict(expected, rate=args.rate, collect_outcomes=True, split_driver=True,
                 **calibration.schedule(exchange, SETUP_NS))
+    if args.stress:
+        plan["stress"] = True
     if args.counter:
         plan["counter_sha256"] = args.counter_digest
     trial.check_candidate(plan, expected)
@@ -82,7 +84,7 @@ def drive(reader, writer, plan, digest, opening, seconds, edge, origin, pid, res
     if monotonic_ns() >= plan["origin_start_ns"] - plan["uncertainty_ns"]:
         raise ValueError("missed opening")
     channel.send(writer, kind="start", plan_sha256=digest, start_ns=plan["driver_start_ns"],
-                 rate=plan["rate"], seconds=seconds)
+                 rate=plan["rate"], seconds=seconds, **({"stress": True} if plan.get("stress") else {}))
     ready = receive(reader, "ready", digest)
     opening["driver_accepted_ns"] = demand.count(ready, "accepted_ns")
     calibration.check_opening(plan, opening)
@@ -219,7 +221,9 @@ def main():
     parser.add_argument("--revision", required=True)
     parser.add_argument("--language", choices=archives.SERVERS, required=True)
     parser.add_argument("--root", choices=archives.ROOTS, required=True)
-    parser.add_argument("--rate", type=int, choices=(demand.TARGET // 2, demand.TARGET), required=True)
+    tier = parser.add_mutually_exclusive_group(required=True)
+    tier.add_argument("--rate", type=int, choices=(demand.TARGET // 2, demand.TARGET))
+    tier.add_argument("--stress", action="store_true", help="observe twice the target rate without a release verdict")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--control", action="store_true", help="five seconds on local loopback, never a candidate")
     mode.add_argument("--origin-group", type=Path, help="empty delegated cgroup for a separate driver run")
@@ -227,6 +231,10 @@ def main():
     parser.add_argument("--error-ns", type=int)
     parser.add_argument("--counter", type=Path, help="path to the .NET 11 Counter.dll for C# application limits")
     args = parser.parse_args()
+    if args.stress:
+        if args.control:
+            parser.error("stress requires the full separate-host trial")
+        args.rate = demand.STRESS
     if args.counter and args.language != "dotnet":
         parser.error("--counter only applies to C#")
     if not args.control and args.language == "dotnet" and not args.counter:

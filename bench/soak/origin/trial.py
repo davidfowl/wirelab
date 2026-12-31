@@ -14,7 +14,12 @@ def read_plan(path):
     plan = json.loads(data)
     if type(plan.get("collect_outcomes", False)) is not bool:
         raise ValueError("collect_outcomes must be boolean")
-    if (plan["server"] not in run.SERVERS or demand.count(plan, "rate") not in (demand.TARGET // 2, demand.TARGET)
+    rates = (demand.TARGET // 2, demand.TARGET)
+    if "stress" in plan:
+        if plan["stress"] is not True or plan.get("split_driver") is not True or not plan.get("candidate"):
+            raise ValueError("stress requires a separate driver and an archived candidate")
+        rates = (demand.STRESS,)
+    if (plan["server"] not in run.SERVERS or demand.count(plan, "rate") not in rates
             or not demand.count(plan, "driver_start_ns") or not demand.count(plan, "origin_start_ns")
             or demand.count(plan, "uncertainty_ns") >= demand.SECONDS * replay.SECOND // 2):
         raise ValueError("invalid trial schedule")
@@ -47,7 +52,7 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
     check_candidate(plan, candidate_inputs)
     app = candidate_inputs is not None and plan.get("split_driver") and plan["server"] == "C#"
     traffic = continuous.score(traffic_path, plan["rate"], start_ns=plan["driver_start_ns"],
-                               application_plan=plan if app else None)
+                               application_plan=plan if app else None, stress=plan.get("stress", False))
     check_candidate(traffic, candidate_inputs)
     if plan.get("collect_outcomes", False) != ("outcomes" in traffic):
         raise ValueError("origin outcomes differ from the plan")
@@ -91,6 +96,8 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
                 misses=cpu["misses"], uncertain_windows=cpu["uncertain_windows"])
     if candidate_inputs is not None:
         result["candidate"] = traffic["candidate"]
+    if plan.get("stress"):
+        result["stress"] = True
     if app:
         result["application"] = traffic["application"]
         result["misses"].extend(traffic["application"]["misses"])
@@ -102,7 +109,10 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
 def status(result):
     if result["steady_offer_issues"] or result["misses"]:
         return 1
-    return 2 if result["uncertain_windows"] else 0
+    if result["uncertain_windows"]:
+        return 2
+    # A clean stress observation still cannot stand in for either service tier.
+    return 3 if result.get("stress") else 0
 
 
 def main():

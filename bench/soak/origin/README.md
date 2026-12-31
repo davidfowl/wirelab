@@ -309,7 +309,7 @@ One lane's next offer is due after 100 ms. A fast p99 can hide an entire
 missed start or repeated refusals, so the counts must pass separately.
 
 Use 20 windows per tier and three fresh starts per server. Rotate the
-order. Include a 400/s stress tier and retain all misses. This is twice
+order. Include a [400/s stress tier](split/#how-do-we-observe-overload) and retain all misses. This is twice
 the target. Actual saturation still needs measurement. Keep arrivals
 continuous for a sustained trial and measure recovery separately after
 cutoff. Repeat during drain and rollback. The historical soak pauses

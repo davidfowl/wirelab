@@ -67,7 +67,7 @@ def reconcile(row, summary, issues, start_ns):
     return timing
 
 
-def score(path, rate, *, start_ns=None, application_plan=None):
+def score(path, rate, *, start_ns=None, application_plan=None, stress=False):
     # Retain all turns and the nginx log without storing a large uncompressed copy.
     with (gzip.open(path, "rt") if path.suffix == ".gz" else path.open()) as stream:
         record, summary = (json.loads(line) for line in stream)
@@ -92,7 +92,7 @@ def score(path, rate, *, start_ns=None, application_plan=None):
     if demand.count(summary, "free") != BUDGET:
         issues.append("upload credit did not return")
     for i, window in enumerate(windows(row)):
-        misses = demand.check_period(window, rate)
+        misses = demand.check_period(window, rate, stress=stress)
         if window["slowest_get_ns"] > SLOWEST * replay.SECOND:
             misses.append("small GET exceeded two seconds")
         if window["skipped"]:

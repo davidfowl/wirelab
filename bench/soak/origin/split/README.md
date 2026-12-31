@@ -124,7 +124,30 @@ GET through nginx locally, checks credit and waits for the original
 socket count and empty queues. This checks recovery at the proxy.
 A failure on the route back to the driver needs separate evidence.
 
-One score covers a single uninterrupted 100/s or 200/s trial. Release
-also needs the repeated starts, 400/s stress observations, quiet memory
+One service score covers a single uninterrupted 100/s or 200/s trial.
+Release also needs repeated starts, stress observations, quiet memory
 and thread checks, measured proxy costs and rollout in the
 [release plan](../#release-limits). No separate-host run is recorded here.
+
+## How do we observe overload?
+
+Replace `--rate 200` with `--stress` on the separate host. Use the same
+limits, clock checks, proxy and archive. The driver schedules 400/s for
+600 seconds. It refuses a shorter stress run. Check all 20 windows and
+keep every miss, including explicit refusals and late starts. Compare
+latencies and queue depths with the service budgets to see where
+performance degrades. Keep allocation and payload counts. The 100/s and
+200/s allocation allowances only apply at their respective rates.
+
+The archived trial and application replays return 1 for a miss and 2 for
+incomplete or uncertain evidence. A stress record with no observed miss
+returns **3**. Only a qualifying service tier can return zero. Stress
+cannot substitute for either service trial.
+
+The following offline check sent 240,000 synthetic turns through the
+report encoder and replayed their timings. The 10,602,877-byte message
+fit the 16 MiB channel. This measures report capacity only.
+
+```sh
+python3 -B -c 'from bench.soak.origin.split.test_driver import stress_report; row, size = stress_report(600); print(row["checked"], size)'
+```

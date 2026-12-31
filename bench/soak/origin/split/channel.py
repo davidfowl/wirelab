@@ -1,7 +1,7 @@
 """One JSON object per line on a private duplex stream."""
 import json
 
-# The largest message is 120,000 steady turns, each with two ns counts.
+# The largest message is 240,000 stress turns, each with two ns counts.
 MAX_BYTES = 16 << 20
 
 

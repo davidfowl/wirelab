@@ -6,6 +6,7 @@ from pathlib import Path
 from . import replay
 
 TARGET = 200
+STRESS = 2 * TARGET
 TAIL_NS = 100_000_000
 SECONDS = 30
 PERIODS = 20
@@ -20,10 +21,10 @@ def count(row, key):
     return value
 
 
-def check_period(row, rate):
+def check_period(row, rate, *, stress=False):
     """Reconcile every scheduled slot before comparing success rates."""
-    if rate not in (TARGET // 2, TARGET):
-        raise ValueError("choose half load or target load")
+    if type(stress) is not bool or rate not in ((STRESS,) if stress else (TARGET // 2, TARGET)):
+        raise ValueError("rate does not match the selected workload")
     lanes = row["lanes"]
     total = count(row, "scheduled")
     if len(lanes) != LANES or not total or total != count(row, "rate") * count(row, "seconds"):

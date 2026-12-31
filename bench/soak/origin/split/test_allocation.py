@@ -65,3 +65,28 @@ class Allocation(TestCase):
                 turn[1:] = ["skipped", 30_000_000_000, None]
         with self.assertRaisesRegex(ValueError, "checked steady"):
             score(row, dict(checked=0, burst_checked=16), 0, 10**9)
+        stress = dict(row, rate=400, seconds=15)
+        result = score(stress, dict(checked=0, burst_checked=16), 0, 10**9, stress=True)
+        self.assertEqual(result, dict(allocated_bytes=10**9, payload_bytes=16 * (4 << 20),
+                                      checked=0, allowance_bytes=None, misses=[]))
+
+    def test_only_explicit_stress_can_omit_the_budget(self):
+        counts = dict(checked=6000, burst_checked=0)
+        with self.assertRaises(ValueError):
+            score(timed_window(), counts, 0, 10**9, stress=True)
+        row = dict(timed_window(), rate=400, seconds=15, due_to_check_p99_ns=50_000_000)
+        for lane in row["lanes"]:
+            for turn in lane["turns"]:
+                due = turn[0] * 2_500_000
+                turn[2:] = [due + 1, due + 50_000_000]
+        for flag in (False, 1, "True", None):
+            with self.subTest(stress=flag), self.assertRaises(ValueError):
+                score(row, counts, 0, 10**9, stress=flag)
+        payload = 75 * 1_099_611
+        self.assertEqual(score(row, counts, 7, 7 + 10**9, stress=True),
+                         dict(allocated_bytes=10**9, payload_bytes=payload, checked=6000,
+                              allowance_bytes=None, misses=[]))
+        with self.assertRaisesRegex(ValueError, "payload"):
+            score(row, counts, 0, payload - 1, stress=True)
+        with self.assertRaisesRegex(ValueError, "checked steady"):
+            score(row, dict(counts, checked=0), 0, 10**9, stress=True)

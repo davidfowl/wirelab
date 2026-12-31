@@ -89,13 +89,13 @@ class Trial(SyntheticOrigin):
         self.assertEqual([(w["traffic"]["window"], w["cpu"]["window"]) for w in result["windows"]],
                          [(0, 1), (1, 2)])
 
-    def test_separate_candidate_requires_both_receipts_and_full_recovery_margin(self):
+    def split_candidate(self, **options):
         from .split import receipt
 
         plan = json.loads(self.plan.read_bytes())
         expected = {k: plan[k] for k in ("server", "app", "nginx", "template")}
         expected["candidate"] = dict(route_args=["64"], outcome_args=["64", "--outcomes"])
-        plan.update(expected, split_driver=True, collect_outcomes=True, counter_sha256="e" * 64)
+        plan.update(expected, split_driver=True, collect_outcomes=True, counter_sha256="e" * 64, **options)
         self.plan.write_text(json.dumps(plan))
         digest = sha256(self.plan.read_bytes()).hexdigest()
         for record in (self.header, self.batch, self.summary):
@@ -116,14 +116,22 @@ class Trial(SyntheticOrigin):
                     tcp_max_syn_backlog=2048, backlog=1024, ss_queued=0)
         samples = [dict(base, began_ns=start + i * MS, ended_ns=start + i * MS)
                    for i in range(-500, 65_001, 500)]
+
         def counter(instant, value):
             return dict(began_ns=instant, ended_ns=instant, pid=identity["pid"], allocated=value)
 
         record = dict(samples=samples, identity=identity, counter_sha256=plan["counter_sha256"],
                       before=counter(1, 0), after=counter(start + 65_000 * MS, 300_000_000))
         self.summary.update(opening=opening, outcomes=totals, candidate=expected["candidate"], application=record)
+        return expected, plan
+
+    def test_separate_candidate_requires_both_receipts_and_full_recovery_margin(self):
+        expected, plan = self.split_candidate()
+        record, opening = self.summary["application"], self.summary["opening"]
+        start = opening["recovery_start_ns"]
+        tail = self.summary["recovery"]["tail_ns"]
         self.assertEqual(trial.status(self.score(expected)), 0)
-        with patch.dict(samples[2], queued=57):
+        with patch.dict(record["samples"][2], queued=57):
             result = self.score(expected)
             self.assertEqual(trial.status(result), 1)
             self.assertEqual(result["misses"], ["accept queue"])
@@ -139,6 +147,32 @@ class Trial(SyntheticOrigin):
                        dict(clock_exchange=dict(self.exchange, error_ns=0))):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 clock.check(plan | change)
+
+    def test_stress_never_counts_as_a_service_pass(self):
+        from .split.test_driver import stress_report
+
+        offers, _ = stress_report(60)
+        self.batch["offers"] = offers
+        recovery = self.summary["recovery"]
+        self.summary.update(summary(offers), recovery=recovery)
+        expected, plan = self.split_candidate(rate=400, stress=True)
+        self.summary["application"]["after"]["allocated"] = 600_000_000
+        result = self.score(expected)
+        self.assertEqual([row["traffic"]["scheduled"] for row in result["windows"]], [12_000, 12_000])
+        self.assertIsNone(result["application"]["allocation"]["allowance_bytes"])
+        self.assertEqual(trial.status(result), 3)
+        self.rows[-1]["cpu"]["usage_usec"] += 1
+        self.assertEqual(trial.status(self.score(expected)), 2)
+        self.summary["errors"] = ["driver reported failed work"]
+        self.assertEqual(trial.status(self.score(expected)), 1)
+        for change in (dict(rate=200), dict(stress=False), dict(stress=1), dict(candidate=None)):
+            self.plan.write_text(json.dumps(plan | change))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                trial.read_plan(self.plan)
+        del plan["stress"]
+        self.plan.write_text(json.dumps(plan))
+        with self.assertRaises(ValueError):
+            trial.read_plan(self.plan)
 
     def test_exchange_covers_setup_and_all_twenty_windows(self):
         plan = json.loads(self.plan.read_bytes())

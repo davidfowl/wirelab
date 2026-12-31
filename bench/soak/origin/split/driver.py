@@ -27,7 +27,11 @@ def run(reader, writer, port):
     rate = replay.integer(plan.get("rate"))
     seconds = replay.integer(plan.get("seconds"))
     start = replay.integer(plan.get("start_ns"))
-    if rate not in (demand.TARGET // 2, demand.TARGET) or not 3 <= seconds <= demand.PERIODS * demand.SECONDS:
+    duration = demand.PERIODS * demand.SECONDS
+    if rate == demand.STRESS:
+        if plan.get("stress") is not True or seconds != duration:
+            raise ValueError("stress requires explicit selection and the full duration")
+    elif "stress" in plan or rate not in (demand.TARGET // 2, demand.TARGET) or not 3 <= seconds <= duration:
         raise ValueError("outside the origin workload")
 
     rows = []
@@ -44,7 +48,7 @@ def run(reader, writer, port):
             raise
         traffic.errors.append(str(error))
 
-    # Start the recovery observation before serializing up to 120,000 turns.
+    # Start the recovery observation before serializing up to 240,000 turns.
     while (elapsed := monotonic_ns() - start) < seconds * replay.SECOND:
         sleep((seconds * replay.SECOND - elapsed) / replay.SECOND)
     send(writer, kind="tail", plan_sha256=digest, tail_ns=elapsed)

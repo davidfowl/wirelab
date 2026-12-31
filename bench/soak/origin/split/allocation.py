@@ -1,11 +1,11 @@
 """Score one buffered C# origin's managed allocation between two readings."""
 from ... import run
-from .. import replay
+from .. import demand, replay
 
 ALLOWANCE = {100: 96 << 10, 200: 48 << 10}
 
 
-def score(offers, summary, before, after):
+def score(offers, summary, before, after, *, stress=False):
     """The caller establishes process identity, counter coverage and trial duration."""
     allocated = replay.integer(after) - replay.integer(before)
     if allocated < 0:
@@ -17,10 +17,11 @@ def score(offers, summary, before, after):
     except (KeyError, TypeError) as error:
         raise ValueError("incomplete steady offers") from error
     rate = offers["rate"]
-    if offers["period"] != 0 or rate not in ALLOWANCE:
-        raise ValueError("expected period zero at half or target load")
+    rates = (demand.STRESS,) if stress is True else ALLOWANCE
+    if type(stress) is not bool or offers["period"] != 0 or rate not in rates:
+        raise ValueError("expected period zero at the selected load")
     checked = replay.integer(summary.get("checked"))
-    if not checked or checked != offers["checked"]:
+    if checked != offers["checked"] or (not checked and not stress):
         raise ValueError("missing or inconsistent checked steady replies")
 
     # proxied.Traffic.burst waits one second after each batch. Its last
@@ -42,7 +43,10 @@ def score(offers, summary, before, after):
     if allocated < payload:
         raise ValueError("allocation counter does not cover the checked upload payloads")
 
-    allowance = checked * ALLOWANCE[rate]
-    misses = ["managed allocation over budget"] if allocated > payload + allowance else []
+    # Twice the target rate measures degradation. It has no allocation budget.
+    allowance = None if stress else checked * ALLOWANCE[rate]
+    misses = []
+    if allowance is not None and allocated > payload + allowance:
+        misses.append("managed allocation over budget")
     return dict(allocated_bytes=allocated, payload_bytes=payload, checked=checked,
                 allowance_bytes=allowance, misses=misses)

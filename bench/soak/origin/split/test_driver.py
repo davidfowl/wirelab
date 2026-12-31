@@ -4,11 +4,35 @@ import json
 from unittest import TestCase
 from unittest.mock import patch
 
-from . import driver
+from .. import replay
+from . import channel, driver
 
 START = 10_000_000_000
 DIGEST = "a" * 64
 PLAN = dict(kind="start", plan_sha256=DIGEST, start_ns=START, seconds=3, rate=100)
+
+
+def stress_report(seconds):
+    """Serialize and replay a synthetic 400/s run. Use 600 for the full channel check."""
+    stream = BytesIO()
+    total = seconds * 400
+
+    def checked(n):
+        return dict(scheduled=n, attempted=n, checked=n, refused=0, failed=0, skipped=0, unattempted=0)
+
+    lanes = []
+    for index in range(20):
+        turns = [[i, "checked", i * 2_500_000 + 1, i * 2_500_000 + 10_000_000]
+                 for i in range(index, total, 20)]
+        lanes.append(dict(checked(len(turns)), turns=turns))
+    offers = dict(checked(total), period=0, rate=400, seconds=seconds, start_ns=START, ready_ns=START,
+                  lanes=lanes, start_lag_p99_ns=1, due_to_check_p99_ns=10_000_000)
+    channel.send(stream, kind="result", plan_sha256=DIGEST, offers=offers, errors=[],
+                 burst_checked=0, burst_refused=0, cut=0, resets=0, completed=[total // 20] * 20)
+    stream.seek(0)
+    report = channel.read(stream)
+    replay.check(report["offers"], start_ns=START)
+    return report["offers"], stream.tell()
 
 
 class Driver(TestCase):
@@ -58,9 +82,25 @@ class Driver(TestCase):
         self.assertEqual(result["errors"], ["no checked small GET"])
         self.assertEqual(result["offers"]["skipped"], 300)
 
+    def test_explicit_stress_start(self):
+        self.clock.side_effect = [100, 103, START - 1, START + 600 * replay.SECOND]
+
+        async def workload(traffic, seconds, *, start_ns):
+            self.assertEqual((traffic.rate, seconds, start_ns), (400, 600, START))
+            traffic.served = 240_000
+            traffic.record(dict(checked=traffic.served, refused=0))
+
+        with patch.object(driver.proxied.Traffic, "run", workload):
+            *_, result = self.issue(dict(PLAN, rate=400, seconds=600, stress=True))
+        self.assertEqual(result["offers"]["checked"], 240_000)
+        self.assertEqual(stress_report(1)[0]["checked"], 400)
+
     def test_reject_invalid_start_before_running_lanes(self):
         with patch.object(driver.proxied.Traffic, "run") as workload:
-            for changes in (dict(rate=200.0), dict(rate=400), dict(seconds=2), dict(seconds=601),
+            for changes in (dict(rate=200.0), dict(seconds=2), dict(seconds=601),
+                            dict(rate=400, seconds=600), dict(rate=400, seconds=600, stress=1),
+                            dict(rate=400, seconds=599, stress=True), dict(rate=400, seconds=601, stress=True),
+                            dict(stress=False), dict(rate=200, stress=True), dict(rate=200, stress=None),
                             dict(kind="stamp"), dict(plan_sha256="g" * 64), dict(start_ns=START - 1)):
                 self.clock.side_effect = [100, 103, START - 1]
                 with self.subTest(changes=changes), self.assertRaises(ValueError):

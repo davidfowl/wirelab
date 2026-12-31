@@ -81,7 +81,8 @@ def score(plan, offers, summary):
         raise ValueError("samples do not cover startup through recovery")
     if samples[0]["sockets"] != observed["baseline"]["sockets"]:
         raise ValueError("different socket baselines")
-    costs = allocation.score(offers, summary, before["allocated"], after["allocated"])
+    costs = allocation.score(offers, summary, before["allocated"], after["allocated"],
+                             stress=plan.get("stress", False))
     queues = queueing.score(samples, observed["baseline"]["listener"])
     misses = costs["misses"] + queues["misses"]
     if samples[-1]["ended_ns"] > started + offers["seconds"] * replay.SECOND + recovery.LIMIT_NS:
@@ -108,8 +109,10 @@ def review(directory):
     receipt.check(plan, summary["opening"])
     receipt.check_tail(batch["offers"], summary["recovery"], summary["opening"])
     result = score(plan, batch["offers"], summary)
-    traffic = continuous.score(path, plan["rate"], start_ns=plan["driver_start_ns"])
-    return dict(result, control="control_archive" in plan, steady_offer_issues=traffic["steady_offer_issues"])
+    stress = plan.get("stress", False)
+    traffic = continuous.score(path, plan["rate"], start_ns=plan["driver_start_ns"], stress=stress)
+    return dict(result, control="control_archive" in plan, stress=stress,
+                steady_offer_issues=traffic["steady_offer_issues"])
 
 
 if __name__ == "__main__":
@@ -121,4 +124,6 @@ if __name__ == "__main__":
         print(json.dumps(dict(incomplete=str(error))))
         raise SystemExit(2)
     print(json.dumps(result, indent=2))
-    raise SystemExit(int(bool(result["control"] or result["misses"] or result["steady_offer_issues"])))
+    if result["control"] or result["misses"] or result["steady_offer_issues"]:
+        raise SystemExit(1)
+    raise SystemExit(3 if result["stress"] else 0)
