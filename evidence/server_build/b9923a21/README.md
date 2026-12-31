@@ -2,11 +2,14 @@
 
 # Server RC10
 
-**Hold at 2/7 for C#.** Freeze [b9923a213f3c5b19a75e137ca252a088fd195573](https://github.com/davidfowl/wirelab/tree/b9923a213f3c5b19a75e137ca252a088fd195573)
+**Hold at 3/7 for C# including one accepted exception.** Freeze [b9923a213f3c5b19a75e137ca252a088fd195573](https://github.com/davidfowl/wirelab/tree/b9923a213f3c5b19a75e137ca252a088fd195573)
 for the C# .NET 11.0.1 JIT [private origin](../../../bench/soak/origin/#private-origin-contract).
 Keep four vCPUs, 512 MiB, no swap, a 96 MiB managed heap and 32 MiB
 of upload credit. nginx 1.31.12 admits 56 requests against 64 origin
-slots. Keep the existing pool settings and [release limits](../../../bench/soak/origin/#release-limits).
+slots. Keep the default array pool and [release limits](../../../bench/soak/origin/#release-limits).
+For resource and subsequent service checks use [probe 65a22762](resources/writer/measured.json).
+It has the same library and symbols. The short rollout checks below
+used the original probe and do not qualify this replacement for rollout.
 
 [Strict verification](https://github.com/davidfowl/wirelab/actions/runs/52970586029) · [Paired builds](https://github.com/davidfowl/wirelab/actions/runs/52970585990) · [Fresh rebuild](https://github.com/davidfowl/wirelab/actions/runs/52970640822)
 
@@ -30,7 +33,7 @@ The C# assemblies include the revision. We checked the new files.
 | HTTP behavior · pass | Both builds passed the public profiles and private route checks below. |
 | Proof coverage | Review the [remaining reader obligations](https://github.com/davidfowl/wirelab/issues/7#issuecomment-8254263500) and compiled links independently. The owners reconciled two records. That work added no proof. |
 | Interoperability · pass | The private route passed. All six trailer-dependent cases failed outside the contract. |
-| Resources | [Allocation exceeded the limit](resources/) at 100/s with the revised writer and at both rates with a larger pool. Keep the default pool. All three waiters and 60 waves passed. |
+| Resources · accepted with exception | [Default pool, revised app](resources/#resource-decision-for-the-private-origin). David accepted the measured 3.8% allocation overrun at 100/s. The 200/s resource checks, full-slot waiter and 20 waves passed. |
 | Sustained service | Use a [separate driver](../../../bench/soak/origin/split/) for three starts at 100 and 200 offers/s plus stress at 400/s. Require [nginx costs](../../../bench/soak/origin/split/#what-did-nginx-cost) separately. |
 | Operations | The short checks passed. RC6 is for rehearsal. Sustained rollback needs an approved fallback. |
 | Reproducibility | Clean builds agree. [Strict part 1](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279365) failed in a background client during a rustc compatibility test. An uninterrupted clean run and independent release review remain open. |

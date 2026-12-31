@@ -2,13 +2,46 @@
 
 # Can the private C# origin recover under pressure?
 
-Each run uses the [archived application](../load/dotnet.json) on .NET
+Each run uses the [RC10 library](../dotnet.json) on .NET
 11.0.1 JIT. The origin runs alone in a Linux cgroup with four CPUs,
 512 MiB, no swap and a 96 MiB GC heap limit. It inherits soft and hard
 descriptor limits of 512. Each run starts on a fresh VM. nginx, the
 observer and the driver share those CPUs outside the origin group.
 That arrangement can show what the origin retained. It cannot qualify
 [separate-host throughput](../../../../bench/soak/origin/split/).
+
+## Resource decision for the private origin
+
+**Accepted with one exception on 31 December 2026.** David Fowler
+accepted the 3.8% allocation overrun in [run 53002613578](writer/half/score.json).
+Use the [revised writer](writer/measured.json) and default array pool.
+The scope is one C# listener serving the private route. The original
+app and the larger pool are outside this decision.
+
+| Check | 100/s | 200/s |
+|---|---:|---:|
+| Steady offers checked | 59,906 of 60,000 | 119,854 of 120,000 |
+| Fewest checked in any lane in 30 s | 146 of 150 | 297 of 300 |
+| Slowest small GET | 69.81 ms | 93.99 ms |
+| Peak open descriptors / queued connections | 80 / 16 | 83 / 21 |
+| Managed KiB above payload per checked reply | 99.65 of 96 | 43.91 of 48 |
+| Recorded local result | Exit 1, allocation miss | [Exit 3, local checks clear](writer/mixed/score.json) |
+
+The 100/s process allocated 23,104,574,176 bytes. Subtracting
+16,991,757,365 checked upload bytes leaves 6,112,816,811 bytes.
+That exceeds the 5,888,999,424 byte allowance by **223,817,387 bytes**.
+This is allocation over ten minutes. Peak RSS stayed below 176 MiB
+and the group stayed below 384 MiB. Both runs had zero listen drops
+or overflows and recovered all 32 MiB of credit within 787 ms.
+
+The [waiter](writer/waiter.json) and [20 waves](writer/waves.json.gz)
+used the same assemblies. The maximum quiet RSS fell from 139,108 KiB
+in the first ten waves to 138,428 KiB in the last ten. Codex
+`allocation_review` independently reviewed the default-pool results.
+The [scorer](../../../../bench/soak/origin/trial.py) and all thresholds
+stay unchanged. The exception grants no allowance to future runs.
+Keep the [separate-host performance decision](../../../../bench/soak/origin/split/)
+and the [all-server issue](https://github.com/davidfowl/wirelab/issues/4) open.
 
 ## Should we keep more arrays in the shared pool?
 
@@ -17,7 +50,7 @@ with the same settings. Allowing [64 arrays per partition](pool/array-pool.txt)
 passed the [64-slot waiter](pool/waiter.json) and [20 recovery waves](pool/waves.json.gz).
 The waiting GET finished in 264.32 ms from dial. The slowest wave
 recovered in 44.49 ms. Both ten-minute runs missed on managed allocation
-alone. The default also has an open miss at 100/s.
+alone. The default has the accepted miss at 100/s.
 
 | Rate | Checked | Refused | KiB above payload / limit | Peak RSS | Peak group | Worst window p99 | Most CPU seconds in 30 s |
 |---|---:|---:|---:|---:|---:|---:|---:|

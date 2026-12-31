@@ -1,12 +1,12 @@
 # Which server passed the suite?
 
 [**Server RC10 at b9923a21**](b9923a21/) is on hold. The private
-C# origin behind nginx passes **2 of 7** [release criteria](../../docs/READINESS.md#production-exit-criteria),
-HTTP behavior and interoperability. Both clean builds reproduced all
+C# origin behind nginx has **3 of 7** [decisions](../../docs/READINESS.md#production-exit-criteria).
+HTTP behavior and interoperability passed. Resources were accepted
+with one [allocation exception](b9923a21/resources/#resource-decision-for-the-private-origin).
+Both clean builds reproduced all
 78 file copies. [Strict part 1](b9923a21/#why-did-strict-part-1-stop)
-stopped in a background test client. The [mixed workload](b9923a21/resources/)
-exceeded the managed allocation budget at 100/s even with the revised
-response writer. No server is approved for production.
+stopped in a background test client. No server is approved for production.
 
 [**Server RC9 at 5fcf11ef**](5fcf11ef/) is on hold. All three
 [strict jobs](5fcf11ef/#why-did-the-blood-proof-check-stop) stopped
