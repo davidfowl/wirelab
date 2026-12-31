@@ -45,7 +45,9 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
 
     plan, digest = read_plan(plan_path)
     check_candidate(plan, candidate_inputs)
-    traffic = continuous.score(traffic_path, plan["rate"], start_ns=plan["driver_start_ns"])
+    app = candidate_inputs is not None and plan.get("split_driver") and plan["server"] == "C#"
+    traffic = continuous.score(traffic_path, plan["rate"], start_ns=plan["driver_start_ns"],
+                               application_plan=plan if app else None)
     check_candidate(traffic, candidate_inputs)
     if plan.get("collect_outcomes", False) != ("outcomes" in traffic):
         raise ValueError("origin outcomes differ from the plan")
@@ -89,6 +91,9 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
                 misses=cpu["misses"], uncertain_windows=cpu["uncertain_windows"])
     if candidate_inputs is not None:
         result["candidate"] = traffic["candidate"]
+    if app:
+        result["application"] = traffic["application"]
+        result["misses"].extend(traffic["application"]["misses"])
     if "outcomes" in traffic:
         result["outcomes"] = traffic["outcomes"]
     return result

@@ -67,7 +67,7 @@ def reconcile(row, summary, issues, start_ns):
     return timing
 
 
-def score(path, rate, *, start_ns=None):
+def score(path, rate, *, start_ns=None, application_plan=None):
     # Retain all turns and the nginx log without storing a large uncompressed copy.
     with (gzip.open(path, "rt") if path.suffix == ".gz" else path.open()) as stream:
         record, summary = (json.loads(line) for line in stream)
@@ -106,6 +106,9 @@ def score(path, rate, *, start_ns=None):
         raise ValueError("windows disagree with whole-run timing")
     result = dict(server=record["server"], start_ns=row.get("start_ns"), ready_ns=row.get("ready_ns"),
                   windows=reports, steady_offer_issues=issues)
+    if application_plan is not None:
+        from .split import application
+        result["application"] = application.score(application_plan, row, summary)
     if "outcomes" in summary:
         if summary["drained"] is not True:
             raise ValueError("outcomes require a successful drain")

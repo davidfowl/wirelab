@@ -14,7 +14,7 @@ from evidence.server_build import trial as archives
 from ... import paced, run
 from .. import (CONNECTIONS, WORKERS, admission, attempts, capacity, demand, outcomes, proxied,
                 recovery, replay, resources, settings, trial)
-from . import calibration, channel, receipt
+from . import application, calibration, channel, receipt
 
 SETUP_NS = 3 * replay.SECOND
 CONTROL_SECONDS = 5
@@ -65,6 +65,8 @@ def prepare(reader, writer, args, expected, path):
                     drift_ppb=args.drift_ppb, error_ns=args.error_ns)
     plan = dict(expected, rate=args.rate, collect_outcomes=True, split_driver=True,
                 **calibration.schedule(exchange, SETUP_NS))
+    if args.counter:
+        plan["counter_sha256"] = args.counter_digest
     trial.check_candidate(plan, expected)
     if args.control:
         plan["control_archive"] = plan.pop("candidate")["archive_sha256"]
@@ -76,7 +78,7 @@ def prepare(reader, writer, args, expected, path):
     return plan, digest
 
 
-def drive(reader, writer, plan, digest, opening, seconds, edge, origin, pid, result, stream):
+def drive(reader, writer, plan, digest, opening, seconds, edge, origin, pid, result, stream, finish):
     if monotonic_ns() >= plan["origin_start_ns"] - plan["uncertainty_ns"]:
         raise ValueError("missed opening")
     channel.send(writer, kind="start", plan_sha256=digest, start_ns=plan["driver_start_ns"],
@@ -100,6 +102,8 @@ def drive(reader, writer, plan, digest, opening, seconds, edge, origin, pid, res
         incomplete = True
         errors.append(f"recovery observation failed: {type(error).__name__}")
 
+    if finish:
+        finish()
     report = receive(reader, "result", digest)
     row = report["offers"]
     channel.send(stream, server=result["server"], offers=row, plan_sha256=digest,
@@ -135,12 +139,18 @@ def capture(args, expected, verify, result, stream):
         identity = result["origin_identity"] = proxied.origin_identity(pid)
         if selected is not None and identity["group_inode"] != selected:
             raise ValueError("origin left its resource group")
+        if args.counter:
+            record = result["application"] = dict(counter_sha256=args.counter_digest, identity=identity)
+            record["before"] = application.counter(args.counter, identity, args.counter_digest)
         with proxied.recorded_edge(args.nginx, origin, result) as (edge, _, log), ExitStack() as stack:
             reader, writer = stack.enter_context(connection(edge, args.control))
             plan, digest = prepare(reader, writer, args, expected, args.output / "plan.json")
             result["plan_sha256"] = digest
             baseline = asyncio.run(recovery.baseline(pid, origin))
             result["recovery"] = dict(baseline=baseline)
+            finish = None
+            if args.counter:
+                finish = stack.enter_context(application.observe(identity, origin, record))
             if args.control:
                 opening = dict(sample=dict(ended_ns=monotonic_ns()), accepted_ns=monotonic_ns())
             else:
@@ -153,11 +163,13 @@ def capture(args, expected, verify, result, stream):
             result["opening"] = opening
             if proxied.origin_identity(pid) != identity:
                 raise ValueError("origin changed during setup")
-            row = drive(reader, writer, plan, digest, opening, seconds, edge, origin, pid, result, stream)
+            row = drive(reader, writer, plan, digest, opening, seconds, edge, origin, pid, result, stream, finish)
             try:
                 asyncio.run(capacity.logged(log, row["attempted"]))
             except TimeoutError:
                 result["errors"].append("missing steady log rows")
+        if args.counter:
+            record["after"] = application.counter(args.counter, identity, args.counter_digest)
         result["proxy"] = attempts.check_log(result["attempt_log"], origin, row)
         result["free"] = asyncio.run(asyncio.wait_for(recovery.credit(origin), 2))
         if proxied.origin_identity(pid) != identity or result["free"] != run.BUDGET:
@@ -174,6 +186,8 @@ def measure(args):
     expected = archives.selected(args.records, args.archive, args.revision, args.language, args.root)
     name = expected["server"]
     path = args.output / "traffic.jsonl"
+    if args.counter:
+        args.counter_digest = application.preflight(args.counter)
     args.output.mkdir()
     result = dict(expected, **settings(name), errors=[], drained=False)
     del result["candidate"]
@@ -182,10 +196,16 @@ def measure(args):
             capture(args, verify(), verify, result, stream)
         finally:
             stream.write(json.dumps(result).encode() + b"\n")
+    extra = None
+    if args.counter and args.control:
+        plan, _ = trial.read_plan(args.output / "plan.json")
+        with path.open() as stream:
+            extra = application.score(plan, json.loads(stream.readline())["offers"], result)
+        print(json.dumps(extra), file=sys.stderr)
     if args.control:
         print(json.dumps(dict(control=True, server=name, checked=result["checked"], skipped=result["skipped"],
                               errors=result["errors"], drained=result["drained"])), file=sys.stderr)
-        return int(bool(result["errors"]))
+        return int(bool(result["errors"] or (extra and extra["misses"])))
     report = trial.score(args.output / "plan.json", path, args.output / "samples.jsonl", candidate_inputs=expected)
     with (args.output / "score.json").open("x") as file:
         print(json.dumps(report, indent=2), file=file)
@@ -205,7 +225,12 @@ def main():
     mode.add_argument("--origin-group", type=Path, help="empty delegated cgroup for a separate driver run")
     parser.add_argument("--drift-ppb", type=int)
     parser.add_argument("--error-ns", type=int)
+    parser.add_argument("--counter", type=Path, help="path to the .NET 11 Counter.dll for C# application limits")
     args = parser.parse_args()
+    if args.counter and args.language != "dotnet":
+        parser.error("--counter only applies to C#")
+    if not args.control and args.language == "dotnet" and not args.counter:
+        parser.error("a separate C# trial needs --counter")
     if args.control:
         args.drift_ppb = args.error_ns = 0  # One system monotonic clock.
     elif not (args.drift_ppb and args.error_ns and min(args.drift_ppb, args.error_ns) > 0):

@@ -95,7 +95,7 @@ class Trial(SyntheticOrigin):
         plan = json.loads(self.plan.read_bytes())
         expected = {k: plan[k] for k in ("server", "app", "nginx", "template")}
         expected["candidate"] = dict(route_args=["64"], outcome_args=["64", "--outcomes"])
-        plan.update(expected, split_driver=True, collect_outcomes=True)
+        plan.update(expected, split_driver=True, collect_outcomes=True, counter_sha256="e" * 64)
         self.plan.write_text(json.dumps(plan))
         digest = sha256(self.plan.read_bytes()).hexdigest()
         for record in (self.header, self.batch, self.summary):
@@ -109,8 +109,26 @@ class Trial(SyntheticOrigin):
         opening = dict(sample=resources.opening(self.header, *self.rows[:2]),
                        accepted_ns=START - 2 * MS, driver_accepted_ns=plan["driver_start_ns"] - MS,
                        driver_tail_ns=tail - MS, origin_tail_ns=start + tail, recovery_start_ns=start)
-        self.summary.update(opening=opening, outcomes=totals, candidate=expected["candidate"])
+        # Record a sample every 500 ms through the 60 s synthetic run.
+        identity = self.summary["origin_identity"]
+        base = dict(listener=LISTENER, queued=0, sockets=1, syn_recv=0, fds=51, threads=17,
+                    ListenDrops=0, ListenOverflows=0, soft=512, hard=512, somaxconn=4096,
+                    tcp_max_syn_backlog=2048, backlog=1024, ss_queued=0)
+        samples = [dict(base, began_ns=start + i * MS, ended_ns=start + i * MS)
+                   for i in range(-500, 65_001, 500)]
+        def counter(instant, value):
+            return dict(began_ns=instant, ended_ns=instant, pid=identity["pid"], allocated=value)
+
+        record = dict(samples=samples, identity=identity, counter_sha256=plan["counter_sha256"],
+                      before=counter(1, 0), after=counter(start + 65_000 * MS, 300_000_000))
+        self.summary.update(opening=opening, outcomes=totals, candidate=expected["candidate"], application=record)
         self.assertEqual(trial.status(self.score(expected)), 0)
+        with patch.dict(samples[2], queued=57):
+            result = self.score(expected)
+            self.assertEqual(trial.status(result), 1)
+            self.assertEqual(result["misses"], ["accept queue"])
+        with patch.dict(record, counter_sha256="a" * 64), self.assertRaises(ValueError):
+            self.score(expected)
         for change in (dict(driver_accepted_ns=plan["driver_start_ns"]), dict(accepted_ns=START - ERROR),
                        dict(driver_tail_ns=tail + 1), dict(driver_tail_ns=0),
                        dict(recovery_start_ns=start + 1, origin_tail_ns=start + tail + 1)):

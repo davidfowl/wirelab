@@ -47,6 +47,10 @@ and sustained reclamation under the [deployment limits](../../../../bench/soak/o
 still need review. These six observations cannot establish a bound on
 kernel memory, quiet RSS growth, live allocations or thread recovery.
 
+The [separate application measurement](observed/) found 58 queued
+accepts against the limit of 56 on a shared host. It includes a
+managed allocation counter and a replayable record.
+
 ## Repeat on Linux
 
 On 31 December 2026 we used the left [RC8 load build](../load/dotnet.json),
