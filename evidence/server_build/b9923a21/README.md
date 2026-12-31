@@ -2,7 +2,7 @@
 
 # Server RC10
 
-**Hold.** Freeze [b9923a213f3c5b19a75e137ca252a088fd195573](https://github.com/davidfowl/wirelab/tree/b9923a213f3c5b19a75e137ca252a088fd195573)
+**Hold at 1/7 for C#.** Freeze [b9923a213f3c5b19a75e137ca252a088fd195573](https://github.com/davidfowl/wirelab/tree/b9923a213f3c5b19a75e137ca252a088fd195573)
 for the C# .NET 11.0.1 JIT [private origin](../../../bench/soak/origin/#private-origin-contract).
 Keep four vCPUs, 512 MiB, no swap, a 96 MiB managed heap and 32 MiB
 of upload credit. nginx 1.31.12 admits 56 requests against 64 origin
@@ -23,22 +23,52 @@ Codex reviewers `review24` and `rc9_execution` independently matched
 all 218 C#, 264 Blood and 202 Rattle input entries to RC9. Each count
 includes the same 60 conformance files. Keep the [RFC dispositions](../1b9c934e/#which-requests-can-this-origin-accept),
 the [trailer restriction](../5fcf11ef/interop/) and unchanged proof scope.
-The C# assemblies include the revision. Require new build evidence
-before crediting either of RC9's two scoped passes.
+The C# assemblies include the revision. We checked the new files.
 
 | Decision | What needs to happen on RC10 |
 |---|---|
-| HTTP behavior | Verify both builds against the public profiles and private route. |
+| HTTP behavior · pass | Both builds passed the public profiles and private route checks below. |
 | Proof coverage | Review the [remaining reader obligations](https://github.com/davidfowl/wirelab/issues/7#issuecomment-8254263500) and compiled links independently. The owners reconciled two records. That work added no proof. |
 | Interoperability | Verify direct pairs, the nginx matrix and the next request. |
 | Resources | Measure queues, workers, memory, sockets and recovery on the isolated origin. Preserve the [earlier misses](../97696b55/resources/level/). |
 | Sustained service | Use a [separate driver](../../../bench/soak/origin/split/) for three starts at 100 and 200 offers/s plus stress at 400/s. Require [nginx costs](../../../bench/soak/origin/split/#what-did-nginx-cost) separately. |
-| Operations | Check restart and both directions of rollback. RC6 is for rehearsal. Sustained rollback needs an approved fallback. |
+| Operations | The short checks passed. RC6 is for rehearsal. Sustained rollback needs an approved fallback. |
 | Reproducibility | Compare clean builds, check strict receipts, complete one uninterrupted clean run and attach independent release review. |
 
 Blood remains in verification for [#436](https://github.com/davidfowl/wirelab/issues/436).
 Native Rattle still needs the memory and progress checks at the
 declared worker count. Neither inherits the C# decision.
+
+## Which C# files and behaviors repeated?
+
+The [first run](archives.csv) and [fresh rebuild](rebuild/archives.csv)
+matched all 54 C# file copies. Each of the four [kit builds](dotnet.json)
+passed 3,908 schedules. The new [load application](load/dotnet.json)
+uses the same library as the kit. [Lean](writer.json) checked EOFIL,
+HeadEOF and WriterIL on that assembly with the [existing limitations](../#which-library-did-lean-check).
+
+Both original builds passed [113 requests, 13 switch requests and 30
+duplex pass lines](contracts/dotnet.json) each. Each run rejected 18
+altered replies. Both passed 21 requests through nginx. At 64 occupied
+slots the waiting GET took [293.76 ms](profile/dotnet-left.json) and
+[290.92 ms](profile/dotnet-longer-right.json) from dial, including the
+250 ms hold. The [nine upload stages](limits/dotnet.json) also passed.
+Use the [archive procedure](../97696b55/results.md) at RC10 with
+observer `52b66675`. These checks ran on private Linux loopback.
+
+## What survived a restart?
+
+[Failed bind](restart/dotnet.json) left the original upload intact.
+Forced loss produced one 502 without retry. A fresh POST completed
+586.57 ms after confirmed exit. The [local 503](interop/edge/dotnet.json)
+and [upstream 503](outcomes/refusals-dotnet.json) counted zero and one
+overloads at the origin. [RC6 to RC10](forward/dotnet.json) and
+[RC10 to RC6](rollback/dotnet.json) each checked 112 uploads.
+Vigil matched the [restart](restart/origin_restart.trace) and both
+[forward](forward/dotnet.trace) and [rollback](rollback/dotnet.trace)
+orders. Moving refill before drain failed both times. Follow the
+[RC9 replay steps](../5fcf11ef/restart/#replay-the-checks) with RC10
+records and revision. All 13 replay and counter tests passed.
 
 ## Which checks must run?
 
