@@ -1,0 +1,229 @@
+{
+  "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+  "harness": "05c03f21dbbb19a3b17a8b06ba87e8099e117796",
+  "go": "go version go1.27.5 linux/amd64",
+  "node": "v24.22.3",
+  "runtime": "Microsoft.NETCore.App 11.0.1",
+  "archives": {
+    "dotnet": "10334fad7e3ae8ce476b525b3da70f484a5f866b0ac9761520d4354954c7db51",
+    "blood": "222c46d6baae2cdf724f00ef35c922e2545a15798266512c0a7d0a16fa23da9b",
+    "rattle": "62854e3d7c6d1d60b3e21f00a27b8804975743921a1fc0012e93069d0d879363"
+  },
+  "results": [
+    {
+      "server": "csharp",
+      "client": "go",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    },
+    {
+      "server": "csharp",
+      "client": "go",
+      "framing": "chunked",
+      "status": "failed",
+      "steps": [
+        "continue",
+        "ack",
+        "request-trailers:0",
+        "response-trailer",
+        "reused"
+      ],
+      "exit": 1,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    },
+    {
+      "server": "csharp",
+      "client": "node",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    },
+    {
+      "server": "csharp",
+      "client": "node",
+      "framing": "chunked",
+      "status": "failed",
+      "steps": [
+        "continue",
+        "ack",
+        "request-trailers:0",
+        "response-trailer",
+        "reused"
+      ],
+      "exit": 1,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    },
+    {
+      "server": "blood",
+      "client": "go",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    },
+    {
+      "server": "blood",
+      "client": "go",
+      "framing": "chunked",
+      "status": "failed",
+      "steps": [
+        "continue",
+        "ack",
+        "request-trailers:0",
+        "response-trailer",
+        "reused"
+      ],
+      "exit": 1,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    },
+    {
+      "server": "blood",
+      "client": "node",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    },
+    {
+      "server": "blood",
+      "client": "node",
+      "framing": "chunked",
+      "status": "failed",
+      "steps": [
+        "continue",
+        "ack",
+        "request-trailers:0",
+        "response-trailer",
+        "reused"
+      ],
+      "exit": 1,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    },
+    {
+      "server": "rattle",
+      "client": "go",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    },
+    {
+      "server": "rattle",
+      "client": "go",
+      "framing": "chunked",
+      "status": "failed",
+      "steps": [
+        "continue",
+        "ack",
+        "request-trailers:0",
+        "response-trailer",
+        "reused"
+      ],
+      "exit": 1,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    },
+    {
+      "server": "rattle",
+      "client": "node",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    },
+    {
+      "server": "rattle",
+      "client": "node",
+      "framing": "chunked",
+      "status": "failed",
+      "steps": [
+        "continue",
+        "ack",
+        "request-trailers:0",
+        "response-trailer",
+        "reused"
+      ],
+      "exit": 1,
+      "proxy": [
+        "2 1 POST /first 200 200",
+        "2 2 GET /next 204 204"
+      ]
+    }
+  ],
+  "nginx": {
+    "binary": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "template": "9927b71c1dcd340d9385fae242002145222f62ac8dbddefa5e4d90fe072f13f1"
+  },
+  "filesCheckedAfter": true
+}

@@ -1,3 +1,10 @@
+943455c3ce5380be81bca964b346f2f6ab2f552f7e1263d2e3a8b44f268e3af4  comparison/boundary/blood/store
+f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e  comparison/boundary/csharp/bin/Release/net11.0/Http11.dll
+82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb  comparison/boundary/csharp/bin/Release/net11.0/Http11.pdb
+fbfcec30b3bd28507d4c86bb139169ee723ae264e756e0e3c4266328dc7b6579  comparison/boundary/csharp/bin/Release/net11.0/Store.deps.json
+f8f80f3f96d1a625bb922ae39d90557647cff88b81bc01c5fa20b557e3acfeb1  comparison/boundary/csharp/bin/Release/net11.0/Store.dll
+3444070878d5ef64a9471f77d505c40b1934625520ff0aa20b3294311124f108  comparison/boundary/csharp/bin/Release/net11.0/Store.pdb
+61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9  comparison/boundary/csharp/bin/Release/net11.0/Store.runtimeconfig.json
 5ed73cd7ef35ab1977d0b9857b7bbb9f634cf2dea86a5974e6ec3e6fb4245f0a  comparison/boundary/kestrel/bin/Release/net11.0/Origin.deps.json
 09a70ddeb299ab2ed1cf8794be1fa648a8b276763c2b7c3e2d51869b6f0c903e  comparison/boundary/kestrel/bin/Release/net11.0/Origin.dll
 012cc740c9a91499b1c8c27d9f5cfa46fa0a6462a06698e28d382e988762b14a  comparison/boundary/kestrel/bin/Release/net11.0/Origin.pdb
@@ -7,3 +14,5 @@ eb6525c892afda953a2560f151f9c5e5bc6e79ef6741d886488ac450262c91e3  comparison/bou
 b769cdac61a990c0f050456931c7881f9b206db332e01402571a8d60f06b85be  comparison/boundary/run.py
 72e76660eaeebb5229b6c05ad5fb5a346fc95f2e3e157b8ac52d5f3ef825a33b  peers/go-origin
 a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140  peers/nginx/objs/nginx
+971f35722145c0b99c44754ecc7d37e0b81933416ef4dbe463105cc04d2afba4  src/rattle/bazel-bin/store
+971f35722145c0b99c44754ecc7d37e0b81933416ef4dbe463105cc04d2afba4  src/rattle/bazel-bin/store.verdict

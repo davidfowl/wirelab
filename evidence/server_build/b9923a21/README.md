@@ -2,7 +2,7 @@
 
 # Server RC10
 
-**Hold at 1/7 for C#.** Freeze [b9923a213f3c5b19a75e137ca252a088fd195573](https://github.com/davidfowl/wirelab/tree/b9923a213f3c5b19a75e137ca252a088fd195573)
+**Hold at 2/7 for C#.** Freeze [b9923a213f3c5b19a75e137ca252a088fd195573](https://github.com/davidfowl/wirelab/tree/b9923a213f3c5b19a75e137ca252a088fd195573)
 for the C# .NET 11.0.1 JIT [private origin](../../../bench/soak/origin/#private-origin-contract).
 Keep four vCPUs, 512 MiB, no swap, a 96 MiB managed heap and 32 MiB
 of upload credit. nginx 1.31.12 admits 56 requests against 64 origin
@@ -29,21 +29,57 @@ The C# assemblies include the revision. We checked the new files.
 |---|---|
 | HTTP behavior · pass | Both builds passed the public profiles and private route checks below. |
 | Proof coverage | Review the [remaining reader obligations](https://github.com/davidfowl/wirelab/issues/7#issuecomment-8254263500) and compiled links independently. The owners reconciled two records. That work added no proof. |
-| Interoperability | Verify direct pairs, the nginx matrix and the next request. |
+| Interoperability · pass | The private route passed. All six trailer-dependent cases failed outside the contract. |
 | Resources | Measure queues, workers, memory, sockets and recovery on the isolated origin. Preserve the [earlier misses](../97696b55/resources/level/). |
 | Sustained service | Use a [separate driver](../../../bench/soak/origin/split/) for three starts at 100 and 200 offers/s plus stress at 400/s. Require [nginx costs](../../../bench/soak/origin/split/#what-did-nginx-cost) separately. |
 | Operations | The short checks passed. RC6 is for rehearsal. Sustained rollback needs an approved fallback. |
-| Reproducibility | Compare clean builds, check strict receipts, complete one uninterrupted clean run and attach independent release review. |
+| Reproducibility | Clean builds agree. Check strict receipts, complete one uninterrupted clean run and attach independent release review. |
 
 Blood remains in verification for [#436](https://github.com/davidfowl/wirelab/issues/436).
 Native Rattle still needs the memory and progress checks at the
 declared worker count. Neither inherits the C# decision.
 
+## Did both clean builds agree?
+
+**Yes.** Codex reviewer `review24` independently verified 20 ZIP
+identities, sizes and hashes from the [original](archives.csv) and
+[repeat](rebuild/archives.csv) runs on eight runners. All 78 kit and
+load file copies reproduced across runs. Each of 12 reports matched
+20 frozen input hashes and passed 3,908 schedules. All six upload runs
+passed nine stages. Timings and memory samples varied.
+
+| Files checked | Same bytes as RC9 | Same bytes on both RC10 runs |
+|---|---:|---:|
+| [C#](dotnet.json) and [load app](load/dotnet.json) | 18/54 | 54/54 |
+| [Blood](blood.json) and [load app](load/blood.json) | 8/8 | 8/8 |
+| [Native Rattle](rattle.json) and [load app](load/rattle.json) | 16/16 | 16/16 |
+
+Only C# DLLs and symbols changed from RC9. The reviewer found the
+corresponding revision in each DLL. Reuse the [RC9 contract and
+64-slot results](../5fcf11ef/#what-passed-on-the-archived-servers)
+for the unchanged Blood and Rattle files. Keep their timing results
+dated to RC9. The [new listener checks](outcomes/rc10.trace) passed
+68 C#, 76 Blood and 159 native Rattle exchange schedules. Vigil
+matched all nine observations on the three archived adapters.
+
+## What passed through nginx?
+
+The [direct matrix](pairs.json) passed 18/18 on each build run.
+All [nine streamed pairs and twelve independent checks](interop/echo.json)
+passed through nginx. The [Go and Node clients](interop/direct.json)
+passed 12/12 directly. [Through nginx](interop/nginx.json) they passed
+6/12. Each failure required a request trailer that did not reach the
+handler. All six successor requests received 204. Keep required data in
+the body on this route. The broader interoperability test exited 1.
+
+The [seven stores](interop/SHA256SUMS) matched all 595 expected
+observations. The result lines matched the [earlier matrix and replay
+procedure](../5fcf11ef/interop/) byte for byte. We used observer
+`05c03f21` and the same nginx, Kestrel, Node and Go references.
+
 ## Which C# files and behaviors repeated?
 
-The [first run](archives.csv) and [fresh rebuild](rebuild/archives.csv)
-matched all 54 C# file copies. Each of the four [kit builds](dotnet.json)
-passed 3,908 schedules. The new [load application](load/dotnet.json)
+The new [load application](load/dotnet.json)
 uses the same library as the kit. [Lean](writer.json) checked EOFIL,
 HeadEOF and WriterIL on that assembly with the [existing limitations](../#which-library-did-lean-check).
 

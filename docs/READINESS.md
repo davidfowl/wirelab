@@ -251,7 +251,8 @@ and independent rebuild checks remain blockers even if load tests pass.
 **[RC10 at b9923a21](../evidence/server_build/b9923a21/) is frozen.**
 The server sources match RC9. The Blood check now follows the saved
 decision through cancellation and expiry. The private C# origin passes HTTP
-behavior on both new builds, **1 of 7**.
+behavior and [interoperability](../evidence/server_build/b9923a21/#what-passed-through-nginx),
+**2 of 7**. The route still excludes applications requiring request trailers.
 
 **[RC9 at 5fcf11ef](../evidence/server_build/5fcf11ef/) failed strict verification.**
 The [Blood duplex observer](../evidence/server_build/5fcf11ef/#why-did-the-blood-proof-check-stop)
