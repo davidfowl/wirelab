@@ -13,6 +13,7 @@ policy windows = 20
 mutant finish "assign each turn to the window where its outcome became known"
 mutant clip "expire the last offer of a report at the reporting boundary"
 mutant rebase "use the wake time as the start of all twenty windows"
+mutant same_number "join traffic and CPU reports by equal window numbers"
 
 proc Lane()
   -- #488. At the scheduled start the clock reads zero. Check the first
@@ -42,9 +43,16 @@ proc Lane()
       mark skipped(id)
     stamp = if broken finish then now else due
     mark reported(id, (stamp - origin) / window)
+  -- #496. Pair the planned intervals. Traffic counts from zero and CPU
+  -- names the closing boundary. The initial boundary has no CPU delta.
+  for report in 0..(windows - 1)
+    boundary = if broken same_number then report else report + 1
+    if boundary > 0
+      mark paired(report, boundary)
 
 finally startup: if wake < offset + period then seen(initial, max(wake, offset)) else seen(expired)
 finally fixed: seen(cutoff, windows * window)
+finally pairing: count(paired) == windows and (forall end in 1..windows: seen(paired, end - 1, end))
 always serial: count(checked) <= count(started) and count(started) <= count(checked) + 1
 finally complete: count(reported) == 4 and count(checked) + count(skipped) == 4
 finally ownership: seen(reported, 1, 0) and seen(reported, 2, 0) and seen(reported, 3, 1) and seen(reported, 4, 1)
@@ -97,3 +105,8 @@ scenario "rebasing on wake hides a skip and moves the cutoff" with rebase
   horizon 31s
   spawn Lane()
   expect violates startup, fixed, second, carry
+
+scenario "matching report 1 to CPU boundary 1 charges it for the preceding 30 seconds" with same_number
+  horizon 31s
+  spawn Lane()
+  expect violates pairing

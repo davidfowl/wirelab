@@ -6,6 +6,7 @@ import time
 
 from ..run import PLAN_KIB
 from . import demand, limits
+from .trial import read_plan
 
 SECOND = 1_000_000_000
 WINDOW = demand.SECONDS * SECOND
@@ -52,7 +53,7 @@ def schedule(start, uncertainty):
         yield boundary - uncertainty, boundary + uncertainty
 
 
-def capture(path, pid, server, start, uncertainty):
+def capture(path, pid, server, start, uncertainty, *, plan_sha256=None):
     def wait(until):
         remaining = until - time.monotonic_ns()
         if remaining > 0:
@@ -69,6 +70,8 @@ def capture(path, pid, server, start, uncertainty):
     boundaries = list(schedule(start, uncertainty))
     with path.open("x") as stream:
         header = dict(server=server, start_ns=start, uncertainty_ns=uncertainty)
+        if plan_sha256 is not None:
+            header["plan_sha256"] = plan_sha256
         print(json.dumps(header), file=stream, flush=True)
         # Idle baseline before any offers. Reject a shared host immediately.
         previous = sample(None)
@@ -110,15 +113,21 @@ def score(rows, name, start, uncertainty):
         misses.append("group memory peak")
     if end["hwm_kib"] > rss_limit:
         misses.append("process RSS high water")
+    origin = {key: end["identity"][key] for key in ("pid", "start_ticks", "group_inode")}
     return dict(server=name, start_ns=start, uncertainty_ns=uncertainty, windows=reports,
+                origin_identity=origin,
                 peak_bytes=end["peak_bytes"], hwm_kib=end["hwm_kib"], rss_limit_kib=rss_limit,
                 misses=misses, uncertain_windows=uncertain)
 
 
-def replay(path, server, start, uncertainty):
+def replay(path, server, start, uncertainty, *, plan_sha256=None):
     with path.open() as stream:
         header = json.loads(stream.readline())
-        if header != dict(server=server, start_ns=start, uncertainty_ns=uncertainty):
+        digest = header.pop("plan_sha256", None)
+        if plan_sha256 is not None and digest != plan_sha256:
+            raise ValueError("resource capture belongs to a different trial")
+        if (header != dict(server=server, start_ns=start, uncertainty_ns=uncertainty)
+                or type(header["start_ns"]) is not int or type(header["uncertainty_ns"]) is not int):
             raise ValueError("application or schedule changed")
         return score([json.loads(line) for line in stream], server, start, uncertainty)
 
@@ -130,11 +139,18 @@ def main():
     parser.add_argument("--start-ns", type=int, required=True, help="scheduled start on this host's monotonic clock")
     parser.add_argument("--uncertainty-ns", type=int, required=True, help="maximum clock alignment error over the trial")
     parser.add_argument("--capture-pid", type=int, help="collect a new record first, otherwise replay only")
+    parser.add_argument("--plan", type=Path, help="bind the capture to a predeclared traffic and CPU schedule")
     args = parser.parse_args()
     try:
+        digest = None
+        if args.plan:
+            plan, digest = read_plan(args.plan)
+            if (args.server, args.start_ns, args.uncertainty_ns) != (
+                    plan["server"], plan["origin_start_ns"], plan["uncertainty_ns"]):
+                raise ValueError("observer arguments differ from plan")
         if args.capture_pid is not None:
-            capture(args.record, args.capture_pid, args.server, args.start_ns, args.uncertainty_ns)
-        result = replay(args.record, args.server, args.start_ns, args.uncertainty_ns)
+            capture(args.record, args.capture_pid, args.server, args.start_ns, args.uncertainty_ns, plan_sha256=digest)
+        result = replay(args.record, args.server, args.start_ns, args.uncertainty_ns, plan_sha256=digest)
     except WrongHost as error:
         print(json.dumps(dict(rejected=str(error))))
         return 1

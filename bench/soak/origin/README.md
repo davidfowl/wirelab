@@ -317,6 +317,59 @@ late in a one-second run kept 180 expired turns and allowed the last 20.
 moves its cutoff to compensate for late startup. It checks the planned
 cutoff and selected decisions, without a measured trace.
 
+### Which CPU readings belong to a traffic window?
+
+Traffic counts from the opening boundary. The CPU observer labels the
+interval by its closing boundary. In the [combined replay](trial.py)
+the first two intervals look like this.
+
+| Elapsed time | Traffic window | CPU window |
+|---|---:|---:|
+| 0 to 30 s | 0 | 1 |
+| 30 to 60 s | 1 | 2 |
+
+In a simulation with 120,000 scheduled offers we delayed 61 replies in
+the second interval. Its p99 rose to 101 ms. We also charged that
+interval one microsecond over the proposed CPU limit. The scorer
+paired both misses even though the aggregate p99 stayed at 10 ms.
+An earlier fixture changed the turns but left the old timing summary.
+Replay rejected that inconsistency before scoring. The [Vigil model](../../../spec/vigil/steady_windows.vigil)
+checks the 20 index pairs and detects joining by equal numbers. It
+does not observe CPU usage. Work on one request can span intervals.
+
+Before capture, retain one JSON plan. Give identical bytes to the
+[driver](proxied.py) and [observer](resources.py) with `--plan "$plan"`
+alongside their existing arguments. Use a distinct plan per trial.
+
+| Plan field | Value |
+|---|---|
+| `server`, `rate` | `C#`, `Blood` or `Rattle` and 100 or 200 offers per second |
+| `driver_start_ns`, `origin_start_ns` | Positive integer readings of the respective monotonic clocks for the same scheduled instant |
+| `uncertainty_ns` | Nonnegative integer upper bound on clock mapping error throughout the run |
+| `nginx`, `template` | Lowercase SHA-256 of the proxy executable and [unexpanded template](paced.conf.in) |
+| `app` | Object mapping each file name to its lowercase SHA-256 from the [verified load record](../../../evidence/server_build/#check-a-load-zip-offline). Use `Probe.dll` and `Http11.dll` for C#, or `soak` for either native app. |
+
+The current live driver starts a local origin and requires equal starts.
+It prints the PID and port for the observer and checks the application
+and proxy files before and after traffic. The observer must run outside
+the dedicated group. Neither command configures that group. Keep
+the plan and both raw files, including failures. The join checks the
+plan digest, PID, process start ticks and cgroup inode. Historical
+files without this information still support their separate replays.
+
+```sh
+python3 -B -m bench.soak.origin.trial "$plan" "$traffic" "$samples"
+python3 -B -m unittest bench.soak.origin.test_trial
+```
+
+Exit 0 means both recorded sets of checks passed. A definite miss
+or rejected host gives 1. Uncertainty alone or inconsistent evidence
+gives 2. The observer brackets the scheduled traffic period. It cannot
+attribute CPU to individual replies or cover the entire shutdown.
+Separate hosts still need a driver on the other machine, independent
+clock calibration and evidence that the process observed served that
+traffic. The simulation cannot qualify a release.
+
 ## How do we score ten uninterrupted minutes?
 
 Use **one** [proxied record](proxied.py) with `--seconds 600` at the

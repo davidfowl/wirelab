@@ -100,8 +100,15 @@ def score(path, rate, *, start_ns=None):
             any(sum(w[k] for w in reports) != timing[k] for k in ("busy", "late")) or
             max(w["slowest_get_ns"] for w in reports) != timing["slowest_get_ns"]):
         raise ValueError("windows disagree with whole-run timing")
-    return dict(server=record["server"], start_ns=row.get("start_ns"), ready_ns=row.get("ready_ns"),
-                windows=reports, steady_offer_issues=issues)
+    result = dict(server=record["server"], start_ns=row.get("start_ns"), ready_ns=row.get("ready_ns"),
+                  windows=reports, steady_offer_issues=issues)
+    if "plan_sha256" in summary or "plan_sha256" in record:
+        for key in ("plan_sha256", "origin_identity"):
+            if not record.get(key) or record[key] != summary.get(key):
+                raise ValueError("different traffic batch and summary")
+        for key in ("plan_sha256", "nginx", "template", "app", "origin_identity"):
+            result[key] = summary.get(key)
+    return result
 
 
 def review(path, rate):

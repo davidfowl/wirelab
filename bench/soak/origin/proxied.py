@@ -9,7 +9,8 @@ import time
 
 from bench.rollout.canary import trial
 from bench.soak import paced, run
-from . import WORKERS, admission, attempts, capacity, demand, recovery, replay, settings
+from . import WORKERS, admission, attempts, capacity, demand, limits, recovery, replay, settings
+from .trial import read_plan
 
 TEMPLATE = Path(__file__).with_name("paced.conf.in")
 
@@ -107,14 +108,41 @@ def recorded_edge(nginx, origin, result):
             result.update(attempt_log=text, log_rows=text.count("\n"))
 
 
-def measure(name, nginx, rate, seconds, output, *, start_ns=None):
+def origin_identity(pid):
+    ticks, _, inode = limits.identity(Path("/proc") / str(pid), Path("/sys/fs/cgroup"))
+    return dict(pid=pid, start_ticks=ticks, group_inode=inode)
+
+
+def inputs(name, nginx):
+    program = Path(run.SERVERS[name][-1])
+    files = [program, program.with_name("Http11.dll")] if name == "C#" else [program]
+    return dict(app={path.name: sha256(path.read_bytes()).hexdigest() for path in files},
+                nginx=sha256(nginx.read_bytes()).hexdigest(), template=sha256(TEMPLATE.read_bytes()).hexdigest())
+
+
+def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None):
     if rate <= 0 or rate % run.STEADY or seconds < 3:
         raise ValueError("use a positive rate divisible by 20 and at least three seconds")
-    result = dict(server=name, **settings(name), nginx=sha256(nginx.read_bytes()).hexdigest(),
-                  template=sha256(TEMPLATE.read_bytes()).hexdigest(), drained=False)
+    result = dict(server=name, **settings(name), drained=False)
+    if plan_path:
+        plan, digest = read_plan(plan_path)
+        # This driver starts the origin on the same monotonic clock.
+        if plan["driver_start_ns"] != plan["origin_start_ns"]:
+            raise ValueError("the loopback driver and origin share one clock")
+        expected = inputs(name, nginx)
+        if (any(plan[k] != v for k, v in expected.items()) or name != plan["server"]
+                or rate != plan["rate"] or seconds != demand.SECONDS * demand.PERIODS
+                or start_ns != plan["driver_start_ns"]):
+            raise ValueError("traffic arguments or binaries differ from plan")
+        result.update(expected, plan_sha256=digest)
+    else:
+        result.update(nginx=sha256(nginx.read_bytes()).hexdigest(), template=sha256(TEMPLATE.read_bytes()).hexdigest())
     with output.open("x") as stream:
         def record(row):
-            print(json.dumps(dict(server=name, offers=row)), file=stream, flush=True)
+            batch = dict(server=name, offers=row)
+            if plan_path:
+                batch.update(plan_sha256=digest, origin_identity=result["origin_identity"])
+            print(json.dumps(batch), file=stream, flush=True)
             result["timing"] = replay.check(row)
             result.update({key: row[key] for key in (*paced.COUNTS, "start_lag_p99_ns", "due_to_check_p99_ns")})
             offers.append(row)
@@ -122,6 +150,10 @@ def measure(name, nginx, rate, seconds, output, *, start_ns=None):
         offers = []
         try:
             with admission.origin_server(name, WORKERS, run.BUDGET, connections=result["connections"]) as (origin, pid):
+                if plan_path:
+                    result["origin_identity"] = origin_identity(pid)
+                    # Let an external observer attach before the scheduled start.
+                    print(json.dumps(dict(origin_pid=pid, origin_port=origin)), flush=True)
                 with recorded_edge(nginx, origin, result) as (port, _, log):
                     traffic = Traffic(port, 0, rate, record)
                     observed = result["recovery"] = dict(baseline=asyncio.run(recovery.baseline(pid, origin)))
@@ -148,6 +180,8 @@ def measure(name, nginx, rate, seconds, output, *, start_ns=None):
                 except ValueError as error:
                     traffic.errors.append(str(error))
                 result["free"] = int(asyncio.run(asyncio.wait_for(run.ask(origin, b"/free"), 2)))
+                if plan_path and (origin_identity(pid) != result["origin_identity"] or inputs(name, nginx) != expected):
+                    raise ValueError("origin or inputs changed during traffic")
             result["drained"] = True
         finally:
             print(json.dumps(result), file=stream, flush=True)
@@ -163,7 +197,9 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=int, required=True)
     parser.add_argument("--start-ns", type=int, help="scheduled start on the driver's monotonic clock")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--plan", type=Path, help="bind traffic to a predeclared traffic and CPU schedule")
     args = parser.parse_args()
     if args.start_ns is not None and args.start_ns <= 0:
         parser.error("use a positive monotonic start in nanoseconds")
-    raise SystemExit(measure(args.server, args.nginx, args.rate, args.seconds, args.output, start_ns=args.start_ns))
+    raise SystemExit(measure(args.server, args.nginx, args.rate, args.seconds, args.output,
+                             start_ns=args.start_ns, plan_path=args.plan))
