@@ -9,6 +9,36 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Collections.Generic;
 
+if (args is ["selector", var selectorLibrary])
+{
+    // Match Diagnostics.cil without using the fixture's copy of Policy.
+    var image = Assembly.LoadFile(Path.GetFullPath(selectorLibrary));
+    var policy = image.GetType("Policy", true)!;
+    var types = new[] { "Role", "Transfer", "Length", "Mode" }.Select(name => image.GetType(name, true)!).ToArray();
+    foreach (var type in types)
+    {
+        if (!type.IsEnum || Enum.GetUnderlyingType(type) != typeof(int) ||
+            !Enum.GetValuesAsUnderlyingType(type).Cast<int>().SequenceEqual(Enumerable.Range(0, Enum.GetNames(type).Length)))
+            throw new InvalidDataException("Unexpected policy enum");
+    }
+    var select = policy.GetMethod("Select", BindingFlags.Public | BindingFlags.Static)!;
+    var table = policy.GetField("Table", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var il = select.GetMethodBody()!;
+    var code = il.GetILAsByteArray()!;
+    if (select.IsGenericMethod || il.ExceptionHandlingClauses.Count != 0 || il.LocalVariables.Count != 0 ||
+        select.ReturnType != types[3] || !select.GetParameters().Select(p => p.ParameterType).SequenceEqual(types[..3]) ||
+        table.Module != select.Module || !table.IsInitOnly || table.FieldType != types[3].MakeArrayType() ||
+        !BitConverter.IsLittleEndian || code.Length < 5 || code[0] != OpCodes.Ldsfld.Value ||
+        select.Module.ResolveField(BitConverter.ToInt32(code, 1)) != table ||
+        table.GetValue(null) is not Array cells || cells.Length != 48)
+        throw new InvalidDataException("Unexpected selector metadata");
+    Console.WriteLine(Convert.ToHexString(code));
+    Console.WriteLine(Convert.ToHexString(BitConverter.GetBytes(table.MetadataToken)));
+    Console.WriteLine(string.Join(",", cells.Cast<object>().Select(Convert.ToInt32)));
+    foreach (var type in types) Console.WriteLine(string.Join(",", Enum.GetNames(type)));
+    return;
+}
+
 if (args is ["body-budget", var budgetLibrary])
 {
     var type = Assembly.LoadFile(Path.GetFullPath(budgetLibrary)).GetType("Wire", true)!;

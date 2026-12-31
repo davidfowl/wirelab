@@ -2,10 +2,18 @@
 import subprocess
 from pathlib import Path
 import sys
-direct = len(sys.argv) == 2
-assembly = sys.argv[1] if direct else "comparison/kestrel/bin/Release/net11.0/Wire.dll"
 
-raw = subprocess.check_output(["dotnet",assembly,"cil"],text=True)
+selector = sys.argv[1:2] == ["--selector"]
+if selector:
+    if len(sys.argv) != 3:
+        sys.exit("usage: cil.py --selector /path/to/Http11.dll")
+    inspector = Path(__file__).resolve().parents[1] / "verification/inspect/bin/Release/net11.0/Inspect.dll"
+    raw = subprocess.check_output(["dotnet", inspector, "selector", sys.argv[2]], text=True)
+    Path("lean").mkdir(exist_ok=True)
+else:
+    direct = len(sys.argv) == 2
+    assembly = sys.argv[1] if direct else "comparison/kestrel/bin/Release/net11.0/Wire.dll"
+    raw = subprocess.check_output(["dotnet",assembly,"cil"],text=True)
 code,token,table,*enums = raw.splitlines()
 if enums != ["Request,Response,NoBody,Handoff","Absent,Chunked,Other,Invalid","Absent,Valid,Invalid",
              "Empty,Fixed,Chunks,Eof,Switch,Reject"]:
@@ -28,6 +36,9 @@ theorem selectorCorrect (r : Wire.Role) (t : Wire.Transfer) (l : Wire.Length) :
 #print axioms selectorCorrect
 end Observed
 """)
+
+if selector:
+    sys.exit(0)
 
 quota = subprocess.check_output(["dotnet",assembly,"quota-cil"],text=True)
 lines = [line.split() for line in quota.splitlines()]
