@@ -77,6 +77,36 @@ exited 1. The application replay always reports a control as unqualified.
 A missing or inconsistent record exits 2. Do not give payload credit for
 an unverified upload. See the [allocation formula](../#c-application-budgets).
 
+## What can one VM measure?
+
+For [#4](https://github.com/davidfowl/wirelab/issues/4), run the C# origin
+alone in a fresh four-CPU, 512 MiB leaf with swap disabled. The child
+driver, nginx and observers share the VM outside that leaf. Keep the
+archived inputs, counter and fresh output directory from above.
+
+```sh
+export DOTNET_PROCESSOR_COUNT=4 DOTNET_GCHeapHardLimit=0x6000000
+python3 -B tools/netns.py prlimit --nofile=512:512 \
+  python3 -B -m bench.soak.origin.split.host --local-resources \
+  --origin-group "$leaf" --counter "$counter" --rate 200 \
+  --records "$records" --revision "$revision" --language dotnet --root left \
+  --archive "$archives/load-dotnet.zip" --nginx "$nginx" --output "$out"
+```
+
+The plan records `local_resources` before the first offers. The same
+Linux monotonic clock serves both processes, so relative drift is zero.
+The split protocol retains a conservative upper bound of 1 ppb and
+one clock tick of reading error. Replay checks the stamp falls between
+send and receive. The 20 continuous windows keep every missed turn.
+An additional cgroup reading after recovery checks peak memory and
+pressure through the final credit query. Keep the separate quiet waves
+for thread recovery and RSS growth.
+
+Use the same archive and application replay commands below. A clean
+local observation exits 3 and cannot qualify sustained performance on
+[#9](https://github.com/davidfowl/wirelab/issues/9). A miss or rejected
+host exits 1. Incomplete or uncertain evidence exits 2.
+
 ## What does a separate host need?
 
 Use two private test machines running the same harness revision. The

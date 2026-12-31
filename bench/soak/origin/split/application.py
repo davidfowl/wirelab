@@ -11,7 +11,7 @@ import subprocess
 from threading import Event
 from time import monotonic_ns
 
-from .. import continuous, demand, proxied, recovery, replay, trial
+from .. import continuous, demand, proxied, recovery, replay, resources, trial
 from . import allocation, queueing, receipt
 
 
@@ -87,7 +87,21 @@ def score(plan, offers, summary):
     misses = costs["misses"] + queues["misses"]
     if samples[-1]["ended_ns"] > started + offers["seconds"] * replay.SECOND + recovery.LIMIT_NS:
         misses.append("final queue sample missed recovery deadline")
-    return dict(allocation=costs, queues=queues, misses=misses)
+    result = dict(allocation=costs, queues=queues, misses=misses)
+    if plan.get("local_resources", False) != ("closing" in record):
+        raise ValueError("missing or unexpected local resource reading")
+    if "closing" in record:
+        closing = record["closing"]
+        resources.validate(closing, None)
+        if (closing["began_ns"] < after["ended_ns"] or closing["listener"] != observed["baseline"]["listener"]
+                or any(closing["identity"][k] != identity[k] for k in ("pid", "start_ticks", "group_inode"))):
+            raise ValueError("early or mismatched closing resource reading")
+        if closing["peak_bytes"] > resources.PEAK_BYTES:
+            misses.append("post-recovery group memory peak")
+        if closing["hwm_kib"] > resources.PLAN_KIB["C#"](0):
+            misses.append("post-recovery process RSS high water")
+        result.update(local_resources=True, closing=closing)
+    return result
 
 
 def review(directory):
@@ -126,4 +140,4 @@ if __name__ == "__main__":
     print(json.dumps(result, indent=2))
     if result["control"] or result["misses"] or result["steady_offer_issues"]:
         raise SystemExit(1)
-    raise SystemExit(3 if result["stress"] else 0)
+    raise SystemExit(3 if result["stress"] or result.get("local_resources") else 0)

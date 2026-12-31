@@ -3,11 +3,12 @@ import argparse
 import asyncio
 from contextlib import contextmanager, ExitStack
 import json
+from math import ceil
 from pathlib import Path
 import signal
 import subprocess
 import sys
-from time import monotonic_ns
+from time import get_clock_info, monotonic_ns
 from types import SimpleNamespace
 
 from evidence.server_build import trial as archives
@@ -65,6 +66,8 @@ def prepare(reader, writer, args, expected, path):
                     drift_ppb=args.drift_ppb, error_ns=args.error_ns)
     plan = dict(expected, rate=args.rate, collect_outcomes=True, split_driver=True,
                 **calibration.schedule(exchange, SETUP_NS))
+    if args.local_resources:
+        plan["local_resources"] = True
     if args.stress:
         plan["stress"] = True
     if args.counter:
@@ -145,7 +148,7 @@ def capture(args, expected, verify, result, stream):
             record = result["application"] = dict(counter_sha256=args.counter_digest, identity=identity)
             record["before"] = application.counter(args.counter, identity, args.counter_digest)
         with proxied.recorded_edge(args.nginx, origin, result) as (edge, _, log), ExitStack() as stack:
-            reader, writer = stack.enter_context(connection(edge, args.control))
+            reader, writer = stack.enter_context(connection(edge, args.control or args.local_resources))
             plan, digest = prepare(reader, writer, args, expected, args.output / "plan.json")
             result["plan_sha256"] = digest
             cost = result["proxy_cost"] = dict(before=proxy.snapshot(log.parent))
@@ -178,6 +181,8 @@ def capture(args, expected, verify, result, stream):
             record["after"] = application.counter(args.counter, identity, args.counter_digest)
         result["proxy"] = attempts.check_log(result["attempt_log"], origin, row)
         result["free"] = asyncio.run(asyncio.wait_for(recovery.credit(origin), 2))
+        if args.local_resources:
+            record["closing"] = resources.reading(pid, origin, baseline)
         if proxied.origin_identity(pid) != identity or result["free"] != run.BUDGET:
             raise ValueError("changed origin or outstanding upload credit")
     result.update(drained=True, outcomes=totals)
@@ -231,6 +236,8 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--control", action="store_true", help="five seconds on local loopback, never a candidate")
     mode.add_argument("--origin-group", type=Path, help="empty delegated cgroup for a separate driver run")
+    parser.add_argument("--local-resources", action="store_true",
+                        help="600s C# resource observation with the driver on this VM, ineligible for #9")
     parser.add_argument("--drift-ppb", type=int)
     parser.add_argument("--error-ns", type=int)
     parser.add_argument("--counter", type=Path, help="path to the .NET 11 Counter.dll for C# application limits")
@@ -243,7 +250,16 @@ def main():
         parser.error("--counter only applies to C#")
     if not args.control and args.language == "dotnet" and not args.counter:
         parser.error("a separate C# trial needs --counter")
-    if args.control:
+    if args.local_resources:
+        if args.control or args.stress or args.language != "dotnet":
+            parser.error("--local-resources requires --origin-group and a C# service rate")
+        if args.drift_ppb is not None or args.error_ns is not None:
+            parser.error("local child inherits the host monotonic clock")
+        # One Linux clock has zero relative drift. Keep the existing split
+        # protocol's smallest positive upper bound and a full tick of error.
+        args.drift_ppb = 1
+        args.error_ns = ceil(get_clock_info("monotonic").resolution * replay.SECOND)
+    elif args.control:
         args.drift_ppb = args.error_ns = 0  # One system monotonic clock.
     elif not (args.drift_ppb and args.error_ns and min(args.drift_ppb, args.error_ns) > 0):
         parser.error("supply independent positive bounds for both clocks")

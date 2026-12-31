@@ -5,6 +5,14 @@ name: Origin recovery on four CPUs
 on:
   workflow_dispatch:
     inputs:
+      workload:
+        description: One isolated run per VM. Mixed traffic shares the VM with the driver.
+        type: choice
+        default: recovery
+        options:
+          - recovery
+          - waiter
+          - mixed
       revision:
         description: Full commit with reviewed server_build records on main
         required: true
@@ -24,6 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
+      WORKLOAD: ${{ inputs.workload }}
       REVISION: ${{ inputs.revision }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -71,7 +80,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends cgroup-tools iproute2 libcrypt1 libpcre2-8-0
           scripts/setup-dotnet.sh
           source env.sh
+          if [[ "$WORKLOAD" == mixed ]]; then
+            dotnet build bench/soak/origin/split/Counter/Counter.csproj -c Release \
+              --artifacts-path "$RUNNER_TEMP/counter" --disable-build-servers
+          fi
           python3 -B -m unittest evidence.server_build.97696b55.resources.level.test_repeat \
+            evidence.server_build.b9923a21.resources.test_waiter \
+            bench.soak.origin.split.test_local bench.soak.origin.test_trial \
             evidence.server_build.b9923a21.resources.test_recovery
           group="/sys/fs/cgroup/wirelab-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo '+cpu +memory +cpuset' | sudo tee /sys/fs/cgroup/cgroup.subtree_control
@@ -81,6 +96,7 @@ jobs:
           echo 0 | sudo tee "$group/memory.swap.max"
           echo "GROUP=$group" >> "$GITHUB_ENV"
           {
+            echo "$WORKLOAD"
             echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT"
             echo "$REVISION"
             uname -r
@@ -94,21 +110,49 @@ jobs:
             sha256sum "$NGINX" "$RUNNER_TEMP/load.zip" | cut -d' ' -f1
           } > "$RUNNER_TEMP/results/machine.txt"
 
-      - name: Observe twenty waves on private loopback
+      - name: Observe the selected workload on private loopback
         run: |
           source env.sh
+          results="$RUNNER_TEMP/results"
+          case "$WORKLOAD" in
+            recovery)
+              observer=evidence.server_build.97696b55.resources.level.repeat
+              args=(--cadence-seconds 30 --output "$results/waves.json")
+              ;;
+            waiter)
+              observer=evidence.server_build.b9923a21.resources.waiter
+              args=(--output "$results/waiter.json")
+              ;;
+            mixed)
+              observer=bench.soak.origin.split.host
+              counter="$RUNNER_TEMP/counter/bin/Counter/release/Counter.dll"
+              sha256sum "$counter" | cut -d' ' -f1 >> "$results/machine.txt"
+              args=(--local-resources --language dotnet --root left --rate 200
+                    --counter "$counter" --output "$results/mixed")
+              ;;
+            *) exit 2 ;;
+          esac
+          status=0
           sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" DOTNET_PROCESSOR_COUNT=4 \
-            DOTNET_CLI_TELEMETRY_OPTOUT=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory \
-            "GIT_CONFIG_VALUE_0=$PWD" prlimit --nofile=512:512 python3 -B tools/netns.py \
-            python3 -B -m evidence.server_build.97696b55.resources.level.repeat \
-            --records "$RECORDS" --revision "$REVISION" --origin-group "$GROUP" --cadence-seconds 30 \
-            --nginx "$NGINX" --archive "$RUNNER_TEMP/load.zip" --output "$RUNNER_TEMP/results/waves.json"
+            DOTNET_GCHeapHardLimit=0x6000000 DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" \
+            prlimit --nofile=512:512 python3 -B tools/netns.py python3 -B -m "$observer" \
+            --records "$RECORDS" --revision "$REVISION" --origin-group "$GROUP" \
+            --nginx "$NGINX" --archive "$RUNNER_TEMP/load.zip" "${args[@]}" || status=$?
+          echo "$status" > "$results/exit.txt"
+          if [[ "$WORKLOAD" == mixed ]]; then
+            # The local driver shares the VM. Only exit 3 means complete
+            # local evidence without observed misses. It cannot pass #9.
+            [[ "$status" == 3 ]]
+          else
+            exit "$status"
+          fi
 
       - name: Preserve partial results too
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: recovery-${{ github.run_attempt }}
+          name: ${{ inputs.workload }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/results/
           if-no-files-found: warn
           retention-days: 30

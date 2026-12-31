@@ -24,6 +24,13 @@ def read_plan(path):
             or demand.count(plan, "uncertainty_ns") >= demand.SECONDS * replay.SECOND // 2):
         raise ValueError("invalid trial schedule")
     clock.check(plan)
+    if "local_resources" in plan:
+        if (plan["local_resources"] is not True or plan["server"] != "C#" or not plan.get("candidate")
+                or not plan.get("split_driver") or "stress" in plan or not plan.get("counter_sha256")):
+            raise ValueError("expected a C# resource observation")
+        exchange = plan["clock_exchange"]
+        if not exchange["send_ns"] <= exchange["stamp_ns"] <= exchange["receive_ns"]:
+            raise ValueError("inconsistent local clock exchange")
     names = {"Probe.dll", "Http11.dll"} if plan["server"] == "C#" else {"soak"}
     if (not isinstance(plan["app"], dict) or set(plan["app"]) != names or
             any(not re.fullmatch("[0-9a-f]{64}", digest)
@@ -103,6 +110,15 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
     if split and plan["server"] == "C#":
         result["application"] = traffic["application"]
         result["misses"].extend(traffic["application"]["misses"])
+    if plan.get("local_resources"):
+        result["local_resources"] = True
+        # CPU windows end at cutoff. Reconcile the additional post-recovery
+        # reading with the last timed sample, without extending a CPU window.
+        with samples_path.open() as stream:
+            last = json.loads(stream.readlines()[-1])
+        closing = result["application"]["closing"]
+        resources.validate(closing, last)
+        result.update(peak_bytes=closing["peak_bytes"], hwm_kib=closing["hwm_kib"])
     if "outcomes" in traffic:
         result["outcomes"] = traffic["outcomes"]
     return result
@@ -114,7 +130,7 @@ def status(result):
     if result["uncertain_windows"]:
         return 2
     # A clean stress observation still cannot stand in for either service tier.
-    return 3 if result.get("stress") else 0
+    return 3 if result.get("stress") or result.get("local_resources") else 0
 
 
 def main():
