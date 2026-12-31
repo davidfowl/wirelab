@@ -68,6 +68,57 @@ and independent review are complete.
   shutdown. RC6 has no approval as a production fallback. The two
   builds ran on private loopback with counters disabled for the swap.
 
+## Who returned the 503?
+
+**The final status alone cannot tell the operator.** On the first copy of
+each [load program](load/) we checked both sides of the proxy with
+`--outcomes`, 64 connection slots and 32 MiB of upload credit.
+
+| Origin | When nginx was full | When origin credit ran out | Fresh request after release |
+|---|---|---|---|
+| [C#](outcomes/refusals-dotnet.json) | 68 completed, 0 overloads | 14 completed, 1 overload | 200 in both runs |
+| [Blood](outcomes/refusals-blood.json) | 66 completed, 0 overloads | 14 completed, 1 overload | 200 in both runs |
+
+- Two [nginx workers](../../../bench/soak/origin/capacity.conf.in)
+  shared 56 uploads. Request 57 got a local 503 with no upstream
+  attempt. The origin completed 56 uploads and one replacement GET.
+  Direct credit queries account for the remaining completions.
+- On a fresh process, eight unfinished chunked uploads each reserved
+  4 MiB. A client through [nginx](../../../bench/soak/origin/nginx.conf.in)
+  received 100 then 503. The origin counted one overload. After the
+  uploads finished, a new POST received 100 then 200. Five direct
+  credit queries, eight uploads and that POST account for all 14
+  completions. All credit returned.
+
+These are two controlled configurations. The [driver](outcomes/refusals.py)
+checks counters at drain and verifies the binaries before and after.
+It does not measure live counter visibility or sustained throughput.
+
+## Did the C# build reproduce outside GitHub?
+
+**Both local builds matched the hosted kit and load program.** We used
+two new directories on one shared Linux machine, .NET SDK 11.0.101,
+a local package cache and the [pinned sources](README.md).
+[The build](../build.py) and [comparison](../check.py) checked all
+15 distinct kit names per directory. [The load check](../soak.py)
+matched all six paths per copy. Both programs passed with and without
+counters. Each counted run reported exactly 14 completed exchanges.
+
+In the first run both kits matched. The first copy passed the suite.
+On the second, the observer for `shutdown.read.deadline` resumed
+242.1 ms late after idle EOF. The suite stopped short of a pass.
+We repeated the build once after competing builds finished, with the
+process group on three CPUs and `DOTNET_PROCESSOR_COUNT=2`.
+Both copies passed all 3,908 schedules, including all 24 shutdown cases.
+This leaves the first observation inconclusive. It cannot attribute
+the delay to the runtime or prove a shutdown latency bound.
+
+[Three Lean checks](writer.json) passed against the archived
+`Http11.dll`. [The runner](../writer.py) matches the extracted IL
+for EOF, the head reader and the writer to the checked patterns.
+This covers those decisions only. The local builds share a machine
+and package cache. Independent clean-machine review remains open.
+
 ## Reproduce the archive checks
 
 Use the [recorded ZIPs](archives.csv) with their original names and a
@@ -83,6 +134,8 @@ for lang in dotnet blood; do
   base=(--records "$records" --language "$lang" --revision "$revision")
   python3 -B tools/netns.py python3 -B -m evidence.server_build.97696b55.contracts \
     "${base[@]}" --archive "$zips/candidate-$lang.zip" --output "$output/$lang.json"
+  python3 -B tools/netns.py python3 -B -m evidence.server_build.97696b55.outcomes.refusals \
+    "${base[@]}" --archive "$zips/load-$lang.zip" --nginx "$nginx" --output "$output/refusals-$lang.json"
   for side in left longer-right; do
     python3 -B tools/netns.py python3 -B -m evidence.server_build.97696b55.profile \
       "${base[@]}" --root "$side" --archive "$zips/load-$lang.zip" \
