@@ -1,5 +1,13 @@
 namespace files
 
+// Lend the server the standard library's typed Linux disconnect. See
+// "Resetting an abandoned reply" in src/blood.
+priv layer LinuxAbort: wire.ReplyAbort needs { std.os.Libc } {
+    fn disconnect(peer: std.os.BorrowedFd, address: std.os.SockAddrIn) -> bool {
+        (try std.os.Libc.connect(peer.raw_fd(), address, 16u32)) is .Ok(_)
+    }
+}
+
 /// files PORT FILE [copy|long]. Replies with parts of one file (#417).
 priv struct App { path: str }
 
@@ -70,7 +78,7 @@ priv layer CopyingNet: std.sys.Net needs { std.sys.Net } {
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, LinuxAbort } {
         let args = std.os.args()
         if args.len() < 2 { return 2 }
         // One deadline covers a whole reply, and "long" sends more than 4 GiB.

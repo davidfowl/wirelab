@@ -83,7 +83,7 @@ priv fn commands(budget: wire.RequestBodyBudget, port: u16, switches: u16) -> bo
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, wire.OrdinaryClose } {
         let .Some(pressure) = wire.AdmissionPressure.new(600, 800, 950, 3, 3000) else { return 2 }
         let budget = wire.RequestBodyBudget.with_pressure(8, move pressure)
         let handler = Route {}

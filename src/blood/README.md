@@ -43,24 +43,32 @@ One `write_timeout_ms` deadline covers short writes, the final chunk and the hos
 
 ## Resetting an abandoned reply
 
-**Do this if your handler streams.** A stalled client can otherwise leave
-megabytes in the kernel for minutes after its slot returns.
+When a client stops reading, the server gives up at the write deadline. An
+ordinary close would then leave the rest of the reply in the kernel, often
+megabytes, for minutes after the slot returned. A reset drops it at once.
+Only a host may call C, so every listener asks its host for the reset.
 
-On Linux the [live example](../../examples/live/blood/main.blood) opts into
-[`RequestBodyBudget.listen_with_abort`](abort.blood). Use the same
-arguments as `listen_gracefully` and provide a `wire.ReplyAbort` layer
-alongside `std.os.Libc` at the host entry point. Only the host manifest
-needs `ffi: Ffi {}`. The library requests no new permissions.
+```blood
+priv layer LinuxAbort: wire.ReplyAbort needs { std.os.Libc } {
+    fn disconnect(peer: std.os.BorrowedFd, address: std.os.SockAddrIn) -> bool {
+        (try std.os.Libc.connect(peer.raw_fd(), address, 16u32)) is .Ok(_)
+    }
+}
+```
 
-When a deadline, forced stop or eviction cuts a reply, the worker calls
-the layer after it has joined any concurrent writer. The host borrows
-the native socket for one typed Linux disconnect. The listener still
-closes it. Once the kernel has taken the entire reply, even a late
-deadline check must preserve ordinary delivery.
+1. Copy this layer into your host.
+2. Add `ffi: Ffi {}` to the host's manifest. The library needs no new permission.
+3. Provide `std.os.Libc, LinuxAbort` beside `std.tasks.PoolTasks` in `main`.
 
-Other entry points, virtual sockets and failed disconnects retain the
-[ordinary close](../../spec/TEARDOWN.md#what-if-we-give-up-on-a-reply).
-Those paths may leave queued bytes after a slot returns.
+The [live example](../../examples/live/blood/main.blood) does this. A host
+that cannot reset provides `wire.OrdinaryClose` instead. One that provides
+neither does not compile. Outside Linux every close is ordinary.
+
+The worker calls the layer when a deadline, forced stop or eviction cuts a
+reply, after it has joined any concurrent writer. The host borrows the
+socket for that one call and the listener still closes it. A reply that the
+kernel has taken in full is [never reset](../../spec/TEARDOWN.md#what-if-we-give-up-on-a-reply).
+Virtual sockets and failed disconnects also keep the ordinary close.
 
 ## Sharing a pressure reading
 
@@ -319,7 +327,7 @@ impl wire.Handler for SwitchEcho {
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, wire.OrdinaryClose } {
         let options = wire.ServerOptions {
             tunnel_authority: .Some("origin.test:443"),
             upgrade_protocol: .Some("chat/Ab"),

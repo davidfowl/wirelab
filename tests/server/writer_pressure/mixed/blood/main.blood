@@ -53,7 +53,7 @@ priv fn generation(options: wire.ServerOptions, budget: view wire.RequestBodyBud
     let app = App { reports: .Some(reports) }
     let control = wire.Shutdown.new()
     scope {
-        let server = fork { try budget.listen_with_abort(options, app, control, grace) }
+        let server = fork { try budget.listen_gracefully(options, app, control, grace) }
         let ok = control.wait_bound()
         if ok {
             let ready = budget.available()

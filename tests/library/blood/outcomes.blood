@@ -148,7 +148,7 @@ priv fn outcome_probe(options: wire.ServerOptions, grace: u64, late_ms: u64, sho
     let control = wire.Shutdown.new()
     scope {
         let budget = wire.RequestBodyBudget.new(options.max_buffered_body_bytes)
-        let server = fork { try budget.listen_with_abort(options, app, control, grace) }
+        let server = fork { try budget.listen_gracefully(options, app, control, grace) }
         let announce = fork {
             loop {
                 let report = app.reports.recv() catch { std.sync.ChannelClosed {} => break }

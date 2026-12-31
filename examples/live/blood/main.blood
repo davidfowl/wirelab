@@ -157,7 +157,7 @@ pub fn main() -> u8 {
         let control = wire.Shutdown.new()
         let budget = wire.RequestBodyBudget.new(options.max_buffered_body_bytes)
         scope {
-            let server = fork { try budget.listen_with_abort(options, app, control, n[4]) }
+            let server = fork { try budget.listen_gracefully(options, app, control, n[4]) }
             if control.wait_bound() {
                 std.sys.Stdio.write_out("ready\n") ?? ()
                 let input = std.bytes.Bytes.new()

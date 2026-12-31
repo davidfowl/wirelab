@@ -1,5 +1,13 @@
 namespace example
 
+// Lend the server the standard library's typed Linux disconnect. See
+// "Resetting an abandoned reply" in src/blood.
+priv layer LinuxAbort: wire.ReplyAbort needs { std.os.Libc } {
+    fn disconnect(peer: std.os.BorrowedFd, address: std.os.SockAddrIn) -> bool {
+        (try std.os.Libc.connect(peer.raw_fd(), address, 16u32)) is .Ok(_)
+    }
+}
+
 @derive(Copy)
 struct App {}
 
@@ -48,7 +56,7 @@ priv layer HostAddress: wire.PeerAddress needs { std.sys.Net, Posix } {
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, LinuxAbort } {
         let args = std.os.args()
         let options = wire.ServerOptions {}
         if args.len() > 0 {

@@ -14,6 +14,8 @@ from tests.library.duplex import CHUNKED, HOST, LAST, SHORT_SECONDS, chunk, kern
 
 # The Linux Blood host supplies the reset operation for this listener.
 LIBRARIES = ("csharp", "blood", "rattle")
+# Blood starts a server in several ways, and each has to reset. The write and body modes use the plain one.
+STOPS = {"blood": ("expire", "inherited", "addresses")}
 # Far above the time a loaded machine needs, and far below the minutes that the kernel waits.
 SOON = 5
 
@@ -116,8 +118,9 @@ def run(library):
     with duplex.host(library, "write") as port:
         for case in (given_up, complete):
             print(f"{library} {case.__name__}: {case(port)}", flush=True)
-    with duplex.host(library, "expire") as port:
-        print(f"{library} stopped: {stopped(port)}", flush=True)
+    for mode in STOPS.get(library, ("expire",)):
+        with duplex.host(library, mode) as port:
+            print(f"{library} stopped, {mode}: {stopped(port)}", flush=True)
 
 
 if __name__ == "__main__":

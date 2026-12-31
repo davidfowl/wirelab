@@ -529,7 +529,7 @@ def host(library, mode):
                     raise TimeoutError("duplex host startup") from None
                 time.sleep(0.05)
         yield port
-        if mode in ("stop", "expire"):
+        if mode in ("stop", "expire", "inherited", "addresses"):
             # The host checks the shutdown result and the outcomes, then exits.
             equal(proc.wait(ENDED_SECONDS), 0, "exit status after the stop")
 

@@ -62,7 +62,7 @@ priv fn hosted(options: wire.ServerOptions, app: Holder) needs { std.sys.Fs, std
 }
 
 // A budget smaller than one request could never admit it.
-priv fn refuses_small(options: wire.ServerOptions, app: Holder) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+priv fn refuses_small(options: wire.ServerOptions, app: Holder) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, wire.ReplyAbort } {
     let small = wire.RequestBodyBudget.new(2)
     let control = wire.Shutdown.new()
     let first = try small.listen(options, app)
@@ -77,7 +77,7 @@ priv fn budget_options(port: u16) -> wire.ServerOptions {
 
 // Ports: a listener that can stop, a listener, two hosts, two listeners
 // that keep their own budgets.
-priv fn budget_probe(capacity: u64, ports: [u16]) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+priv fn budget_probe(capacity: u64, ports: [u16]) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, wire.ReplyAbort } {
     let app = Holder { budget: wire.RequestBodyBudget.new(capacity) }
     if !refuses_small(budget_options(ports[0]), app) { return 1 }
     let control = wire.Shutdown.new()

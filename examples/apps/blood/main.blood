@@ -67,10 +67,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             let job = std.sync.Mutex.into_inner(move app.job)
             std.sync.Shared.release(move job.changed)
         }
-        // Nothing stops this control. A signal ends the process.
-        let control = wire.Shutdown.new()
-        let budget = wire.RequestBodyBudget.new(options.max_buffered_body_bytes)
-        let _ = budget.listen_with_abort(options, app, control, 1)?
+        wire.listen(options, app)?
         0
     }
 }

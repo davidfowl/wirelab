@@ -1,5 +1,13 @@
 namespace handover
 
+// Lend the server the standard library's typed Linux disconnect. See
+// "Resetting an abandoned reply" in src/blood.
+priv layer LinuxAbort: wire.ReplyAbort needs { std.os.Libc } {
+    fn disconnect(peer: std.os.BorrowedFd, address: std.os.SockAddrIn) -> bool {
+        (try std.os.Libc.connect(peer.raw_fd(), address, 16u32)) is .Ok(_)
+    }
+}
+
 priv struct App {
     name: str,
     hold: bool,
@@ -108,7 +116,7 @@ priv fn supervise(control: wire.Shutdown, app: App, direct: bool) -> bool needs 
 
 priv fn run<H: ?Discard + wire.Handler + std.Shareable>(fd: u32, options: wire.ServerOptions, handler: H,
     control: wire.Shutdown, app: App, direct: bool, invalid: bool) -> bool
-    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.sys.Stdio } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.sys.Stdio, wire.ReplyAbort } {
     let ok = false
     scope {
         let server = fork {
@@ -132,7 +140,7 @@ priv fn run<H: ?Discard + wire.Handler + std.Shareable>(fd: u32, options: wire.S
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, LinuxAbort } {
         let args = std.os.args()
         if args.len() < 3 || args.len() > 4 { return 2 }
         let fd = std.num.parse_u32(args[0]) ?? 0

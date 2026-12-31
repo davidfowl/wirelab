@@ -12876,14 +12876,16 @@ the same server rests at 15 to 26 MiB instead of 56 to 89 and peaks at 81
 instead of 150. We already recommended that build. The long soak did not use it.
 A soak has to run the program that people will run.
 
-## 946 · The example that people copy kept the fault
+## 946 · A safe option that nobody turned on
 
 Blood can reset a reply it gave up on since [#436](https://github.com/davidfowl/wirelab/issues/436),
-if the host lends it one call. Our test hosts did. The live example did not,
-and it is the host that streams to clients that may stall. One stalled client
-left 3.3 MB in the kernel after the server had closed. The store we ship had
-the same gap and left 2.8 MB of a 6 MiB reply.
+if the host lends it one call. Our test hosts did. The live example, which
+streams to clients that may stall, did not. One stalled client left 3.3 MB in
+the kernel after the server had closed. The store we ship left 2.8 MB. A
+listener with an address limit or an inherited socket could not ask for it.
 
-Both lend the call now. [One test](../tests/library/live_cut.py) runs the live
-hosts of all three languages and [one](../tests/library/store_cut.py) the stores. An option that is off by default needs a test on
-the program that we tell people to start from.
+Now every listener demands the choice, and a host that forgets does not
+compile. The compiler found all 31 places in one run. [New](../tests/library/live_cut.py)
+[tests](../tests/library/store_cut.py) cover the live examples and the stores
+in three languages. A safe path that has to be asked for is a path that most
+callers miss.

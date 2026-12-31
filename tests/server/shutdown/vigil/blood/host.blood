@@ -90,7 +90,7 @@ priv fn watch(app: App) needs { std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } 
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, wire.OrdinaryClose } {
         // GRACE_MS PORT [ignore-cancel|race]. The driver chooses a free port: this
         // Blood cannot hand a descriptor it opened to the task that serves it.
         let args = std.os.args()

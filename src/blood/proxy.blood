@@ -25,14 +25,14 @@ pub struct ProxyOptions {
 /// proxy cannot give away, fails with EINVAL.
 pub fn listen_forwarding<H: ?Discard + Handler + std.Shareable>(pool: std.sync.Shared<ClientPool<ByName>>, proxy: ProxyOptions,
     options: ServerOptions, app: H, control: Shutdown, grace_ms: u64) -> ShutdownResult
-    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, ReplyAbort } fails { std.sys.IoError } {
     if !valid_proxy(proxy) { fail std.sys.io_of(std.os.EINVAL, "proxy") }
     // An upload to the origin runs beside its reply, on a thread of its own.
     require_threads(1 + options.workers.to_u64() * 2)?
     let budget = RequestBodyBudget.new(options.max_buffered_body_bytes)
     let rules = std.sync.Shared.new(proxy.clone())
     defer { std.sync.Shared.release(move rules) }
-    provide { NoPeerAddress, NoReplyAbort, PoolRelay(pool, rules) } {
+    provide { NoPeerAddress, PoolRelay(pool, rules) } {
         listen_relayed(budget, .None, options, app, control, grace_ms)?
     }
 }

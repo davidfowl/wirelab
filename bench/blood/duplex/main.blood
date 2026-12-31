@@ -79,7 +79,7 @@ priv fn bind(backlog: i32) -> std.os.Fd needs { std.sys.Net, std.sys.Stdio } fai
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, wire.OrdinaryClose } {
         let app = Echo {}
         let args = std.os.args()
         let incomplete = args.len() == 1 && args[0] == "incomplete"

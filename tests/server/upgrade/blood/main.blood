@@ -136,7 +136,7 @@ impl wire.Handler for App {
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, wire.OrdinaryClose } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "options" { check_methods()?; return 0 }
         if args.len() == 1 && args[0] == "stop" { return stop_probe()? }

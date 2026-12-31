@@ -35,7 +35,7 @@ priv fn commands(budget: wire.RequestBodyBudget, adaptive: bool) -> bool
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, wire.OrdinaryClose } {
         let args = std.os.args()
         if args.len() != 1 || (args[0] != "fixed" && args[0] != "adaptive") { return 2 }
         let adaptive = args[0] == "adaptive"

@@ -24,7 +24,7 @@ impl Handler for AddressTestApp {
 }
 
 test "address quota requires a peer lookup at startup" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, OrdinaryClose } {
         let options = ServerOptions { max_connections_per_address: 1, workers: 1 }
         let control = Shutdown.new()
         control.stop()

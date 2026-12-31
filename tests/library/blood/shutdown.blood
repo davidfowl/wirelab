@@ -98,7 +98,7 @@ priv fn command() -> str needs { std.sys.Stdio } {
     input.to_str_ascii() ?? ""
 }
 
-priv fn generation(options: wire.ServerOptions, grace: u64, fresh: bool) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+priv fn generation(options: wire.ServerOptions, grace: u64, fresh: bool) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, wire.ReplyAbort } {
     // Each slot can report entry and one terminal result without
     // waiting for the host's control pipe.
     let app = Probe { fresh, events: std.sync.Channel.new<Event>(2 * options.workers.to_u64()) }
@@ -149,7 +149,7 @@ priv fn generation(options: wire.ServerOptions, grace: u64, fresh: bool) -> bool
     }
 }
 
-priv fn shutdown_probe(options: wire.ServerOptions, grace: u64) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+priv fn shutdown_probe(options: wire.ServerOptions, grace: u64) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, wire.ReplyAbort } {
     if !generation(options, grace, false) || command() != "restart\n" { return 1 }
     if generation(options, grace, true) { 0 } else { 1 }
 }

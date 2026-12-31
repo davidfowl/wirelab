@@ -25,7 +25,7 @@ priv fn mark(name: str, slots: wire.RequestBodyBudget) needs { std.sys.Stdio } {
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, wire.OrdinaryClose } {
         let args = std.os.args()
         if args.len() != 3 { return 2 }
         let active = std.num.parse_u32(args[0]) ?? 0

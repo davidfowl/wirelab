@@ -175,12 +175,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             let .Some(connections) = wire.port_number(args[2]) else { return 2 }
             options.connections = connections
         }
-        // Nothing stops this control. A signal ends the process, as before.
-        let control = wire.Shutdown.new()
-        let budget = wire.RequestBodyBudget.new(options.max_buffered_body_bytes)
-        let _ = if args.len() > 3 {
-            budget.listen_with_abort(options, OneFile { path: args[3].clone() }, control, 1)?
-        } else { budget.listen_with_abort(options, app, control, 1)? }
+        if args.len() > 3 { wire.listen(options, OneFile { path: args[3].clone() })? } else { wire.listen(options, app)? }
         0
     }
 }
