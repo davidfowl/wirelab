@@ -87,20 +87,25 @@ def check_restart(folder, report):
     refusals.counts(upstream, upstream["holders"] + 1 + len(upstream["free"]), 1)
 
 
-def replay(folder):
+def replay(folder, fallback, observer, job):
     report = json.loads((folder / "report.json").read_bytes())
     machine = (folder / "machine.txt").read_text().splitlines()
-    observer = "be35bbfd5ecd5ed027f734e1ef86b11a3f5a7be6"
-    require(machine[:7] == ["rollout", f"{observer} 53009744499 1", f"{observer} Linux X64",
-                            run.RC6, run.RC10, run.PROBE, run.targets()[1].record["harness"]] and
+    label = "rollout" if fallback == run.RC6 else "rollout-counted"
+    require(machine[:7] == [label, f"{observer} {job} 1", f"{observer} Linux X64",
+                            fallback, run.RC10, run.PROBE, run.targets(fallback)[1].record["harness"]] and
             machine[-3:] == [report["nginx"], *[b["archive"] for b in report["builds"]]], "different host inputs")
     traffic = gzip.decompress((folder / "traffic.json.gz").read_bytes())
-    check(report, traffic, (folder / "switches.trace").read_text(), int((folder / "exit.txt").read_text()))
-    check_restart(folder, report)
-    print(sum(window["checked"] for window in report["windows"]), "steady replies checked")
+    check(report, traffic, (folder / "switches.trace").read_text(), int((folder / "exit.txt").read_text()),
+          fallback=fallback)
+    if fallback == run.RC6:
+        check_restart(folder, report)
+    else:
+        print("completed by process including direct probes", [row["Completed"] for row in report["outcomes"]])
+    print(fallback[:8], sum(window["checked"] for window in report["windows"]), "steady replies checked")
     print("upstream attempts by generation including probes", report["attempts"])
     print("recorded traffic misses", report["issues"])
 
 
 if __name__ == "__main__":
-    replay(HERE)
+    replay(HERE, run.RC6, "be35bbfd5ecd5ed027f734e1ef86b11a3f5a7be6", 53009744499)
+    replay(HERE / "counted", run.RC9, "5df8c60e94390a63bf6a426bfd4a5e18781da6bb", 53021348450)

@@ -49,6 +49,48 @@ the fresh GET and after both old workers exited. The largest sum of
 two RSS readings was 108.52 MiB. Readings in each pair were sequential.
 They cannot bound the instantaneous combined peak.
 
+## Did every process account for its own traffic?
+
+**Yes.** In the [second 12-minute run](https://github.com/davidfowl/wirelab/actions/runs/53021348450)
+the archived [RC9 app](../../5fcf11ef/load/dotnet.json) reported outcomes
+on both sides of the switch to the same revised RC10 writer. nginx
+sent 144,000 scheduled requests and four extra probes. The supervisor
+sent six more GETs directly to check upload credit. All 144,010
+exchanges completed. Each of the other ten counters stayed at zero on
+each process.
+
+| Process | nginx attempts | Direct credit checks | Completed | Peak RSS | Peak group charge |
+|---|---:|---:|---:|---:|---:|
+| First RC9 | 6,020 | 3 | 6,023 | 69.49 MiB | 39.39 MiB |
+| RC10 | 126,000 | 2 | 126,002 | 71.29 MiB | 41.32 MiB |
+| Fresh RC9 | 11,984 | 1 | 11,985 | 70.95 MiB | 40.78 MiB |
+
+A global total would still balance if one process lost a completion
+and another counted one twice. The [replay](replay.py) associates the
+[nginx log](counted/traffic.json.gz) with the worker and port of each
+process, then checks its own [drain report](counted/report.json).
+The [controls](test_run.py) move one completion between the two RC9
+processes and swap their reports. Both changes fail.
+
+All 20 lanes completed 300 requests in each of 24 windows. Overall p99
+from scheduled start to verified reply was 4.03 ms. The worst window
+had p99 of 4.13 ms. The slowest small GET took 25.45 ms from dial.
+A fresh GET completed 104.10 ms after the promotion reload and 103.83 ms
+after the rollback reload. Both held uploads finished on their original
+connections. The retiring processes returned all 32 MiB of credit and
+exited 127.05 ms and 126.78 ms after their respective reloads.
+
+Codex `cost_driver` independently matched all five archive entries,
+replayed both runs and joined each client turn to its nginx worker,
+port and status. All 41 process readings passed. The direct checks rely
+on the observer and process totals. They have no separate HTTP trace.
+
+This checks process accounting and continuity during the two switches.
+The [machine](counted/machine.txt) hosted the driver, nginx and origins
+on four shared CPUs. The [retirement trace](counted/switches.trace)
+records order. The live driver checked payloads. The archive contains
+timings and outcomes only. Neither fallback has release approval.
+
 ## Does the revised app still distinguish failures?
 
 Two separate local checks used the same writer archive on private
@@ -126,7 +168,7 @@ retained files. It did not repeat the live runs.
 
 ## What is still open?
 
-**Keep #10 open.** RC6 is a rehearsal partner. The release still needs
+**Keep #10 open.** RC6 and RC9 are rehearsal partners. The release still needs
 an approved fallback and the intended supervisor under deployment
 pressure, including takeover with a full queue. Carry the archived
 cancellation evidence only for the tested handler lifetimes.
@@ -144,14 +186,20 @@ Codex reviewers `review24` and `rollout24` independently replayed the
 Its 2,682,087 bytes have SHA-256
 `1118832e7fb01a08a309e31e72c3c1e7c9d288d8e8acc859b30bcf04d631dad5`.
 The [machine record](machine.txt) pins the observer, nginx and both ZIPs.
-Keep the [RC6 archive](../../1b9c934e/archives.csv) and
-[writer-half-load.zip](../resources/archives.csv) for new live checks.
+The [second archive](https://github.com/davidfowl/wirelab/actions/runs/53021348450/artifacts/18353397050)
+has 2,678,240 bytes and SHA-256
+`110baa3d4c89b890922b08ae631f57e643d84647e4ae41004a815b9b9850f3ae`.
+The [current workflow](../../../../.github/workflows/origin-rollout.yml)
+uses [RC9](../../5fcf11ef/archives.csv) and
+[writer-half-load.zip](../resources/archives.csv). The offline command
+checks both runs against their respective inputs.
 
 ```sh
 source env.sh
 python3 -B -m evidence.server_build.b9923a21.rollout.replay
 d=evidence/server_build/b9923a21/rollout
 vigil/bin/vigil judge spec/vigil/worker_retirement.vigil "$d/switches.trace" --unit ms
+vigil/bin/vigil judge spec/vigil/worker_retirement.vigil "$d/counted/switches.trace" --unit ms
 vigil/bin/vigil judge spec/vigil/origin_restart.vigil "$d/restart.trace" --unit ms
 ```
 
