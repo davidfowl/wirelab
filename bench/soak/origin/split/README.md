@@ -129,6 +129,28 @@ Release also needs repeated starts, stress observations, quiet memory
 and thread checks, measured proxy costs and rollout in the
 [release plan](../#release-limits). No separate-host run is recorded here.
 
+## What did nginx cost?
+
+For a separate driver, the [archive replay](../../../../evidence/server_build/trial.py)
+requires two [Linux snapshots](proxy.py) in `traffic.jsonl`. They bracket
+traffic through recovery or expiry. In `score.json`, divide
+`proxy_cost.cpu_ticks` by `hz` for the combined user and system CPU
+seconds. This interval includes setup after the first observation
+and the final log check. Compare origin CPU against its own windows.
+
+The RSS sums can count shared pages more than once. Read the individual
+high water marks in master then worker PID order. They may peak at
+different times. Replay rejects a missing or replaced process, decreasing
+CPU counters or a proxy process in the origin cgroup. Endpoint readings
+cannot prove continuous placement.
+
+On 31 December 2026 the five-second [RC9](../../../../evidence/server_build/5fcf11ef/)
+loopback control above used two shared CPUs without the allocation counter.
+The master and two workers spent 182 ticks at 100 Hz. Their combined RSS
+went from 4,392 to 5,864 KiB. Altering one worker's start time failed
+replay. All 378 attempts matched the nginx log. The driver skipped 122
+of 500 offers and exited 1. Only a control may share the origin cgroup.
+
 ## How do we observe overload?
 
 Replace `--rate 200` with `--stress` on the separate host. Use the same

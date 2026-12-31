@@ -120,10 +120,59 @@ class Trial(SyntheticOrigin):
         def counter(instant, value):
             return dict(began_ns=instant, ended_ns=instant, pid=identity["pid"], allocated=value)
 
+        def nginx(instant, step):
+            processes = [dict(pid=5000 + i, start_ticks=100 + i, group_inode=identity["group_inode"] + 1,
+                              user_ticks=10 + i * step, system_ticks=5 + step,
+                              rss_kib=1000 * i + 100 * step, hwm_kib=4000) for i in (1, 2, 3)]
+            return dict(began_ns=instant, ended_ns=instant + 1, hz=100, processes=processes)
+
+        self.summary["proxy_cost"] = dict(before=nginx(START - ERROR - 2, 0),
+                                          after=nginx(start + self.summary["recovery"]["observed_ns"], 1))
         record = dict(samples=samples, identity=identity, counter_sha256=plan["counter_sha256"],
                       before=counter(1, 0), after=counter(start + 65_000 * MS, 300_000_000))
         self.summary.update(opening=opening, outcomes=totals, candidate=expected["candidate"], application=record)
         return expected, plan
+
+    def test_split_proxy_cost_includes_master_and_both_workers(self):
+        expected, _ = self.split_candidate()
+        result = self.score(expected)["proxy_cost"]
+        for key, value in dict(cpu_ticks=9, hz=100, rss_before_kib=6000, rss_after_kib=6300).items():
+            self.assertEqual(result[key], value, key)
+
+    def test_split_proxy_cost_requires_stable_workers_through_recovery(self):
+        expected, _ = self.split_candidate()
+        cost = self.summary["proxy_cost"]
+        before, after = cost["before"], cost["after"]
+        processes = after["processes"]
+        with self.subTest(missing=True), patch.dict(self.summary), self.assertRaises(ValueError):
+            del self.summary["proxy_cost"]
+            self.score(expected)
+        for target, change in ((before, dict(ended_ns=START - ERROR)),
+                               (after, dict(began_ns=after["began_ns"] - 1)),
+                               (after, dict(hz=250)),
+                               (after, dict(processes=processes[:2])),
+                               (after, dict(processes=[*processes[:2], processes[1]])),
+                               (processes[2], dict(pid=7000)),
+                               (processes[2], dict(start_ticks=104)),
+                               (processes[2], dict(user_ticks=9)),
+                               (processes[2], dict(system_ticks=4))):
+            with self.subTest(change=change), patch.dict(target, change), self.assertRaises(ValueError):
+                self.score(expected)
+        for snapshot in before, after:
+            for process in snapshot["processes"]:
+                process["group_inode"] = self.summary["origin_identity"]["group_inode"]
+        with self.assertRaises(ValueError):
+            self.score(expected)
+
+    def test_split_proxy_cost_must_cover_expired_recovery(self):
+        expected, _ = self.split_candidate()
+        observed = self.summary["recovery"]
+        self.summary["recovery"] = dict(baseline=observed["baseline"], tail_ns=observed["tail_ns"],
+                                        expired_ns=observed["observed_ns"])
+        self.assertIn("recovery deadline expired", self.score(expected)["steady_offer_issues"])
+        self.summary["proxy_cost"]["after"]["began_ns"] -= 1
+        with self.assertRaises(ValueError):
+            self.score(expected)
 
     def test_separate_candidate_requires_both_receipts_and_full_recovery_margin(self):
         expected, plan = self.split_candidate()

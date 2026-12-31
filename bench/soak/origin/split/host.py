@@ -14,7 +14,7 @@ from evidence.server_build import trial as archives
 from ... import paced, run
 from .. import (CONNECTIONS, WORKERS, admission, attempts, capacity, demand, outcomes, proxied,
                 recovery, replay, resources, settings, trial)
-from . import application, calibration, channel, receipt
+from . import application, calibration, channel, proxy, receipt
 
 SETUP_NS = 3 * replay.SECOND
 CONTROL_SECONDS = 5
@@ -148,6 +148,7 @@ def capture(args, expected, verify, result, stream):
             reader, writer = stack.enter_context(connection(edge, args.control))
             plan, digest = prepare(reader, writer, args, expected, args.output / "plan.json")
             result["plan_sha256"] = digest
+            cost = result["proxy_cost"] = dict(before=proxy.snapshot(log.parent))
             baseline = asyncio.run(recovery.baseline(pid, origin))
             result["recovery"] = dict(baseline=baseline)
             finish = None
@@ -170,6 +171,9 @@ def capture(args, expected, verify, result, stream):
                 asyncio.run(capacity.logged(log, row["attempted"]))
             except TimeoutError:
                 result["errors"].append("missing steady log rows")
+            cost["after"] = proxy.snapshot(log.parent)
+            if args.control:
+                print(json.dumps(proxy.score(plan, result)), file=sys.stderr)
         if args.counter:
             record["after"] = application.counter(args.counter, identity, args.counter_digest)
         result["proxy"] = attempts.check_log(result["attempt_log"], origin, row)
