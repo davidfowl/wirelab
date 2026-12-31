@@ -1,4 +1,4 @@
-"""Rehearse RC6 → RC10 → RC6 on a single paced clock, keeping the original turns."""
+"""Rehearse RC9 → RC10 → RC9 on a single paced clock, keeping the original turns."""
 import argparse
 from contextlib import redirect_stdout
 import gzip
@@ -9,12 +9,13 @@ from pathlib import Path
 
 from bench.rollout.receipts.replay import require
 from bench.soak import paced, run
-from bench.soak.origin import demand
+from bench.soak.origin import demand, outcomes
 from evidence.server_build import edge
 from . import samples
 
 driver = import_module("evidence.server_build.97696b55.rollout.run")
 RC6 = "1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7"
+RC9 = "5fcf11ef45df59f7a0766c916a72c66eeee419c3"
 RC10 = "b9923a213f3c5b19a75e137ca252a088fd195573"
 PROBE = "65a2276205b3ba8774af704f70c7cc923979a944"
 SECONDS = 24 * demand.SECONDS
@@ -22,16 +23,37 @@ SWITCHES = (demand.SECONDS, 22 * demand.SECONDS)
 PAIRED = ("ready", "held", "fresh", "exited")
 
 
-def targets():
-    return (edge.select(driver.BASE / RC6[:8], "dotnet", RC6),
+def targets(fallback=RC6):
+    return (edge.select(driver.BASE / fallback[:8], "dotnet", fallback),
             edge.select_probe(driver.BASE / RC10[:8], RC10, PROBE))
+
+
+def check_outcomes(report):
+    """Each process reports after drain. Never combine the two fallback lifetimes."""
+    counts = report.get("outcomes")
+    require(isinstance(counts, list) and len(counts) == 3, "expected three outcome reports")
+    steps = report["switches"]
+    require(len(steps) == 2 and all("credit_queries" in s for s in steps), "missing credit queries")
+    # Each outgoing origin serves a reservation check and a final refund check.
+    # The last process serves only the final /free outside of nginx.
+    queries = [demand.count(step, "credit_queries") for step in steps]
+    require(min(queries) >= 2, "missing reservation or refund check")
+    for i, (totals, attempts, direct) in enumerate(zip(counts, report["attempts"], [*queries, 1], strict=True)):
+        outcomes.validate("C#", totals)
+        require(type(attempts) is int and attempts > 0 and
+                totals["Completed"] == attempts + direct == sum(totals.values()),
+                f"exchange count for generation {i}")
 
 
 class Monitor:
     switches = SWITCHES
+    check_outcomes = staticmethod(check_outcomes)
 
     def __init__(self, args, report):
-        self.targets = targets()
+        self.targets = targets(RC9)
+        for target in self.targets:
+            require(target.record.get("outcome_args") == [*target.record["route_args"], "--outcomes"],
+                    "both applications must support outcome reporting")
         self.groups = args.groups
         self.output = args.output
         self.report = report
@@ -93,7 +115,8 @@ def schedule(report):
 
 
 def capture(args):
-    report = dict(seconds=SECONDS, rate=demand.TARGET, switches=[], windows=[], outcomes={}, issues=[], samples=[])
+    report = dict(seconds=SECONDS, rate=demand.TARGET, switches=[], windows=[],
+                  outcomes=[{}, {}, {}], issues=[], samples=[])
     with (args.output / "report.json").open("x") as output:
         try:
             monitor = Monitor(args, report)

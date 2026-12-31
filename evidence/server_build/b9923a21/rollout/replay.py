@@ -15,7 +15,7 @@ from . import run
 HERE = Path(__file__).parent
 
 
-def check_traffic(report, traffic):
+def check_traffic(report, traffic, fallback):
     offers = traffic["offers"]
     require(offers["period"] == 0 and offers["seconds"] == run.SECONDS and
             offers["rate"] == demand.TARGET, "wrong clock")
@@ -29,24 +29,27 @@ def check_traffic(report, traffic):
         require(report[key] == value, f"different {key}")
     attempts = run.driver.account(traffic["log"], traffic["ports"], traffic["workers"], offers, switches)
     require(report["attempts"] == attempts, "different routing totals")
+    if fallback != run.RC6:
+        run.check_outcomes(report)
+        return
     totals = outcomes.validate("C#", report["outcomes"])
     queries = demand.count(switches[1], "credit_queries")
     require(queries >= 2 and totals["Completed"] == attempts[1] + queries == sum(totals.values()),
             "candidate exchange count")
 
 
-def check(report, traffic, trace, status):
+def check(report, traffic, trace, status, *, fallback=run.RC6):
     run.schedule(report)
     run.measurements(report)
     require(report["drained"] is True and report["checked_after"] is True and
             report["final_free"] == BUDGET, "final drain or credit")
-    require(report["builds"] == [target.identity() for target in run.targets()], "wrong applications")
+    require(report["builds"] == [target.identity() for target in run.targets(fallback)], "wrong applications")
     require(report["template"] == sha256(run.driver.template().encode()).hexdigest(), "wrong proxy template")
-    for version in (run.RC6, run.RC10):
+    for version in (fallback, run.RC10):
         inputs = (run.driver.BASE / version[:8] / "interop/SHA256SUMS").read_text().splitlines()
         require(f'{report["nginx"]}  peers/nginx/objs/nginx' in inputs, "wrong nginx")
     require(sha256(traffic).hexdigest() == report["traffic_sha256"], "changed offer record")
-    check_traffic(report, json.loads(traffic))
+    check_traffic(report, json.loads(traffic), fallback)
     text = StringIO()
     with redirect_stdout(text):
         run.driver.trace(report["switches"])

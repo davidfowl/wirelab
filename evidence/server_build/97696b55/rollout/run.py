@@ -200,7 +200,10 @@ async def exercise(hosts, proxy, current, commands, report, *, monitor=None):
             sample(report, now)
             step = dict(launch=now())
             report["switches"].append(step)
-            totals = report["outcomes"] if i == 0 else None
+            if monitor:
+                totals = report["outcomes"][i + 1]
+            else:
+                totals = report["outcomes"] if i == 0 else None
             port, replacement = await asyncio.to_thread(
                 start, hosts, commands[1 - i], report["service_cpus"], totals, monitor.groups[i + 1] if monitor else None)
             require(port not in proxy.origins, "reused origin port")
@@ -274,6 +277,7 @@ def capture(args, report, *, monitor=None):
             report.update(service_cpus=sorted(cpus - {args.driver_cpu}), driver_cpu=args.driver_cpu,
                           ticks_per_second=os.sysconf("SC_CLK_TCK"), cpu_samples=[])
             port, current = start(services, commands[0], report["service_cpus"],
+                                  totals=report["outcomes"][0] if monitor else None,
                                   group=monitor.groups[0] if monitor else None)
             if monitor:
                 monitor.record(lambda: 0, "baseline", 0, current)
@@ -287,9 +291,13 @@ def capture(args, report, *, monitor=None):
             check()
         require(report["nginx"] == edge.fingerprint(args.nginx), "nginx changed")
         report["checked_after"] = True
-        expected = report["attempts"][1] + report["switches"][1]["credit_queries"]
-        totals = report["outcomes"]
-        require(totals["Completed"] == expected == sum(totals.values()), "candidate accounting")
+        if monitor:
+            monitor.check_outcomes(report)
+        else:
+            # The original RC6 → RC8 → RC6 rehearsal predates counters on the fallback.
+            expected = report["attempts"][1] + report["switches"][1]["credit_queries"]
+            totals = report["outcomes"]
+            require(totals["Completed"] == expected == sum(totals.values()), "candidate accounting")
         trace(report["switches"])
         require(not report["issues"], "traffic misses")
 

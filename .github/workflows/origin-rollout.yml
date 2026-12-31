@@ -1,7 +1,7 @@
 name: C# origin promotion and rollback
 
-# RC6 is a rehearsal partner. All clients, nginx and both overlapping
-# origins share one runner. This run cannot qualify separate-host demand.
+# Count outcomes on RC9, RC10 and a fresh RC9 during 12 minutes of traffic.
+# All processes share one runner. This cannot qualify separate-host demand.
 on:
   workflow_dispatch:
 
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      RC6: evidence/server_build/1b9c934e
+      RC9: evidence/server_build/5fcf11ef
       RC10: evidence/server_build/b9923a21
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -40,7 +40,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$destination"
             echo "$digest  $destination" | sha256sum --check --status
           }
-          fetch_archive "$RC6/archives.csv" load-dotnet.zip "$RUNNER_TEMP/rc6.zip"
+          fetch_archive "$RC9/archives.csv" load-dotnet.zip "$RUNNER_TEMP/rc9.zip"
           fetch_archive "$RC10/resources/archives.csv" writer-half-load.zip "$RUNNER_TEMP/rc10.zip"
 
       - name: Install the pinned runtime and SDK
@@ -58,7 +58,7 @@ jobs:
               bash /src/comparison/boundary/build-nginx.sh /src/comparison/sources/nginx /out/nginx
             '
           nginx="$RUNNER_TEMP/build/nginx/objs/nginx"
-          for records in "$RC6" "$RC10"; do
+          for records in "$RC9" "$RC10"; do
             digest=$(awk '$2=="peers/nginx/objs/nginx" {print $1}' "$records/interop/SHA256SUMS")
             echo "$digest  $nginx" | sha256sum --check --status
           done
@@ -85,10 +85,10 @@ jobs:
           done
           echo "GROUP_PREFIX=$prefix" >> "$GITHUB_ENV"
           {
-            echo rollout
+            echo rollout-counted
             echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT"
             echo "$GITHUB_WORKFLOW_SHA $RUNNER_OS $RUNNER_ARCH"
-            jq -r .revision "$RC6/load/dotnet.json"
+            jq -r .revision "$RC9/load/dotnet.json"
             jq -r '.revision, .probe_revision, .harness' "$RC10/resources/writer/measured.json"
             uname -r
             dpkg-query -W libc6 libcrypt1 libpcre2-8-0 cgroup-tools
@@ -98,10 +98,10 @@ jobs:
             python3 --version
             dotnet --version
             dotnet --list-runtimes | cut -d' ' -f1,2
-            sha256sum "$NGINX" "$RUNNER_TEMP/rc6.zip" "$RUNNER_TEMP/rc10.zip" | cut -d' ' -f1
+            sha256sum "$NGINX" "$RUNNER_TEMP/rc9.zip" "$RUNNER_TEMP/rc10.zip" | cut -d' ' -f1
           } > "$RUNNER_TEMP/results/machine.txt"
 
-      - name: Promote RC10 and roll back to a fresh RC6 on private loopback
+      - name: Promote RC10 and roll back to a fresh RC9 on private loopback
         run: |
           source env.sh
           results="$RUNNER_TEMP/results"
@@ -111,7 +111,7 @@ jobs:
             GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" \
             prlimit --nofile=512:512 python3 -B tools/netns.py \
             python3 -B -m evidence.server_build.b9923a21.rollout.run \
-            "$NGINX" "$RUNNER_TEMP/rc6.zip" "$RUNNER_TEMP/rc10.zip" "$results" \
+            "$NGINX" "$RUNNER_TEMP/rc9.zip" "$RUNNER_TEMP/rc10.zip" "$results" \
             --groups "$GROUP_PREFIX-before" "$GROUP_PREFIX-candidate" "$GROUP_PREFIX-after" || status=$?
           echo "$status" > "$results/exit.txt"
           exit "$status"
