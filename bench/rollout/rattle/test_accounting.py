@@ -1,7 +1,9 @@
 """Replay old → new → old without binding a socket or starting a compiler."""
 import asyncio
 from collections import deque
+from contextlib import suppress
 from itertools import count
+import signal
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -19,6 +21,7 @@ class Replay:
         self.cut_final = cut_final
         self.pending = deque()
         self.started = []
+        self.reaped = []
 
     async def start(self, program, port, label, descriptor=None, **options):
         self.started.append((program, label))
@@ -30,6 +33,15 @@ class Replay:
             child.returncode = 0
             return report.encode(), b""
 
+        def kill():
+            child.returncode = -signal.SIGKILL
+
+        async def wait():
+            self.reaped.append(child.returncode)
+            return child.returncode
+
+        child.kill = kill
+        child.wait = wait
         child.communicate = communicate
         return child
 
@@ -179,7 +191,7 @@ class Accounting(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((first["connect_errors"], first["refused_connections"]), (2, 1))
         self.assertEqual((second["connect_errors"], second["refused_connections"]), (0, 0))
 
-    async def test_gap_connect_finishes_after_last_marker(self):
+    async def gap_replay(self, *, signal_marker):
         # Hold a second dial across the last marker until the ordinary
         # clients are joining. Taking the CSV snapshot before gather
         # used to omit that connection even though its reply was counted.
@@ -199,7 +211,8 @@ class Accounting(unittest.IsolatedAsyncioTestCase):
 
         async def ready():
             if len(fake.started) == 3:
-                marker.set()
+                if signal_marker:
+                    marker.set()
                 await dialing.wait()
             return await Replay.read(fake)
 
@@ -225,7 +238,30 @@ class Accounting(unittest.IsolatedAsyncioTestCase):
         with patch.multiple(run, CLIENTS=2, LARGE=16, Traffic=lambda port: traffic, time=clock, asyncio=loop):
             listener = SimpleNamespace(fileno=lambda: 7)
             schedule = run.exercise("Rattle", commands, 2, lambda _: None, 0, listener)
-            rows, missed = await asyncio.wait_for(schedule, timeout=3)
+            # All peers, deadlines and process exits are simulated. Bound
+            # scheduler turns so a descheduled runner cannot consume the
+            # entire watchdog between two callbacks (CI run 53015635975).
+            task = asyncio.create_task(schedule)
+            try:
+                for _ in range(64):
+                    await asyncio.sleep(0)
+                    if task.done():
+                        return task.result(), traffic
+                raise TimeoutError("rollout replay stalled after 64 event-loop turns")
+            finally:
+                if not task.done():
+                    task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await task
+                    if not signal_marker:
+                        self.assertEqual(fake.reaped, [-signal.SIGKILL])
+
+    async def test_gap_missing_marker_stops_and_cleans_up(self):
+        with self.assertRaisesRegex(TimeoutError, "rollout replay stalled"):
+            await self.gap_replay(signal_marker=False)
+
+    async def test_gap_connect_finishes_after_last_marker(self):
+        (rows, missed), traffic = await self.gap_replay(signal_marker=True)
         self.assertEqual(missed, [])
         self.assertGreater(traffic.gap_connections, 0)
         self.assertEqual(rows[-1]["gap_connections"], traffic.gap_connections)
