@@ -1045,6 +1045,8 @@ For mixed traffic, allow the empty process, 6 MiB, 1 MiB per worker and the body
 
 Our first C# rule added up live memory with no heap limit, and it was wrong. Under [mixed traffic](../bench/soak) the process reached 263 MiB where the sum was 107 MiB. The collector lets dead objects pile up until it decides to run, and only a heap limit makes it run sooner. In a container with a memory limit .NET sets one by itself.
 
+Published with Native AOT, C# needs less besides its heap: allow 32 MiB instead of 80. We chose that after [16 short runs](../bench/soak/README.md#what-makes-one-c-process-hold-more-than-another) that peaked at 69 to 81 MiB in all, and before any long one.
+
 The 512 KiB has little to spare. With 160 connections at every limit, a heap of 512 KiB each served them all and 448 KiB each did not. An upload that does not fit then fails and [closes its connection](../src/csharp/Http11/README.md#what-if-the-server-itself-fails-on-a-connection). Add the memory your handlers use.
 
 **How does that compare?** We read the pinned sources and did not run their tests.

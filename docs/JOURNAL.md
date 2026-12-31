@@ -12864,3 +12864,14 @@ saved CPU over both controls beyond their variation. Adding 60 unused
 fields to mixed traffic cost another 4,830 allocated bytes per request
 on stock and 4,806 with the array loop. Keep the API unchanged. Measure
 which fields need to reach the application before tuning traversal again.
+
+## 945 · We soaked a C# server that we tell people not to ship
+
+C# held 25 MiB more at rest than in the last long run. Starting both versions
+14 times showed no regression, only processes that differ from each other.
+Their memory maps differed in one place: glibc's pools, 7 to 54 MiB.
+
+[Published with Native AOT](../bench/soak/README.md#what-makes-one-c-process-hold-more-than-another)
+the same server rests at 15 to 26 MiB instead of 56 to 89 and peaks at 81
+instead of 150. We already recommended that build. The long soak did not use it.
+A soak has to run the program that people will run.

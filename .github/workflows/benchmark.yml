@@ -15,10 +15,11 @@ on:
         type: choice
         options: ['1', '4', '5']
         default: '1'
-      peers:
-        description: Soak Kestrel and Go as well as our own servers
-        type: boolean
-        default: false
+      servers:
+        description: Servers to soak
+        type: choice
+        options: [ours, ours and peers, 'C#', Blood, Rattle]
+        default: ours
 
 permissions:
   contents: read
@@ -208,9 +209,9 @@ jobs:
       matrix:
         # Theirs change only with their pinned version, so our releases do not need them again.
         include: >-
-          ${{ fromJSON(inputs.peers
-          && '[{"id":"csharp","server":"C#"},{"id":"blood","server":"Blood"},{"id":"rattle","server":"Rattle"},{"id":"kestrel","server":"Kestrel"},{"id":"go","server":"Go"}]'
-          || '[{"id":"csharp","server":"C#"},{"id":"blood","server":"Blood"},{"id":"rattle","server":"Rattle"}]') }}
+          ${{ fromJSON('{"ours":[{"id":"csharp","server":"C# AOT"},{"id":"blood","server":"Blood"},{"id":"rattle","server":"Rattle"}],
+          "ours and peers":[{"id":"csharp","server":"C# AOT"},{"id":"blood","server":"Blood"},{"id":"rattle","server":"Rattle"},{"id":"kestrel","server":"Kestrel"},{"id":"go","server":"Go"}],
+          "C#":[{"id":"csharp","server":"C# AOT"}],"Blood":[{"id":"blood","server":"Blood"}],"Rattle":[{"id":"rattle","server":"Rattle"}]}')[inputs.servers] }}
     name: Hours of mixed traffic (${{ matrix.server }})
     steps:
       - *checkout
@@ -221,7 +222,8 @@ jobs:
         run: |
           source env.sh
           case ${{ matrix.id }} in
-            csharp) dotnet build bench/soak/csharp -c Release ;;
+            # As src/csharp/Http11/README.md recommends.
+            csharp) dotnet publish bench/soak/csharp -c Release -r linux-x64 -p:PublishAot=true -o bench/soak/csharp/bin/aot ;;
             blood) (cd bench/soak/blood && blood build -o soak) ;;
             kestrel) dotnet build bench/soak/peers/kestrel -c Release ;;
             go) (cd bench/soak/peers/go && go build -o soak main.go) ;;

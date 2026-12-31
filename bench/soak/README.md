@@ -158,6 +158,22 @@ Rattle's rows are means of ten periods and Blood's of the last three of eight. F
 
 At rest Blood holds less than Go, Rattle about the same and C# five times as much. At its peak C# needs a little more than Go, and Blood and Rattle less than half.
 
+### What makes one C# process hold more than another?
+
+**Native memory of the runtime, and Native AOT needs hardly any of it.** We read the memory maps of 14 quiet processes. Files, JIT code and the managed heap came to about 48 MiB in all but one. glibc's pools held 7 to 54 MiB, and the total followed them. Then we started four combinations eight times each in turn, for 30 seconds of traffic on one 4-core machine ([all runs](hours/csharp-builds.csv)). The JIT is .NET's compiler, which `dotnet run` and `dotnet build` leave in the process.
+
+| Build | glibc pools | At rest, MiB | Peak, MiB | Server CPU per reply, median |
+| --- | --- | ---: | ---: | ---: |
+| JIT | default | 56 to 89 | 130 to 150 | 324 µs |
+| JIT | one | 64 to 85 | 120 to 145 | 307 µs |
+| Native AOT | default | 15 to 26 | 74 to 81 | 257 µs |
+| Native AOT | one | 15 to 21 | 69 to 79 | 253 µs |
+
+- **One pool does not help C#.** With Blood it does.
+- **Every C# number above this section comes from the JIT build,** although we recommend [Native AOT](../../src/csharp/Http11/README.md). From now on `hour.py` runs what we recommend when asked for `C# AOT`, and CI asks for that. The nightly soak keeps the JIT build, for those who use it.
+- **The CPU includes the start,** where the JIT is at work. It does not say how the two compare once warm.
+- **Three of the 16 runs with Native AOT missed the growth limit** of 10%, by going from about 16 MiB to 18 or 21. At that size a reading or two is enough. These runs are too short to call it a leak or to rule one out.
+
 ### Why does Blood grow?
 
 **It is not a leak. glibc keeps freed memory in separate pools for the threads, and `MALLOC_ARENA_MAX=1` stops the growth.** After every 8 seconds of traffic we waited until the server was quiet and [counted](pools/) what it had allocated and not freed. Resident MiB, with 64 workers and up to three servers at once on one 4-core machine:
