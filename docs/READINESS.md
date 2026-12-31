@@ -246,9 +246,11 @@ and independent rebuild checks remain blockers even if load tests pass.
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
-[RC7 at 536dad52](../evidence/server_build/536dad52/) is the verification
-target for the new load applications. Keep the previous results with
-their original binaries.
+**[RC7 at 536dad52](../evidence/server_build/536dad52/#decision-by-server)
+remains on hold for all three servers.** The [64-slot check](../evidence/server_build/536dad52/#did-freeing-one-slot-let-the-waiting-get-finish)
+accounted for 66 completed exchanges per development build. The
+[seven decisions](../evidence/server_build/536dad52/#what-keeps-each-gate-open)
+still need evidence for the release binaries on the selected profile.
 
 [RC6 at 1b9c934e](../evidence/server_build/1b9c934e/) passed all three
 strict jobs and 3,908 schedules on each of six builds. Independent archive
