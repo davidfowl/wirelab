@@ -47,6 +47,11 @@ and sustained reclamation under the [deployment limits](../../../../bench/soak/o
 still need review. These six observations cannot establish a bound on
 kernel memory, quiet RSS growth, live allocations or thread recovery.
 
+[Twenty waves on one process](level/) returned all credit each time.
+Quiet RSS grew 4.15% between half-run peaks. The thread limit failed
+in five windows. A second process retired seven of eight pool workers
+during an uninterrupted idle period. It also missed one socket check.
+
 The [separate application measurement](observed/) found 58 queued
 accepts against the limit of 56 on a shared host. It includes a
 managed allocation counter and a replayable record.

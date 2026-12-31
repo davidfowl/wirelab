@@ -20,10 +20,9 @@ STAGES = (("ready", 0), ("full", COUNT), ("refused", COUNT),
           ("reset", COUNT - 1), ("replaced", COUNT), ("recovered", 0))
 
 
-def validate(row):
-    if row["heap_limit"] != run.HEAP_LIMIT or row["fd_limit"] != LIMIT or row["queries"] < len(STAGES):
+def validate_wave(row, baseline):
+    if row["queries"] < len(STAGES):
         raise ValueError("missing limits or observations")
-    baseline = row["samples"][0]["sockets"]
     for sample, (stage, held) in zip(row["samples"], STAGES, strict=True):
         if sample["stage"] != stage or sample["free"] != run.BUDGET - held * SIZE:
             raise ValueError(f"{stage} credit")
@@ -32,15 +31,35 @@ def validate(row):
             raise ValueError(f"{stage} connections")
         if not 0 < sample["rss_kib"] <= sample["hwm_kib"] <= run.PLAN_KIB["C#"](0):
             raise ValueError(f"{stage} memory")
-    expected = "".join(f"{n} GET /echo PASSED 127.0.0.1:{row['origin_port']} 200 200\n" for n in (1, 2))
-    if row["attempt_log"] != expected or row["refusal"] != [503] or row["finished"] != COUNT:
+    if row["refusal"] != [503] or row["finished"] != COUNT:
         raise ValueError("wrong application results")
-    totals = row["outcomes"]
-    if (totals["Overloaded"] != 1 or totals["TransportFailed"] != 1
-            or totals["Completed"] != COUNT + 2 + row["queries"] or sum(totals.values()) != totals["Completed"] + 2):
-        raise ValueError("wrong terminal counts")
-    if not 0 < row["recovery_ns"] <= recovery.LIMIT_NS or not (row["drained"] and row["checked_after"]):
+    if not 0 < row["recovery_ns"] <= recovery.LIMIT_NS:
         raise ValueError("missing recovery")
+
+
+def validate_run(row, waves):
+    if row["heap_limit"] != run.HEAP_LIMIT or row["fd_limit"] != LIMIT:
+        raise ValueError("missing limits")
+    count = len(waves)
+    queries = sum(item["queries"] for item in waves)
+    baseline = waves[0]["samples"][0]["sockets"]
+    for item in waves:
+        validate_wave(item, baseline)
+    expected = "".join(f"{n} GET /echo PASSED 127.0.0.1:{row['origin_port']} 200 200\n"
+                       for n in range(1, count * 2 + 1))
+    if row["attempt_log"] != expected:
+        raise ValueError("wrong proxy attempts")
+    totals = row["outcomes"]
+    if (totals["Overloaded"] != count or totals["TransportFailed"] != count
+            or totals["Completed"] != (COUNT + 2) * count + queries
+            or sum(totals.values()) != totals["Completed"] + 2 * count):
+        raise ValueError("wrong terminal counts")
+    if not (row["drained"] and row["checked_after"]):
+        raise ValueError("missing recovery")
+
+
+def validate(row):
+    validate_run(row, [row])
 
 
 def prefixes_read(root, origin, held):
@@ -59,7 +78,7 @@ def prefixes_read(root, origin, held):
     return send == receive and len(send) == held
 
 
-async def wave(pid, origin, port, row):
+async def wave(pid, origin, port, row, *, offset=0):
     # Leave one content byte outstanding. Each final byte changes the checksum.
     prefix = (run.PATTERN * 2)[:SIZE - 1]
     digest = run.checksum(prefix)
@@ -118,8 +137,8 @@ async def wave(pid, origin, port, row):
 
     async def marker(n):
         peer = proxied.Peer(port)
-        peer.ordinal = n
-        token = b"?marker=%d" % n
+        peer.ordinal = offset + n
+        token = b"?marker=%d" % peer.ordinal
         try:
             await asyncio.wait_for(peer.get(b"/echo" + token, token), run.SLOWEST)
         finally:
@@ -152,19 +171,27 @@ async def wave(pid, origin, port, row):
             peer.close()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def once(pid, origin, port, row):
+    row.update(samples=[], queries=0, finished=0, refusal=[])
+    asyncio.run(asyncio.wait_for(wave(pid, origin, port, row), paced.EXCHANGE_TIMEOUT))
+
+
+def arguments(description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--nginx", required=True, type=Path)
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--records", required=True, type=Path)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
+    return parser
+
+
+def main(args, measure, replay):
     expected = trial.selected(args.records, args.archive, args.revision, "dotnet", "left")
     check_candidate(dict(expected, collect_outcomes=True), expected)
     os.environ["DOTNET_GCHeapHardLimit"] = hex(run.HEAP_LIMIT)
-    row = dict(**expected, heap_limit=run.HEAP_LIMIT, fd_limit=LIMIT, samples=[], outcomes={},
-               queries=0, finished=0, refusal=[], drained=False, checked_after=False, passed=False)
+    row = dict(**expected, heap_limit=run.HEAP_LIMIT, fd_limit=LIMIT, outcomes={},
+               drained=False, checked_after=False, passed=False)
     with args.output.open("x") as out:
         try:
             with trial.staged(expected, args.records, args.archive, args.nginx) as verify:
@@ -174,12 +201,12 @@ def main():
                                                  totals=row["outcomes"]) as (origin, pid):
                         resource.prlimit(pid, resource.RLIMIT_NOFILE, (LIMIT, LIMIT))
                         with proxied.recorded_edge(args.nginx, origin, row) as (port, _, _):
-                            asyncio.run(asyncio.wait_for(wave(pid, origin, port, row), paced.EXCHANGE_TIMEOUT))
+                            measure(pid, origin, port, row)
                     row["drained"] = True
                 finally:
                     verify()
                     row["checked_after"] = True
-            validate(row)
+            replay(row)
             row["passed"] = True
         except Exception as exc:
             row["error"] = type(exc).__name__
@@ -189,4 +216,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(arguments(__doc__).parse_args(), once, validate)

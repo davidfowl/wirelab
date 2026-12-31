@@ -1,0 +1,1682 @@
+{
+  "server": "C#",
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "134f5788f9299fa0291005185c227c7d90f2ab49a82ab141213edb624800f1d4",
+  "app": {
+    "Probe.dll": "877b186e6ef3b39dd02e573290540563e8cb54cc695abd888a6a06add447fc68",
+    "Http11.dll": "a71948a8df464346adeb5eb67cb71abf9e9a71cc4a836c94ad4227995f32fc42"
+  },
+  "candidate": {
+    "language": "dotnet",
+    "revision": "97696b5577fd0298012d3521e4e7ba100a55830c",
+    "harness": "13a4c8305dc44840f8af2dee19ecf47f2cdb980f",
+    "kit_sha256": "2718b47113861bd1649295784ec2150bf0527476a794a7e5e5d338d195d20147",
+    "route_args": [
+      "64",
+      "33554432"
+    ],
+    "passed": [
+      "left",
+      "longer-right"
+    ],
+    "files": {
+      "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "a71948a8df464346adeb5eb67cb71abf9e9a71cc4a836c94ad4227995f32fc42",
+      "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "aa7c915570dbcb0b5c0c871cd4adb11ce8a1852e7e68c8679e426dc7bf97c0d5",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "877b186e6ef3b39dd02e573290540563e8cb54cc695abd888a6a06add447fc68",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "2cde9b4c34412d623001c86f00afee062e08677f9b7c8b3738e76f1fa0b33a5b",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+    },
+    "outcome_args": [
+      "64",
+      "33554432",
+      "--outcomes"
+    ],
+    "archive_sha256": "5b2f923746e7eb204b80513c2ce324f0b56b00a352f5fa5d6a3ea1a63d3c7dbd",
+    "root": "left"
+  },
+  "heap_limit": 100663296,
+  "fd_limit": 512,
+  "outcomes": {
+    "Completed": 323,
+    "Rejected": 0,
+    "Overloaded": 20,
+    "ApplicationFailed": 0,
+    "TransportFailed": 20,
+    "Cancelled": 0,
+    "HeaderTimeout": 0,
+    "BodyTimeout": 0,
+    "HandlerTimeout": 0,
+    "ResponseTimeout": 0,
+    "HandoffTimeout": 0
+  },
+  "drained": true,
+  "checked_after": true,
+  "passed": false,
+  "origin_port": 49179,
+  "waves": [
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 37072,
+          "hwm_kib": 37072
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 71808,
+          "hwm_kib": 71808
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 72008,
+          "hwm_kib": 72008
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 72084,
+          "hwm_kib": 72084
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 72068,
+          "hwm_kib": 72068
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 88684,
+          "hwm_kib": 88684
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 167034478,
+      "idle_ns": 2000287129,
+      "sockets": 2,
+      "threads": 18,
+      "quiet_kib": 90516,
+      "hwm_kib": 90516
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 90516,
+          "hwm_kib": 90516
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 91888,
+          "hwm_kib": 91888
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 91892,
+          "hwm_kib": 91892
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 91916,
+          "hwm_kib": 91916
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 92128,
+          "hwm_kib": 92128
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 84104,
+          "hwm_kib": 91796
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 120224477,
+      "idle_ns": 2004432075,
+      "sockets": 2,
+      "threads": 18,
+      "quiet_kib": 84916,
+      "hwm_kib": 91796
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 85056,
+          "hwm_kib": 91796
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 89308,
+          "hwm_kib": 91796
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 89308,
+          "hwm_kib": 91796
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 89348,
+          "hwm_kib": 91796
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 89352,
+          "hwm_kib": 91796
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 93584,
+          "hwm_kib": 93584
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 173142117,
+      "idle_ns": 2000649798,
+      "sockets": 2,
+      "threads": 20,
+      "quiet_kib": 93968,
+      "hwm_kib": 93968
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 93984,
+          "hwm_kib": 93984
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 90056,
+          "hwm_kib": 93612
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 90060,
+          "hwm_kib": 93612
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 90068,
+          "hwm_kib": 93612
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 90104,
+          "hwm_kib": 93612
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 102676,
+          "hwm_kib": 102676
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 202276579,
+      "idle_ns": 2006072565,
+      "sockets": 2,
+      "threads": 20,
+      "quiet_kib": 116404,
+      "hwm_kib": 116404
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 116404,
+          "hwm_kib": 116404
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 128672,
+          "hwm_kib": 128672
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 128676,
+          "hwm_kib": 128676
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 128688,
+          "hwm_kib": 128688
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 128688,
+          "hwm_kib": 128688
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 128692,
+          "hwm_kib": 128692
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 76638411,
+      "idle_ns": 2000710199,
+      "sockets": 2,
+      "threads": 20,
+      "quiet_kib": 129008,
+      "hwm_kib": 129008
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 129012,
+          "hwm_kib": 129012
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 120552,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 120556,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 120568,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 120568,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 124528,
+          "hwm_kib": 128680
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 148478935,
+      "idle_ns": 2020225519,
+      "sockets": 2,
+      "threads": 20,
+      "quiet_kib": 124548,
+      "hwm_kib": 128680
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 124548,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 126112,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 126124,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 126120,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 126140,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 118044,
+          "hwm_kib": 128680
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 96208533,
+      "idle_ns": 2003914353,
+      "sockets": 2,
+      "threads": 20,
+      "quiet_kib": 118080,
+      "hwm_kib": 128680
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 118080,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 122328,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 122332,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 122328,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 122328,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 105888,
+          "hwm_kib": 128680
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 807684610,
+      "idle_ns": 2000154342,
+      "sockets": 2,
+      "threads": 21,
+      "quiet_kib": 105888,
+      "hwm_kib": 128680
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 105896,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 120576,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 120580,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 120580,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 120592,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 128832,
+          "hwm_kib": 128832
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 195524477,
+      "idle_ns": 2005452430,
+      "sockets": 2,
+      "threads": 21,
+      "quiet_kib": 128836,
+      "hwm_kib": 128836
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 128836,
+          "hwm_kib": 128836
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 116844,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 116860,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 116864,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 116872,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 124948,
+          "hwm_kib": 128680
+        }
+      ],
+      "queries": 7,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 158349897,
+      "idle_ns": 2002665700,
+      "sockets": 2,
+      "threads": 22,
+      "quiet_kib": 124948,
+      "hwm_kib": 128680
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 124948,
+          "hwm_kib": 128680
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 122768,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 122772,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 122784,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 122772,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 126744,
+          "hwm_kib": 135880
+        }
+      ],
+      "queries": 7,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 89208689,
+      "idle_ns": 2001498863,
+      "sockets": 2,
+      "threads": 22,
+      "quiet_kib": 126744,
+      "hwm_kib": 135880
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 126744,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 119240,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 119244,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 119260,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 119260,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 115156,
+          "hwm_kib": 135880
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 157726707,
+      "idle_ns": 2005283687,
+      "sockets": 2,
+      "threads": 22,
+      "quiet_kib": 115156,
+      "hwm_kib": 135880
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 115156,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 119324,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 119340,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 119352,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 119364,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 127468,
+          "hwm_kib": 135880
+        }
+      ],
+      "queries": 7,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 376669923,
+      "idle_ns": 2000146469,
+      "sockets": 2,
+      "threads": 22,
+      "quiet_kib": 127468,
+      "hwm_kib": 135880
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 127468,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 105224,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 105228,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 105244,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 105228,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 113432,
+          "hwm_kib": 135880
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 155556016,
+      "idle_ns": 2004002501,
+      "sockets": 2,
+      "threads": 23,
+      "quiet_kib": 113432,
+      "hwm_kib": 135880
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 113432,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 132296,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 132304,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 132304,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 132304,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 132344,
+          "hwm_kib": 135880
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 81969757,
+      "idle_ns": 2002002911,
+      "sockets": 2,
+      "threads": 24,
+      "quiet_kib": 132344,
+      "hwm_kib": 135880
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 132344,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 124300,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 124300,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 124312,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 124316,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 132404,
+          "hwm_kib": 135880
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 107972724,
+      "idle_ns": 2001783668,
+      "sockets": 2,
+      "threads": 24,
+      "quiet_kib": 132404,
+      "hwm_kib": 135880
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 132404,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 132180,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 132180,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 132164,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 132168,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 132168,
+          "hwm_kib": 135880
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 138118125,
+      "idle_ns": 2002007000,
+      "sockets": 2,
+      "threads": 24,
+      "quiet_kib": 132168,
+      "hwm_kib": 135880
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 132168,
+          "hwm_kib": 135880
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 143080,
+          "hwm_kib": 143080
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 143080,
+          "hwm_kib": 143080
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 143088,
+          "hwm_kib": 143088
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 143216,
+          "hwm_kib": 143216
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 108368,
+          "hwm_kib": 147720
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 135247280,
+      "idle_ns": 2003551780,
+      "sockets": 2,
+      "threads": 24,
+      "quiet_kib": 108368,
+      "hwm_kib": 147720
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 108368,
+          "hwm_kib": 147720
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 118052,
+          "hwm_kib": 147720
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 118056,
+          "hwm_kib": 147720
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 118068,
+          "hwm_kib": 147720
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 118052,
+          "hwm_kib": 147720
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 122020,
+          "hwm_kib": 147720
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 79205515,
+      "idle_ns": 2000430211,
+      "sockets": 2,
+      "threads": 24,
+      "quiet_kib": 122020,
+      "hwm_kib": 147720
+    },
+    {
+      "samples": [
+        {
+          "stage": "ready",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 122020,
+          "hwm_kib": 147720
+        },
+        {
+          "stage": "full",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 126160,
+          "hwm_kib": 147720
+        },
+        {
+          "stage": "refused",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 126160,
+          "hwm_kib": 147720
+        },
+        {
+          "stage": "reset",
+          "free": 4194304,
+          "sockets": 9,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 7,
+          "fds": 58,
+          "rss_kib": 126176,
+          "hwm_kib": 147720
+        },
+        {
+          "stage": "replaced",
+          "free": 0,
+          "sockets": 10,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 8,
+          "fds": 59,
+          "rss_kib": 126172,
+          "hwm_kib": 147720
+        },
+        {
+          "stage": "recovered",
+          "free": 33554432,
+          "sockets": 2,
+          "queued": 0,
+          "pending_bytes": 0,
+          "active": 0,
+          "fds": 51,
+          "rss_kib": 134368,
+          "hwm_kib": 147720
+        }
+      ],
+      "queries": 6,
+      "finished": 8,
+      "refusal": [
+        503
+      ],
+      "recovery_ns": 337765106,
+      "idle_ns": 2000953858,
+      "sockets": 2,
+      "threads": 24,
+      "quiet_kib": 134368,
+      "hwm_kib": 147720
+    }
+  ],
+  "attempt_log": "1 GET /echo PASSED 127.0.0.1:49179 200 200\n2 GET /echo PASSED 127.0.0.1:49179 200 200\n3 GET /echo PASSED 127.0.0.1:49179 200 200\n4 GET /echo PASSED 127.0.0.1:49179 200 200\n5 GET /echo PASSED 127.0.0.1:49179 200 200\n6 GET /echo PASSED 127.0.0.1:49179 200 200\n7 GET /echo PASSED 127.0.0.1:49179 200 200\n8 GET /echo PASSED 127.0.0.1:49179 200 200\n9 GET /echo PASSED 127.0.0.1:49179 200 200\n10 GET /echo PASSED 127.0.0.1:49179 200 200\n11 GET /echo PASSED 127.0.0.1:49179 200 200\n12 GET /echo PASSED 127.0.0.1:49179 200 200\n13 GET /echo PASSED 127.0.0.1:49179 200 200\n14 GET /echo PASSED 127.0.0.1:49179 200 200\n15 GET /echo PASSED 127.0.0.1:49179 200 200\n16 GET /echo PASSED 127.0.0.1:49179 200 200\n17 GET /echo PASSED 127.0.0.1:49179 200 200\n18 GET /echo PASSED 127.0.0.1:49179 200 200\n19 GET /echo PASSED 127.0.0.1:49179 200 200\n20 GET /echo PASSED 127.0.0.1:49179 200 200\n21 GET /echo PASSED 127.0.0.1:49179 200 200\n22 GET /echo PASSED 127.0.0.1:49179 200 200\n23 GET /echo PASSED 127.0.0.1:49179 200 200\n24 GET /echo PASSED 127.0.0.1:49179 200 200\n25 GET /echo PASSED 127.0.0.1:49179 200 200\n26 GET /echo PASSED 127.0.0.1:49179 200 200\n27 GET /echo PASSED 127.0.0.1:49179 200 200\n28 GET /echo PASSED 127.0.0.1:49179 200 200\n29 GET /echo PASSED 127.0.0.1:49179 200 200\n30 GET /echo PASSED 127.0.0.1:49179 200 200\n31 GET /echo PASSED 127.0.0.1:49179 200 200\n32 GET /echo PASSED 127.0.0.1:49179 200 200\n33 GET /echo PASSED 127.0.0.1:49179 200 200\n34 GET /echo PASSED 127.0.0.1:49179 200 200\n35 GET /echo PASSED 127.0.0.1:49179 200 200\n36 GET /echo PASSED 127.0.0.1:49179 200 200\n37 GET /echo PASSED 127.0.0.1:49179 200 200\n38 GET /echo PASSED 127.0.0.1:49179 200 200\n39 GET /echo PASSED 127.0.0.1:49179 200 200\n40 GET /echo PASSED 127.0.0.1:49179 200 200\n",
+  "log_rows": 40,
+  "error": "ValueError"
+}
