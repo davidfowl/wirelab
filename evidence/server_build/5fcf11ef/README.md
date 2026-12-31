@@ -19,12 +19,14 @@ failure. No server timeout or pass threshold was changed to address it.
 The first release target remains the C# .NET 11 JIT [private origin](../../../bench/soak/origin/#private-origin-contract)
 behind nginx 1.31.12. Use the same [budgets](../../../bench/soak/origin/#release-limits)
 on four vCPUs with 512 MiB, no swap, 64 slots, a 96 MiB managed heap
-and 32 MiB of upload credit. The two RC8 decisions describe its binaries.
-Recheck this revision before counting a decision here.
+and 32 MiB of upload credit. **One of seven C#
+decisions has passed.** HTTP behavior meets this private contract.
+The prior interoperability decision stays with RC8 until all pairs
+and reference comparisons have run here.
 
 | Server | Relevant changes since RC8 | Release decision |
 |---|---|---|
-| C# | Library and load application sources match. Native AOT has additional checks. | Hold for the JIT archive checks, proof review, resources, sustained performance, operations and release review. |
+| C# | Library and load application sources match. Native AOT has additional checks. | Hold for interoperability, proof review, resources, sustained performance, operations and release review. |
 | Blood | [Opt-in Linux abort](https://github.com/davidfowl/wirelab/commit/fcf922e4) and teardown tests changed. | Hold for [#436](https://github.com/davidfowl/wirelab/issues/436) and separate qualification. |
 | Native Rattle | Library sources match. [The load application](https://github.com/davidfowl/wirelab/commit/b241af3c) changed how downloads wait. | Hold for memory and progress at the declared worker count. The rustc checks give no native verdict. |
 
@@ -32,6 +34,45 @@ Keep the [resource misses](../97696b55/resources/level/), [queue and
 scheduling misses](../97696b55/resources/observed/) and [rollout misses](../97696b55/rollout/)
 visible. Do the next sustained measurement with the [separate driver](../../../bench/soak/origin/split/).
 RC6 remains a rehearsal partner. There is no approved fallback.
+
+## What passed on the archived servers?
+
+[C# job](https://github.com/davidfowl/wirelab/actions/runs/52943983811/job/163916923458) · [Blood job](https://github.com/davidfowl/wirelab/actions/runs/52943983811/job/163916923124) · [ZIP hashes](archives.csv)
+
+| Check | C# .NET 11 JIT | Blood |
+|---|---:|---:|
+| Schedules per build, two builds each | [3,908](dotnet.json) | [3,908](blood.json) |
+| RFC requests / switch requests / duplex pass lines per build | [113 / 13 / 30](contracts/dotnet.json) | [113 / 13 / 30](contracts/blood.json) |
+| Shared upload limit stages, first build | [9](limits/dotnet.json) | [9](limits/blood.json) |
+| Requests through nginx per load build | [21/21](load/dotnet.json) | [21/21](load/blood.json) |
+| Waiting GET from dial, left | [291.36 ms](profile/dotnet-left.json) | [254.89 ms](profile/blood-left.json) |
+| Waiting GET from dial, longer right | [293.60 ms](profile/dotnet-longer-right.json) | [252.77 ms](profile/blood-longer-right.json) |
+
+**Pass [#6](https://github.com/davidfowl/wirelab/issues/6) for the private C# origin.**
+Each build ran 374 server schedules, 48 request body schedules and
+3,486 handoffs. In separate checks on both copies, the frozen RFC driver
+rejected 18 deliberately altered replies. The duplex counts include
+summary lines. The two [RFC exceptions](../1b9c934e/#which-requests-can-this-origin-accept)
+for chunk extensions and empty transfer coding list members still apply.
+This leaves the broader client and public-server issue open.
+
+Codex reviewer `review24` independently matched the three C# ZIPs to
+GitHub, checked 44 kit checksum entries, eight library copies, 12 load
+outputs and both server reports, and reconciled the local results
+offline. We separately ran [Lean](writer.json) on the archived
+`Http11.dll` used by the load application. EOFIL, HeadEOF and WriterIL
+passed for the [specific paths they cover](../#which-library-did-lean-check).
+The runtime, full reader and writer and independent proof review remain
+outside that result.
+
+Use the [archive procedure](../97696b55/results.md) with the RC9 revision,
+these records and [nginx 1.31.12](interop/SHA256SUMS). We ran
+[contracts](../97696b55/contracts.py) on CPUs 0–1 and the [route and
+64-slot waiter](../97696b55/profile.py) on CPUs 3–4 in separate loopback
+namespaces. Both tests used harness `cfec4c75`. All four processes
+returned 32 MiB of credit and drained. Retain the earlier [1,431 ms
+miss](../../../bench/soak/origin/slots/). A short check on shared
+hardware cannot qualify a sustained run.
 
 ## What can we reuse?
 

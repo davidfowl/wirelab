@@ -249,8 +249,9 @@ and independent rebuild checks remain blockers even if load tests pass.
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
 **[RC9 at 5fcf11ef](../evidence/server_build/5fcf11ef/) is frozen.**
-Qualify the C# private origin first. Paired builds and strict verification
-were requested together. No RC9 decisions have passed yet.
+**C# private origin — 1 of 7 decisions passed.** Both builds passed
+[HTTP behavior](../evidence/server_build/5fcf11ef/#what-passed-on-the-archived-servers).
+Require the full RC9 interoperability matrix before counting that gate.
 
 **RC8 C# private origin — 2 of 7 decisions passed.** The [archive results](../evidence/server_build/97696b55/results.md)
 cover HTTP behavior and interoperability for the selected route.
