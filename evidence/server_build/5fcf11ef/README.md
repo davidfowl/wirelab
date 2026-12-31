@@ -36,6 +36,28 @@ scheduling misses](../97696b55/resources/observed/) and [rollout misses](../9769
 visible. Do the next sustained measurement with the [separate driver](../../../bench/soak/origin/split/).
 RC6 remains a rehearsal partner. There is no approved fallback.
 
+## What is good enough for the first C# release?
+
+Qualify [Probe.dll](load/dotnet.json) using [Http11.dll](dotnet.json)
+on Linux x86-64 with the [pinned SDK 11.0.101](https://github.com/davidfowl/wirelab/blob/5fcf11ef/scripts/setup-dotnet.sh)
+and .NET 11.0.1 JIT. The [application](https://github.com/davidfowl/wirelab/blob/5fcf11ef/bench/soak/csharp/Program.cs)
+calls `HttpServer.ListenGracefullyAsync`. Only nginx may send application
+traffic to the origin. Its [two workers](https://github.com/davidfowl/wirelab/blob/5fcf11ef/bench/soak/origin/paced.conf.in)
+share 56 places. Leave eight origin slots for headroom. Disable upstream
+reuse and retries and cap the body at 4 MiB. Keep the existing .NET thread pool.
+The [earlier recovery miss](../97696b55/resources/level/) still counts
+against a release until the isolated test establishes recovery.
+
+| Decision | RC9 evidence and remaining work |
+|---|---|
+| HTTP behavior · pass | [Both builds](#what-passed-on-the-archived-servers) meet the private profile with two documented RFC departures. |
+| Proof coverage · hold | [Independent scope review](https://github.com/davidfowl/wirelab/issues/7#issuecomment-8251969403) accepts selected compiled paths. The proof owners still need to reconcile two published case mappings and review reader obligations. |
+| Interoperability · pass | [The proxy matrix](interop/) supports body data. Do not depend on request trailers. |
+| Resources · hold | [Short admission checks](review/) cannot establish recovery at 64 slots. Check all queues, threads, memory and sockets on the isolated origin. |
+| Sustained service · hold | Run three fresh starts at 100 and 200 offers/s and observe stress at 400/s using the [separate driver with proxy accounting](../../../bench/soak/origin/split/). |
+| Operations · hold | [Restart and both directions of a swap](restart/) passed short checks. Repeat under sustained traffic with an approved fallback. |
+| Reproducibility · hold | [Builds repeat](rebuild/). Require the full uninterrupted clean run and final independent review. |
+
 ## What passed on the archived servers?
 
 [C# job](https://github.com/davidfowl/wirelab/actions/runs/52943983811/job/163916923458) · [Blood job](https://github.com/davidfowl/wirelab/actions/runs/52943983811/job/163916923124) · [ZIP hashes](archives.csv)
