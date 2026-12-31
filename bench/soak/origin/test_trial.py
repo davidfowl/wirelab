@@ -1,9 +1,11 @@
 """Join two synthetic clock windows without starting the driver or an origin."""
-from contextlib import nullcontext, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from hashlib import sha256
 from io import StringIO
 import json
 from unittest.mock import AsyncMock, patch
+
+from tests.library.outcomes import OUTCOMES
 
 from . import demand, proxied, replay, resources, trial
 from .test_continuous import MS, summary, uninterrupted
@@ -41,6 +43,39 @@ class Trial(SyntheticOrigin):
         self.traffic.write_text(json.dumps(self.batch) + "\n" + json.dumps(self.summary) + "\n")
         self.samples.write_text("".join(json.dumps(row) + "\n" for row in [self.header, *self.rows]))
         return trial.score(self.plan, self.traffic, self.samples)
+
+    def test_plan_requires_a_matching_report(self):
+        totals = dict.fromkeys((*OUTCOMES, "HandlerTimeout"), 0)
+        totals["Completed"] = self.summary["checked"] + self.summary["burst_checked"] + 3
+        self.summary["outcomes"] = totals
+        with self.assertRaisesRegex(ValueError, "differ from the plan"):
+            self.score()
+        plan = json.loads(self.plan.read_bytes())
+        self.plan.write_text(json.dumps(dict(plan, collect_outcomes=1)))
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            trial.read_plan(self.plan)
+        self.plan.write_text(json.dumps(dict(plan, collect_outcomes=True)))
+        digest = sha256(self.plan.read_bytes()).hexdigest()
+        for row in (self.header, self.summary, self.batch):
+            row["plan_sha256"] = digest
+        self.assertEqual(self.score()["outcomes"], totals)
+        self.summary["drained"] = False
+        with self.assertRaisesRegex(ValueError, "drain"):
+            self.score()
+        self.summary["drained"] = True
+        del self.summary["outcomes"]
+        with self.assertRaisesRegex(ValueError, "differ from the plan"):
+            self.score()
+
+    def test_old_archive_cannot_opt_into_unverified_arguments(self):
+        args = ["64", "33554432"]
+        expected = dict(candidate=dict(route_args=args))
+        trial.check_candidate(expected, expected)
+        for change in (dict(collect_outcomes=True), dict(outcomes={})):
+            with self.assertRaisesRegex(ValueError, "did not verify"):
+                trial.check_candidate(expected | change, expected)
+        expected["candidate"]["outcome_args"] = [*args, "--outcomes"]
+        trial.check_candidate(dict(expected, collect_outcomes=True), expected)
 
     def test_align_windows_despite_different_clock_origins(self):
         result = self.score()
@@ -138,6 +173,7 @@ class Trial(SyntheticOrigin):
         # Exercise the two file writers, without sleeping or opening sockets.
         plan = json.loads(self.plan.read_text())
         plan["origin_start_ns"] = plan["driver_start_ns"]
+        plan["collect_outcomes"] = True
         self.plan.write_text(json.dumps(plan))
         start = plan["origin_start_ns"]
         identity = self.summary["origin_identity"]
@@ -147,6 +183,13 @@ class Trial(SyntheticOrigin):
         hashes = {key: plan[key] for key in ("app", "nginx", "template")}
         edge = nullcontext((9000, None, log))
         observed = self.summary["recovery"]
+
+        @contextmanager
+        def origin(*args, totals, **kwargs):
+            self.assertEqual(totals, {})
+            yield 8000, pid
+            totals.update(dict.fromkeys((*OUTCOMES, "HandlerTimeout"), 0))
+            totals["Completed"] = self.offers["checked"] + 3  # Two recovery requests and the final /free.
 
         async def dispatch(traffic, seconds, *, start_ns):
             traffic.completed = [lane["checked"] for lane in self.offers["lanes"]]
@@ -158,7 +201,7 @@ class Trial(SyntheticOrigin):
 
         with (patch.object(proxied, "inputs", return_value=hashes),
               patch.object(proxied, "origin_identity", return_value=identity),
-              patch.object(proxied.admission, "origin_server", return_value=nullcontext((8000, pid))),
+              patch.object(proxied.admission, "origin_server", origin),
               patch.object(proxied.trial, "edge", return_value=edge),
               patch.object(proxied.Traffic, "run", dispatch),
               patch.object(proxied.recovery, "baseline", AsyncMock(return_value=observed["baseline"])),
@@ -180,4 +223,6 @@ class Trial(SyntheticOrigin):
               patch.object(resources.limits, "inspect", side_effect=lambda pid: self.sample())):
             resources.capture(self.samples, pid, "C#", start, ERROR,
                               plan_sha256=sha256(self.plan.read_bytes()).hexdigest())
-        self.assertEqual(trial.status(trial.score(self.plan, self.traffic, self.samples)), 0)
+        result = trial.score(self.plan, self.traffic, self.samples)
+        self.assertEqual(trial.status(result), 0)
+        self.assertEqual(result["outcomes"]["Completed"], self.offers["checked"] + 3)

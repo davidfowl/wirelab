@@ -105,6 +105,7 @@ def route_args(language):
 
 def exercise(root, language, arguments):
     """Run the existing route contract against the staged program, never a local fallback."""
+    from bench.soak.origin import outcomes
     from bench.soak.rattle.routes import routes
 
     command = ["dotnet"] if language == "dotnet" else []
@@ -115,8 +116,15 @@ def exercise(root, language, arguments):
         try:
             asyncio.run(asyncio.wait_for(routes(port, child), timeout=15))
             output, _ = child.communicate(timeout=10)
-            if child.returncode or output != b"stopped\n":
+            reporting = arguments[-1] == "--outcomes"
+            if child.returncode or (not reporting and output != b"stopped\n"):
                 raise ValueError("load app did not drain cleanly")
+            if reporting:
+                totals = outcomes.parse("C#" if language == "dotnet" else language, output)
+                # Four credit/echo/settle requests on the primary socket,
+                # one credit query on the second, six downloads and three uploads.
+                if totals["Completed"] != 14 or sum(totals.values()) != 14:
+                    raise ValueError("expected 14 completed route exchanges")
         finally:
             if child.poll() is None:
                 child.kill()
@@ -154,11 +162,19 @@ def qualify(work, record_path, language, revision, destination):
         apps = destination / "apps"
         expected = prepare(work, record, apps)
         result["files"] = expected
-        for name, root in (("left", apps), ("longer-right", apps / "longer-right")):
+        copies = (("left", apps), ("longer-right", apps / "longer-right"))
+        for name, root in copies:
             exercise(root, language, result["route_args"])
             if files(root, record) != expected:
                 raise ValueError("load app changed during checks")
             result["passed"].append(name)
+        # #10. Record support only after both roots passed in this mode.
+        arguments = [*result["route_args"], "--outcomes"]
+        for _, root in copies:
+            exercise(root, language, arguments)
+            if files(root, record) != expected:
+                raise ValueError("load app changed during outcome checks")
+        result["outcome_args"] = arguments
     except Exception as error:
         result["failure"] = type(error).__name__
         raise
@@ -186,8 +202,12 @@ def verify(path, digest, record_path, language, revision, harness):
             target.write_bytes(archive.read(name))
         for root in roots:
             hashes = files(Path(tmp) / root, record, downloaded=True)
-            if result != dict(language=language, revision=revision, harness=harness, kit_sha256=kit_digest,
-                              route_args=route_args(language), passed=["left", "longer-right"], files=hashes):
+            wanted = dict(language=language, revision=revision, harness=harness, kit_sha256=kit_digest,
+                          route_args=route_args(language), passed=["left", "longer-right"], files=hashes)
+            # RC6 can still be inspected and used without outcome collection.
+            if "outcome_args" in result:
+                wanted["outcome_args"] = [*wanted["route_args"], "--outcomes"]
+            if result != wanted:
                 raise ValueError("different kit, load app or check result")
     return result
 

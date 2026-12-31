@@ -37,6 +37,20 @@ class Soak(TestCase):
                             else [binary, "8000", "64", "33554432", "64"])
                 self.assertEqual(start.call_args.args[0], expected)
 
+                from tests.library.outcomes import OUTCOMES
+                names = (*OUTCOMES, "HandlerTimeout") if language == "dotnet" else OUTCOMES
+                lines = [f"total {name} {14 if name == 'Completed' else 0}\n" for name in names]
+                report = "".join(lines).encode() + b"stopped\n"
+                arguments = [*soak.route_args(language), "--outcomes"]
+                child.communicate.return_value = (report, b"")
+                soak.exercise(Path("staged"), language, arguments)
+                self.assertEqual(start.call_args.args[0], [*expected, "--outcomes"])
+                for wrong in (b"stopped\n", report.replace(b"14", b"13"),
+                              report.replace(b"Rejected 0", b"Rejected 1")):
+                    child.communicate.return_value = (wrong, b"")
+                    with self.assertRaises(ValueError):
+                        soak.exercise(Path("staged"), language, arguments)
+
     def pair(self, language):
         roots, kept, record = test_retain.RetainedBuilds.pair(self, language)
         if language == "dotnet":
@@ -168,8 +182,12 @@ class Soak(TestCase):
                       patch.object(soak.check, "inputs", return_value={}),
                       patch.object(soak.check, "inspect", return_value=record["files"]),
                       patch.object(soak, "compile_app", return_value={}),
-                      patch.object(soak, "exercise")):
+                      patch.object(soak, "exercise") as exercise):
                     soak.qualify(base, kit, language, record["revision"], destination)
+                args = [*soak.route_args(language), "--outcomes"]
+                self.assertEqual([call.args for call in exercise.call_args_list[2:]],
+                                 [(destination / "apps", language, args),
+                                  (destination / "apps/longer-right", language, args)])
                 path = base / "load.zip"
 
                 def save():
@@ -184,8 +202,12 @@ class Soak(TestCase):
 
                 digest = save()
                 self.assertEqual(verify(digest)["passed"], ["left", "longer-right"])
+                self.assertEqual(verify(digest)["outcome_args"], args)
                 manifest = destination / "soak.json"
                 original = manifest.read_bytes()
+                manifest.write_text(json.dumps(dict(json.loads(original), outcome_args=args[:-1])))
+                with self.assertRaises(ValueError):
+                    verify(save())
                 stale = json.loads(original)
                 stale["route_args"] = (["512", "33554432"] if language == "dotnet"
                                        else ["64", "33554432", "512"])

@@ -72,6 +72,57 @@ python3 -B tools/netns.py taskset -c 0,1 python3 -B -m bench.soak.origin.framing
 Compare the binary and template hashes with the observations. The report
 keeps framing modes and sizes. Repeat the live check to verify bytes.
 
+## Did the origin count the refusal?
+
+A 503 alone cannot tell us who refused the upload. Run the
+[admission check](admission.py) against each newly built load host.
+Set `nginx` to the verified executable and use a private loopback
+namespace. The [RC6 applications](../../../evidence/server_build/1b9c934e/outcomes/)
+predate the optional counter report.
+
+```sh
+for server in 'C#' Blood Rattle; do
+  python3 -B tools/netns.py python3 -B -m bench.soak.origin.admission \
+    "$server" "$nginx" --outcomes || exit 1
+done
+```
+
+The driver matches two nginx requests to two upstream attempts. A direct
+upload holds all the credit. The busy POST reaches the origin and fails
+there. Once the direct upload finishes, the fresh POST succeeds.
+
+| Origin work | Expected terminal counts |
+|---|---|
+| Five direct `/free` queries and two successful uploads | 7 completed |
+| One proxied upload refused for lack of credit | 1 overloaded |
+| Everything else, including interim 100 responses | 0 |
+
+After a successful drain, each host prints one `total NAME COUNT` line
+per outcome, including zeros, then `stopped`. There are ten common names.
+C# also reports `HandlerTimeout`. Without `--outcomes` the only line is
+`stopped`. The [Vigil model](../../../spec/vigil/soak_outcomes.vigil)
+shows why a client seeing the last reply can be too early to read the
+totals. It models the ordering independently of the live check.
+
+On 31 December 2026 all three development hosts reported exactly seven
+completions and one overload on private Linux loopback with nginx 1.31.12.
+All three also passed the legacy route mix and the
+[14-exchange check](../../../evidence/server_build/#which-program-receives-the-mixed-traffic)
+with counters enabled at 64 slots. C# used .NET 11.0.1 and Blood used
+0.0.19. Native Rattle used cached prerequisites and the pinned compiler
+to rebuild the library and load host. The executable matched its verdict.
+These were local checks of one build per language. Sustained accounting
+and the two-root release check remain open.
+
+For a paced run, set `"collect_outcomes": true` in the plan before
+capture. For a local control without a plan, pass `--outcomes` to
+`bench.soak.origin.proxied`. The [scorer](outcomes.py) checks that the
+process totals cover at least the checked replies and upstream refusals
+in the steady and burst lanes. Management requests, slow peers and
+recovery share the same counters. Do not turn the totals into per-window
+rates or count nginx-local refusals against the origin. A plan that
+requests totals cannot be replayed without them.
+
 ## Can nginx send 100 when the origin is full?
 
 **Yes.** On C#, Blood and native Rattle a downstream client saw

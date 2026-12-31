@@ -9,7 +9,7 @@ import time
 
 from bench.rollout.canary import trial
 from bench.soak import paced, run
-from . import WORKERS, admission, attempts, capacity, demand, limits, recovery, replay, resources, settings
+from . import WORKERS, admission, attempts, capacity, demand, limits, outcomes, recovery, replay, resources, settings
 from .trial import check_candidate, read_plan
 
 TEMPLATE = Path(__file__).with_name("paced.conf.in")
@@ -121,7 +121,7 @@ def inputs(name, nginx):
 
 
 def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None, verify_candidate=None,
-            origin_group=None, samples=None):
+            origin_group=None, samples=None, report_outcomes=False):
     if rate <= 0 or rate % run.STEADY or seconds < 3:
         raise ValueError("use a positive rate divisible by 20 and at least three seconds")
     result = dict(server=name, **settings(name), drained=False)
@@ -129,6 +129,9 @@ def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None
         raise ValueError("candidate capture requires a plan, origin cgroup and sample path")
     if plan_path:
         plan, digest = read_plan(plan_path)
+        if report_outcomes:
+            raise ValueError("select collect_outcomes in the plan instead of --outcomes")
+        report_outcomes = plan.get("collect_outcomes", False)
         check_candidate(plan, verify_candidate() if verify_candidate else None)
         # This driver starts the origin on the same monotonic clock.
         if plan["driver_start_ns"] != plan["origin_start_ns"]:
@@ -154,8 +157,9 @@ def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None
         offers = []
         try:
             selected = origin_group.stat().st_ino if verify_candidate else None
+            totals = {} if report_outcomes else None
             with admission.origin_server(name, WORKERS, run.BUDGET, connections=result["connections"],
-                                         group=origin_group) as (origin, pid):
+                                         group=origin_group, totals=totals) as (origin, pid):
                 if plan_path:
                     result["origin_identity"] = origin_identity(pid)
                     if verify_candidate and result["origin_identity"]["group_inode"] != selected:
@@ -199,6 +203,9 @@ def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None
                 if plan_path and (origin_identity(pid) != result["origin_identity"] or inputs(name, nginx) != expected):
                     raise ValueError("origin or inputs changed during traffic")
             result["drained"] = True
+            if totals is not None:
+                result["outcomes"] = totals
+                outcomes.reconcile(result)
             if verify_candidate:
                 # #501. A partial recording cannot claim the final file check.
                 checked = verify_candidate()
@@ -219,8 +226,9 @@ if __name__ == "__main__":
     parser.add_argument("--start-ns", type=int, help="scheduled start on the driver's monotonic clock")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--plan", type=Path, help="bind traffic to a predeclared traffic and CPU schedule")
+    parser.add_argument("--outcomes", action="store_true", help="collect final origin counts in an unplanned control")
     args = parser.parse_args()
     if args.start_ns is not None and args.start_ns <= 0:
         parser.error("use a positive monotonic start in nanoseconds")
     raise SystemExit(measure(args.server, args.nginx, args.rate, args.seconds, args.output,
-                             start_ns=args.start_ns, plan_path=args.plan))
+                             start_ns=args.start_ns, plan_path=args.plan, report_outcomes=args.outcomes))

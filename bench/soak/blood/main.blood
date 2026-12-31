@@ -1,6 +1,9 @@
 namespace soak
 
-struct App { budget: wire.RequestBodyBudget }
+struct App {
+    budget: wire.RequestBodyBudget,
+    metrics: Option<view wire.ServerMetrics> = .None,
+}
 
 priv fn size_of(path: [u8]) -> Option<u64> {
     if path.len < 8 || !std.bytes.eq(path[0..7], b"/bytes/") { return .None }
@@ -13,6 +16,10 @@ priv fn size_of(path: [u8]) -> Option<u64> {
 }
 
 impl wire.Handler for App {
+    fn ended(app: App, outcome: wire.ExchangeOutcome) {
+        if app.metrics is .Some(metrics) { metrics.record(outcome) }
+    }
+
     fn handle(app: App, req: wire.Request, mut res: wire.Response) {
         let path = req.path.view_of()
         if std.bytes.eq(path, b"/free") {
@@ -46,30 +53,58 @@ impl wire.Handler for App {
     }
 }
 
-// port, workers, budget, optional connection limit (default 512).
-// Prints "stopped" once a drain on stdin EOF ends.
+priv fn drain(options: wire.ServerOptions, app: App) -> bool
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    let control = wire.Shutdown.new()
+    scope {
+        let serving = fork { try app.budget.listen_gracefully(options, app, control, 2000) }
+        let input = std.bytes.Bytes.new()
+        while (std.sys.Stdio.read_in(mut input) ?? 0) > 0 {}
+        control.stop()
+        let result = std.tasks.Task.join_ok(move serving)
+        result is .Ok(.Drained)
+    }
+}
+
+priv fn total(metrics: wire.ServerMetrics, outcome: wire.ExchangeOutcome, name: str)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let count = metrics.count(outcome)
+    std.sys.Stdio.write_out("total $name $count\n")?
+}
+
+// port, workers, budget, optional connection limit (default 512), optional --outcomes.
+// Print totals only after a successful drain on stdin EOF.
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
-        if args.len() != 3 && args.len() != 4 { return 2 }
-        let app = App { budget: wire.RequestBodyBudget.new(std.num.parse_u64(args[2]) ?? 0) }
+        if args.len() < 3 || args.len() > 5 { return 2 }
+        let outcomes = args[args.len() - 1] == "--outcomes"
+        let positional = if outcomes { args.len() - 1 } else { args.len() }
+        if positional != 3 && positional != 4 { return 2 }
+        let budget = wire.RequestBodyBudget.new(std.num.parse_u64(args[2]) ?? 0)
         let options = wire.ServerOptions {
             port: std.num.parse_u16(args[0]) ?? 0, workers: std.num.parse_u16(args[1]) ?? 0, backlog: 1024,
             max_body_bytes: 4194304, header_timeout_ms: 2000, body_timeout_ms: 2000, write_timeout_ms: 2000,
         }
-        if args.len() == 4 {
+        if positional == 4 {
             options.connections = std.num.parse_u16(args[3]) ?? 0
             if options.connections == 0 { return 2 }
         }
-        let control = wire.Shutdown.new()
-        scope {
-            let serving = fork { try app.budget.listen_gracefully(options, app, control, 2000) }
-            let input = std.bytes.Bytes.new()
-            while (std.sys.Stdio.read_in(mut input) ?? 0) > 0 {}
-            control.stop()
-            let result = std.tasks.Task.join_ok(move serving)
-            if !(result is .Ok(.Drained)) { return 1 }
-        }
+        if outcomes {
+            let metrics = wire.ServerMetrics.new()
+            if !drain(options, App { budget: move budget, metrics: .Some(metrics) }) { return 1 }
+            // Same order as tests/library/outcomes.py, including zero counts.
+            total(metrics, .Completed, "Completed")?
+            total(metrics, .Rejected, "Rejected")?
+            total(metrics, .Overloaded, "Overloaded")?
+            total(metrics, .ApplicationFailed, "ApplicationFailed")?
+            total(metrics, .TransportFailed, "TransportFailed")?
+            total(metrics, .Cancelled, "Cancelled")?
+            total(metrics, .HeaderTimeout, "HeaderTimeout")?
+            total(metrics, .BodyTimeout, "BodyTimeout")?
+            total(metrics, .ResponseTimeout, "ResponseTimeout")?
+            total(metrics, .HandoffTimeout, "HandoffTimeout")?
+        } else if !drain(options, App { budget: move budget }) { return 1 }
         std.sys.Stdio.write_out("stopped\n")?
         0
     }

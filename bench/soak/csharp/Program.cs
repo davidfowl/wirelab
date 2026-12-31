@@ -1,13 +1,14 @@
 using System.Runtime.InteropServices;
 using Http11;
 
-// port, workers, budget. Prints "stopped" once a drain on stdin EOF ends.
+// port, workers, budget, optional --outcomes. Report only after draining on stdin EOF.
 int port = int.Parse(args[0]), workers = int.Parse(args[1]);
 var budget = new RequestBodyBudget(long.Parse(args[2]));
 using var stop = new CancellationTokenSource();
 var brief = TimeSpan.FromSeconds(2);
 var options = new ServerOptions
 {
+    Metrics = args is [_, _, _, "--outcomes"] ? new ServerMetrics() : null,
     Port = port, MaxConnections = workers, Backlog = 1024, MaxBodyBytes = 4 << 20, BodyBudget = budget,
     HeaderTimeout = brief, BodyTimeout = brief, HandlerTimeout = brief, WriteTimeout = brief, ShutdownTimeout = brief
 };
@@ -40,6 +41,11 @@ if (await serving != ShutdownResult.Drained)
 {
     Console.Error.WriteLine("The soak server did not drain before grace expired.");
     return 1;
+}
+if (options.Metrics is { } metrics)
+{
+    foreach (var outcome in Enum.GetValues<ExchangeOutcome>())
+        Console.WriteLine($"total {outcome} {metrics[outcome]}");
 }
 Console.WriteLine("stopped");
 return 0;

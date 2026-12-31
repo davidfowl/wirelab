@@ -11,6 +11,7 @@ import time
 from bench.rollout.canary import trial
 from bench.soak import run
 from comparison.duplex.proxy import observations
+from . import outcomes
 
 TEMPLATE = Path(__file__).with_name("nginx.conf.in")
 HOLDER, UPLOAD = b"reserved", b"original"
@@ -125,18 +126,20 @@ def group_command(group, args, mount=Path("/sys/fs/cgroup")):
 
 
 @contextmanager
-def origin_server(name, workers, capacity, *, connections=None, group=None):
-    with origin_process(name, workers, capacity, connections=connections, group=group) as (origin, child):
+def origin_server(name, workers, capacity, *, connections=None, group=None, totals=None):
+    with origin_process(name, workers, capacity, connections=connections, group=group, totals=totals) as (origin, child):
         yield origin, child.pid
 
 
 @contextmanager
-def origin_process(name, workers, capacity, *, connections=None, group=None):
+def origin_process(name, workers, capacity, *, connections=None, group=None, totals=None):
     """The reload check can signal stdin EOF before the last upload finishes."""
     if name == "Rattle":
         run.require_native()
     origin = trial.free_port()
     args = command(name, origin, workers, capacity, connections)
+    if totals is not None:
+        args.append("--outcomes")
     if group is not None:
         args, inode = group_command(group, args)
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
@@ -149,14 +152,17 @@ def origin_process(name, workers, capacity, *, connections=None, group=None):
                     raise ValueError("origin did not enter the selected cgroup")
             yield origin, child
             output, _ = child.communicate(timeout=10)
-            if child.returncode or output != b"stopped\n":
+            if child.returncode or (totals is None and output != b"stopped\n"):
                 raise ValueError("origin did not drain")
+            if totals is not None:
+                totals.update(outcomes.parse(name, output))
         finally:
             trial.stop(child)
 
 
-def check(name, nginx, row):
-    with origin_server(name, WORKERS, CAPACITY) as (origin, _):
+def check(name, nginx, row, *, report_outcomes=False):
+    totals = {} if report_outcomes else None
+    with origin_server(name, WORKERS, CAPACITY, totals=totals) as (origin, _):
         with trial.edge(nginx, origin, template=TEMPLATE.read_text()) as (port, _, log):
             try:
                 asyncio.run(asyncio.wait_for(sequence(origin, port, row), timeout=10))
@@ -164,17 +170,21 @@ def check(name, nginx, row):
                 row["proxy"] = attempts(log, origin)
             check_attempts(row["proxy"])
     row["drained"] = True
+    if totals is not None:
+        row["outcomes"] = totals
+        outcomes.admission(totals)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server", choices=run.SERVERS)
     parser.add_argument("nginx", type=Path)
+    parser.add_argument("--outcomes", action="store_true", help="require exact final origin counters")
     args = parser.parse_args()
     record = dict(server=args.server, nginx=sha256(args.nginx.read_bytes()).hexdigest(),
                   template=sha256(TEMPLATE.read_bytes()).hexdigest(),
                   holder=[], busy=[], fresh=[], free=[], proxy=[], drained=False)
     try:
-        check(args.server, args.nginx, record)
+        check(args.server, args.nginx, record, report_outcomes=args.outcomes)
     finally:
         print(json.dumps(record))

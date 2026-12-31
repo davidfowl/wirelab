@@ -1,0 +1,63 @@
+-- #10. Origin accounting for bench/soak/origin/admission.py. The edge's
+-- 100 Continue is interim. Only the origin's final outcomes count here.
+tick 1ms
+policy capacity = 4 * 1024 * 1024
+
+mutant status "count the origin's budget refusal as a completed application reply"
+mutant early "read the counters on the last response instead of after drain"
+mutant twice "also count the overloaded upload as a protocol rejection"
+
+proc LastGet()
+  -- The driver can see the reply before the worker updates the counter.
+  mark completed("free", capacity)
+
+routine Report()
+  mark totals(count(completed), count(overloaded), count(other))
+
+proc Host()
+  mark completed("free", capacity)
+  -- The chunked holder reserves the whole budget before its first byte.
+  mark completed("free", 0)
+  if broken status
+    mark completed("busy", 503)
+  else
+    mark overloaded
+  if broken twice
+    mark other
+  mark completed("free", 0)
+  mark completed("holder", 200)
+  mark completed("free", capacity)
+  mark completed("fresh", 200)
+  spawn LastGet()
+  yield
+  if broken early
+    do Report()
+    yield
+  wait drain
+    owner listener
+    holds nothing
+    on when not alive(LastGet)
+    forever "graceful drain waits for the final GET worker to return"
+  mark drained
+  if not broken early
+    do Report()
+
+always after_drain: count(totals) <= count(drained)
+finally once: count(drained) == 1 and count(totals) == 1
+finally accounting: seen(totals, 7, 1, 0)
+
+scenario "five credit GETs, two successful uploads and an origin refusal"
+  spawn Host()
+  expect holds
+
+scenario "a 503 has the right bytes but the wrong counter" with status
+  spawn Host()
+  expect violates accounting
+
+scenario "the last GET can still be missing from an early snapshot" with early
+  spawn Host()
+  expect violates after_drain, accounting
+
+scenario "one upload increments two counters" with twice
+  spawn Host()
+  expect violates accounting

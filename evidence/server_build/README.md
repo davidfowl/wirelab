@@ -141,6 +141,13 @@ worker count. Omitting the last argument leaves 512 connection slots.
 The [download check](soak.py) requires the same arguments. Use the
 original workflow revision to check older archives.
 
+New builds also exercise both copies with `--outcomes` after the same
+arguments. Both must report 14 completions and zero in every other
+category after drain. Only then does the record include `outcome_args`.
+An RC6 load ZIP still works for the original controls. Selecting it with
+`"collect_outcomes": true` fails before launch because that archive
+lacks the [counter check](../../bench/soak/origin/#did-the-origin-count-the-refusal).
+
 ### Check a load ZIP offline
 
 First [verify the matching candidate ZIP](#what-should-a-reviewer-download).

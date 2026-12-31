@@ -12,6 +12,8 @@ from . import demand, replay
 def read_plan(path):
     data = path.read_bytes()
     plan = json.loads(data)
+    if type(plan.get("collect_outcomes", False)) is not bool:
+        raise ValueError("collect_outcomes must be boolean")
     if (plan["server"] not in run.SERVERS or demand.count(plan, "rate") not in (demand.TARGET // 2, demand.TARGET)
             or not demand.count(plan, "driver_start_ns") or not demand.count(plan, "origin_start_ns")
             or demand.count(plan, "uncertainty_ns") >= demand.SECONDS * replay.SECOND // 2):
@@ -31,6 +33,10 @@ def check_candidate(plan, expected):
             raise ValueError("use the release archive reader for a candidate plan")
     elif not expected.get("candidate") or any(plan.get(k) != v for k, v in expected.items()):
         raise ValueError("plan differs from the selected candidate")
+    elif plan.get("collect_outcomes") or "outcomes" in plan:
+        candidate = expected["candidate"]
+        if candidate.get("outcome_args") != [*candidate["route_args"], "--outcomes"]:
+            raise ValueError("candidate did not verify outcome collection")
 
 
 def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
@@ -40,6 +46,8 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
     check_candidate(plan, candidate_inputs)
     traffic = continuous.score(traffic_path, plan["rate"], start_ns=plan["driver_start_ns"])
     check_candidate(traffic, candidate_inputs)
+    if plan.get("collect_outcomes", False) != ("outcomes" in traffic):
+        raise ValueError("origin outcomes differ from the plan")
     if (traffic.get("plan_sha256") != digest or
             any(traffic.get(k) != plan[k] for k in ("server", "nginx", "template", "app"))):
         raise ValueError("traffic differs from the plan")
@@ -71,6 +79,8 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
                 misses=cpu["misses"], uncertain_windows=cpu["uncertain_windows"])
     if candidate_inputs is not None:
         result["candidate"] = traffic["candidate"]
+    if "outcomes" in traffic:
+        result["outcomes"] = traffic["outcomes"]
     return result
 
 

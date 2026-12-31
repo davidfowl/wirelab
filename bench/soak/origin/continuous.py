@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from ..run import BUDGET, SLOWEST
-from . import attempts, demand, recovery, replay, settings
+from . import attempts, demand, outcomes, recovery, replay, settings
 
 
 def windows(row):
@@ -102,6 +102,10 @@ def score(path, rate, *, start_ns=None):
         raise ValueError("windows disagree with whole-run timing")
     result = dict(server=record["server"], start_ns=row.get("start_ns"), ready_ns=row.get("ready_ns"),
                   windows=reports, steady_offer_issues=issues)
+    if "outcomes" in summary:
+        if summary["drained"] is not True:
+            raise ValueError("outcomes require a successful drain")
+        result["outcomes"] = outcomes.reconcile(summary)
     if "plan_sha256" in summary or "plan_sha256" in record:
         for key in ("plan_sha256", "origin_identity"):
             if not record.get(key) or record[key] != summary.get(key):
