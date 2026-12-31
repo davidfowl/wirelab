@@ -97,13 +97,25 @@ func probe(port int, chunked bool) error {
 		return fmt.Errorf("complete: close upload: %w", err)
 	}
 	body, err := io.ReadAll(res.Body)
-	if err != nil || string(body) != want {
-		return fmt.Errorf("complete: remaining body %q, read error %v", body, err)
+	if err != nil {
+		return fmt.Errorf("complete: read: %w", err)
+	}
+	// RFC 9110 §6.5 allows trailer loss. Observe the next exchange only
+	// after a complete response, keeping the application failure separate.
+	missing := chunked && string(body) == "bend:0"
+	if missing {
+		fmt.Println("request-trailers:0")
+	} else if string(body) != want {
+		return fmt.Errorf("complete: remaining body %q, expected %q", body, want)
 	}
 	if values := res.Trailer.Values("X-Complete"); len(values) != 1 || values[0] != "yes" {
 		return fmt.Errorf("complete: X-Complete trailer %q", values)
 	}
-	fmt.Println("complete")
+	if missing {
+		fmt.Println("response-trailer")
+	} else {
+		fmt.Println("complete")
+	}
 
 	reused := false
 	nextTrace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
@@ -123,6 +135,9 @@ func probe(port int, chunked bool) error {
 		return fmt.Errorf("reused: same=%t, got %s %s, body %q, read error %v", reused, next.Proto, next.Status, data, err)
 	}
 	fmt.Println("reused")
+	if missing {
+		return fmt.Errorf("complete: expected one request trailer, handler reported zero")
+	}
 	return nil
 }
 

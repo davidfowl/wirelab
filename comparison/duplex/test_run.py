@@ -28,6 +28,20 @@ class Results(TestCase):
                 with self.assertRaises(ValueError):
                     run.validate(self.rows)
 
+    def test_reuse_cannot_turn_a_wrong_trailer_count_into_success(self):
+        steps = ["continue", "ack", "request-trailers:0", "response-trailer", "reused"]
+        for code in (1, 0):
+            with self.subTest(exit=code):
+                row = self.rows[1]
+                self.assertEqual(row["framing"], "chunked")
+                result = subprocess.CompletedProcess([], code, ("\n".join(steps) + "\n").encode())
+                with patch.object(run.duplex, "host"), patch.object(run.subprocess, "run", return_value=result):
+                    run.exchange(row, ["client"])
+                self.assertEqual(row["steps"], steps)
+                self.assertEqual(row["status"], "failed")
+                with self.assertRaises(ValueError):
+                    run.validate(self.rows)
+
     def test_timeout_preserves_last_observation(self):
         timeout = subprocess.TimeoutExpired([], 15, output=b"continue\n")
         row = run.matrix()[0]

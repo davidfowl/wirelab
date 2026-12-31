@@ -44,9 +44,14 @@ try {
         parts.push(part);
     }
     assert(reply.complete);
-    assert(Buffer.concat(parts).equals(Buffer.from(chunked ? "abend:1" : "abend:0")), "wrong reply body");
+    // RFC 9110 §6.5. A complete reply can report zero request trailers.
+    // Keep that failure even if the response trailer and next GET succeed.
+    const body = Buffer.concat(parts);
+    const missing = chunked && body.equals(Buffer.from("abend:0"));
+    if (missing) console.log("request-trailers:0");
+    else assert(body.equals(Buffer.from(chunked ? "abend:1" : "abend:0")), "wrong reply body");
     assert.equal(reply.trailers["x-complete"], "yes");
-    console.log("complete");
+    console.log(missing ? "response-trailer" : "complete");
 
     phase = "reused";
     const next = request({ ...options, method: "GET", path: "/next", headers: { Connection: "close" } });
@@ -59,6 +64,8 @@ try {
     for await (const part of successor) assert.equal(part.length, 0);
     assert(successor.complete);
     console.log("reused");
+    phase = "complete";
+    assert(!missing, "expected one request trailer, handler reported zero");
 } catch (error) {
     console.error(phase, error.message);
     process.exitCode = 1;
