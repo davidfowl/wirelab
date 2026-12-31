@@ -6,7 +6,10 @@
 [97696b5577fd0298012d3521e4e7ba100a55830c](https://github.com/davidfowl/wirelab/tree/97696b5577fd0298012d3521e4e7ba100a55830c).
 [Strict run 52917531915](https://github.com/davidfowl/wirelab/actions/runs/52917531915)
 failed in [part 1](#why-did-part-1-stop) on 31 December 2026. The parallel [paired builds](https://github.com/davidfowl/wirelab/actions/runs/52919282576) passed.
-The failed verification blocks release of this build.
+[Part 2](https://github.com/davidfowl/wirelab/actions/runs/52917531915/job/163837416462)
+and [part 3](https://github.com/davidfowl/wirelab/actions/runs/52917531915/job/163837416213)
+passed on the same attempt. All three [receipts](archives.csv) matched the
+expected script hashes below. The failed verification blocks release of this build.
 
 [RC7 stopped in part 3](https://github.com/davidfowl/wirelab/actions/runs/52887059924).
 The [corrected duplex check](https://github.com/davidfowl/wirelab/commit/61e4e11e)

@@ -76,11 +76,19 @@ of credit and drained. Retain the earlier [1,431 ms
 miss](../../../bench/soak/origin/slots/). A short check on shared
 hardware cannot qualify a sustained run.
 
-The [fresh rebuild](rebuild/) matched all 62 C# and Blood file copies.
+The [fresh rebuild](rebuild/) matched all 78 file copies across the three
+languages and repeated all 18 direct pairings.
 A second reviewer [ran 42 admission and pressure schedules](review/)
 on all three original kits. All 42 reproduced the hosted results.
 
 ## What happened during a process failure?
+
+On the first copy of each [archived adapter](outcomes/rc9.trace),
+C# passed 68 exchange schedules, Blood 76 and native Rattle 159.
+[Vigil](../../../spec/vigil/native_listeners.vigil) accepted all nine
+listener marks for failed binding, drain and expiry. All three modeled
+mistakes were detected. [Replay](../#how-can-i-check-the-outcome-counters)
+checks listener accounting. It gives no timing guarantee.
 
 The [C# operations checks](restart/) distinguished local and upstream
 refusals, preserved a pending upload across a failed bind and observed
