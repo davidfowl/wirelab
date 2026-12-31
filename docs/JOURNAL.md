@@ -12881,8 +12881,9 @@ A soak has to run the program that people will run.
 Blood can reset a reply it gave up on since [#436](https://github.com/davidfowl/wirelab/issues/436),
 if the host lends it one call. Our test hosts did. The live example did not,
 and it is the host that streams to clients that may stall. One stalled client
-left 3.3 MB in the kernel after the server had closed.
+left 3.3 MB in the kernel after the server had closed. The store we ship had
+the same gap and left 2.8 MB of a 6 MiB reply.
 
-It lends the call now, and [a test](../tests/library/live_cut.py) runs the live
-hosts of all three languages. An option that is off by default needs a test on
+Both lend the call now. [One test](../tests/library/live_cut.py) runs the live
+hosts of all three languages and [one](../tests/library/store_cut.py) the stores. An option that is off by default needs a test on
 the program that we tell people to start from.

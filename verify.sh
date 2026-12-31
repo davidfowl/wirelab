@@ -391,6 +391,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet build examples/live/csharp -c Release
   (cd examples/live/blood && mkdir -p bin && blood check && blood lint && blood build -o bin/live)
   python -u -m tests.library.live_cut
+  python -u -m tests.library.store_cut
   python -u evidence/check-rattle-duplex.py
   python -u evidence/check-rattle-duplex-rule.py
   dotnet run --project tests/server/duplex -c Release

@@ -1,5 +1,14 @@
 namespace apps
 
+// Lend the listener the standard library's typed Linux disconnect, so an event
+// stream that its client stopped reading leaves nothing in the kernel. See
+// "Resetting an abandoned reply" in src/blood.
+priv layer LinuxAbort: wire.ReplyAbort needs { std.os.Libc } {
+    fn disconnect(peer: std.os.BorrowedFd, address: std.os.SockAddrIn) -> bool {
+        (try std.os.Libc.connect(peer.raw_fd(), address, 16u32)) is .Ok(_)
+    }
+}
+
 priv struct App {
     board: std.sync.Mutex<Board>,
     job: std.sync.Mutex<Job>,
@@ -45,7 +54,7 @@ impl wire.Handler for App {
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, LinuxAbort } {
         let options = wire.ServerOptions { workers: 8, max_body_bytes: 1048576 }
         let args = std.os.args()
         if args.len() > 0 {
@@ -58,7 +67,10 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             let job = std.sync.Mutex.into_inner(move app.job)
             std.sync.Shared.release(move job.changed)
         }
-        wire.listen(options, app)?
+        // Nothing stops this control. A signal ends the process.
+        let control = wire.Shutdown.new()
+        let budget = wire.RequestBodyBudget.new(options.max_buffered_body_bytes)
+        let _ = budget.listen_with_abort(options, app, control, 1)?
         0
     }
 }
