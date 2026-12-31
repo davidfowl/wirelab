@@ -63,6 +63,53 @@ class Rollout(TestCase):
             test.measurements(self.row)
 
 
+class GenerationOutcomes(TestCase):
+    def setUp(self):
+        from bench.soak.origin.outcomes import COMMON
+        zero = dict.fromkeys(COMMON | {"HandlerTimeout"}, 0)
+        self.counts = [dict(zero, Completed=n) for n in (12, 23, 31)]
+        self.steps = [dict(credit_queries=2), dict(credit_queries=3)]
+        self.report = dict(attempts=[10, 20, 30], outcomes=self.counts, switches=self.steps)
+
+    def test_both_apps_report_outcomes(self):
+        old, new = test.targets(test.RC9)
+        test.edge.distinct(old.record, old.digest, new)
+        self.assertEqual(old.digest, "e9156a8b7b58dbf283080b8f78bba94b632deb5767b23646350259e86d640442")
+        self.assertEqual(new.identity(), test.targets()[1].identity())
+        for app in (old, new):
+            self.assertEqual(app.record["outcome_args"], ["64", "33554432", "--outcomes"])
+
+    def test_each_generation_owns_its_checks(self):
+        test.check_outcomes(self.report)
+        old, middle, fresh = self.counts
+        for records in ([fresh, middle, old], [old, middle], [old, middle, middle],
+                        [dict(old, Completed=11), middle, dict(fresh, Completed=32)]):
+            with self.subTest(records=records), self.assertRaises(ValueError):
+                test.check_outcomes(dict(self.report, outcomes=records))
+
+    def test_missing_or_failed_outcome(self):
+        for i, row in enumerate(self.counts):
+            with self.subTest(i=i), patch.dict(row), self.assertRaises(ValueError):
+                del row["HandlerTimeout"]
+                test.check_outcomes(self.report)
+            for completed in (row["Completed"], row["Completed"] - 1):
+                with self.subTest(i=i, completed=completed), patch.dict(row, Completed=completed, Cancelled=1), \
+                        self.assertRaises(ValueError):
+                    test.check_outcomes(self.report)
+
+    def test_credit_checks_must_be_recorded_on_each_outgoing_process(self):
+        for i, step in enumerate(self.steps):
+            with self.subTest(i=i), patch.dict(step), self.assertRaises(ValueError):
+                del step["credit_queries"]
+                test.check_outcomes(self.report)
+            for queries in (0, 1, True, 2.0):
+                # Even a balanced total cannot replace both the held and released observations.
+                with self.subTest(i=i, queries=queries), patch.dict(step, credit_queries=queries), \
+                        patch.dict(self.counts[i], Completed=self.report["attempts"][i] + int(queries)), \
+                        self.assertRaises(ValueError):
+                    test.check_outcomes(self.report)
+
+
 class Retained(TestCase):
     def setUp(self):
         import json
@@ -70,6 +117,10 @@ class Retained(TestCase):
         self.replay = replay
         self.folder = replay.HERE
         self.report = json.loads((self.folder / "report.json").read_bytes())
+
+    def test_rc6_report_has_only_the_middle_process(self):
+        with self.assertRaises(ValueError):
+            test.check_outcomes(self.report)
 
     def test_reject_another_application_or_edited_traffic(self):
         check = self.replay.check
