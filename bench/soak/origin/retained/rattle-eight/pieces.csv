@@ -1,0 +1,3 @@
+run,driver_cpu_s,origin_cpu_s,driver_cpu_steal_ticks,scheduled,checked,refused,failed,unattempted,busy,late,start_lag_p99_ns,due_to_check_p99_ns,burst_checked,burst_refused,resets,drained,background_errors,recovery_ns,slowest_get_ns,initial_peak_kib,final_peak_kib,free_bytes
+stream,25.675979,42.47,1237,6000,4035,4,0,0,1158,803,94083495,842420759,160,112,4108,True,0,2536680995,1268538831,1304,44164,33554432
+pieces,17.14081,39.49,1401,6000,4572,21,0,0,994,413,94570528,796214961,121,151,4019,True,0,3137986526,1642125924,1300,40648,33554432

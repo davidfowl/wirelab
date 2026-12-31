@@ -2,14 +2,31 @@
 
 [Mixed workload](../README.md#workload) · [Adapter](../../../src/rattle/checks/soak.rs) · [Route checks](routes.py) · [Qualification issue](https://github.com/davidfowl/wirelab/issues/9)
 
-The adapter uses the public buffered handler API. The 64 workers share
+The adapter uses the public buffered request API. By default, 64 workers share
 32 MiB of request credit. A request can reserve at most 4 MiB. Header,
 write and graceful drain deadlines are two seconds. The [body budget](../../../src/rattle/src/lib.rs)
-starts at two seconds and earns a second per 64 KiB received. The response
-producer writes from one 16 KiB block even when the peer requests 100 MB.
+starts at two seconds and earns a second per 64 KiB received.
+
 A second socket checks the available credit while a chunked upload is
 paused after Continue. The same client must finish that upload and reuse
 the connection. EOF on the control pipe requests graceful shutdown.
+
+## Can another client get a reply while a download stalls?
+
+A `Response::stream` callback holds a worker until it returns. Six stalled
+readers can occupy six workers in the [eight-worker experiment](../origin/retained/rattle-eight/).
+The adapter now uses [`Response::pieces`](../../../src/rattle/src/lib.rs)
+for `/bytes/`. It fills at most 16 KiB at a time. When the socket stalls,
+the server can park the current piece against the pending response budget
+and serve another client. The whole response still has one write deadline.
+
+The [route check](routes.py) also starts a **one-worker** origin with
+64 slots. The [portable test](../../../conformance/writer_pressure.py)
+holds a 16 MiB download. It checks for queued bytes before and after a
+second connection gets its reply within one second. On resume it verifies
+every byte and the next pipelined reply. On expiry it checks the write
+deadline, a partial body and no successor. Both cases require a fresh
+successful GET and a clean stop.
 
 ## Reproduce on Linux
 

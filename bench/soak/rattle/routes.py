@@ -1,9 +1,9 @@
 """Check native Rattle's mixed-load adapter before timing it."""
 import asyncio
-import socket
-import subprocess
 
 from bench.soak import run
+from bench.soak.origin import CONNECTIONS, admission
+from conformance import writer_pressure
 
 
 async def routes(port, child):
@@ -50,19 +50,15 @@ async def routes(port, child):
 
 
 def main():
-    run.require_native()
-    with socket.create_server(("127.0.0.1", 0)) as probe:
-        port = probe.getsockname()[1]
-    command = [*run.SERVERS["Rattle"], str(port), str(run.WORKERS), str(run.BUDGET)]
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
-        try:
-            asyncio.run(asyncio.wait_for(routes(port, child), timeout=15))
-            output, _ = child.communicate(timeout=10)
-            if child.returncode or output != b"stopped\n":
-                raise AssertionError(f"unexpected shutdown ({child.returncode})")
-        finally:
-            if child.poll() is None:
-                child.kill()
+    with admission.origin_process("Rattle", run.WORKERS, run.BUDGET) as (port, child):
+        asyncio.run(asyncio.wait_for(routes(port, child), timeout=15))
+
+    # #9. One stalled reader must leave the only worker available to
+    # another client. Check both resumption and the original write deadline.
+    with admission.origin_server("Rattle", 1, run.BUDGET, connections=CONNECTIONS) as (port, _):
+        for expires in (False, True):
+            row = writer_pressure.trial((writer_pressure.HOST, port), expires)
+            print(f"One worker ({row['mode']}), independent GET {row['independent_ms']} ms")
     print("Native Rattle routes, shared credit, connection reuse and graceful stop passed")
 
 

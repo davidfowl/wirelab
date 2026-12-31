@@ -113,3 +113,58 @@ repeated runs.
 the long trial. Each sample brackets sequential reads of the driver,
 nginx master and two workers, then the origin. Times are relative to
 the first scheduled offer. No reading covers unrelated work on the host.
+
+## Does a stalled download still need a dedicated worker?
+
+**The adapter can now keep serving with a single worker.** In the
+[route check](../../../rattle/routes.py), hold a 16 MiB download while
+a second connection asks for a marker. The original `Response::stream`
+host above timed out waiting one second for the marker. The new
+[`Response::pieces` host](../../../../../src/rattle/checks/soak.rs)
+answered in 1.029 ms on the resume path and 7.175 ms on expiry. Both
+paths showed 3,735,552 bytes queued before and after the marker.
+
+On resume we checked all 16 MiB and the next reply in order. On expiry
+the client received 49,152 matching bytes before reset at about two
+seconds. Both checks recovered before a clean stop. [Vigil](../../../../../spec/vigil/writer_pressure.vigil)
+judged the event order. The [driver](../../../../../conformance/writer_pressure.py)
+checked actual times and bytes. These observations cover two schedules.
+They do not show how often the worker parks in the mixed workload.
+
+In a [single 30-second pair](pieces.csv), we ran the old host first,
+then the new one. Both used the short comparison settings above,
+including a separate CPU for the driver, eight workers, 64 slots and
+`--outcomes`. Each offered 6,000 steady requests with the same
+background workload. Burst and reset counts depend on how quickly
+the previous operation finished. Concurrent Blood and .NET jobs
+overlapped the comparison, particularly the second window.
+
+| 30 seconds behind nginx | Stream | Pieces |
+|---|---:|---:|
+| Checked steady replies | 4,035 | 4,572 |
+| Steady upload refusals | 4 | 21 |
+| Busy / late skips | 1,158 / 803 | 994 / 413 |
+| Scheduled to checked p99 | 842.42 ms | 796.21 ms |
+| Slowest small GET from start | 1.27 s | 1.64 s |
+| Burst uploads checked / refused | 160 / 112 | 121 / 151 |
+| Origin peak at end | 44,164 KiB | 40,648 KiB |
+| Origin CPU | 42.47 s | 39.49 s |
+| Recovery after cutoff | 2.54 s | 3.14 s |
+
+**Both missed coverage and latency.** Both drained with full credit and
+no failed attempts. More steady replies completed in the second window,
+but more uploads were refused and the slowest small GET took longer.
+This pair cannot establish a speedup or qualify a release. Process CPU
+covers the traffic call including cleanup. Origin peak is the larger of
+RSS and high-water values at each endpoint. Steal ticks are CPU 0's
+host-wide counter delta at 100 Hz.
+
+The changed load adapter used the same library sources and driver as
+[the control](https://github.com/davidfowl/wirelab/tree/c2ed1fb7).
+We replayed the native Rattle compiler actions with cached dependencies,
+rebuilding the library and load adapter. The adapter executable and
+verdict both hashed to
+`bbb32a052451e83ef2833a1283592f1111efebd3785213ae6ea967d91d7d68c4`.
+Both 8-worker and 64-worker checks at 64 slots counted exactly 14
+completed route exchanges. The earlier ten-minute result applies to
+the original adapter.

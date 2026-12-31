@@ -6,20 +6,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 fn download(size: usize) -> Response {
-    // RFC 9112 §6.3. Supply the exact length even for the empty download.
-    // A single block serves every write, including the stalled-reader case.
-    Response::stream(200, Some(size), move |body| {
-        let mut block = [0u8; 16_384];
-        let mut at = 0;
-        while at < size {
-            let take = block.len().min(size - at);
-            for (i, byte) in block[..take].iter_mut().enumerate() {
-                *byte = ((at + i) % 251) as u8;
-            }
-            body.write(&block[..take])?;
-            at += take;
+    // RFC 9112 §6.3. Keep the exact length, including zero. Six paused
+    // downloads in the #9 mix must not hold six of eight workers. A
+    // pieces producer can park with one 16 KiB block while the next
+    // worker resumes at the same offset (spec/CONNECTIONS.md).
+    let mut at = 0;
+    Response::pieces(200, Some(size), move |block| {
+        block.resize((size - at).min(16_384), 0);
+        for (i, byte) in block.iter_mut().enumerate() {
+            *byte = ((at + i) % 251) as u8;
         }
-        Ok(())
+        at += block.len();
+        Ok(at < size)
     })
 }
 
