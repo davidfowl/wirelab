@@ -2,6 +2,9 @@
 
 # Server RC7
 
+[Strict verification failed in part 3](https://github.com/davidfowl/wirelab/actions/runs/52887059924).
+Keep this result. [RC8](../97696b55/) includes the corrected duplex check.
+
 **Hold all three servers.** The 31 December 2026 review covers
 [536dad52d22bb6bd1b479d26f1bbce5f33a8fa2f](https://github.com/davidfowl/wirelab/tree/536dad52d22bb6bd1b479d26f1bbce5f33a8fa2f).
 The target is a private HTTP/1.1 origin behind nginx with four vCPUs and
@@ -30,7 +33,7 @@ distribution or the lifetime of queued response bytes.
 | [#7 Proof review](https://github.com/davidfowl/wirelab/issues/7) | The independent owner still needs to sign off on the connection between proofs and the shipped readers and writers. |
 | [#8 Interoperability](https://github.com/davidfowl/wirelab/issues/8) | Repeat the supported routes on RC7. [RC6 passed nine nginx echo pairs](../1b9c934e/interop/). Six uploads lost required request trailers and 16 of 18 Upgrade echoes ended short after early FIN on other proxy routes. The [load template](../../../bench/soak/origin/paced.conf.in) exercises neither guarantee. |
 | [#4 Resource bounds](https://github.com/davidfowl/wirelab/issues/4) | Resolve the observations above and check pressure, deadlines and recovery on the release binaries. |
-| [#9 Sustained service](https://github.com/davidfowl/wirelab/issues/9) | Confirm the [proposed budgets](../../../bench/soak/origin/#proposed-limits) and run the mixed workload with a separate driver. The local group was shared, with five effective CPUs, a four-core quota and a 16 GiB limit. No qualifying run took place. |
+| [#9 Sustained service](https://github.com/davidfowl/wirelab/issues/9) | Confirm the [proposed budgets](../../../bench/soak/origin/#release-limits) and run the mixed workload with a separate driver. The local group was shared, with five effective CPUs, a four-core quota and a 16 GiB limit. No qualifying run took place. |
 | [#10 Operations](https://github.com/davidfowl/wirelab/issues/10) | Approve a fallback and exercise both directions under load. The [336 RC6 uploads](../1b9c934e/reload/) used two copies of the same version. |
 | [#11 Reproducibility](https://github.com/davidfowl/wirelab/issues/11) | Check the strict receipts, paired builds and both archive roots, then obtain independent artifact review. The [single clean-host run](../1b9c934e/review/#would-a-single-hosted-job-fit) remains outstanding. |
 

@@ -51,6 +51,13 @@ Build the most secure and fastest HTTP/1.1 server we can, using what the last 30
 - **HTTPS is in scope for the clients, after research.** The servers are researched with them. Until those ship HTTPS, a proxy in front terminates TLS. See [the epic](https://github.com/davidfowl/wirelab/issues/407).
 - **A secure proxy client is in scope.** A server uses it to forward requests to another server. Judge every client change as if users who do not trust each other share its connections. See [the epic](https://github.com/davidfowl/wirelab/issues/412).
 
+**During server qualification**, choose a task that can change one of the
+[seven release decisions](docs/READINESS.md#production-exit-criteria).
+State the failing check and what would clear it before starting. Freeze
+discretionary tuning and new research. If a repeat cannot distinguish
+the remaining explanations, record the tradeoff and stop. Keep the
+failure visible. Count gates closed and name the candidate in updates.
+
 Work down the [burn-down list in #1](https://github.com/davidfowl/wirelab/issues/1). Merge to `main` without pull requests.
 
 ## Working here

@@ -3,7 +3,7 @@
 # What should a small origin behind nginx sustain?
 
 **Selected target** — HTTP/1.1 behind nginx, four vCPUs and 512 MiB per
-origin. **Open decision** — the service budgets below are a proposal.
+origin. The [release limits](#release-limits) apply from [RC8](../../../evidence/server_build/97696b55/) onward.
 They give the three implementations the same demand and headroom.
 No candidate has qualified. This page authorizes no deployment.
 
@@ -40,6 +40,26 @@ Start with HTTP/1.1 on both legs, no caching, retries or buffering.
 Count latency through connection setup. Keep the origin's management
 queries separate from application traffic. A quiet client at the edge
 may still leave an upstream connection idle in nginx.
+
+## Private origin contract
+
+Use [nginx 1.31.12](../../../evidence/server_build/1b9c934e/interop/SHA256SUMS)
+and the [paced template](paced.conf.in) for this qualification. Send
+HTTP/1.1 on both legs. Two nginx workers share 56 places for `/sum`,
+`/echo` and `/bytes/<count>`. nginx clears `Expect`, sends
+`Connection: close` upstream and disables retries and proxy buffering.
+Check client reuse separately from upstream closure. Required data
+belongs in the body. No application on this route may depend on
+request trailers, a forwarded 100 response, CONNECT or Upgrade.
+
+For uploads to the private origin, use one length or one
+`Transfer-Encoding: chunked` field with bare chunk sizes. Keep the
+origin's 400 and close for chunk extensions and empty coding list
+members. These [two restrictions](../../../evidence/server_build/1b9c934e/#which-requests-can-this-origin-accept)
+depart from [RFC 9112 §7.1.1](https://www.rfc-editor.org/rfc/rfc9112#section-7.1.1)
+and [RFC 9110 §5.6.1.2](https://www.rfc-editor.org/rfc/rfc9110#section-5.6.1.2).
+They apply only to this deployment decision. Confirm the body and
+next request on the actual candidate before accepting this path.
 
 ## What framing does the origin receive?
 
@@ -183,8 +203,8 @@ or connection to build traces.
 Try one place per lane for one wave. The [configuration](capacity.conf.in)
 shares 56 places by the configured server name across both workers.
 It permits a 4 MiB body, disables upstream reuse and retries, and
-refuses overflow without queuing for a place. This is a proposed
-profile for one origin. The libraries keep their own fixed limits.
+refuses overflow without queuing for a place. The paced template
+uses the same limit for one origin. The libraries keep their own fixed limits.
 
 | #471 application | Uploads by nginx worker | GET at 56 | GET at 55 | Uploads checked | Final credit |
 |---|---:|---:|---:|---:|---:|
@@ -263,11 +283,13 @@ full credit, an empty accept queue and sockets back at baseline within
 The [continuous scorer](continuous.py) requires recovery as well as
 steady progress. Check the live service before stopping the proxy.
 
-## Proposed limits
+<a name="proposed-limits"></a>
+
+## Release limits
 
 The [earlier limits recorded on #9](https://github.com/davidfowl/wirelab/issues/9#issuecomment-8125839207)
 use 1,000 open connections and half of each server's maximum rate.
-Their 5 ms p99 concerns small replies. The proposal here fixes the
+Their 5 ms p99 concerns small replies. This profile fixes the
 offered rate and measures **all checked steady replies** through nginx,
 including uploads and downloads. These workloads answer different
 questions. Keep their results and decisions separate.
@@ -296,7 +318,7 @@ between periods and can force a collection. Keep it as a regression test.
 ## Check the origin before offering work
 
 On the host, use a fresh Linux cgroup v2 leaf containing just the origin.
-Run the observer from outside that group. The proposed setup pins four
+Run the observer from outside that group. The selected setup pins four
 effective CPUs and four cores of quota with swap disabled. The
 [reader](limits.py) only reads process and cgroup files. It opens no
 sockets and changes no settings.
@@ -323,7 +345,7 @@ No origin was launched.
 ### Can a ten-minute average hide a CPU miss?
 
 Yes. One simulated first window consumed 90,000,001 µs and the next
-89,999,999 µs. Together they met the proposed average exactly. The
+89,999,999 µs. Together they met the selected average exactly. The
 [resource check](resources.py) failed the first window. It also
 reported the third and fourth as uncertain. A definite miss takes
 priority over uncertainty elsewhere.
@@ -346,7 +368,7 @@ the earliest possible start and begin B after the latest possible
 start. Apply the same rule at the end. Include the measured clock
 uncertainty between the driver and the origin over the entire trial.
 
-| CPU seconds supported by the readings | Proposed 90 s limit |
+| CPU seconds supported by the readings | 90 s limit |
 |---|---|
 | 89 to 90 | Within budget |
 | 89 to 91 | Inconclusive |
@@ -431,7 +453,7 @@ the first two intervals look like this.
 
 In a simulation with 120,000 scheduled offers we delayed 61 replies in
 the second interval. Its p99 rose to 101 ms. We also charged that
-interval one microsecond over the proposed CPU limit. The scorer
+interval one microsecond over the CPU limit. The scorer
 paired both misses even though the aggregate p99 stayed at 10 ms.
 An earlier fixture changed the turns but left the old timing summary.
 Replay rejected that inconsistency before scoring. The [Vigil model](../../../spec/vigil/steady_windows.vigil)

@@ -1,8 +1,10 @@
 # Which server passed the suite?
 
-[**Server RC7 at 536dad52**](536dad52/) is frozen for verification.
-It adds exchange counts to the three load applications. A local pass
-cannot replace the paired builds of this revision.
+[**Server RC8 at 97696b55**](97696b55/) is frozen. Qualify C# on .NET 11
+JIT first for the private nginx origin. All three servers remain on hold.
+
+[**Server RC7 at 536dad52**](536dad52/) added exchange counts to the
+load applications. Strict verification failed in part 3. No paired builds ran.
 
 [**Server RC6 at 1b9c934e**](1b9c934e/) passed all three strict jobs
 and 3,908 schedules on each of six builds. Independent archive review,

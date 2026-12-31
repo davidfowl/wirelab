@@ -77,7 +77,7 @@ release decision follows.
 
 **Eight is worth testing on the target host.** With the same native
 Rattle program and 64 slots, eight workers kept peak RSS within the
-[origin budget](../#proposed-limits). The 64-worker run exceeded it by
+[origin budget](../#release-limits). The 64-worker run exceeded it by
 5,624 KiB. The worst period's small GET p99 was higher with eight.
 Keep the 64-worker result and the current release settings.
 

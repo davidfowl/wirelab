@@ -1,4 +1,4 @@
-[Origin budgets](../../#proposed-limits) · [Direct comparison](../../slots/#how-many-workers-does-a-64-slot-origin-need) · [#507](https://github.com/davidfowl/wirelab/issues/507)
+[Origin budgets](../../#release-limits) · [Direct comparison](../../slots/#how-many-workers-does-a-64-slot-origin-need) · [#507](https://github.com/davidfowl/wirelab/issues/507)
 
 # Can eight Rattle workers sustain 200 offers per second behind nginx?
 
