@@ -24,8 +24,10 @@ The other five decisions remain open.
 
 ### What did the follow-up checks establish?
 
-- [Fresh builds](rebuild/) matched all 54 C# and eight Blood file copies.
-  [Independent execution](review/) reproduced 42 admission and pressure
+- [Fresh builds](rebuild/) matched all 78 file copies across C#, Blood
+  and native Rattle. The 18 direct pairings and Lean check of the
+  archived C# writer passed again. [Independent execution](review/)
+  reproduced 42 admission and pressure
   schedules on the three original kits.
 - [At the 32 MiB upload limit](resources/), a competing GET succeeded.
   Cancelling one client returned exactly 4 MiB for a new request.
