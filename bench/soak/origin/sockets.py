@@ -22,11 +22,14 @@ def recheck(pid, listener, proc=Path("/proc")):
         raise ValueError("origin listener descriptor changed")
 
 
-def snapshot(pid, port, proc=Path("/proc")):
+def snapshot(pid, port, proc=Path("/proc"), *, socket_fds=None):
     """Count all socket descriptors, including duplicates, and inspect the origin's TCP endpoint."""
     process = proc / str(pid)
     links = {int(fd.name): str(fd.readlink()) for fd in (process / "fd").iterdir()}
     sockets = {fd: link for fd, link in links.items() if link.startswith("socket:[")}
+    if socket_fds is not None:
+        # Capture exactly the walk that produced the count, before a peer can disappear.
+        socket_fds.update({str(fd): int(link[8:-1]) for fd, link in sockets.items()})
     endpoint = f"{LOOPBACK:08X}:{port:04X}"
     queued = None
     active = pending_bytes = 0

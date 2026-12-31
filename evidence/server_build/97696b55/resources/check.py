@@ -9,7 +9,8 @@ from time import monotonic_ns
 
 from bench.library import memory
 from bench.soak import paced, run
-from bench.soak.origin import CONNECTIONS, WORKERS, admission, proxied, recovery, sockets
+from bench.soak.origin import CONNECTIONS, WORKERS, admission, proxied, recovery, resources, sockets
+from bench.soak.origin.split import application, queueing
 from bench.soak.origin.trial import check_candidate
 from evidence.server_build import trial
 from tests.server.admission.qualification.aggregate import LIMIT
@@ -37,7 +38,57 @@ def validate_wave(row, baseline):
         raise ValueError("missing recovery")
 
 
-def validate_run(row, waves):
+def observe(pid, record):
+    # Save even a rejected reading, including its raw placement and pressure counters.
+    sample = resources.reading(pid, None, None)
+    record["limits"].append(sample)
+    resources.validate(sample, None)
+    if sample["peak_bytes"] > resources.PEAK_BYTES:
+        raise ValueError("origin cgroup peak")
+
+
+def validate_fds(sample, listener):
+    fds = sample.get("socket_fds")
+    if (not isinstance(fds, dict) or len(fds) != sample["sockets"]
+            or not len(fds) <= sample["fds"] <= LIMIT - queueing.RESERVE
+            or fds.get(str(listener["fd"])) != listener["inode"]
+            or any(not fd.isdecimal() or str(int(fd)) != fd or int(fd) >= LIMIT
+                   or type(inode) is not int or inode <= 0 for fd, inode in fds.items())):
+        raise ValueError("socket identities or descriptor reserve")
+
+
+def validate_group(record, waves):
+    readings = record.get("limits", [])
+    if len(readings) != len(waves) + 2:
+        raise ValueError("missing cgroup readings")
+    previous = None
+    for sample in readings:
+        resources.validate(sample, previous)
+        identity = {k: sample["identity"][k] for k in ("pid", "start_ticks", "group_inode")}
+        if identity != record.get("origin_identity"):
+            raise ValueError("origin identity")
+        if sample["peak_bytes"] > resources.PEAK_BYTES or not 0 < sample["hwm_kib"] <= run.PLAN_KIB["C#"](0):
+            raise ValueError("origin cgroup or process peak")
+        previous = sample
+    listener = waves[0]["samples"][0].get("listener")
+    sockets.validate(listener)
+    if listener["port"] != record["origin_port"]:
+        raise ValueError("origin listener port")
+    queues = record.get("queues", {}).get("samples", [])
+    result = queueing.score(queues, listener)
+    if (result["misses"] or queues[0]["sockets"] != waves[0]["samples"][0]["sockets"]
+            or readings[0]["ended_ns"] > queues[0]["began_ns"]
+            or readings[-2]["ended_ns"] > queues[-1]["began_ns"]
+            or queues[-1]["ended_ns"] > readings[-1]["began_ns"]):
+        raise ValueError("queue budget or observation window")
+    for wave in waves:
+        for sample in wave["samples"]:
+            if sample.get("listener") != listener:
+                raise ValueError("listener changed")
+            validate_fds(sample, listener)
+
+
+def validate_run(row, waves, *, isolated=False):
     if row["heap_limit"] != run.HEAP_LIMIT or row["fd_limit"] != LIMIT:
         raise ValueError("missing limits")
     count = len(waves)
@@ -45,6 +96,8 @@ def validate_run(row, waves):
     baseline = waves[0]["samples"][0]["sockets"]
     for item in waves:
         validate_wave(item, baseline)
+    if isolated or "limits" in row or "origin_identity" in row:
+        validate_group(row, waves)
     expected = "".join(f"{n} GET /echo PASSED 127.0.0.1:{row['origin_port']} 200 200\n"
                        for n in range(1, count * 2 + 1))
     if row["attempt_log"] != expected:
@@ -121,15 +174,15 @@ async def wave(pid, origin, port, row, *, offset=0):
         # Stop creating observer connections before requiring socket recovery.
         while True:
             try:
-                state = sockets.snapshot(pid, origin)
+                identities = {}
+                state = sockets.snapshot(pid, origin, socket_fds=identities)
             except FileNotFoundError:
                 # A credit query can close during the descriptor walk.
                 await asyncio.sleep(recovery.POLL_SECONDS)
                 continue
-            del state["listener"]
             if (state["active"] == held and not state["queued"]
                     and not state["pending_bytes"] and prefixes_read(root, origin, held)):
-                row["samples"].append(dict(stage=stage, free=free, **state,
+                row["samples"].append(dict(stage=stage, free=free, socket_fds=identities, **state,
                     fds=len(list((root / "fd").iterdir())), rss_kib=memory(pid, "status", "VmRSS"),
                     hwm_kib=memory(pid, "status", "VmHWM")))
                 return
@@ -174,6 +227,8 @@ async def wave(pid, origin, port, row, *, offset=0):
 def once(pid, origin, port, row):
     row.update(samples=[], queries=0, finished=0, refusal=[])
     asyncio.run(asyncio.wait_for(wave(pid, origin, port, row), paced.EXCHANGE_TIMEOUT))
+    if "limits" in row:
+        observe(pid, row)
 
 
 def arguments(description):
@@ -182,6 +237,7 @@ def arguments(description):
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--records", required=True, type=Path)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--origin-group", type=Path, help="empty dedicated cgroup v2 leaf for the origin")
     parser.add_argument("--output", required=True, type=Path)
     return parser
 
@@ -197,11 +253,26 @@ def main(args, measure, replay):
             with trial.staged(expected, args.records, args.archive, args.nginx) as verify:
                 verify()
                 try:
+                    if args.origin_group and resource.getrlimit(resource.RLIMIT_NOFILE) != (LIMIT, LIMIT):
+                        raise ValueError("set both descriptor limits to 512 before launch")
                     with admission.origin_server("C#", WORKERS, run.BUDGET, connections=CONNECTIONS,
-                                                 totals=row["outcomes"]) as (origin, pid):
-                        resource.prlimit(pid, resource.RLIMIT_NOFILE, (LIMIT, LIMIT))
+                                                 group=args.origin_group, totals=row["outcomes"]) as (origin, pid):
+                        if args.origin_group:
+                            if resource.prlimit(pid, resource.RLIMIT_NOFILE) != (LIMIT, LIMIT):
+                                raise ValueError("origin descriptor limits")
+                            row.update(origin_identity=proxied.origin_identity(pid), limits=[], queues={})
+                            observe(pid, row)
+                        else:
+                            resource.prlimit(pid, resource.RLIMIT_NOFILE, (LIMIT, LIMIT))
                         with proxied.recorded_edge(args.nginx, origin, row) as (port, _, _):
-                            measure(pid, origin, port, row)
+                            if args.origin_group:
+                                try:
+                                    with application.observe(row["origin_identity"], origin, row["queues"]):
+                                        measure(pid, origin, port, row)
+                                finally:
+                                    observe(pid, row)
+                            else:
+                                measure(pid, origin, port, row)
                     row["drained"] = True
                 finally:
                     verify()

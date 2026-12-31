@@ -1,0 +1,114 @@
+name: Origin recovery on four CPUs
+
+# Only the archived application enters the limited cgroup. The clients and
+# nginx run on this same VM, so this cannot qualify sustained throughput.
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full commit with reviewed server_build records on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  recovery:
+    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      REVISION: ${{ inputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Select the retained C# application
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $REVISION =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$REVISION" HEAD
+          records="evidence/server_build/${REVISION:0:8}"
+          test "$(jq -r .revision "$records/load/dotnet.json")" = "$REVISION"
+          id=$(awk -F, '$1=="load-dotnet.zip" {print $3}' "$records/archives.csv")
+          [[ $id =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/load.zip"
+          digest=$(awk -F, '$1=="load-dotnet.zip" {print $5}' "$records/archives.csv")
+          echo "$digest  $RUNNER_TEMP/load.zip" | sha256sum --check
+          echo "RECORDS=$records" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/results"
+
+      - name: Build and match the pinned nginx executable
+        run: |
+          git submodule update --init --depth 1 -- comparison/sources/nginx
+          mkdir "$RUNNER_TEMP/build"
+          # Use the same recipe as the seven-store matrix. The digest also
+          # detects a toolchain change even when the source pin matches.
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/build:/out" \
+            debian:trixie-slim bash -euc '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends gcc make git libc6-dev libcrypt-dev libpcre2-dev
+              git config --global --add safe.directory /src/comparison/sources/nginx
+              bash /src/comparison/boundary/build-nginx.sh /src/comparison/sources/nginx /out/nginx
+            '
+          nginx="$RUNNER_TEMP/build/nginx/objs/nginx"
+          digest=$(awk '$2=="peers/nginx/objs/nginx" {print $1}' "$RECORDS/interop/SHA256SUMS")
+          echo "$digest  $nginx" | sha256sum --check
+          echo "NGINX=$nginx" >> "$GITHUB_ENV"
+
+      - name: Prepare an empty cgroup and verify the observer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cgroup-tools iproute2 libcrypt1 libpcre2-8-0
+          scripts/setup-dotnet.sh
+          source env.sh
+          python3 -B -m unittest evidence.server_build.97696b55.resources.level.test_repeat \
+            evidence.server_build.b9923a21.resources.test_recovery
+          group="/sys/fs/cgroup/wirelab-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo '+cpu +memory +cpuset' | sudo tee /sys/fs/cgroup/cgroup.subtree_control
+          sudo mkdir "$group"
+          echo '400000 100000' | sudo tee "$group/cpu.max"
+          echo 536870912 | sudo tee "$group/memory.max"
+          echo 0 | sudo tee "$group/memory.swap.max"
+          echo "GROUP=$group" >> "$GITHUB_ENV"
+          {
+            echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT"
+            echo "$REVISION"
+            uname -r
+            dpkg-query -W libc6 libcrypt1 libpcre2-8-0 cgroup-tools
+            docker image inspect --format '{{index .RepoDigests 0}}' debian:trixie-slim
+            nproc
+            cat "$group/cpuset.cpus.effective"
+            python3 --version
+            dotnet --version
+            dotnet --list-runtimes | cut -d' ' -f1,2
+            sha256sum "$NGINX" "$RUNNER_TEMP/load.zip" | cut -d' ' -f1
+          } > "$RUNNER_TEMP/results/machine.txt"
+
+      - name: Observe twenty waves on private loopback
+        run: |
+          source env.sh
+          sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" DOTNET_PROCESSOR_COUNT=4 \
+            DOTNET_CLI_TELEMETRY_OPTOUT=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory \
+            "GIT_CONFIG_VALUE_0=$PWD" prlimit --nofile=512:512 python3 -B tools/netns.py \
+            python3 -B -m evidence.server_build.97696b55.resources.level.repeat \
+            --records "$RECORDS" --revision "$REVISION" --origin-group "$GROUP" --cadence-seconds 30 \
+            --nginx "$NGINX" --archive "$RUNNER_TEMP/load.zip" --output "$RUNNER_TEMP/results/waves.json"
+
+      - name: Preserve partial results too
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: recovery-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: warn
+          retention-days: 30
