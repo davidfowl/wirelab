@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Http11;
 
 // port, workers, budget, optional --outcomes. Report only after draining on stdin EOF.
@@ -27,10 +26,19 @@ var serving = HttpServer.ListenGracefullyAsync(options, async (request, token) =
     if (request.Path.StartsWith("/bytes/") && int.TryParse(request.Path.AsSpan(7), out int size))
         return HttpResponse.Stream(async (body, _) =>
         {
-            for (int at = 0; at < size;)
+            // #4. One writer per response. Each awaited write finishes using
+            // the current offset before the next segment advances it.
+            int at = 0;
+            ResponseBodyWriter fill = span =>
             {
-                int start = at, take = Math.Min(16384, size - at);
-                await body.WriteAsync(take, span => { for (int i = 0; i < span.Length; i++) span[i] = (byte)((start + i) % 251); return span.Length; });
+                for (int i = 0; i < span.Length; i++)
+                    span[i] = (byte)((at + i) % 251);
+                return span.Length;
+            };
+            while (at < size)
+            {
+                int take = Math.Min(16384, size - at);
+                await body.WriteAsync(take, fill);
                 at += take;
             }
         }, size);

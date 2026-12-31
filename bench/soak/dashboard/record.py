@@ -30,7 +30,8 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #10: nightly still uses three arguments. Neither host enables outcome counters.
 # #506: include the shared argument builder. Nightly retains its three arguments and CSV.
 # #436: the Blood host opts into aborting partial replies. Traffic, schema and limits are unchanged.
-REVIEWED = "943458f3edd3cc805d80f6b8b685facbdbb7909278ea3028a7284c4158cb3275"
+# #4: C# reuses its download writer. Same bytes, 16 KiB segments, limits and CSV.
+REVIEWED = "a8105fbe3749d42f1b85964e061f01a5db02b9aeb96112ae821d876ba4c05a84"
 PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
                  "scripts/setup-dotnet.sh", "bench/soak/origin/__init__.py")
