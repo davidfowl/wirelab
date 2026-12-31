@@ -1,0 +1,58 @@
+name: Collect Azure test results
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+      rate:
+        required: true
+        type: string
+      final:
+        required: true
+        type: boolean
+    outputs:
+      done:
+        value: ${{ jobs.collect.outputs.done }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  collect:
+    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    environment: wirelab-azure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 285
+    outputs:
+      done: ${{ steps.poll.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e
+        with:
+          client-id: ${{ vars.WIRELAB_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.WIRELAB_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.WIRELAB_AZURE_SUBSCRIPTION_ID }}
+      - name: Wait for a receipt and check the outcome
+        id: poll
+        env:
+          MODE: ${{ inputs.mode }}
+          REVISION: ${{ inputs.revision }}
+          RATE: ${{ inputs.rate }}
+          FINAL: ${{ inputs.final }}
+        run: python3 -B -m scripts.azure.watch
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.poll.outputs.done == 'true'
+        with:
+          name: azure-${{ inputs.mode }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/results.tgz
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error

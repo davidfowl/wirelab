@@ -1,0 +1,158 @@
+name: Azure end-to-end tests
+run-name: Azure ${{ inputs.mode }} · ${{ inputs.provision && 'live' || 'preflight' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Test
+        required: true
+        type: choice
+        options: [verify, rollout, load]
+      revision:
+        description: Full ancestor SHA for verify only (blank uses this main commit)
+        type: string
+      rate:
+        description: Load only, requests/s (400 is stress only)
+        type: choice
+        options: ['100', '200', '400']
+      drift_ppb:
+        description: Load only, measured relative clock drift bound in ppb
+        type: string
+      error_ns:
+        description: Load only, measured clock error bound in ns
+        type: string
+      provision:
+        description: Create billable Azure resources and execute this test
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: wirelab-azure-${{ inputs.provision && 'live' || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  MODE: ${{ inputs.mode }}
+  REVISION: ${{ inputs.revision }}
+  RATE: ${{ inputs.rate }}
+  DRIFT_PPB: ${{ inputs.drift_ppb }}
+  ERROR_NS: ${{ inputs.error_ns }}
+
+jobs:
+  preflight:
+    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate commit and check frozen archive digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B -m scripts.azure.provision prepare
+      - name: Exercise lease, cleanup, transport and receipt handling without Azure
+        run: |
+          for file in scripts/azure/*.sh; do bash -n "$file"; done
+          python3 -B -m unittest scripts.azure.test_lifecycle scripts.azure.test_pair scripts.azure.test_pipeline
+      - name: Require explicit enablement and a fresh dispatch
+        if: inputs.provision
+        env:
+          ENABLED: ${{ vars.WIRELAB_AZURE_ENABLED }}
+        run: |
+          [[ "$ENABLED" == true && "$GITHUB_RUN_ATTEMPT" == 1 ]] ||
+            { echo 'Enable Azure tests and use Run workflow on main.'; exit 1; }
+
+  launch:
+    needs: preflight
+    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && inputs.provision && github.run_attempt == '1' && vars.WIRELAB_AZURE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: wirelab-azure
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate commit and check frozen archive digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B -m scripts.azure.provision prepare
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e
+        with:
+          client-id: ${{ vars.WIRELAB_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.WIRELAB_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.WIRELAB_AZURE_SUBSCRIPTION_ID }}
+      - name: Start the private trial
+        run: python3 -B -m scripts.azure.provision launch
+
+  # The VM keeps running when a hosted runner reaches its collection deadline.
+  watch1:
+    needs: launch
+    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && needs.launch.result == 'success'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/azure-watch.yml
+    with:
+      mode: ${{ inputs.mode }}
+      revision: ${{ inputs.revision }}
+      rate: ${{ inputs.rate }}
+      final: ${{ inputs.mode != 'verify' }}
+
+  watch2:
+    needs: watch1
+    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && needs.watch1.outputs.done == 'false'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/azure-watch.yml
+    with:
+      mode: ${{ inputs.mode }}
+      revision: ${{ inputs.revision }}
+      rate: ${{ inputs.rate }}
+      final: ${{ inputs.mode != 'verify' }}
+
+  watch3:
+    needs: watch2
+    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && needs.watch2.outputs.done == 'false'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/azure-watch.yml
+    with:
+      mode: ${{ inputs.mode }}
+      revision: ${{ inputs.revision }}
+      rate: ${{ inputs.rate }}
+      final: true
+
+  teardown:
+    needs: [launch, watch1, watch2, watch3]
+    if: always() && github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && inputs.provision && needs.launch.result != 'skipped' && github.run_attempt == '1'
+    permissions:
+      contents: read
+      id-token: write
+    environment: wirelab-azure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency: wirelab-azure-cleanup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e
+        with:
+          client-id: ${{ vars.WIRELAB_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.WIRELAB_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.WIRELAB_AZURE_SUBSCRIPTION_ID }}
+      - name: Delete this run's resources and confirm an empty group
+        run: python3 -B -m scripts.azure.lifecycle cleanup

@@ -1,0 +1,215 @@
+"""Provision a private, temporary test network and start one detached guest run."""
+import csv
+from datetime import datetime, timezone
+from hashlib import sha256
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+from .lifecycle import az, GROUP, group, lease, OWNER, require, reserve, storage
+
+BASE = Path("evidence/server_build")
+ARCHIVES = {
+    "RC10_ZIP": (BASE / "b9923a21/resources/archives.csv", "writer-half-load.zip"),
+    "RC9_ZIP": (BASE / "5fcf11ef/archives.csv", "load-dotnet.zip"),
+}
+CONTAINER = "trial"
+RESULT = "results.tgz"
+
+
+def plan(env):
+    mode = env["MODE"]
+    require(mode in ("load", "verify", "rollout"), "Invalid test")
+    harness = env["GITHUB_SHA"]
+    revision = env.get("REVISION") or harness
+    for value in (harness, revision):
+        require(re.fullmatch("[0-9a-f]{40}", value), "Expected a full Git commit")
+    require(mode == "verify" or revision == harness, "Load and rollout use the frozen C# archives")
+    args = dict(MODE=mode, REVISION=revision, HARNESS=harness)
+    if mode == "load":
+        require(env["RATE"] in ("100", "200", "400"), "Unexpected load tier")
+        for name in ("DRIFT_PPB", "ERROR_NS"):
+            require(re.fullmatch("[1-9][0-9]{0,8}", env[name]), "Supply independent positive clock bounds")
+        args.update({k: env[k] for k in ("RATE", "DRIFT_PPB", "ERROR_NS")})
+    return args
+
+
+def inputs(mode):
+    if mode == "verify":
+        return {}
+    assets = {}
+    for key, (index, name) in ARCHIVES.items():
+        if key == "RC9_ZIP" and mode != "rollout":
+            continue
+        with index.open() as file:
+            row, = [item for item in csv.DictReader(file) if item["name"] == name]
+        require(row["artifact"].isdigit() and re.fullmatch("[0-9a-f]{64}", row["sha256"]), "Invalid ZIP record")
+        assets[key] = row
+    return assets
+
+
+def prepare(settings, folder):
+    subprocess.run(["git", "merge-base", "--is-ancestor", settings["REVISION"], settings["HARNESS"]], check=True)
+    for key, row in inputs(settings["MODE"]).items():
+        path = folder / key
+        with path.open("xb") as file:
+            subprocess.run(["gh", "api", f'repos/{OWNER}/actions/artifacts/{row["artifact"]}/zip'],
+                           stdout=file, stderr=subprocess.DEVNULL, check=True)
+        require(path.stat().st_size == int(row["bytes"]) and sha256(path.read_bytes()).hexdigest() == row["sha256"],
+                "Archive differs from reviewed evidence")
+
+
+def blob_url(account, name, permissions, until):
+    expiry = datetime.fromtimestamp(until, timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+    url = az("storage", "blob", "generate-sas", "--as-user", "--auth-mode", "login",
+             "--account-name", account, "--container-name", CONTAINER, "--name", name,
+             "--permissions", permissions, "--https-only", "--expiry", expiry, "--full-uri",
+             output="tsv", private=True)
+    require(url.startswith(f"https://{account}.blob.core.windows.net/{CONTAINER}/{name}?")
+            and "sig=" in url and "\n" not in url, "Unexpected storage URL")
+    return url
+
+
+def create(kind, name, *options):
+    az(*kind.split(), "create", "-g", GROUP, "-n", name, *options, output="none")
+
+
+def network(prefix):
+    # NAT is outbound only. Neither NIC receives a public address.
+    create("network public-ip", prefix + "-ip", "--sku", "Standard", "--allocation-method", "Static")
+    create("network nat gateway", prefix + "-nat", "--public-ip-addresses", prefix + "-ip")
+    create("network vnet", prefix + "-net", "--address-prefixes", "10.73.0.0/24")
+    az("network", "vnet", "subnet", "create", "-g", GROUP, "--vnet-name", prefix + "-net",
+       "-n", "private", "--address-prefixes", "10.73.0.0/24", "--nat-gateway", prefix + "-nat", output="none")
+
+
+def machine(prefix, role, verification, key, expiry):
+    name = prefix + "-" + role
+    ip = "10.73.0.4" if role == "origin" else "10.73.0.5"
+    create("network nic", name + "-nic", "--vnet-name", prefix + "-net",
+           "--subnet", "private", "--private-ip-address", ip)
+    create("vm", name, "--nics", name + "-nic", "--admin-username", "wirelab", "--ssh-key-values", str(key),
+           "--image", "Canonical:ubuntu-24_04-lts:server:latest", "--size",
+           "Standard_D8s_v5" if verification else "Standard_D4s_v5", "--os-disk-size-gb", "128",
+           "--os-disk-name", name + "-os", "--os-disk-delete-option", "Delete",
+           "--storage-sku", "StandardSSD_LRS", "--security-type", "Standard")
+    # Independent Azure-side deallocation if GitHub cannot reach the control plane.
+    az("vm", "auto-shutdown", "-g", GROUP, "-n", name,
+       "--time", datetime.fromtimestamp(expiry, timezone.utc).strftime("%H%M"), output="none")
+    return name
+
+
+def invoke(vm, script):
+    # Run Command can return success on a guest failure. Accept only our terminal marker.
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "command.sh"
+        path.write_text("#!/bin/sh\nset -eu\n" + script + '\necho WIRELAB_OK\n')
+        data = az("vm", "run-command", "invoke", "-g", GROUP, "--name", vm, "--command-id", "RunShellScript",
+                  "--scripts", "@" + str(path), private=True)
+    message, = [row["message"] for row in data["value"]
+                if row["code"] in ("ComponentStatus/StdOut/succeeded", "ProvisioningState/succeeded")]
+    message = message.partition("[stderr]")[0].rstrip()
+    require(message.splitlines()[-1:] == ["WIRELAB_OK"], f"Guest preparation failed on {vm}")
+    return message
+
+
+def public_key(message):
+    match, = re.findall(r"^ssh-ed25519 [A-Za-z0-9+/=]+(?= |$)", message, re.MULTILINE)
+    return match
+
+
+def checkout(sha):
+    return f"""
+cloud-init status --wait >/dev/null
+export DEBIAN_FRONTEND=noninteractive
+apt-get -qq update >/dev/null
+apt-get -o DPkg::Lock::Timeout=300 -qq install -y git curl time python3 >/dev/null
+mkdir -p /srv/wirelab
+cd /srv/wirelab
+git clone -q --single-branch --branch main https://github.com/{OWNER}.git repo
+cd repo
+git checkout -q --detach {sha}
+test "$(git rev-parse HEAD)" = {sha}
+"""
+
+
+def pair(origin, driver, sha):
+    key = public_key(invoke(origin, """
+install -d -m 700 /root/.ssh
+ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/driver
+cat /root/.ssh/driver.pub
+"""))
+    host = public_key(invoke(driver, checkout(sha) + f"""
+chown -R wirelab:wirelab /srv/wirelab/repo
+echo '{key}' >> /home/wirelab/.ssh/authorized_keys
+cat /etc/ssh/ssh_host_ed25519_key.pub
+"""))
+    invoke(origin, f"""
+echo '10.73.0.5 {host}' > /root/.ssh/known_hosts
+ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -i /root/.ssh/driver wirelab@10.73.0.5 true
+""")
+
+
+def launch(settings, folder):
+    mode = settings["MODE"]
+    owner, expiry = reserve(mode)
+    prefix, account = "wl-" + owner, storage(owner)
+    create("storage account", account, "--sku", "Standard_LRS", "--kind", "StorageV2",
+           "--allow-blob-public-access", "false", "--allow-shared-key-access", "false",
+           "--min-tls-version", "TLS1_2")
+    auth = ["--account-name", account, "--auth-mode", "login"]
+    for attempt in range(12):
+        try:
+            az("storage", "container", "create", *auth, "--name", CONTAINER, output="none")
+            break
+        except RuntimeError:
+            if attempt == 11:
+                raise
+            time.sleep(10)
+    for key, row in inputs(mode).items():
+        path = folder / key
+        require(sha256(path.read_bytes()).hexdigest() == row["sha256"], "Changed input")
+        az("storage", "blob", "upload", *auth, "--container-name", CONTAINER, "--name", key,
+           "--file", str(path), output="none")
+    network(prefix)
+    with TemporaryDirectory() as tmp:
+        key = Path(tmp) / "bootstrap"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+        origin = machine(prefix, "origin", mode == "verify", key.with_suffix(".pub"), expiry)
+        if mode == "load":
+            driver = machine(prefix, "driver", False, key.with_suffix(".pub"), expiry)
+            pair(origin, driver, settings["HARNESS"])
+    invoke(origin, checkout(settings["HARNESS"]))
+    require(lease(group()) == (owner, expiry) and expiry - time.time() > 1800, "Lease changed or too short")
+    # No identity or Azure account credentials on either VM. Delegate individual blobs.
+    lines = ["umask 077", "cd /srv/wirelab/repo"]
+    for key, row in inputs(mode).items():
+        url = blob_url(account, key, "r", time.time() + 900)
+        path = "/srv/wirelab/" + key + ".zip"
+        lines.append(f"curl --fail --silent --retry 3 {shlex.quote(url)} -o {path}")
+        lines.append(f"echo '{row['sha256']}  {path}' | sha256sum --check --status")
+        settings[key] = path
+    output = blob_url(account, RESULT, "cw", expiry)
+    lines.append(f"echo {shlex.quote(output)} > /srv/wirelab/upload-url")
+    command = ["systemd-run", "--unit=wirelab", "--working-directory=/srv/wirelab/repo",
+               *[f"--setenv={k}={v}" for k, v in settings.items()],
+               "/bin/bash", "scripts/azure/execute.sh", str(expiry)]
+    lines.append(shlex.join(command))
+    invoke(origin, "\n".join(lines))
+
+
+if __name__ == "__main__":
+    settings = plan(os.environ)
+    folder = Path(os.environ["RUNNER_TEMP"])
+    if sys.argv[1:] == ["prepare"]:
+        prepare(settings, folder)
+        print("Validated", settings, "and", len(inputs(settings["MODE"])), "archived inputs")
+    elif sys.argv[1:] == ["launch"]:
+        launch(settings, folder)
+    else:
+        raise SystemExit("Expected prepare or launch")

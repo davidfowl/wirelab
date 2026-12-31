@@ -117,6 +117,13 @@ python3 -B -m scripts.ci.controls --build --part 1/4
 python3 -B -m scripts.ci.controls --build --rest --part 1/2
 ```
 
+## Azure end-to-end tests
+
+Use the [Azure runbook](../scripts/azure/) to run native verification on
+one machine, rehearse C# rollback or drive load from a second VM. A manual
+run defaults to checking inputs without creating Azure resources. The runbook
+covers the one-time GitHub setup, spending controls and teardown checks.
+
 ## The whole verification in CI
 
 [The whole verification](https://github.com/davidfowl/wirelab/actions/workflows/full-verify.yml)

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Entry point on the disposable x86-64 Ubuntu origin VM, from the harness checkout.
+set -euo pipefail
+[[ $EUID == 0 && $(uname -m) == x86_64 && ${REVISION:?} =~ ^[0-9a-f]{40}$ ]] ||
+  { echo "Expected root on Linux x86-64 and a full revision" >&2; exit 2; }
+[[ ${RESULTS:?} == /* && -d $RESULTS && ! -e $RESULTS/machine.txt ]] ||
+  { echo "Expected a fresh results directory" >&2; exit 2; }
+export DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 LC_ALL=C.UTF-8
+case ${MODE:?} in
+  verify) ;;
+  rollout|load) [[ $(nproc) == 4 ]] || { echo "The origin needs four CPUs" >&2; exit 1; } ;;
+  *) echo "Expected verify, rollout or load" >&2; exit 2 ;;
+esac
+{
+  echo "azure-$MODE"
+  git rev-parse HEAD
+  uname -r
+  lscpu | grep -E '^(CPU\(s\)|Model name)'
+  date -u +%FT%TZ
+} > "$RESULTS/machine.txt"
+apt-get -o DPkg::Lock::Timeout=300 update -qq
+apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends \
+  ca-certificates python3 jq unzip zstd libicu74 libssl3t64 iproute2 openssh-client time util-linux
+if [[ $MODE == verify ]]; then
+  exec bash scripts/azure/verify.sh
+fi
+
+# Use the same measured binaries and nginx as origin-rollout.yml. Refuse a
+# different artifact even if the download outside this VM succeeded.
+rc9=evidence/server_build/5fcf11ef
+rc10=evidence/server_build/b9923a21
+check_archive() {
+  local digest
+  digest=$(awk -F, -v name="$2" '$1==name {print $5}' "$1")
+  [[ $digest =~ ^[0-9a-f]{64}$ ]]
+  echo "$digest  $3" | sha256sum --check --quiet
+}
+check_archive "$rc10/resources/archives.csv" writer-half-load.zip "${RC10_ZIP:?}"
+if [[ $MODE == rollout ]]; then
+  check_archive "$rc9/archives.csv" load-dotnet.zip "${RC9_ZIP:?}"
+fi
+
+apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends \
+  docker.io cgroup-tools libcrypt1 libpcre2-8-0
+scripts/setup-dotnet.sh
+source env.sh
+git submodule update --init --depth 1 -- comparison/sources/nginx
+systemctl start docker
+build=$(mktemp -d)
+docker run --rm -v "$PWD:/src:ro" -v "$build:/out" debian:trixie-slim bash -euc '
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends gcc make git libc6-dev libcrypt-dev libpcre2-dev
+  git config --global --add safe.directory /src/comparison/sources/nginx
+  bash /src/comparison/boundary/build-nginx.sh /src/comparison/sources/nginx /out/nginx
+'
+export NGINX="$build/nginx/objs/nginx"
+for records in "$rc9" "$rc10"; do
+  digest=$(awk '$2=="peers/nginx/objs/nginx" {print $1}' "$records/interop/SHA256SUMS")
+  echo "$digest  $NGINX" | sha256sum --check --quiet
+done
+{
+  if [[ $MODE == rollout ]]; then jq -r .revision "$rc9/load/dotnet.json"; fi
+  jq -r '.revision, .probe_revision, .harness' "$rc10/resources/writer/measured.json"
+  dpkg-query -W libc6 libcrypt1 libpcre2-8-0 cgroup-tools
+  docker image inspect --format '{{index .RepoDigests 0}}' debian:trixie-slim
+  python3 --version
+  dotnet --version
+  dotnet --list-runtimes | cut -d' ' -f1,2
+  sha256sum "$NGINX"
+  if [[ $MODE == rollout ]]; then sha256sum "$RC9_ZIP"; fi
+  sha256sum "$RC10_ZIP"
+} >> "$RESULTS/machine.txt"
+exec bash "scripts/azure/$MODE.sh"

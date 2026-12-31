@@ -1,0 +1,139 @@
+# Run WireLab tests on disposable Azure VMs
+
+Open [Azure end-to-end tests](https://github.com/davidfowl/wirelab/actions/workflows/azure-tests.yml),
+choose **Run workflow** on `main` and leave **Create billable Azure resources**
+unchecked. This checks the inputs, downloads any required archives, verifies
+their digests and runs the offline tests. It needs no Azure account.
+
+| Mode | What runs when enabled | Machines | Lease including setup |
+|---|---|---|---|
+| `verify` | One uninterrupted `./verify.sh native` at the dispatch commit or a full ancestor SHA | 1 × D8s v5 | 13 h |
+| `rollout` | C# RC9 → RC10 writer → fresh RC9 under traffic, with receipt replay | 1 × D4s v5 | 2 h |
+| `load` | One 10-minute RC10 writer trial behind nginx and independent replay | 2 × D4s v5 | 2 h |
+
+Only a manual dispatch can provision. A push or a PR cannot start a trial.
+A GitHub runner starts the test and collects the result. The guest continues
+across runner time limits. Each VM uses Ubuntu 24.04 and a 128 GiB OS disk.
+The VMs have private addresses, outbound NAT and no Azure identity.
+The load driver connects through an SSH reverse tunnel to nginx on origin
+loopback. Its traffic includes forwarding overhead. The C# process gets
+four vCPUs and 512 MiB with swap disabled. nginx and observers share the
+host outside that limit.
+
+## One-time setup
+
+1. Protect `main` and restrict who can write to the repository. Under
+   **Settings → Environments**, create `wirelab-azure`. In **Deployment
+   branches and tags**, choose selected branches and add only the branch
+   `main`. Leave timers and reviewer gates off so collection and cleanup
+   can run unattended. Anyone who can change trusted workflows on main
+   could use the Azure role.
+2. In an Azure subscription with quota for eight Dsv5 vCPUs, create an
+   **empty, dedicated** resource group. Reserve the name `wirelab-testing`
+   for these jobs. Choose a region that offers both VM sizes. Set a budget
+   alert. VM time, disks, NAT, IP addresses and storage can incur charges.
+   The lease is a cleanup deadline, not a billing cap.
+3. Give one Entra application access to that group through GitHub OIDC.
+   The following Bash example assumes authenticated Azure and GitHub CLIs,
+   permission to register providers, create applications and assign roles,
+   and the standard name-based GitHub subject. Check the selected
+   subscription and the OIDC subject before running it.
+
+```bash
+set -euo pipefail
+az account show --query '{name:name,id:id}' -o table
+repo=davidfowl/wirelab
+group=wirelab-testing
+region=eastus2
+[[ $(az group exists -n "$group") == false ]] || exit 1
+for provider in Microsoft.Compute Microsoft.Network Microsoft.Storage Microsoft.DevTestLab; do
+  az provider register --namespace "$provider" --wait
+done
+scope=$(az group create -n "$group" -l "$region" --tags wirelabSandbox="$repo" --query id -o tsv)
+app=$(az ad app create --display-name wirelab-azure --query appId -o tsv)
+principal=$(az ad sp create --id "$app" --query id -o tsv)
+subject="repo:$repo:environment:wirelab-azure"
+az ad app federated-credential create --id "$app" --parameters "$(
+  jq -nc --arg subject "$subject" '{
+    name:"wirelab-azure", issuer:"https://token.actions.githubusercontent.com",
+    subject:$subject, audiences:["api://AzureADTokenExchange"]
+  }'
+)"
+for role in Contributor 'Storage Blob Data Contributor'; do
+  az role assignment create --assignee-object-id "$principal" --assignee-principal-type ServicePrincipal \
+    --role "$role" --scope "$scope" -o none
+done
+gh variable set WIRELAB_AZURE_TENANT_ID -R "$repo" --body "$(az account show --query tenantId -o tsv)"
+gh variable set WIRELAB_AZURE_SUBSCRIPTION_ID -R "$repo" --body "$(az account show --query id -o tsv)"
+gh variable set WIRELAB_AZURE_CLIENT_ID -R "$repo" --body "$app"
+```
+
+If GitHub uses immutable IDs or a custom subject, use the exact subject
+for this environment in the federated credential. An Azure login error
+about no matching federated identity shows the presented subject. Keep
+the issuer and audience above. No client secret or publish profile is needed.
+Use **repository Actions variables** for all four values.
+
+4. Once role assignments propagate, run [Sweep expired Azure tests](https://github.com/davidfowl/wirelab/actions/workflows/azure-cleanup.yml)
+   manually on main. Check that it actually ran and printed `Group is empty.`
+   before enabling provisioning.
+
+```bash
+gh variable set WIRELAB_AZURE_ENABLED -R davidfowl/wirelab --body true
+```
+
+## Run and interpret a test
+
+Check **Create billable Azure resources** only for a live run. Use a fresh
+dispatch for each trial. Only one live run can hold the group at a time.
+For example, these commands run a free Azure preflight and then a **paid**
+rollout rehearsal.
+
+```bash
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=rollout
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=rollout -f provision=true
+```
+
+Load and rollout require the [RC10](../../evidence/server_build/b9923a21/resources/archives.csv)
+writer archive. Rollout also needs [RC9](../../evidence/server_build/5fcf11ef/archives.csv).
+Both GitHub artifacts expire on 30 January 2027. If unavailable, restore
+reviewed inputs and update the manifests before running. A missing archive
+or digest mismatch stops provisioning. The guest also checks nginx.
+
+For load, supply independently justified positive integer bounds for
+`drift_ppb` and `error_ns` following the [split driver protocol](../../bench/soak/origin/split/).
+Use 100 or 200 requests/s for service trials and 400 for stress.
+A successful stress run means the observation was collected. It never
+qualifies a service tier. Keep three fresh trials per tier for review.
+The rollback rehearsal uses RC9 as a stand-in. It does not qualify a
+production deployment system. Each release gate still needs review.
+
+Download `azure-<mode>-<run ID>` from the run within 14 days. Inspect
+`results.tgz` for the receipt, machine details, logs and workload records.
+Treat all Actions artifacts and logs as public. Use only public test inputs.
+A failed guest can still return diagnostics. No receipt means no result.
+
+## Check teardown
+
+After success, failure or cancellation check the teardown job and the group.
+An empty list and no `wirelabLease` tag confirm cleanup.
+
+```bash
+az resource list -g wirelab-testing --query '[].{name:name,type:type}' -o json
+az group show -n wirelab-testing --query tags -o json
+```
+
+The group and app remain for reuse. The workflow only deletes resources
+matching a leased run's exact names, types and IDs. Unknown resources
+require manual review. A cancellation or outage can interrupt teardown.
+An independent sweep runs twice an hour while the client ID is configured.
+It leaves active leases alone. Azure VM auto-shutdown backs up compute
+deallocation once its schedule is installed. Disks, storage and networking
+can still cost money until deleted.
+
+If cleanup fails, inspect the dedicated group in Azure immediately.
+Stop and deallocate any stranded test VMs, then remove the remaining
+confirmed test resources or rerun the sweep after expiry. Disable new runs
+by setting `WIRELAB_AZURE_ENABLED` to `false`. Keep the identity, environment
+and ID variables until cleanup is verified. To retire the setup, then
+remove the ID variables, dedicated group and app registration.

@@ -1,0 +1,30 @@
+name: Sweep expired Azure tests
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17,47 * * * *'
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  sweep:
+    # Keep sweeping if new provisioning is disabled.
+    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && vars.WIRELAB_AZURE_CLIENT_ID != ''
+    environment: wirelab-azure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency: wirelab-azure-cleanup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e
+        with:
+          client-id: ${{ vars.WIRELAB_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.WIRELAB_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.WIRELAB_AZURE_SUBSCRIPTION_ID }}
+      - name: Remove only expired tests
+        run: python3 -B -m scripts.azure.lifecycle sweep
