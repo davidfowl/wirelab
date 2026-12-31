@@ -5,13 +5,22 @@
 **Hold all three servers. Qualify C# first.** The source and workflow are
 [97696b5577fd0298012d3521e4e7ba100a55830c](https://github.com/davidfowl/wirelab/tree/97696b5577fd0298012d3521e4e7ba100a55830c).
 [Strict run 52917531915](https://github.com/davidfowl/wirelab/actions/runs/52917531915)
-was requested on 31 December 2026. No paired builds have been approved.
+was requested on 31 December 2026. Paired builds may run in parallel.
+All results remain provisional until the strict checks pass.
 
 [RC7 stopped in part 3](https://github.com/davidfowl/wirelab/actions/runs/52887059924).
 The [corrected duplex check](https://github.com/davidfowl/wirelab/commit/61e4e11e)
 distinguishes a silent close from a reply. The server sources under
 `src/` are unchanged from RC7. This change cannot resolve Blood's
 queued output after timeout.
+
+[First four archive results](results.md) · [What carries forward from RC6](impact.md)
+
+**C# passes the private server HTTP behavior checks.** Both copies
+passed the six profiles and both probes, the RFC and duplex checks,
+the real nginx application route and the one-second waiter check.
+The remaining six decisions are open. The mixed-version check used
+RC6 Rattle. It cannot qualify a third RC8 build.
 
 ## Which origin are we qualifying?
 
@@ -24,7 +33,7 @@ languages in verification and record a separate decision for each.
 
 | Server | Decision and next check |
 |---|---|
-| C# | Use .NET 11 JIT with SDK 11.0.101. The [paired build](../soak.py) checks the exact managed library and symbols in both load applications. Native AOT needs separate provenance. Repeat the [one-second waiter check](../../../bench/soak/origin/slots/) on the archives and account for the original 1,431 ms miss. |
+| C# | Use .NET 11 JIT with SDK 11.0.101. The [paired build](../soak.py) checks the exact managed library and symbols in both load applications. Native AOT needs separate provenance. Both archive copies passed the [one-second waiter check](results.md). Preserve the [earlier 1,431 ms miss](../../../bench/soak/origin/slots/) for the sustained review. |
 | Blood | Hold on [#436](https://github.com/davidfowl/wirelab/issues/436). Releasing a worker does not bound how long queued bytes survive. Require a supported way to abort and a passing teardown check. |
 | Native Rattle | Keep 64 workers in the current archive contract. That configuration exceeded the local RSS limit. [Eight workers with 64 slots](../../../bench/soak/origin/retained/rattle-eight/) fit the RSS limit but missed throughput and latency in 20 of 20 windows on shared hardware. Neither run qualifies a release. |
 
@@ -32,7 +41,7 @@ languages in verification and record a separate decision for each.
 
 1. **[#11](https://github.com/davidfowl/wirelab/issues/11)** Verify all three
    [strict receipts](../#did-the-three-machines-verify-the-same-revision)
-   from one successful attempt before requesting paired builds. Require
+   from one successful attempt before accepting paired builds. Require
    both copies to pass the ordinary route checks and report 14 completed
    exchanges with counters enabled. Keep the uninterrupted clean-host
    check and independent archive review open.

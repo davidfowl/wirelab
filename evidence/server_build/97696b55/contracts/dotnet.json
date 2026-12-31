@@ -1,0 +1,102 @@
+{
+  "revision": "97696b5577fd0298012d3521e4e7ba100a55830c",
+  "language": "dotnet",
+  "archive": "600318a6791e2b805b31360653a340272363129bf7eec8a0b5b726466f10bfdb",
+  "runs": [
+    {
+      "root": "left",
+      "test": "rfc9112",
+      "exit": 0,
+      "checks": [
+        "8 rules refused 18 broken replies in all",
+        "csharp 113 requests for 31 sections: 61 refused with one empty reply and a close, 52 served. 13 Upgrade and CONNECT requests: 3 switched and echoed. 7 rules held on every reply. 2 handler replies were refused. 0 recorded gaps gave today's answer."
+      ]
+    },
+    {
+      "root": "left",
+      "test": "duplex",
+      "exit": 0,
+      "checks": [
+        "csharp normal passed fixed upload, each record acknowledged, head before upload, reuse",
+        "csharp normal passed chunked upload, held trailer end, request trailers, reuse",
+        "csharp normal passed fixed upload resumed after a handler read",
+        "csharp normal passed chunked upload resumed after a handler read",
+        "csharp normal passed Connection: close without trailers",
+        "csharp normal passed request without content",
+        "csharp normal passed reply before any upload",
+        "csharp normal passed producer stopped reading a fixed upload",
+        "csharp normal passed producer stopped reading a chunked upload",
+        "csharp normal passed producer failed after a fixed upload",
+        "csharp normal passed producer failed after a chunked upload",
+        "csharp normal passed fixed upload cut short",
+        "csharp normal passed chunked upload cut before the last CRLF",
+        "csharp normal passed malformed chunk after the head",
+        "csharp normal passed HEAD, 204 and hint refusals",
+        "csharp normal passed HTTP/1.0 reply without chunks",
+        "csharp normal passed second client during a waiting reply",
+        "csharp normal passed 17 completed, 3 rejected, 7 application failures",
+        "csharp buffered passed buffered handler refusal",
+        "csharp buffered passed 1 application failure",
+        "csharp body passed stalled upload at the body deadline",
+        "csharp body passed slow upload at the body deadline",
+        "csharp body passed time earned before the transfer",
+        "csharp body passed no time earned after the transfer",
+        "csharp body passed unread reply at the body deadline",
+        "csharp body passed 5 body timeouts",
+        "csharp write passed stalled upload at the write deadline",
+        "csharp write passed slow upload at the write deadline",
+        "csharp write passed unread reply at the write deadline",
+        "csharp write passed 3 response timeouts",
+        "expected differences: reason, hint before refusal, client told"
+      ]
+    },
+    {
+      "root": "longer-right",
+      "test": "rfc9112",
+      "exit": 0,
+      "checks": [
+        "8 rules refused 18 broken replies in all",
+        "csharp 113 requests for 31 sections: 61 refused with one empty reply and a close, 52 served. 13 Upgrade and CONNECT requests: 3 switched and echoed. 7 rules held on every reply. 2 handler replies were refused. 0 recorded gaps gave today's answer."
+      ]
+    },
+    {
+      "root": "longer-right",
+      "test": "duplex",
+      "exit": 0,
+      "checks": [
+        "csharp normal passed fixed upload, each record acknowledged, head before upload, reuse",
+        "csharp normal passed chunked upload, held trailer end, request trailers, reuse",
+        "csharp normal passed fixed upload resumed after a handler read",
+        "csharp normal passed chunked upload resumed after a handler read",
+        "csharp normal passed Connection: close without trailers",
+        "csharp normal passed request without content",
+        "csharp normal passed reply before any upload",
+        "csharp normal passed producer stopped reading a fixed upload",
+        "csharp normal passed producer stopped reading a chunked upload",
+        "csharp normal passed producer failed after a fixed upload",
+        "csharp normal passed producer failed after a chunked upload",
+        "csharp normal passed fixed upload cut short",
+        "csharp normal passed chunked upload cut before the last CRLF",
+        "csharp normal passed malformed chunk after the head",
+        "csharp normal passed HEAD, 204 and hint refusals",
+        "csharp normal passed HTTP/1.0 reply without chunks",
+        "csharp normal passed second client during a waiting reply",
+        "csharp normal passed 17 completed, 3 rejected, 7 application failures",
+        "csharp buffered passed buffered handler refusal",
+        "csharp buffered passed 1 application failure",
+        "csharp body passed stalled upload at the body deadline",
+        "csharp body passed slow upload at the body deadline",
+        "csharp body passed time earned before the transfer",
+        "csharp body passed no time earned after the transfer",
+        "csharp body passed unread reply at the body deadline",
+        "csharp body passed 5 body timeouts",
+        "csharp write passed stalled upload at the write deadline",
+        "csharp write passed slow upload at the write deadline",
+        "csharp write passed unread reply at the write deadline",
+        "csharp write passed 3 response timeouts",
+        "expected differences: reason, hint before refusal, client told"
+      ]
+    }
+  ],
+  "passed": true
+}

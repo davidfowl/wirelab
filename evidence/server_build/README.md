@@ -60,7 +60,10 @@ executables. Those runs used the mixed-traffic adapters.
 
 ## Did the three machines verify the same revision?
 
-Before requesting paired builds, check that all three jobs in
+Paired builds can run while strict verification is pending. Keep every
+result provisional. A failed strict run leaves the candidate on hold
+even if all six builds pass. Never transfer results to a different
+revision. Before accepting the paired builds, check that all three jobs in
 [one strict run](../../docs/guide.md#the-whole-verification-in-ci)
 succeeded in the same attempt. The workflow can run
 from a different commit than the source it checks out. Use the full
