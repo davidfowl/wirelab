@@ -251,8 +251,9 @@ and independent rebuild checks remain blockers even if load tests pass.
 **[RC10 at b9923a21](../evidence/server_build/b9923a21/) is on hold.**
 The server sources match RC9. The Blood check now follows the saved
 decision through cancellation and expiry. The private C# origin passes HTTP
-behavior and [interoperability](../evidence/server_build/b9923a21/#what-passed-through-nginx).
-**3 of 7 decisions accepted, including one exception.** David accepted
+behavior, [proof coverage](../evidence/server_build/b9923a21/reader/#independent-decision)
+and [interoperability](../evidence/server_build/b9923a21/#what-passed-through-nginx).
+**4 of 7 decisions accepted, including one exception.** David accepted
 the [3.8% allocation overrun](../evidence/server_build/b9923a21/resources/#resource-decision-for-the-private-origin)
 at 100/s for the revised app with the default pool. The measured miss
 stands. The route excludes applications requiring request trailers.

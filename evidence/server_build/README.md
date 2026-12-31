@@ -1,8 +1,8 @@
 # Which server passed the suite?
 
 [**Server RC10 at b9923a21**](b9923a21/) is on hold. The private
-C# origin behind nginx has **3 of 7** [decisions](../../docs/READINESS.md#production-exit-criteria).
-HTTP behavior and interoperability passed. Resources were accepted
+C# origin behind nginx has **4 of 7** [decisions](../../docs/READINESS.md#production-exit-criteria).
+HTTP behavior, [proof coverage](b9923a21/reader/#independent-decision) and interoperability passed. Resources were accepted
 with one [allocation exception](b9923a21/resources/#resource-decision-for-the-private-origin).
 Both clean builds reproduced all
 78 file copies. [Strict part 1](b9923a21/#why-did-strict-part-1-stop)

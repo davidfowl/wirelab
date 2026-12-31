@@ -2,7 +2,7 @@
 
 # Server RC10
 
-**Hold at 3/7 for C# including one accepted exception.** Freeze [b9923a213f3c5b19a75e137ca252a088fd195573](https://github.com/davidfowl/wirelab/tree/b9923a213f3c5b19a75e137ca252a088fd195573)
+**Hold at 4/7 for C# including one accepted exception.** Freeze [b9923a213f3c5b19a75e137ca252a088fd195573](https://github.com/davidfowl/wirelab/tree/b9923a213f3c5b19a75e137ca252a088fd195573)
 for the C# .NET 11.0.1 JIT [private origin](../../../bench/soak/origin/#private-origin-contract).
 Keep four vCPUs, 512 MiB, no swap, a 96 MiB managed heap and 32 MiB
 of upload credit. nginx 1.31.12 admits 56 requests against 64 origin
@@ -31,7 +31,7 @@ The C# assemblies include the revision. We checked the new files.
 | Decision | What needs to happen on RC10 |
 |---|---|
 | HTTP behavior · pass | Both builds passed the public profiles and private route checks below. |
-| Proof coverage | [HeadPaths and FramingBridge](reader/) passed on the archived DLL. Field classification and coverage of every request chunk-size line still need an independent disposition. |
+| Proof coverage · pass | [Independent review and replay](reader/#independent-decision) connected the field conflict and request size guards to the archived library. All 17 theorem reports matched. The public checks covered 16 records on each build. |
 | Interoperability · pass | The private route passed. All six trailer-dependent cases failed outside the contract. |
 | Resources · accepted with exception | [Default pool, revised app](resources/#resource-decision-for-the-private-origin). David accepted the measured 3.8% allocation overrun at 100/s. The 200/s resource checks, full-slot waiter and 20 waves passed. |
 | Sustained service | Use a [separate driver](../../../bench/soak/origin/split/) for three starts at 100 and 200 offers/s plus stress at 400/s. Require [nginx costs](../../../bench/soak/origin/split/#what-did-nginx-cost) separately. |
