@@ -90,8 +90,16 @@ def many(process, port):
     assert tasks(process) == WORKERS + OTHERS[port], f"{tasks(process)} threads for {count} connections"
     # None of them keeps a worker, so slow clients can have all but one.
     time.sleep(.3)
+    # A worker that sees no other one free lets its client go. On a loaded
+    # machine that could hide a server that keeps them. So serve some again
+    # while other workers are free.
+    for peer in peers[:WORKERS]:
+        get(peer)
+        time.sleep(.02)
     busy = occupy(port, WORKERS - 1)
-    get(peers[0], 3)
+    # Even that server could answer the few clients it kept. Ask more.
+    for peer in peers[-2 * WORKERS:]:
+        get(peer, 3)
     release(busy)
     close(busy)
     # The peers leave while nobody serves them.
