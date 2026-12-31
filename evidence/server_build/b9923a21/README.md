@@ -154,9 +154,13 @@ RC10 failure in place and gives no native Rattle verdict.
 
 Codex `review24` independently checked the script split and Bash syntax.
 Each of 130 assigned commands occurs once. All three machines run
-the other lines. The [receipts](archives.csv) for parts 1 and 3 match
-their scripts and the pinned Rattle compiler. [Part 3](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039278827)
-exited zero. Its log includes the public metadata and deadline checks
+the other lines. All three [receipts](archives.csv) match the expected
+scripts, RC10 revision and pinned Rattle compiler. All three logs identify
+the [rebuilt library](review/) `948bacd3`. **The workflow failed.**
+[Part 1](#why-did-strict-part-1-stop) stopped early.
+[Part 2](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279181)
+and [part 3](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039278827)
+exited zero. The part 3 log includes the public metadata and deadline checks
 on rebuilt programs at lines 14759–14766. The separate [archived
 checks](reader/public.json) ran against both shipped copies. Keep the
 part 1 failure. A split run cannot establish uninterrupted verification

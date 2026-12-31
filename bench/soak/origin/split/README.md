@@ -107,6 +107,48 @@ local observation exits 3 and cannot qualify sustained performance on
 [#9](https://github.com/davidfowl/wirelab/issues/9). A miss or rejected
 host exits 1. Incomplete or uncertain evidence exits 2.
 
+## Which app should run for RC10?
+
+Use the [measured writer](../../../../evidence/server_build/b9923a21/resources/writer/measured.json)
+with the RC10 library. Download `writer-half-load.zip` from
+[artifact 18345561612](https://github.com/davidfowl/wirelab/actions/runs/53002613578/artifacts/18345561612).
+Set `archive` to its local path and `nginx` to the reviewed executable.
+Keep both revisions in every command. The default load record selects
+the earlier app. The preflight checks both copies in the ZIP, the kit,
+the proxy and the launch arguments without starting a listener.
+
+```bash
+candidate=(
+  --records evidence/server_build/b9923a21
+  --revision b9923a213f3c5b19a75e137ca252a088fd195573
+  --probe-revision 65a2276205b3ba8774af704f70c7cc923979a944
+  --language dotnet --root left --archive "$archive"
+)
+python3 -B -m evidence.server_build.trial "${candidate[@]}" --nginx "$nginx"
+```
+
+Check for archive `8def3630`, `Http11.dll` `f0590cb2` and `Probe.dll`
+`639105fd`. The selector checks full digests. For the private pair
+described below, supply the counter, delegated group, clock bounds and
+a fresh output path. Connect the control streams for the host command.
+
+```bash
+export DOTNET_PROCESSOR_COUNT=4 DOTNET_GCHeapHardLimit=0x6000000
+prlimit --nofile=512:512 python3 -B -m bench.soak.origin.split.host \
+  "${candidate[@]}" --nginx "$nginx" --counter "$counter" --output "$out" \
+  --origin-group "$leaf" --drift-ppb "$drift" --error-ns "$error" --rate 100
+```
+
+Repeat at 200/s and replace the rate option with `--stress` for 400/s.
+Follow the [full schedule](../#release-limits). Check each result with
+the same Bash array and both replay commands.
+
+```bash
+python3 -B -m evidence.server_build.trial "${candidate[@]}" \
+  --plan "$out/plan.json" --replay "$out/traffic.jsonl" "$out/samples.jsonl"
+python3 -B -m bench.soak.origin.split.application "$out"
+```
+
 ## What does a separate host need?
 
 Use two private test machines running the same harness revision. The
@@ -116,7 +158,7 @@ opens a control listener or configures forwarding. Keep diagnostics on
 stderr. Record the machines, route, endpoint correspondence and cost of
 any forwarding. Keep both processes outside the origin group.
 
-1. On the origin host, use the same archive arguments as above. Set
+1. On the origin host, use the archive arguments for the chosen revision. Set
    the C# processor count to four. Keep the 96 MiB heap limit,
    `prlimit --nofile=512:512` and `--counter "$counter"` for C#.
    Run the host outside the private loopback control wrapper. Replace `--control` with
@@ -133,11 +175,8 @@ any forwarding. Keep both processes outside the origin group.
    with the original archive and records. For C# also run the
    application replay above and require both scores to pass.
 
-```sh
-python3 -B -m evidence.server_build.trial --records "$records" --revision "$revision" \
-  --language dotnet --root left --archive "$archives/load-dotnet.zip" \
-  --plan "$out/plan.json" --replay "$out/traffic.jsonl" "$out/samples.jsonl"
-```
+For earlier single-revision builds, omit `--probe-revision` and use
+their original load ZIP for both commands.
 
 The [host](host.py) stamps the first driver message. The driver retains
 send and receive times. [Calibration](calibration.py) includes all
