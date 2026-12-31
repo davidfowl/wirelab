@@ -122,6 +122,29 @@ orders. Moving refill before drain failed both times. Follow the
 [RC9 replay steps](../5fcf11ef/restart/#replay-the-checks) with RC10
 records and revision. All 13 replay and counter tests passed.
 
+## Why did strict part 1 stop?
+
+[Part 1](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279365)
+exited 1. The [receipt](archives.csv) matches the expected script digest
+below. The rustc compatibility test `a_dripping_head_gets_its_time_once`
+reported a panic at the [background connect](https://github.com/davidfowl/wirelab/blob/b9923a21/src/rattle/src/room.rs#L1226)
+and another as the thread scope unwound. The reporter kept the source
+locations and omitted the OS error. No deadline assertion appeared.
+
+A client can check the loop flag, lose its turn and try to connect
+after the test stops the listener. Codex `driver24` held one client
+between the flag check and connect in a temporary test. Releasing it
+after the server exited reproduced connection refusal. With all three
+clients joined before shutdown, the same pending client finished.
+That demonstrates the race. The hosted failure's exact cause is unknown.
+
+The [test](../../../src/rattle/src/room.rs) now records the elapsed time
+before joining clients and propagates each failure after shutdown.
+The [local check](../../../evidence/check-quiet-connections.py) passed
+the original 1–1.6 second bound and caught the altered timer by its
+deadline assertion. The change affects only the test. It leaves the
+RC10 failure in place and gives no native Rattle verdict.
+
 ## Which checks must run?
 
 Codex `review24` independently checked the script split and Bash syntax.

@@ -1221,13 +1221,13 @@ fn a_dripping_head_gets_its_time_once() {
             super::Response::text(200, "ok")
         }).unwrap());
         let over = &over;
-        for _ in 0..3 {
+        let clients = [(); 3].map(|_| {
             scope.spawn(move || while !over.load(ORDER) {
                 let mut client = TcpStream::connect(address).unwrap();
                 client.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap();
                 let _ = client.read_to_end(&mut Vec::new());
-            });
-        }
+            })
+        });
         let mut client = TcpStream::connect(address).unwrap();
         client.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
         client.write_all(b"GET / HTTP/1.1\r\nX: ").unwrap();
@@ -1241,7 +1241,11 @@ fn a_dripping_head_gets_its_time_once() {
         }
         let took = start.elapsed();
         over.store(true, ORDER);
+        // A client may have passed its loop check but not connected yet.
+        // Keep the listener open until all three finish their current turn.
+        let results = clients.map(|client| client.join());
         control.stop().unwrap();
+        for result in results { result.unwrap(); }
         assert!(took >= limit && took < limit * 8 / 5, "a head with a limit of {limit:?} lasted {took:?}");
     });
 }
