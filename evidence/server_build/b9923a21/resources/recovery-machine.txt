@@ -1,0 +1,16 @@
+0fcad9182fe1765a062d4462f21c9e1208c3e1b5 52997716847 1
+b9923a213f3c5b19a75e137ca252a088fd195573
+7.0.0-1018-aws
+cgroup-tools	2.0.2-2build1
+libc6:amd64	2.39-0ubuntu8.12
+libcrypt1:amd64	1:4.4.36-4build1
+libpcre2-8-0:amd64	10.42-4ubuntu2.2
+debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+4
+0-3
+Python 3.12.3
+11.0.101
+Microsoft.AspNetCore.App 11.0.1
+Microsoft.NETCore.App 11.0.1
+a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140
+71db0295015e02dccd075d1a52bce87db223f4c0baa8a36611cf9a055ee11db8

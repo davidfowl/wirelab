@@ -30,7 +30,7 @@ The C# assemblies include the revision. We checked the new files.
 | HTTP behavior · pass | Both builds passed the public profiles and private route checks below. |
 | Proof coverage | Review the [remaining reader obligations](https://github.com/davidfowl/wirelab/issues/7#issuecomment-8254263500) and compiled links independently. The owners reconciled two records. That work added no proof. |
 | Interoperability · pass | The private route passed. All six trailer-dependent cases failed outside the contract. |
-| Resources | Measure queues, workers, memory, sockets and recovery on the isolated origin. Preserve the [earlier misses](../97696b55/resources/level/). |
+| Resources | The [full-slot waiter and 20 recovery waves](resources/) passed under the deployment limits. Check continuous mixed pressure. Preserve the [earlier misses](../97696b55/resources/level/). |
 | Sustained service | Use a [separate driver](../../../bench/soak/origin/split/) for three starts at 100 and 200 offers/s plus stress at 400/s. Require [nginx costs](../../../bench/soak/origin/split/#what-did-nginx-cost) separately. |
 | Operations | The short checks passed. RC6 is for rehearsal. Sustained rollback needs an approved fallback. |
 | Reproducibility | Clean builds agree. Check strict receipts, complete one uninterrupted clean run and attach independent release review. |
@@ -75,8 +75,8 @@ A changed slot count, missing case and wrong program were each rejected.
 Use the [loopback procedure](../97696b55/review/#repeat-the-six-commands)
 with RC10 and observer `e2a0cda3`, Python 3.12.14 and .NET 11.0.1.
 The reviewer used CPUs 0–1 for all six commands. Pressure used 128
-slots for C# and eight each for Blood and Rattle. The 64-slot
-deployment still needs its own resource and recovery evidence.
+slots for C# and eight each for Blood and Rattle. The [64-slot
+waiter](resources/) runs on the archived load application with its own limits.
 
 ## What passed through nginx?
 

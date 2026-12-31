@@ -1,0 +1,317 @@
+{
+  "server": "C#",
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "134f5788f9299fa0291005185c227c7d90f2ab49a82ab141213edb624800f1d4",
+  "app": {
+    "Probe.dll": "3e7631c8236df21856ecd49758c5a4a83d358794a911897c9b078fe58ef2263c",
+    "Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e"
+  },
+  "candidate": {
+    "language": "dotnet",
+    "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+    "harness": "b9923a213f3c5b19a75e137ca252a088fd195573",
+    "kit_sha256": "4bdd5cc821932f5446378e527c54504adec49d02fa2f20873cae7b8950716122",
+    "route_args": [
+      "64",
+      "33554432"
+    ],
+    "passed": [
+      "left",
+      "longer-right"
+    ],
+    "files": {
+      "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+      "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "3e7631c8236df21856ecd49758c5a4a83d358794a911897c9b078fe58ef2263c",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "9312cb0674017d3f1858d74438f64ac008e59c19904a07d4269c218746d593d2",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+    },
+    "outcome_args": [
+      "64",
+      "33554432",
+      "--outcomes"
+    ],
+    "archive_sha256": "71db0295015e02dccd075d1a52bce87db223f4c0baa8a36611cf9a055ee11db8",
+    "root": "left"
+  },
+  "heap_limit": 100663296,
+  "fd_limit": 512,
+  "outcomes": {
+    "Completed": 66,
+    "Rejected": 0,
+    "Overloaded": 0,
+    "ApplicationFailed": 0,
+    "TransportFailed": 0,
+    "Cancelled": 0,
+    "HeaderTimeout": 0,
+    "BodyTimeout": 0,
+    "HandlerTimeout": 0,
+    "ResponseTimeout": 0,
+    "HandoffTimeout": 0
+  },
+  "drained": true,
+  "checked_after": true,
+  "passed": true,
+  "origin_identity": {
+    "pid": 6627,
+    "start_ticks": 78499,
+    "group_inode": 8754
+  },
+  "limits": [
+    {
+      "identity": {
+        "pid": 6627,
+        "start_ticks": 78499,
+        "group_inode": 8754,
+        "effective": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "allowed": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "member": true,
+      "processes": 1,
+      "descendants": 0,
+      "limits": {
+        "quota_us": 400000,
+        "period_us": 100000,
+        "memory_bytes": 536870912,
+        "high_bytes": null
+      },
+      "ancestors": [],
+      "swap": "0",
+      "effective_cpus": 4,
+      "allowed_cpus": 4,
+      "cpu": {
+        "usage_usec": 36266,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "events": {
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0
+      },
+      "current_bytes": 7315456,
+      "peak_bytes": 7319552,
+      "rss_kib": 34932,
+      "hwm_kib": 34932,
+      "issues": [],
+      "began_ns": 785038052821,
+      "ended_ns": 785038574594
+    },
+    {
+      "identity": {
+        "pid": 6627,
+        "start_ticks": 78499,
+        "group_inode": 8754,
+        "effective": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "allowed": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "member": true,
+      "processes": 1,
+      "descendants": 0,
+      "limits": {
+        "quota_us": 400000,
+        "period_us": 100000,
+        "memory_bytes": 536870912,
+        "high_bytes": null
+      },
+      "ancestors": [],
+      "swap": "0",
+      "effective_cpus": 4,
+      "allowed_cpus": 4,
+      "cpu": {
+        "usage_usec": 97344,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "events": {
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0
+      },
+      "current_bytes": 13213696,
+      "peak_bytes": 13479936,
+      "rss_kib": 42904,
+      "hwm_kib": 42904,
+      "issues": [],
+      "began_ns": 785367938058,
+      "ended_ns": 785368411881
+    },
+    {
+      "identity": {
+        "pid": 6627,
+        "start_ticks": 78499,
+        "group_inode": 8754,
+        "effective": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "allowed": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "member": true,
+      "processes": 1,
+      "descendants": 0,
+      "limits": {
+        "quota_us": 400000,
+        "period_us": 100000,
+        "memory_bytes": 536870912,
+        "high_bytes": null
+      },
+      "ancestors": [],
+      "swap": "0",
+      "effective_cpus": 4,
+      "allowed_cpus": 4,
+      "cpu": {
+        "usage_usec": 97344,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "events": {
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0
+      },
+      "current_bytes": 13213696,
+      "peak_bytes": 13479936,
+      "rss_kib": 42904,
+      "hwm_kib": 42904,
+      "issues": [],
+      "began_ns": 785379282874,
+      "ended_ns": 785379758871
+    }
+  ],
+  "queues": {
+    "samples": [
+      {
+        "sockets": 2,
+        "queued": 0,
+        "pending_bytes": 0,
+        "active": 0,
+        "listener": {
+          "port": 43425,
+          "fd": 42,
+          "inode": 24051
+        },
+        "fds": 51,
+        "ss_queued": 0,
+        "backlog": 1024,
+        "syn_recv": 0,
+        "ListenDrops": 0,
+        "ListenOverflows": 0,
+        "soft": 512,
+        "hard": 512,
+        "threads": 20,
+        "somaxconn": 4096,
+        "tcp_max_syn_backlog": 1024,
+        "began_ns": 785061570984,
+        "ended_ns": 785080594328
+      },
+      {
+        "sockets": 2,
+        "queued": 0,
+        "pending_bytes": 0,
+        "active": 0,
+        "listener": {
+          "port": 43425,
+          "fd": 42,
+          "inode": 24051
+        },
+        "fds": 51,
+        "ss_queued": 0,
+        "backlog": 1024,
+        "syn_recv": 0,
+        "ListenDrops": 0,
+        "ListenOverflows": 0,
+        "soft": 512,
+        "hard": 512,
+        "threads": 21,
+        "somaxconn": 4096,
+        "tcp_max_syn_backlog": 1024,
+        "began_ns": 785368452963,
+        "ended_ns": 785379169941
+      }
+    ]
+  },
+  "origin_port": 43425,
+  "delay_control": false,
+  "samples": [
+    {
+      "sockets": 2,
+      "queued": 0,
+      "pending_bytes": 0,
+      "active": 0,
+      "listener": {
+        "port": 43425,
+        "fd": 42,
+        "inode": 24051
+      },
+      "socket_fds": {
+        "7": 24004,
+        "42": 24051
+      },
+      "fds": 51
+    },
+    {
+      "sockets": 2,
+      "queued": 0,
+      "pending_bytes": 0,
+      "active": 0,
+      "listener": {
+        "port": 43425,
+        "fd": 42,
+        "inode": 24051
+      },
+      "socket_fds": {
+        "7": 24004,
+        "42": 24051
+      },
+      "fds": 51
+    }
+  ],
+  "started_ns": 785081742512,
+  "occupied": 64,
+  "connections": 64,
+  "admitted": 64,
+  "finished": 64,
+  "upload_ns": 9592015,
+  "get_head_ns": 10426820,
+  "get_ns": 10459359,
+  "dial_to_get_ns": 261128209,
+  "waiter_ns": 10459359,
+  "free": 33554432,
+  "fin_observed_ns": 10634701,
+  "ended_ns": 785366861018,
+  "attempt_log": "",
+  "log_rows": 0,
+  "deadline_met": true
+}
