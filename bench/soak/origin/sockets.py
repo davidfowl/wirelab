@@ -7,11 +7,26 @@ LISTEN, TIME_WAIT = "0A", "06"
 LOOPBACK = int.from_bytes(socket.inet_aton("127.0.0.1"), sys.byteorder)
 
 
+def validate(listener):
+    if (not isinstance(listener, dict) or set(listener) != {"port", "fd", "inode"}
+            or any(type(v) is not int for v in listener.values())
+            or not 1 <= listener["port"] <= 65535 or listener["fd"] < 0 or listener["inode"] < 1):
+        raise ValueError("invalid listener identity")
+
+
+def recheck(pid, listener, proc=Path("/proc")):
+    """A bounded descriptor lookup for timed samples, without walking the TCP table."""
+    validate(listener)
+    fd = proc / str(pid) / "fd" / str(listener["fd"])
+    if str(fd.readlink()) != f"socket:[{listener['inode']}]":
+        raise ValueError("origin listener descriptor changed")
+
+
 def snapshot(pid, port, proc=Path("/proc")):
     """Count all socket descriptors, including duplicates, and inspect the origin's TCP endpoint."""
     process = proc / str(pid)
-    links = [str(fd.readlink()) for fd in (process / "fd").iterdir()]
-    sockets = [link for link in links if link.startswith("socket:[")]
+    links = {int(fd.name): str(fd.readlink()) for fd in (process / "fd").iterdir()}
+    sockets = {fd: link for fd, link in links.items() if link.startswith("socket:[")}
     endpoint = f"{LOOPBACK:08X}:{port:04X}"
     queued = None
     active = pending_bytes = 0
@@ -30,8 +45,10 @@ def snapshot(pid, port, proc=Path("/proc")):
             state = fields[3]
             sent, received = (int(value, 16) for value in fields[4].split(":"))
             if state == LISTEN:
-                if queued is not None or f"socket:[{fields[9]}]" not in sockets:
+                matches = [fd for fd, link in sockets.items() if link == f"socket:[{fields[9]}]"]
+                if queued is not None or not matches:
                     raise ValueError("expected one listener owned by the origin")
+                listener = dict(port=port, fd=min(matches), inode=int(fields[9]))
                 # Linux reports connections waiting for accept in this column.
                 queued = received
             elif state != TIME_WAIT:
@@ -39,4 +56,5 @@ def snapshot(pid, port, proc=Path("/proc")):
                 pending_bytes += sent
     if queued is None:
         raise ValueError("origin listener missing")
-    return dict(sockets=len(sockets), queued=queued, pending_bytes=pending_bytes, active=active)
+    recheck(pid, listener, proc)
+    return dict(sockets=len(sockets), queued=queued, pending_bytes=pending_bytes, active=active, listener=listener)

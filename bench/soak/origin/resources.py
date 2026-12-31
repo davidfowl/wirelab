@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from ..run import PLAN_KIB
-from . import demand, limits
+from . import demand, limits, sockets
 from .trial import read_plan
 
 SECOND = 1_000_000_000
@@ -37,8 +37,12 @@ def validate(row, previous):
         raise ValueError("RSS above high water")
     for key in CPU_FIELDS:
         demand.count(row["cpu"], key)
+    if "listener" in row:
+        sockets.validate(row["listener"])
     if previous is None:
         return
+    if row.get("listener") != previous.get("listener"):
+        raise ValueError("listener changed during CPU sampling")
     if began < previous["ended_ns"]:
         raise ValueError("overlapping samples")
     if any(row[key] != previous[key] for key in ("identity", "limits", "ancestors")):
@@ -60,20 +64,36 @@ def opening(header, baseline, before):
     """Bind the permission to start to the two readings in the resource record."""
     encoded = json.dumps([header, baseline, before], sort_keys=True).encode()
     identity = before["identity"]
-    return dict(sha256=sha256(encoded).hexdigest(), ended_ns=before["ended_ns"],
-                origin={k: identity[k] for k in ("pid", "start_ticks", "group_inode")})
+    result = dict(sha256=sha256(encoded).hexdigest(), ended_ns=before["ended_ns"],
+                  origin={k: identity[k] for k in ("pid", "start_ticks", "group_inode")})
+    if "listener" in before:
+        result["listener"] = before["listener"]
+    return result
 
 
-def capture(path, pid, server, start, uncertainty, *, plan_sha256=None, ready=None):
+def reading(pid, port, previous):
+    began = time.monotonic_ns()
+    if port is not None:
+        # Only the idle baseline walks the table. Verify the pinned
+        # descriptor on both sides of each timed resource reading.
+        listener = (sockets.snapshot(pid, port) if previous is None else previous)["listener"]
+        sockets.recheck(pid, listener)
+    row = limits.inspect(pid)
+    if port is not None:
+        sockets.recheck(pid, listener)
+        row["listener"] = listener
+    row.update(began_ns=began, ended_ns=time.monotonic_ns())
+    return row
+
+
+def capture(path, pid, server, start, uncertainty, *, plan_sha256=None, ready=None, port=None):
     def wait(until):
         remaining = until - time.monotonic_ns()
         if remaining > 0:
             time.sleep(remaining / SECOND)
 
     def sample(previous):
-        began = time.monotonic_ns()
-        row = limits.inspect(pid)
-        row.update(began_ns=began, ended_ns=time.monotonic_ns())
+        row = reading(pid, port, previous)
         print(json.dumps(row), file=stream, flush=True)
         validate(row, previous)
         return row
@@ -97,12 +117,12 @@ def capture(path, pid, server, start, uncertainty, *, plan_sha256=None, ready=No
             previous = sample(before)
 
 
-def observe(path, identity, plan, digest, pipe):
+def observe(path, identity, plan, digest, pipe, port=None):
     """The driver owns this process. It never joins the origin's resource group."""
     with pipe:
         try:
             capture(path, identity["pid"], plan["server"], plan["origin_start_ns"],
-                    plan["uncertainty_ns"], plan_sha256=digest, ready=pipe.send)
+                    plan["uncertainty_ns"], plan_sha256=digest, ready=pipe.send, port=port)
             pipe.send(dict(complete=True))
         except WrongHost as error:
             pipe.send(dict(rejected=str(error)))
@@ -119,11 +139,11 @@ def check_opening(sample, identity, accepted, start):
 
 
 @contextmanager
-def observing(path, identity, plan, digest):
+def observing(path, identity, plan, digest, *, port=None):
     """Wait for the opening bracket, never extending the planned start or cutoff."""
     context = multiprocessing.get_context("spawn")
     reader, writer = context.Pipe(duplex=False)
-    child = context.Process(target=observe, args=(path, identity, plan, digest, writer))
+    child = context.Process(target=observe, args=(path, identity, plan, digest, writer, port))
     start = plan["driver_start_ns"]
     with reader, writer:
         child.start()
@@ -187,7 +207,7 @@ def score(rows, name, start, uncertainty):
         misses.append("process RSS high water")
     origin = {key: end["identity"][key] for key in ("pid", "start_ticks", "group_inode")}
     return dict(server=name, start_ns=start, uncertainty_ns=uncertainty, windows=reports,
-                origin_identity=origin,
+                origin_identity=origin, listener=end.get("listener"),
                 peak_bytes=end["peak_bytes"], hwm_kib=end["hwm_kib"], rss_limit_kib=rss_limit,
                 misses=misses, uncertain_windows=uncertain)
 
@@ -217,8 +237,13 @@ def main():
     parser.add_argument("--start-ns", type=int, required=True, help="scheduled start on this host's monotonic clock")
     parser.add_argument("--uncertainty-ns", type=int, required=True, help="maximum clock alignment error over the trial")
     parser.add_argument("--capture-pid", type=int, help="collect a new record first, otherwise replay only")
+    parser.add_argument("--origin-port", type=int, help="IPv4 loopback upstream for a planned capture")
     parser.add_argument("--plan", type=Path, help="bind the capture to a predeclared traffic and CPU schedule")
     args = parser.parse_args()
+    if args.capture_pid is not None and args.plan and args.origin_port is None:
+        parser.error("planned capture requires --origin-port")
+    if args.origin_port is not None and args.capture_pid is None:
+        parser.error("--origin-port requires --capture-pid")
     try:
         digest = None
         if args.plan:
@@ -227,7 +252,8 @@ def main():
                     plan["server"], plan["origin_start_ns"], plan["uncertainty_ns"]):
                 raise ValueError("observer arguments differ from plan")
         if args.capture_pid is not None:
-            capture(args.record, args.capture_pid, args.server, args.start_ns, args.uncertainty_ns, plan_sha256=digest)
+            capture(args.record, args.capture_pid, args.server, args.start_ns, args.uncertainty_ns,
+                    plan_sha256=digest, port=args.origin_port)
         result = replay(args.record, args.server, args.start_ns, args.uncertainty_ns, plan_sha256=digest,
                         exchange=plan.get("clock_exchange") if args.plan else None)
     except WrongHost as error:

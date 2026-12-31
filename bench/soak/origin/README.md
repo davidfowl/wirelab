@@ -489,8 +489,64 @@ or rejected host gives 1. Uncertainty alone or inconsistent evidence
 gives 2. The observer brackets the scheduled traffic period. It cannot
 attribute CPU to individual replies or cover the entire shutdown.
 Separate hosts still need a driver on the other machine, independent
-clock calibration and evidence that the process observed served that
-traffic. The simulation cannot qualify a release.
+clock calibration and evidence linking that driver to the observed
+upstream. The simulation cannot qualify a release.
+
+## Whose CPU did we measure?
+
+Suppose nginx logs `127.0.0.1:8001` and every reply checks out. The CPU
+samples could still belong to a process listening on port 8000. The
+[joined scorer](trial.py) requires both records to identify the same
+listener. A standalone replay of an older file can still describe its
+timing, but a missing listener prevents the join.
+
+1. The driver and observer independently match the single IPv4 loopback
+   listener to the origin's open descriptors using the [Linux TCP
+   table](sockets.py). Keep the port, socket inode and lowest matching
+   descriptor number. The candidate waits for agreement before dispatch.
+2. The [observer](resources.py) rechecks the descriptor link before and
+   after each of 43 readings, including the idle baseline. Only its
+   baseline needs a table scan. When using `--plan` with manual capture,
+   supply `--origin-port "$origin_port"` alongside `--capture-pid` using
+   the values printed by the driver.
+3. [Replay](continuous.py) matches that port to the upstream on every
+   logged steady attempt and checks the first and last retained
+   recovery snapshots against the baseline.
+   Preserve an expired recovery deadline even when no final sample exists.
+
+These observations establish ownership at the sampled instants. A
+change between readings or at an intermediate recovery poll can go unseen.
+A shared socket can have another
+owner. A listener match alone cannot identify the process that executed
+each handler. The [Vigil example](../../../spec/vigil/steady_windows.vigil)
+shows why comparing only the first and last observations misses a change
+at reading 21.
+
+### Repeat one listener check per language
+
+Use the original [RC6 load archives](../../../evidence/server_build/1b9c934e/archives.csv)
+and the matching nginx executable. The [control](../../../evidence/server_build/test_trial.py)
+checks the first copy of each application before launch and after drain.
+It sends one tagged echo via nginx and checks the exact response and log
+entry. The output includes any placement issues on the local machine.
+
+```sh
+records=evidence/server_build/1b9c934e
+revision=1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7
+for language in dotnet blood rattle; do
+  python3 -B tools/netns.py taskset -c 0,1 python3 -B -m evidence.server_build.test_trial \
+    "$records" "$revision" "$language" "$archives/load-$language.zip" "$nginx" || exit 1
+done
+```
+
+On 31 December 2026 each private loopback control printed one upstream
+200 and matching listener observations through nginx 1.31.12. All six
+resource readings rejected the shared host. The group contained other
+processes, had different CPU, memory and swap limits, and showed prior
+memory pressure. The shell wrapper returned 1 after all three reports.
+An empty command with `set -e` and an explicit zero exit reproduced
+that status. Retain the observations without claiming a clean batch exit
+or a sustained result.
 
 ## How much can the two clocks disagree?
 

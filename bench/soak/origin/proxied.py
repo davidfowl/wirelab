@@ -174,7 +174,9 @@ def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None
                         # #502. Both idle readings must pass before any workload
                         # lane starts. Keep the observer alive through recovery.
                         result["opening"] = observers.enter_context(
-                            resources.observing(samples, result["origin_identity"], plan, digest))
+                            resources.observing(samples, result["origin_identity"], plan, digest, port=origin))
+                        if result["opening"]["sample"].get("listener") != observed["baseline"]["listener"]:
+                            raise ValueError("observer and driver saw different listeners")
                         if origin_identity(pid) != result["origin_identity"] or time.monotonic_ns() >= start_ns:
                             raise ValueError("origin changed or start missed after observer readiness")
                     asyncio.run(traffic.run(seconds, start_ns=start_ns))

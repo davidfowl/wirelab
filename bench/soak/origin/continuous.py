@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from ..run import BUDGET, SLOWEST
-from . import attempts, demand, outcomes, recovery, replay, settings
+from . import attempts, demand, outcomes, recovery, replay, settings, sockets
 
 
 def windows(row):
@@ -113,6 +113,20 @@ def score(path, rate, *, start_ns=None):
         if "candidate" in summary:
             result["candidate"] = summary["candidate"]
             result["opening"] = summary["opening"]
+        observed = summary.get("recovery", {})
+        listener = observed.get("baseline", {}).get("listener")
+        if listener is not None:
+            sockets.validate(listener)
+            if listener["port"] != summary.get("origin_port"):
+                raise ValueError("listener differs from nginx upstream")
+            for key in ("first", "last"):
+                if key not in observed and "expired_ns" in observed:
+                    continue
+                current = observed.get(key, {}).get("listener")
+                sockets.validate(current)
+                if current != listener:
+                    raise ValueError("listener changed before recovery")
+            result["listener"] = listener
         for key in ("plan_sha256", "nginx", "template", "app", "origin_identity"):
             result[key] = summary.get(key)
     return result

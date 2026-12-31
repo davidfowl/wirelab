@@ -10,7 +10,7 @@ from tests.library.outcomes import OUTCOMES
 from . import clock, demand, proxied, replay, resources, trial
 from .test_continuous import MS, summary, uninterrupted
 from .test_limits import SyntheticOrigin
-from .test_resources import ERROR, START
+from .test_resources import ERROR, LISTENER, START
 
 
 class Trial(SyntheticOrigin):
@@ -30,7 +30,7 @@ class Trial(SyntheticOrigin):
                                              nginx="a" * 64, template="b" * 64, app=app)))
         digest = sha256(self.plan.read_bytes()).hexdigest()
         self.header = dict(server="C#", start_ns=START, uncertainty_ns=ERROR, plan_sha256=digest)
-        base = self.sample()
+        base = dict(self.sample(), listener=LISTENER)
         idle = START - 100 * MS
         self.rows = [dict(base, began_ns=idle, ended_ns=idle + 1)]
         for i, (early, late) in enumerate(resources.schedule(START, ERROR)):
@@ -42,6 +42,8 @@ class Trial(SyntheticOrigin):
         self.offers = dict(uninterrupted(), start_ns=start, ready_ns=start + MS)
         self.batch = dict(server="C#", plan_sha256=digest, origin_identity=identity, offers=self.offers)
         self.summary = dict(summary(self.offers), plan_sha256=digest, app=app, origin_identity=identity)
+        for key in ("baseline", "first", "last"):
+            self.summary["recovery"][key] = dict(self.summary["recovery"][key], listener=LISTENER)
 
     def score(self):
         self.traffic.write_text(json.dumps(self.batch) + "\n" + json.dumps(self.summary) + "\n")
@@ -177,6 +179,36 @@ class Trial(SyntheticOrigin):
         with self.assertRaises(ValueError):
             self.score()
 
+    def test_log_and_traffic_agree_on_a_different_listener(self):
+        self.summary["origin_port"] = 8001
+        self.summary["attempt_log"] = self.summary["attempt_log"].replace(":8000 ", ":8001 ")
+        with self.assertRaisesRegex(ValueError, "nginx upstream"):
+            self.score()
+        for key in ("baseline", "first", "last"):
+            self.summary["recovery"][key]["listener"] = dict(LISTENER, port=8001)
+        with self.assertRaisesRegex(ValueError, "upstream listener in CPU"):
+            self.score()
+
+    def test_recovery_cannot_substitute_a_new_listener(self):
+        with patch.dict(self.summary["recovery"]), self.assertRaisesRegex(ValueError, "listener"):
+            del self.summary["recovery"]["first"]
+            self.score()
+        last = self.summary["recovery"]["last"]
+        with patch.dict(last, listener=dict(LISTENER, inode=73)), self.assertRaisesRegex(ValueError, "listener"):
+            self.score()
+        for row in self.rows:
+            del row["listener"]
+        with self.assertRaisesRegex(ValueError, "missing or different upstream"):
+            self.score()
+
+    def test_expired_recovery_without_a_final_snapshot_is_a_miss(self):
+        recovery = self.summary["recovery"]
+        self.summary["recovery"] = dict(baseline=recovery["baseline"], tail_ns=recovery["tail_ns"],
+                                        expired_ns=recovery["observed_ns"])
+        result = self.score()
+        self.assertEqual(trial.status(result), 1)
+        self.assertIn("recovery deadline expired", result["steady_offer_issues"])
+
     def test_mixed_batch_or_one_window_shift(self):
         with patch.dict(self.batch, origin_identity=dict(self.batch["origin_identity"], pid=17)):
             with self.assertRaises(ValueError):
@@ -263,9 +295,14 @@ class Trial(SyntheticOrigin):
 
         with (patch.object(resources.time, "monotonic_ns", lambda: now),
               patch.object(resources.time, "sleep", sleep),
+              patch.object(resources.sockets, "snapshot", return_value=dict(listener=LISTENER)) as scan,
+              patch.object(resources.sockets, "recheck") as pinned,
               patch.object(resources.limits, "inspect", side_effect=lambda pid: self.sample())):
-            resources.capture(self.samples, pid, "C#", start, ERROR,
+            resources.capture(self.samples, pid, "C#", start, ERROR, port=8000,
                               plan_sha256=sha256(self.plan.read_bytes()).hexdigest())
+            scan.assert_called_once_with(pid, 8000)
+            self.assertEqual(pinned.call_count, 2 * len(self.rows))
         result = trial.score(self.plan, self.traffic, self.samples)
+        self.assertEqual(result["listener"], LISTENER)
         self.assertEqual(trial.status(result), 0)
         self.assertEqual(result["outcomes"]["Completed"], self.offers["checked"] + 3)

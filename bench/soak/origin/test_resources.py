@@ -9,6 +9,7 @@ from .test_limits import PID, SyntheticOrigin
 
 START = 2 * r.SECOND
 ERROR = 1_000_000
+LISTENER = dict(port=8000, fd=5, inode=71)
 
 
 class Resources(SyntheticOrigin):
@@ -109,6 +110,17 @@ class Resources(SyntheticOrigin):
         result = self.score()
         self.assertEqual(len(result["windows"]), 20)
         self.assertEqual((result["misses"], result["uncertain_windows"]), ([], []))
+
+    def test_missing_or_changed_listener_inside_a_window(self):
+        for row in self.rows:
+            row["listener"] = LISTENER
+        self.assertEqual(self.score()["listener"], LISTENER)
+        for changed in (dict(inode=72), dict(fd=6), dict(port=8001), dict(inode=71.0)):
+            with patch.dict(self.rows[20], listener=LISTENER | changed), self.assertRaisesRegex(ValueError, "listener"):
+                self.score()
+        del self.rows[20]["listener"]
+        with self.assertRaisesRegex(ValueError, "listener"):
+            self.score()
 
     def test_average_hides_one_overrun_and_an_uncertain_window(self):
         # Boundary 1 is one microsecond later on both counters.

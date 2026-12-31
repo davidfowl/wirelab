@@ -17,6 +17,8 @@ policy approved = true
 policy initial_error = 2ms
 policy setup = 100s
 policy allowance = 9ms
+-- #505. One idle sample and two per CPU boundary. Zero means no change.
+policy changed_sample = 0
 
 mutant finish "assign each turn to the window where its outcome became known"
 mutant clip "expire the last offer of a report at the reporting boundary"
@@ -26,6 +28,7 @@ mutant ignore_host "start after the observer rejected the origin"
 mutant at_start "accept a receipt exactly at the scheduled start"
 mutant startup_only "approve the offset at startup without covering the last boundary"
 mutant skip_setup "forget drift between the exchange and the first offer"
+mutant ends_only "check the listener only at the first and last readings"
 
 -- #502. Independent clock for the final 50 ms before the planned start.
 -- Lane below models a running control. Only a candidate needs permission.
@@ -44,6 +47,14 @@ always permission: count(dispatch) == 0 or (seen(accepted, received) and receive
 finally decision: if approved and received < lead then seen(dispatch, lead) else seen(withheld)
 
 proc Lane()
+  -- The measured listener is compared to the logged upstream. A different
+  -- listener at even one observation invalidates the whole attribution.
+  samples = 1 + 2 * (windows + 1)
+  for reading in 1..samples
+    if reading == changed_sample and (not broken ends_only or reading == 1 or reading == samples)
+      mark mismatch(reading)
+  if count(mismatch) == 0
+    mark attributed
   -- An offline check, independent of the candidate's local launch clock.
   duration = if broken startup_only then 0ms else windows * window
   elapsed = duration + (if broken skip_setup then 0ms else setup)
@@ -88,6 +99,7 @@ finally fixed: seen(cutoff, windows * window)
 finally pairing: count(paired) == windows and (forall end in 1..windows: seen(paired, end - 1, end))
 -- The far endpoint can be 2 + 1 + 6 ms from the nominal boundary.
 finally covers: count(mapped) == (if allowance >= 9ms then 1 else 0)
+finally owner: count(attributed) == (if changed_sample == 0 then 1 else 0)
 always serial: count(checked) <= count(started) and count(started) <= count(checked) + 1
 finally complete: count(reported) == 4 and count(checked) + count(skipped) == 4
 finally ownership: seen(reported, 1, 0) and seen(reported, 2, 0) and seen(reported, 3, 1) and seen(reported, 4, 1)
@@ -210,3 +222,17 @@ scenario "one missing millisecond of setup drift changes the result" with skip_s
   spawn Preflight()
   spawn Lane()
   expect violates covers
+
+scenario "the listener differs at just one of the 43 observations"
+  let changed_sample = 21
+  horizon 31s
+  spawn Preflight()
+  spawn Lane()
+  expect holds
+
+scenario "matching first and last listeners hide a different middle sample" with ends_only
+  let changed_sample = 21
+  horizon 31s
+  spawn Preflight()
+  spawn Lane()
+  expect violates owner

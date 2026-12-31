@@ -58,6 +58,8 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
     if (not isinstance(origin, dict) or origin != cpu["origin_identity"]
             or any(type(v) is not int for v in origin.values())):
         raise ValueError("different origin process or cgroup")
+    if not traffic.get("listener") or traffic["listener"] != cpu.get("listener"):
+        raise ValueError("missing or different upstream listener in CPU samples")
     if candidate_inputs is not None:
         receipt = traffic["opening"]
         if receipt["sample"] != cpu["opening"] or plan["origin_start_ns"] != plan["driver_start_ns"]:
@@ -72,7 +74,7 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
                 or offers["rate"] != plan["rate"] or offers["seconds"] != demand.SECONDS):
             raise ValueError("different traffic and CPU intervals")
         windows.append(dict(traffic=offers, cpu=cost))
-    result = dict(plan_sha256=digest, server=traffic["server"], origin_identity=origin,
+    result = dict(plan_sha256=digest, server=traffic["server"], origin_identity=origin, listener=traffic["listener"],
                 driver_start_ns=traffic["start_ns"], ready_ns=traffic["ready_ns"],
                 origin_start_ns=cpu["start_ns"], uncertainty_ns=cpu["uncertainty_ns"],
                 windows=windows, steady_offer_issues=traffic["steady_offer_issues"],

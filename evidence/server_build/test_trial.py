@@ -1,4 +1,6 @@
-"""Use paired test outputs and simulated traffic. No sockets or server programs."""
+"""Offline unit tests. Run as a module for one private loopback listener check."""
+import argparse
+import asyncio
 from contextlib import nullcontext, redirect_stdout
 from io import StringIO
 import json
@@ -7,7 +9,7 @@ from unittest import TestCase
 from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
 
-from bench.soak.origin import test_continuous, test_resources
+from bench.soak.origin import CONNECTIONS, WORKERS, admission, recovery, resources, test_continuous, test_resources
 from . import soak, test_soak, trial
 from .trial import fingerprint, proxied, scoring
 
@@ -90,14 +92,17 @@ class PlannedOrigin(TestCase):
         group = base / "group"
         group.mkdir()
         identity = dict(pid=1, start_ticks=2, group_inode=group.stat().st_ino)
-        opening = dict(origin=identity, ended_ns=start - 2, sha256="d" * 64)
+        opening = dict(origin=identity, ended_ns=start - 2, sha256="d" * 64, listener=test_resources.LISTENER)
         receipt = dict(sample=opening, accepted_ns=start - 1)
         placement = dict(origin_group=group, samples=base / "samples")
         offers = dict(test_continuous.uninterrupted(), start_ns=start, ready_ns=start)
         summary = test_continuous.summary(offers)
+        for key in ("baseline", "first", "last"):
+            summary["recovery"][key] = dict(summary["recovery"][key], listener=test_resources.LISTENER)
         log = base / "attempts.log"
         log.write_text(summary["attempt_log"])
         cpu = dict(start_ns=start, uncertainty_ns=0, origin_identity=identity, opening=opening, peak_bytes=1,
+                   listener=test_resources.LISTENER,
                    hwm_kib=1, rss_limit_kib=10, windows=[dict(window=1)], misses=[], uncertain_windows=[])
 
         async def send(traffic, seconds, *, start_ns):
@@ -144,6 +149,10 @@ class PlannedOrigin(TestCase):
             with self.assertRaises(ValueError):
                 scoring.score(plan, partial, None, candidate_inputs=expected)
             with patch.object(proxied.Traffic, "run", new_callable=AsyncMock) as dispatch:
+                with (patch.dict(opening, listener=dict(test_resources.LISTENER, inode=72)),
+                      self.assertRaisesRegex(ValueError, "different listeners")):
+                    proxied.measure("C#", nginx, 200, 30, base / "different", start_ns=start, plan_path=plan,
+                                    verify_candidate=verify, **placement)
                 with self.assertRaisesRegex(ValueError, "left the selected"):
                     proxied.measure("C#", nginx, 200, 30, base / "moved", start_ns=start, plan_path=plan,
                                     verify_candidate=verify, origin_group=base, samples=placement["samples"])
@@ -159,3 +168,49 @@ class PlannedOrigin(TestCase):
                     self.assertFalse(result["drained"])
                     self.assertNotIn("candidate", result)
                 dispatch.assert_not_called()
+
+
+async def echo(port):
+    peer = proxied.Peer(port)
+    peer.ordinal = 0
+    try:
+        async with asyncio.timeout(proxied.paced.EXCHANGE_TIMEOUT):
+            await peer.get(b"/echo?listener", b"?listener")
+    finally:
+        peer.close()
+
+
+def listener_control(expected, records, archive, nginx):
+    """Check attribution on a shared host without scoring resource usage."""
+    name = expected["server"]
+    result = dict(server=name)
+    with trial.staged(expected, records, archive, nginx) as verify:
+        verify()
+        with admission.origin_server(name, WORKERS, proxied.run.BUDGET, connections=CONNECTIONS) as (origin, pid):
+            initial = asyncio.run(recovery.baseline(pid, origin))
+            before = resources.reading(pid, origin, None)
+            with proxied.recorded_edge(nginx, origin, result) as (port, _, log):
+                asyncio.run(echo(port))
+                asyncio.run(proxied.capacity.logged(log, 1))
+                after = resources.reading(pid, origin, before)
+                final = asyncio.run(recovery.baseline(pid, origin))
+            if (before["identity"] != after["identity"] or
+                    not initial["listener"] == before["listener"] == after["listener"] == final["listener"]):
+                raise ValueError("upstream owner changed")
+            if result["attempt_log"] != f"0 GET /echo PASSED 127.0.0.1:{initial['listener']['port']} 200 200\n":
+                raise ValueError("expected one request on the observed listener")
+            result.update(listener=initial["listener"], placement_issues=[before["issues"], after["issues"]])
+        verify()
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("records", type=Path)
+    parser.add_argument("revision")
+    parser.add_argument("language", choices=trial.SERVERS)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("nginx", type=Path)
+    args = parser.parse_args()
+    expected = trial.selected(args.records, args.archive, args.revision, args.language, "left")
+    print(json.dumps(listener_control(expected, args.records, args.archive, args.nginx)))

@@ -6,7 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from .sockets import LOOPBACK, snapshot
+from .sockets import LOOPBACK, recheck, snapshot
 
 HEADER = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
 
@@ -30,7 +30,17 @@ class Sockets(TestCase):
         self.table.write_text(HEADER + entry("0A", 71, rx=2) + entry("01", 72, tx=128, rx=456) +
                               entry("04", 0, tx=321) + entry("06", 0) + entry("01", 0, tx=55, port=8001))
         self.assertEqual(snapshot(123, 8000, self.proc),
-                         dict(sockets=3, queued=2, active=2, pending_bytes=449))
+                         dict(sockets=3, queued=2, active=2, pending_bytes=449,
+                              listener=dict(port=8000, fd=0, inode=71)))
+
+    def test_same_descriptor_now_holds_another_socket(self):
+        self.table.write_text(HEADER + entry("0A", 71))
+        listener = snapshot(123, 8000, self.proc)["listener"]
+        fd = self.proc / "123/fd/0"
+        fd.unlink()
+        fd.symlink_to("socket:[72]")
+        with self.assertRaisesRegex(ValueError, "descriptor changed"):
+            recheck(123, listener, self.proc)
 
     def test_incomplete_or_wrong_listener(self):
         listener = entry("0A", 71)
@@ -64,7 +74,8 @@ def control():
                     raise ValueError("accept failed")
                 taken = snapshot(origin.pid, port)
                 print(empty, held, taken)
-                if ([row["queued"] for row in (empty, held, taken)] != [0, 1, 0] or
+                if (not empty["listener"] == held["listener"] == taken["listener"] or
+                        [row["queued"] for row in (empty, held, taken)] != [0, 1, 0] or
                         taken["active"] != 1 or taken["sockets"] != empty["sockets"] + 1):
                     raise ValueError("unexpected accept queue or socket counts")
         finally:
