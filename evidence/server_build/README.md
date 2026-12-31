@@ -3,7 +3,8 @@
 [**Server RC8 at 97696b55**](97696b55/) is frozen. Qualify C# on .NET 11
 JIT first for the private nginx origin. [All six builds](97696b55/results.md)
 passed the server suite. C# passes the HTTP behavior and interoperability
-decisions for this route. All three servers remain on hold.
+decisions for this route. [Strict part 1 failed](97696b55/#why-did-part-1-stop)
+in a rustc compatibility check. All three servers remain on hold.
 
 [**Server RC7 at 536dad52**](536dad52/) added exchange counts to the
 load applications. Strict verification failed in part 3. No paired builds ran.

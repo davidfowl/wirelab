@@ -2,6 +2,7 @@
 
 Rattle is built with rustc here, so these runs carry no native verdict."""
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -100,6 +101,31 @@ def rattle(work, change):
     return lambda port, *limit: [str(work / "handler"), "--occupied", port, *limit]
 
 
+REMEMBERS = "a_waiting_connection_keeps_the_timeouts_it_has"
+DRIPS = "a_dripping_head_gets_its_time_once"
+COMPLAINTS = {REMEMBERS: "closed before ", DRIPS: "a head with a limit of "}
+
+
+def unit_result(test, run):
+    """A different panic cannot count as catching the deliberately changed program."""
+    lines = run.stdout.splitlines()
+    if lines.count("running 1 test") != 1:
+        raise AssertionError(f"{test}: expected one test, exit {run.returncode}")
+    if run.returncode == 0:
+        if f"test room::{test} ... ok" not in lines:
+            raise AssertionError(f"{test}: missing individual pass")
+        return None
+    # RC8 lost the name and reason to StopIteration on an unexpected failure.
+    # Report only the locations in the test source, never arbitrary child output.
+    sites = re.findall(r"panicked at (src/[a-z_]+[.]rs:[0-9]+:[0-9]+)", run.stdout + "\n" + run.stderr)
+    expected = [line for line in lines if line.startswith(COMPLAINTS[test])]
+    if (run.returncode == 101 and len(expected) == 1
+            and f"test room::{test} ... FAILED" in lines
+            and (run.stdout + run.stderr).count("panicked at ") == 1):
+        return COMPLAINTS[test].strip()
+    raise AssertionError(f"{test}: unexpected exit {run.returncode}, panic sites {sites}")
+
+
 def unit(test, change):
     """Run one unit test. Returns its complaint."""
     with tempfile.TemporaryDirectory() as folder:
@@ -111,11 +137,10 @@ def unit(test, change):
             assert text.count(old) == 1, f"the original text moved: {old}"
             (work / file).write_text(text.replace(old, new))
         subprocess.run([*RUSTC, "--test", "src/lib.rs", "-o", "tests"], cwd=work, check=True)
-        run = subprocess.run([work / "tests", test],
+        print(f"rattle: running {test}", flush=True)
+        run = subprocess.run([work / "tests", "--exact", f"room::{test}"],
                              capture_output=True, text=True, timeout=60)
-        assert "running 1 test" in run.stdout, run.stdout
-        return None if run.returncode == 0 else next(
-            line for line in run.stdout.splitlines() if line.startswith(("closed before", "a head with")))
+        return unit_result(test, run)
 
 
 def complaint(name, build, change):
@@ -130,24 +155,30 @@ def complaint(name, build, change):
 
 
 SUITES = {"blood": (blood, BLOOD), "rattle": (rattle, RATTLE)}
-for name in sys.argv[1:] or SUITES:
-    build, changes = SUITES[name]
-    error = complaint(name, build, None)
-    assert error is None, error
-    for title, change in changes.items():
-        error = complaint(name, build, change)
-        if title == "return a connection slowly":
-            assert error is None, error
-            print(f"{name}: passed {title}", flush=True)
-            continue
-        assert error, f"missed: {title}"
-        print(f"{name}: caught {title}: {error}", flush=True)
-    if name == "rattle":
-        remembers, drips = "a_waiting_connection_keeps_the_timeouts_it_has", "a_dripping_head_gets_its_time_once"
-        for test in (remembers, drips):
-            assert (error := unit(test, None)) is None, error
-        for title, (test, change) in {**{title: (remembers, it) for title, it in TIMEOUTS.items()},
-                                      "give a late head its whole time again": (drips, DRIP)}.items():
-            error = unit(test, change)
+
+
+def main():
+    for name in sys.argv[1:] or SUITES:
+        build, changes = SUITES[name]
+        error = complaint(name, build, None)
+        assert error is None, error
+        for title, change in changes.items():
+            error = complaint(name, build, change)
+            if title == "return a connection slowly":
+                assert error is None, error
+                print(f"{name}: passed {title}", flush=True)
+                continue
             assert error, f"missed: {title}"
-            print(f"rattle: caught {title}: {error}", flush=True)
+            print(f"{name}: caught {title}: {error}", flush=True)
+        if name == "rattle":
+            for test in (REMEMBERS, DRIPS):
+                assert (error := unit(test, None)) is None, error
+            for title, (test, change) in {**{title: (REMEMBERS, it) for title, it in TIMEOUTS.items()},
+                                          "give a late head its whole time again": (DRIPS, DRIP)}.items():
+                error = unit(test, change)
+                assert error, f"missed: {title}"
+                print(f"rattle: caught {title}: {error}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

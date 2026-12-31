@@ -12,8 +12,8 @@ for incomplete replies and Rattle for memory and throughput.
 
 The [independent comparison with RC6](impact.md) supports carrying
 forward the RFC mapping and proof scope. We tested the new binaries.
-All results remain provisional for release until [strict verification](https://github.com/davidfowl/wirelab/actions/runs/52917531915)
-and independent review are complete.
+[Strict verification failed in part 1](README.md#why-did-part-1-stop).
+The passing archive checks cannot qualify RC8 for release.
 
 | Check on 31 December 2026 | C# .NET 11 JIT | Blood | Native Rattle |
 |---|---:|---:|---:|

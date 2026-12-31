@@ -256,7 +256,10 @@ and [interoperability](https://github.com/davidfowl/wirelab/issues/8) issues sta
 candidate, including verification and independent review.
 
 **[RC8 at 97696b55](../evidence/server_build/97696b55/) is frozen.
-All three servers remain on hold.** Qualify C# on .NET 11 JIT first.
+All three servers remain on hold.** [Strict part 1](../evidence/server_build/97696b55/#why-did-part-1-stop)
+failed during a rustc compatibility test. The reporter lost the original
+reason. Both possible tests passed locally. Keep RC8 on hold.
+Qualify C# on .NET 11 JIT first.
 Use the [private nginx route](../bench/soak/origin/#private-origin-contract)
 and [fixed budgets](../bench/soak/origin/#release-limits). Keep separate
 decisions for Blood and native Rattle. [RC7](../evidence/server_build/536dad52/)
