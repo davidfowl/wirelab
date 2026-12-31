@@ -108,6 +108,7 @@ def score(path, rate, *, start_ns=None):
                 raise ValueError("different traffic batch and summary")
         if "candidate" in summary:
             result["candidate"] = summary["candidate"]
+            result["opening"] = summary["opening"]
         for key in ("plan_sha256", "nginx", "template", "app", "origin_identity"):
             result[key] = summary.get(key)
     return result

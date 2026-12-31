@@ -113,15 +113,33 @@ def command(name, origin, workers, capacity, connections=None):
     return [*args, str(workers), str(capacity), str(connections)]
 
 
+def group_command(group, args, mount=Path("/sys/fs/cgroup")):
+    """Use an existing delegated v2 leaf. Only the child joins it, before exec."""
+    relative = group.resolve(strict=True).relative_to(mount)
+    if not relative.parts or ":" in str(relative) or "," in str(relative):
+        raise ValueError("expected an origin cgroup below the v2 mount")
+    target = mount / relative
+    if (target / "cgroup.procs").read_text().strip():
+        raise ValueError("expected an empty origin cgroup")
+    return ["cgexec", "-g", f"cpu,memory,cpuset:/{relative}", *args], target.stat().st_ino
+
+
 @contextmanager
-def origin_server(name, workers, capacity, *, connections=None):
+def origin_server(name, workers, capacity, *, connections=None, group=None):
     if name == "Rattle":
         run.require_native()
     origin = trial.free_port()
     args = command(name, origin, workers, capacity, connections)
+    if group is not None:
+        args, inode = group_command(group, args)
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
         try:
             trial.wait_ready(child, origin)
+            if group is not None:
+                from .limits import identity
+                _, _, current = identity(Path("/proc") / str(child.pid), Path("/sys/fs/cgroup"))
+                if current != inode:
+                    raise ValueError("origin did not enter the selected cgroup")
             yield origin, child.pid
             output, _ = child.communicate(timeout=10)
             if child.returncode or output != b"stopped\n":

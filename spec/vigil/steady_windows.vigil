@@ -9,11 +9,32 @@ policy first = 175ms
 policy later = 125ms
 policy wake = 0ms
 policy windows = 20
+policy lead = 50ms
+policy received = 49ms
+policy approved = true
 
 mutant finish "assign each turn to the window where its outcome became known"
 mutant clip "expire the last offer of a report at the reporting boundary"
 mutant rebase "use the wake time as the start of all twenty windows"
 mutant same_number "join traffic and CPU reports by equal window numbers"
+mutant ignore_host "start after the observer rejected the origin"
+mutant at_start "accept a receipt exactly at the scheduled start"
+
+-- #502. Independent clock for the final 50 ms before the planned start.
+-- Lane below models a running control. Only a candidate needs permission.
+proc Preflight()
+  sleep min(received, lead)
+  if received <= lead and approved
+    mark accepted(now)
+  if (approved or broken ignore_host) and (now < lead or broken at_start)
+    if now < lead
+      sleep (lead - now)
+    mark dispatch(now)
+  else
+    mark withheld
+
+always permission: count(dispatch) == 0 or (seen(accepted, received) and received < lead and seen(dispatch, lead))
+finally decision: if approved and received < lead then seen(dispatch, lead) else seen(withheld)
 
 proc Lane()
   -- #488. At the scheduled start the clock reads zero. Check the first
@@ -63,50 +84,94 @@ finally carry: if first == 175ms then seen(skipped, 3) and seen(started, 4, 3015
 
 scenario "a late start belongs to the earlier report and blocks the next turn"
   horizon 31s
+  spawn Preflight()
   spawn Lane()
   expect holds
 
 scenario "a skip decided in the next report still belongs to the earlier one"
   let first = 200ms
   horizon 31s
+  spawn Preflight()
   spawn Lane()
   expect holds
 
 scenario "report by outcome time instead of due time" with finish
   horizon 31s
+  spawn Preflight()
   spawn Lane()
   expect violates ownership
 
 scenario "close the lane at the reporting boundary" with clip
   horizon 31s
+  spawn Preflight()
   spawn Lane()
   expect violates second, carry
 
 scenario "one tick left to start the first offer"
   let wake = 149ms
   horizon 31s
+  spawn Preflight()
   spawn Lane()
   expect holds
 
 scenario "the first offer expires exactly at wake"
   let wake = 150ms
   horizon 31s
+  spawn Preflight()
   spawn Lane()
   expect holds
 
 scenario "late readiness cannot extend the scheduled run"
   let wake = 151ms
   horizon 31s
+  spawn Preflight()
   spawn Lane()
   expect holds
 
 scenario "rebasing on wake hides a skip and moves the cutoff" with rebase
   let wake = 151ms
   horizon 31s
+  spawn Preflight()
   spawn Lane()
   expect violates startup, fixed, second, carry
 
 scenario "matching report 1 to CPU boundary 1 charges it for the preceding 30 seconds" with same_number
   horizon 31s
+  spawn Preflight()
   spawn Lane()
   expect violates pairing
+
+scenario "an approval exactly at start cannot release the workload"
+  let received = 50ms
+  horizon 31s
+  spawn Preflight()
+  spawn Lane()
+  expect holds
+
+scenario "observer rejects the host before start"
+  let approved = false
+  horizon 31s
+  spawn Preflight()
+  spawn Lane()
+  expect holds
+
+scenario "the observer has not answered by the deadline"
+  let received = 51ms
+  horizon 31s
+  spawn Preflight()
+  spawn Lane()
+  expect holds
+
+scenario "a rejection cannot release the driver" with ignore_host
+  let approved = false
+  horizon 31s
+  spawn Preflight()
+  spawn Lane()
+  expect violates permission, decision
+
+scenario "permission at the scheduled start is too late" with at_start
+  let received = 50ms
+  horizon 31s
+  spawn Preflight()
+  spawn Lane()
+  expect violates permission, decision

@@ -49,6 +49,11 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
     if (not isinstance(origin, dict) or origin != cpu["origin_identity"]
             or any(type(v) is not int for v in origin.values())):
         raise ValueError("different origin process or cgroup")
+    if candidate_inputs is not None:
+        receipt = traffic["opening"]
+        if receipt["sample"] != cpu["opening"] or plan["origin_start_ns"] != plan["driver_start_ns"]:
+            raise ValueError("candidate capture and observer opening differ")
+        resources.check_opening(receipt["sample"], origin, receipt["accepted_ns"], plan["driver_start_ns"])
 
     windows = []
     # #496. Traffic labels a window by its opening boundary. The CPU

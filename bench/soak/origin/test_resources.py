@@ -2,9 +2,9 @@
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from . import resources as r
+from . import admission, resources as r
 from .test_limits import PID, SyntheticOrigin
 
 START = 2 * r.SECOND
@@ -25,6 +25,84 @@ class Resources(SyntheticOrigin):
 
     def score(self, name="C#"):
         return r.score(self.rows, name, START, ERROR)
+
+    def test_placement_preserves_the_origin_command(self):
+        command = ["dotnet", "Probe.dll", "8000", "64", "33554432"]
+        with self.assertRaises(ValueError):
+            admission.group_command(self.group, command, self.mount)
+        (self.group / "cgroup.procs").write_text("")
+        args, inode = admission.group_command(self.group, command, self.mount)
+        self.assertEqual(args, ["cgexec", "-g", "cpu,memory,cpuset:/origin", *command])
+        self.assertEqual(inode, self.group.stat().st_ino)
+        for path in (self.mount, self.proc):
+            with self.assertRaises(ValueError):
+                admission.group_command(path, command, self.mount)
+
+    def test_only_validated_before_sample_can_release_driver(self):
+        identity = self.score()["origin_identity"]
+        plan = dict(server="Blood", driver_start_ns=START, origin_start_ns=START, uncertainty_ns=ERROR)
+        for mode in ("valid", "shared", "late", "changed"):
+            path = self.proc.parent / mode
+            pipe = MagicMock()
+            first, second = deepcopy(self.base), deepcopy(self.base)
+            if mode == "shared":
+                second["processes"] = 2
+            if mode == "changed":
+                second["identity"]["start_ticks"] += 1
+            now = 0
+
+            def sleep(seconds):
+                nonlocal now
+                now += round(seconds * r.SECOND) + (r.LEAD + 1 if mode == "late" else 0)
+
+            with (patch.object(r.time, "monotonic_ns", lambda: now), patch.object(r.time, "sleep", sleep),
+                  patch.object(r.limits, "inspect", side_effect=[first] + [deepcopy(second) for _ in self.rows[1:]])):
+                r.observe(path, identity, plan, "d" * 64, pipe)
+            messages = [call.args[0] for call in pipe.send.call_args_list]
+            if mode == "valid":
+                report = r.replay(path, "Blood", START, ERROR, plan_sha256="d" * 64)
+                self.assertEqual(messages, [report["opening"], {"complete": True}])
+                r.check_opening(messages[0], identity, START - 1, START)
+                for when in (messages[0]["ended_ns"] - 1, START, START + 1):
+                    with self.assertRaises(ValueError):
+                        r.check_opening(messages[0], identity, when, START)
+                with self.assertRaises(ValueError):
+                    r.check_opening(messages[0], dict(identity, pid=1), START - 1, START)
+            else:
+                self.assertEqual(len(path.read_text().splitlines()), 3)
+                self.assertEqual(len(messages), 1)
+                self.assertIn("rejected" if mode == "shared" else "incomplete", messages[0])
+
+    def test_driver_waits_for_both_observer_messages(self):
+        identity = self.score()["origin_identity"]
+        plan = dict(driver_start_ns=START, uncertainty_ns=0)
+        sample = dict(origin=identity, ended_ns=START - 2, sha256="d" * 64)
+        for mode in ("valid", "timeout", "rejected", "unfinished", "incomplete"):
+            with self.subTest(mode=mode), patch.object(r.multiprocessing, "get_context") as spawn, \
+                    patch.object(r.time, "monotonic_ns", return_value=START - 1):
+                reader, writer = MagicMock(), MagicMock()
+                spawn.return_value.Pipe.return_value = reader, writer
+                child = spawn.return_value.Process.return_value
+                child.exitcode = None if mode == "unfinished" else 0
+                child.is_alive.return_value = mode in ("timeout", "unfinished")
+                reader.poll.return_value = mode != "timeout"
+                first = dict(rejected="shared") if mode == "rejected" else sample
+                reader.recv.side_effect = [first, dict(complete=mode != "incomplete")]
+                started = False
+                try:
+                    with r.observing(self.proc / "output", identity, plan, "a" * 64) as receipt:
+                        self.assertEqual(receipt, dict(sample=sample, accepted_ns=START - 1))
+                        child.join.assert_not_called()
+                        started = True
+                except ValueError as error:
+                    self.assertNotEqual(mode, "valid")
+                    self.assertEqual(isinstance(error, r.WrongHost), mode == "rejected")
+                else:
+                    self.assertEqual(mode, "valid")
+                self.assertEqual(started, mode in ("valid", "unfinished", "incomplete"))
+                reader.poll.assert_called_once_with(1 / r.SECOND)
+                self.assertEqual(child.terminate.called, mode in ("timeout", "unfinished"))
+                child.close.assert_called_once()
 
     def test_exact_limits(self):
         self.rows[-1].update(peak_bytes=r.PEAK_BYTES, hwm_kib=176 << 10)

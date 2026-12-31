@@ -1,6 +1,9 @@
 """Observe one origin from outside its cgroup. Never starts a server or sends traffic."""
 import argparse
+from contextlib import contextmanager
+from hashlib import sha256
 import json
+import multiprocessing
 from pathlib import Path
 import time
 
@@ -53,7 +56,15 @@ def schedule(start, uncertainty):
         yield boundary - uncertainty, boundary + uncertainty
 
 
-def capture(path, pid, server, start, uncertainty, *, plan_sha256=None):
+def opening(header, baseline, before):
+    """Bind the permission to start to the two readings in the resource record."""
+    encoded = json.dumps([header, baseline, before], sort_keys=True).encode()
+    identity = before["identity"]
+    return dict(sha256=sha256(encoded).hexdigest(), ended_ns=before["ended_ns"],
+                origin={k: identity[k] for k in ("pid", "start_ticks", "group_inode")})
+
+
+def capture(path, pid, server, start, uncertainty, *, plan_sha256=None, ready=None):
     def wait(until):
         remaining = until - time.monotonic_ns()
         if remaining > 0:
@@ -75,13 +86,74 @@ def capture(path, pid, server, start, uncertainty, *, plan_sha256=None):
         print(json.dumps(header), file=stream, flush=True)
         # Idle baseline before any offers. Reject a shared host immediately.
         previous = sample(None)
-        for early, late in boundaries:
+        for index, (early, late) in enumerate(boundaries):
             wait(early - LEAD)
             before = sample(previous)
             if before["ended_ns"] > early:
                 raise ValueError("missed before sample")
+            if index == 0 and ready is not None:
+                ready(opening(header, previous, before))
             wait(late)
             previous = sample(before)
+
+
+def observe(path, identity, plan, digest, pipe):
+    """The driver owns this process. It never joins the origin's resource group."""
+    with pipe:
+        try:
+            capture(path, identity["pid"], plan["server"], plan["origin_start_ns"],
+                    plan["uncertainty_ns"], plan_sha256=digest, ready=pipe.send)
+            pipe.send(dict(complete=True))
+        except WrongHost as error:
+            pipe.send(dict(rejected=str(error)))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            pipe.send(dict(incomplete=type(error).__name__))
+
+
+def check_opening(sample, identity, accepted, start):
+    if "rejected" in sample:
+        raise WrongHost(sample["rejected"])
+    if (sample.get("origin") != identity or
+            type(accepted) is not int or not sample["ended_ns"] <= accepted < start):
+        raise ValueError("missing, different or late observer readiness")
+
+
+@contextmanager
+def observing(path, identity, plan, digest):
+    """Wait for the opening bracket, never extending the planned start or cutoff."""
+    context = multiprocessing.get_context("spawn")
+    reader, writer = context.Pipe(duplex=False)
+    child = context.Process(target=observe, args=(path, identity, plan, digest, writer))
+    start = plan["driver_start_ns"]
+    with reader, writer:
+        child.start()
+        writer.close()
+        try:
+            if not reader.poll(max(0, start - time.monotonic_ns()) / SECOND):
+                raise ValueError("observer missed the scheduled start")
+            first = reader.recv()
+            accepted = time.monotonic_ns()
+            check_opening(first, identity, accepted, start)
+            yield dict(sample=first, accepted_ns=accepted)
+            # Recovery can finish before the last sample. Keep the origin
+            # alive through the latest boundary and a bounded observer exit.
+            last = start + demand.PERIODS * WINDOW + plan["uncertainty_ns"]
+            child.join(max(0, last - time.monotonic_ns()) / SECOND + 1)
+            if child.exitcode != 0:
+                raise ValueError("resource observer did not finish")
+            outcome = reader.recv()
+            if "rejected" in outcome:
+                raise WrongHost(outcome["rejected"])
+            if outcome != {"complete": True}:
+                raise ValueError("incomplete resource observation")
+        finally:
+            if child.is_alive():
+                child.terminate()
+                child.join(1)
+            if child.is_alive():
+                child.kill()
+                child.join()
+            child.close()
 
 
 def score(rows, name, start, uncertainty):
@@ -129,7 +201,11 @@ def replay(path, server, start, uncertainty, *, plan_sha256=None):
         if (header != dict(server=server, start_ns=start, uncertainty_ns=uncertainty)
                 or type(header["start_ns"]) is not int or type(header["uncertainty_ns"]) is not int):
             raise ValueError("application or schedule changed")
-        return score([json.loads(line) for line in stream], server, start, uncertainty)
+        rows = [json.loads(line) for line in stream]
+        result = score(rows, server, start, uncertainty)
+        if digest is not None:
+            result["opening"] = opening(dict(header, plan_sha256=digest), rows[0], rows[1])
+        return result
 
 
 def main():

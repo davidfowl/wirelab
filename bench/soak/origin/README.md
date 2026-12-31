@@ -349,9 +349,9 @@ Replay rejected that inconsistency before scoring. The [Vigil model](../../../sp
 checks the 20 index pairs and detects joining by equal numbers. It
 does not observe CPU usage. Work on one request can span intervals.
 
-Before capture, retain one JSON plan. Give identical bytes to the
-[driver](proxied.py) and [observer](resources.py) with `--plan "$plan"`
-alongside their existing arguments. Use a distinct plan per trial.
+Retain a distinct JSON plan per trial. For ordinary controls give identical
+bytes to the [driver](proxied.py) and [observer](resources.py) with
+`--plan "$plan"` alongside their existing arguments.
 
 | Plan field | Value |
 |---|---|
@@ -369,13 +369,25 @@ verifying the staged files again following drain. Use the same reader
 for replay. The ordinary commands below handle local controls without
 a candidate identity. The CPU observer accepts either plan format.
 
-The current live driver starts a local origin and requires equal starts.
-It prints the PID and port for the observer and checks the application
-and proxy files before and after traffic. The observer must run outside
-the dedicated group. Neither command configures that group. Keep
-the plan and both raw files, including failures. The join checks the
-plan digest, PID, process start ticks and cgroup inode. Historical
-files without this information still support their separate replays.
+The local driver requires equal start times. For ordinary controls it prints
+the PID and port for an external observer. For a candidate it launches
+only the origin through `cgexec` in an empty, preconfigured cgroup v2 leaf.
+It starts its own observer outside the group. The operator must supply
+a fresh group and reserve the CPUs. An empty process list alone proves
+neither. The driver changes no limits.
+
+After the TCP readiness probe drains, the observer checks the idle baseline
+and begins the second reading 50 ms before the earliest possible start.
+Both readings must pass. The driver must receive approval for the same
+PID, process start ticks and group inode strictly before the scheduled
+start. Otherwise no workload starts. Replay recomputes the digest of
+the plan header and both readings and checks when approval arrived.
+The origin stays up for the last boundary. Keep the plan and both raw
+files, including partial records. Older files still support separate replays.
+
+The [tests](test_resources.py) simulate placement and a complete clock.
+A real observer rejected a shared host before any offers. Successful
+placement with `cgexec` still needs a delegated host.
 
 ```sh
 python3 -B -m bench.soak.origin.trial "$plan" "$traffic" "$samples"

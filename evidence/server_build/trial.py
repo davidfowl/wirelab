@@ -84,10 +84,14 @@ def main():
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--nginx", type=Path, help="required for inspection and local capture")
     parser.add_argument("--plan", type=Path)
+    parser.add_argument("--origin-group", type=Path, help="existing empty delegated cgroup v2 leaf for capture")
+    parser.add_argument("--samples", type=Path, help="new CPU and memory output for capture")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--capture", type=Path, metavar="TRAFFIC")
     mode.add_argument("--replay", type=Path, nargs=2, metavar=("TRAFFIC", "SAMPLES"))
     args = parser.parse_args()
+    if bool(args.capture) != bool(args.origin_group) or bool(args.capture) != bool(args.samples):
+        parser.error("provide --origin-group and --samples together with --capture")
     if (args.capture or args.replay) and not args.plan:
         parser.error("capture and replay require --plan")
     if bool(args.nginx) == bool(args.replay):
@@ -103,17 +107,20 @@ def main():
                 plan, _ = scoring.read_plan(args.plan)
                 scoring.check_candidate(plan, expected)
             if args.capture:
-                return proxied.measure(expected["server"], args.nginx, plan["rate"],
-                                       demand.SECONDS * demand.PERIODS, args.capture,
-                                       start_ns=plan["driver_start_ns"], plan_path=args.plan,
-                                       verify_candidate=verify)
+                missed = proxied.measure(expected["server"], args.nginx, plan["rate"],
+                                         demand.SECONDS * demand.PERIODS, args.capture,
+                                         start_ns=plan["driver_start_ns"], plan_path=args.plan,
+                                         verify_candidate=verify, origin_group=args.origin_group, samples=args.samples)
+                result = scoring.score(args.plan, args.capture, args.samples, candidate_inputs=expected)
+                print(json.dumps(result, indent=2))
+                return missed or scoring.status(result)
             print(json.dumps(verify(), indent=2))
             return 0
     except resources.WrongHost as error:
         print(json.dumps(dict(rejected=str(error))))
         return 1
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,
-            BadZipFile, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, EOFError,
+            BadZipFile, RuntimeError, subprocess.SubprocessError) as error:
         print(json.dumps(dict(incomplete=type(error).__name__, reason=str(error))))
         return 2
 

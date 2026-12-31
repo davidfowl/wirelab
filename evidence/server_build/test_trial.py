@@ -87,12 +87,17 @@ class PlannedOrigin(TestCase):
         plan = base / "plan.json"
         plan.write_text(json.dumps(dict(expected, rate=200, uncertainty_ns=0,
                                         driver_start_ns=start, origin_start_ns=start)))
-        identity = dict(pid=1, start_ticks=2, group_inode=3)
+        group = base / "group"
+        group.mkdir()
+        identity = dict(pid=1, start_ticks=2, group_inode=group.stat().st_ino)
+        opening = dict(origin=identity, ended_ns=start - 2, sha256="d" * 64)
+        receipt = dict(sample=opening, accepted_ns=start - 1)
+        placement = dict(origin_group=group, samples=base / "samples")
         offers = dict(test_continuous.uninterrupted(), start_ns=start, ready_ns=start)
         summary = test_continuous.summary(offers)
         log = base / "attempts.log"
         log.write_text(summary["attempt_log"])
-        cpu = dict(start_ns=start, uncertainty_ns=0, origin_identity=identity, peak_bytes=1,
+        cpu = dict(start_ns=start, uncertainty_ns=0, origin_identity=identity, opening=opening, peak_bytes=1,
                    hwm_kib=1, rss_limit_kib=10, windows=[dict(window=1)], misses=[], uncertain_windows=[])
 
         async def send(traffic, seconds, *, start_ns):
@@ -104,6 +109,8 @@ class PlannedOrigin(TestCase):
             row.update(summary["recovery"])
 
         with (trial.staged(expected, base, archive, nginx) as verify,
+              patch.object(trial.resources, "observing", return_value=nullcontext(receipt)) as observer,
+              patch.object(proxied.time, "monotonic_ns", return_value=start - 1) as clock,
               patch.object(proxied.admission, "origin_server", return_value=nullcontext((8000, 1))),
               patch.object(proxied, "origin_identity", return_value=identity),
               patch.object(proxied.trial, "edge", return_value=nullcontext((9000, None, log))),
@@ -114,10 +121,12 @@ class PlannedOrigin(TestCase):
               patch.object(trial.resources, "replay", return_value=cpu), redirect_stdout(StringIO())):
             path = base / "traffic"
             self.assertEqual(proxied.measure("C#", nginx, 200, 30, path, start_ns=start,
-                                             plan_path=plan, verify_candidate=verify), 0)
+                                             plan_path=plan, verify_candidate=verify, **placement), 0)
             result = scoring.score(plan, path, None, candidate_inputs=expected)
             self.assertEqual(result["candidate"], expected["candidate"])
             self.assertEqual(scoring.status(result), 0)
+            with patch.dict(cpu, opening=dict(opening, sha256="e" * 64)), self.assertRaises(ValueError):
+                scoring.score(plan, path, None, candidate_inputs=expected)
             for change in (dict(root="longer-right"), dict(harness="c" * 40)):
                 alternate = dict(expected, candidate=expected["candidate"] | change)
                 with self.assertRaises(ValueError):
@@ -128,9 +137,25 @@ class PlannedOrigin(TestCase):
             checks = iter([verify(), dict(expected, app={})])
             with self.assertRaises(ValueError):
                 proxied.measure("C#", nginx, 200, 30, partial, start_ns=start, plan_path=plan,
-                                verify_candidate=lambda: next(checks))
+                                verify_candidate=lambda: next(checks), **placement)
             last = json.loads(partial.read_text().splitlines()[-1])
             self.assertTrue(last["drained"])
             self.assertNotIn("candidate", last)
             with self.assertRaises(ValueError):
                 scoring.score(plan, partial, None, candidate_inputs=expected)
+            with patch.object(proxied.Traffic, "run", new_callable=AsyncMock) as dispatch:
+                with self.assertRaisesRegex(ValueError, "left the selected"):
+                    proxied.measure("C#", nginx, 200, 30, base / "moved", start_ns=start, plan_path=plan,
+                                    verify_candidate=verify, origin_group=base, samples=placement["samples"])
+                clock.return_value = start
+                for cause, exception in (("late", ValueError), ("shared", trial.resources.WrongHost)):
+                    if cause == "shared":
+                        observer.side_effect = trial.resources.WrongHost("shared")
+                    rejected = base / cause
+                    with self.assertRaises(exception):
+                        proxied.measure("C#", nginx, 200, 30, rejected, start_ns=start, plan_path=plan,
+                                        verify_candidate=verify, **placement)
+                    result = json.loads(rejected.read_text())
+                    self.assertFalse(result["drained"])
+                    self.assertNotIn("candidate", result)
+                dispatch.assert_not_called()

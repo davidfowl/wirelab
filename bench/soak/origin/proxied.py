@@ -1,7 +1,7 @@
 """Run one paced window through private nginx. Reconcile every steady attempt."""
 import argparse
 import asyncio
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -9,7 +9,7 @@ import time
 
 from bench.rollout.canary import trial
 from bench.soak import paced, run
-from . import WORKERS, admission, attempts, capacity, demand, limits, recovery, replay, settings
+from . import WORKERS, admission, attempts, capacity, demand, limits, recovery, replay, resources, settings
 from .trial import check_candidate, read_plan
 
 TEMPLATE = Path(__file__).with_name("paced.conf.in")
@@ -120,12 +120,13 @@ def inputs(name, nginx):
                 nginx=sha256(nginx.read_bytes()).hexdigest(), template=sha256(TEMPLATE.read_bytes()).hexdigest())
 
 
-def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None, verify_candidate=None):
+def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None, verify_candidate=None,
+            origin_group=None, samples=None):
     if rate <= 0 or rate % run.STEADY or seconds < 3:
         raise ValueError("use a positive rate divisible by 20 and at least three seconds")
     result = dict(server=name, **settings(name), drained=False)
-    if verify_candidate and not plan_path:
-        raise ValueError("candidate capture requires a plan")
+    if verify_candidate and (not plan_path or origin_group is None or samples is None):
+        raise ValueError("candidate capture requires a plan, origin cgroup and sample path")
     if plan_path:
         plan, digest = read_plan(plan_path)
         check_candidate(plan, verify_candidate() if verify_candidate else None)
@@ -152,14 +153,26 @@ def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None
 
         offers = []
         try:
-            with admission.origin_server(name, WORKERS, run.BUDGET, connections=result["connections"]) as (origin, pid):
+            selected = origin_group.stat().st_ino if verify_candidate else None
+            with admission.origin_server(name, WORKERS, run.BUDGET, connections=result["connections"],
+                                         group=origin_group) as (origin, pid):
                 if plan_path:
                     result["origin_identity"] = origin_identity(pid)
-                    # Let an external observer attach before the scheduled start.
-                    print(json.dumps(dict(origin_pid=pid, origin_port=origin)), flush=True)
-                with recorded_edge(nginx, origin, result) as (port, _, log):
+                    if verify_candidate and result["origin_identity"]["group_inode"] != selected:
+                        raise ValueError("origin left the selected cgroup")
+                    if not verify_candidate:
+                        # Only ordinary controls use a separate manual observer.
+                        print(json.dumps(dict(origin_pid=pid, origin_port=origin)), flush=True)
+                with recorded_edge(nginx, origin, result) as (port, _, log), ExitStack() as observers:
                     traffic = Traffic(port, 0, rate, record)
                     observed = result["recovery"] = dict(baseline=asyncio.run(recovery.baseline(pid, origin)))
+                    if verify_candidate:
+                        # #502. Both idle readings must pass before any workload
+                        # lane starts. Keep the observer alive through recovery.
+                        result["opening"] = observers.enter_context(
+                            resources.observing(samples, result["origin_identity"], plan, digest))
+                        if origin_identity(pid) != result["origin_identity"] or time.monotonic_ns() >= start_ns:
+                            raise ValueError("origin changed or start missed after observer readiness")
                     asyncio.run(traffic.run(seconds, start_ns=start_ns))
                     row = offers[0]
                     try:

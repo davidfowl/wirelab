@@ -185,12 +185,18 @@ python3 -B -m evidence.server_build.trial "${inputs[@]}" --nginx "$nginx"
 Use `dotnet`, `blood` or `rattle` with the matching ZIP. Choose `left` or
 `longer-right`. Save the printed fields and add the four [schedule
 fields](../../bench/soak/origin/#which-cpu-readings-belong-to-a-traffic-window)
-to the same JSON object. Give the identical plan bytes to the CPU
-observer. Adding `--plan "$plan"` to the inspection command checks
-that choice offline.
+to the same JSON object. Adding `--plan "$plan"` to the inspection
+command checks that choice offline.
 
-Only explicit `--capture "$traffic"` with a plan starts a local trial.
-The driver, nginx and staged origin share one host. After drain the driver
+For local capture, add `--plan "$plan" --capture "$traffic" --samples "$samples" --origin-group "$group"`
+to the inspection command. Both output paths must be new. The driver
+starts its own observer. Supply the absolute path of a fresh, empty
+delegated cgroup v2 leaf under `/sys/fs/cgroup`. The host must already
+have the requested limits and `cgexec`. Only the origin enters the leaf.
+The driver and nginx share its host and stay outside the leaf.
+
+The driver withholds the workload unless the [opening readings](../../bench/soak/origin/#which-cpu-readings-belong-to-a-traffic-window)
+pass before the planned start. After drain the driver
 rechecks all files before writing the candidate identity in the final
 traffic record. A failed final check leaves the observations available
 for diagnosis. Replay verifies the ZIP again using the reviewer's inputs.
