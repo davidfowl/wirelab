@@ -1,5 +1,9 @@
 # Which server passed the suite?
 
+[**Server RC7 at 536dad52**](536dad52/) is frozen for verification.
+It adds exchange counts to the three load applications. A local pass
+cannot replace the paired builds of this revision.
+
 [**Server RC6 at 1b9c934e**](1b9c934e/) passed all three strict jobs
 and 3,908 schedules on each of six builds. Independent archive review,
 all nine direct pairs in both profiles and the nginx fallback rehearsal

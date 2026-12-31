@@ -246,6 +246,10 @@ and independent rebuild checks remain blockers even if load tests pass.
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
+[RC7 at 536dad52](../evidence/server_build/536dad52/) is the verification
+target for the new load applications. Keep the previous results with
+their original binaries.
+
 [RC6 at 1b9c934e](../evidence/server_build/1b9c934e/) passed all three
 strict jobs and 3,908 schedules on each of six builds. Independent archive
 review confirmed the results. The [local waiter checks](../evidence/server_build/1b9c934e/#when-did-the-next-request-finish)
