@@ -22,6 +22,15 @@ cover all nine pairs, the seven stores and the selected nginx route.
 Six trailer-dependent requests failed outside this contract.
 The other five decisions remain open.
 
+### What did the follow-up checks establish?
+
+- [Fresh builds](rebuild/) matched all 54 C# and eight Blood file copies.
+  [Independent execution](review/) reproduced 42 admission and pressure
+  schedules on the three original kits.
+- [At the 32 MiB upload limit](resources/), a competing GET succeeded.
+  Cancelling one client returned exactly 4 MiB for a new request.
+  The remaining resident memory still needs a sustained check.
+
 ## Which origin are we qualifying?
 
 Use the [fixed workload and limits](../../../bench/soak/origin/#release-limits)
