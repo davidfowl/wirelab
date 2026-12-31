@@ -37,7 +37,8 @@ def validate(lines):
 
 
 @contextmanager
-def edge(nginx, origin, row):
+def logged_edge(nginx, origin, row):
+    """Leave the complete access log available for the caller's exchange profile."""
     with TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "logs").mkdir()
@@ -52,5 +53,16 @@ def edge(nginx, origin, row):
             yield port
         finally:
             stop(proc)
-            row["proxy"] = observations((root / "attempts.log").read_text(), origin)
-        validate(row["proxy"])
+            row["log"] = (root / "attempts.log").read_text()
+
+
+@contextmanager
+def edge(nginx, origin, row):
+    raw = {}
+    try:
+        with logged_edge(nginx, origin, raw) as port:
+            yield port
+    finally:
+        if "log" in raw:
+            row["proxy"] = observations(raw["log"], origin)
+    validate(row["proxy"])
