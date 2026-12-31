@@ -260,7 +260,10 @@ stands. The route excludes applications requiring request trailers.
 The [12-minute promotion and rollback rehearsal](../evidence/server_build/b9923a21/rollout/)
 completed all 144,000 scheduled requests. RC6 lacks production fallback
 approval. Separate-host performance remains open. [Strict part 1](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279365)
-failed while a background test client was connecting.
+failed while a background test client was connecting. The [independent
+review](../evidence/server_build/b9923a21/review/) matched 1,527 C#
+method bodies between the strict build and the kit. The files have
+different identities. A full uninterrupted clean run remains open.
 
 **[RC9 at 5fcf11ef](../evidence/server_build/5fcf11ef/) failed strict verification.**
 The [Blood duplex observer](../evidence/server_build/5fcf11ef/#why-did-the-blood-proof-check-stop)

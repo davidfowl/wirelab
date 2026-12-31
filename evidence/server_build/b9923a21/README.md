@@ -36,7 +36,7 @@ The C# assemblies include the revision. We checked the new files.
 | Resources · accepted with exception | [Default pool, revised app](resources/#resource-decision-for-the-private-origin). David accepted the measured 3.8% allocation overrun at 100/s. The 200/s resource checks, full-slot waiter and 20 waves passed. |
 | Sustained service | Use a [separate driver](../../../bench/soak/origin/split/) for three starts at 100 and 200 offers/s plus stress at 400/s. Require [nginx costs](../../../bench/soak/origin/split/#what-did-nginx-cost) separately. |
 | Operations | [144,000 requests through promotion and rollback](rollout/) passed with the revised writer. [Controller loss](rollout/#what-survives-loss-of-the-reload-controller) and [cancellation](rollout/#who-owns-an-upload-after-cancellation) passed locally. RC6 remains a rehearsal partner. Require an approved fallback and the intended supervisor under deployment pressure. |
-| Reproducibility | Clean builds agree. [Strict part 1](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279365) failed in a background client during a rustc compatibility test. An uninterrupted clean run and independent release review remain open. |
+| Reproducibility | Clean builds agree. [Strict part 1](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279365) failed in a background client during a rustc compatibility test. [Independent review](review/) recommends holding RC10. All 1,527 managed method bodies matched. Require a clean uninterrupted run and review of the remaining results. |
 
 Blood remains in verification for [#436](https://github.com/davidfowl/wirelab/issues/436).
 Native Rattle still needs the memory and progress checks at the
