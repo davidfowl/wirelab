@@ -1,0 +1,171 @@
+{
+  "revision": "5fcf11ef45df59f7a0766c916a72c66eeee419c3",
+  "harness": "d606ea660ad94f8ef3078bfe32540fa192d7810c",
+  "go": "go version go1.27.5 linux/amd64",
+  "node": "v24.22.3",
+  "runtime": "Microsoft.NETCore.App 11.0.1",
+  "archives": {
+    "dotnet": "9150619af3044ebbd40e74a844b2d3ce0d92461c78b085ee1f080d91d68ef163",
+    "blood": "6a9c23e64824b6e1a8d55fe614e95921020fd65d94b10ad3e2da997283292bf7",
+    "rattle": "d3ee313361becc0075ec41014a62dab9cfcb3c06b62c986d1aafb53a6cb6fc54"
+  },
+  "results": [
+    {
+      "server": "csharp",
+      "client": "go",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    },
+    {
+      "server": "csharp",
+      "client": "go",
+      "framing": "chunked",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    },
+    {
+      "server": "csharp",
+      "client": "node",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    },
+    {
+      "server": "csharp",
+      "client": "node",
+      "framing": "chunked",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    },
+    {
+      "server": "blood",
+      "client": "go",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    },
+    {
+      "server": "blood",
+      "client": "go",
+      "framing": "chunked",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    },
+    {
+      "server": "blood",
+      "client": "node",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    },
+    {
+      "server": "blood",
+      "client": "node",
+      "framing": "chunked",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    },
+    {
+      "server": "rattle",
+      "client": "go",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    },
+    {
+      "server": "rattle",
+      "client": "go",
+      "framing": "chunked",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    },
+    {
+      "server": "rattle",
+      "client": "node",
+      "framing": "fixed",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    },
+    {
+      "server": "rattle",
+      "client": "node",
+      "framing": "chunked",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "ack",
+        "complete",
+        "reused"
+      ],
+      "exit": 0
+    }
+  ],
+  "filesCheckedAfter": true
+}

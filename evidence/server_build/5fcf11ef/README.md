@@ -19,14 +19,15 @@ failure. No server timeout or pass threshold was changed to address it.
 The first release target remains the C# .NET 11 JIT [private origin](../../../bench/soak/origin/#private-origin-contract)
 behind nginx 1.31.12. Use the same [budgets](../../../bench/soak/origin/#release-limits)
 on four vCPUs with 512 MiB, no swap, 64 slots, a 96 MiB managed heap
-and 32 MiB of upload credit. **One of seven C#
-decisions has passed.** HTTP behavior meets this private contract.
-The prior interoperability decision stays with RC8 until all pairs
-and reference comparisons have run here.
+and 32 MiB of upload credit. **Two of seven C#
+decisions have passed.** HTTP behavior and [interoperability](interop/)
+meet the private contract. Six requests that needed a trailer failed
+through nginx. Applications on this route must put required data in
+the body.
 
 | Server | Relevant changes since RC8 | Release decision |
 |---|---|---|
-| C# | Library and load application sources match. Native AOT has additional checks. | Hold for interoperability, proof review, resources, sustained performance, operations and release review. |
+| C# | Library and load application sources match. Native AOT has additional checks. | Hold for proof review, resources, sustained performance, operations and release review. |
 | Blood | [Opt-in Linux abort](https://github.com/davidfowl/wirelab/commit/fcf922e4) and teardown tests changed. | Hold for [#436](https://github.com/davidfowl/wirelab/issues/436) and separate qualification. |
 | Native Rattle | Library sources match. [The load application](https://github.com/davidfowl/wirelab/commit/b241af3c) changed how downloads wait. | Hold for memory and progress at the declared worker count. The rustc checks give no native verdict. |
 
@@ -39,14 +40,14 @@ RC6 remains a rehearsal partner. There is no approved fallback.
 
 [C# job](https://github.com/davidfowl/wirelab/actions/runs/52943983811/job/163916923458) · [Blood job](https://github.com/davidfowl/wirelab/actions/runs/52943983811/job/163916923124) · [ZIP hashes](archives.csv)
 
-| Check | C# .NET 11 JIT | Blood |
-|---|---:|---:|
-| Schedules per build, two builds each | [3,908](dotnet.json) | [3,908](blood.json) |
-| RFC requests / switch requests / duplex pass lines per build | [113 / 13 / 30](contracts/dotnet.json) | [113 / 13 / 30](contracts/blood.json) |
-| Shared upload limit stages, first build | [9](limits/dotnet.json) | [9](limits/blood.json) |
-| Requests through nginx per load build | [21/21](load/dotnet.json) | [21/21](load/blood.json) |
-| Waiting GET from dial, left | [291.36 ms](profile/dotnet-left.json) | [254.89 ms](profile/blood-left.json) |
-| Waiting GET from dial, longer right | [293.60 ms](profile/dotnet-longer-right.json) | [252.77 ms](profile/blood-longer-right.json) |
+| Check | C# .NET 11 JIT | Blood | Native Rattle |
+|---|---:|---:|---:|
+| Schedules per build, two builds each | [3,908](dotnet.json) | [3,908](blood.json) | [3,908](rattle.json) |
+| RFC requests / switch requests / duplex pass lines per build | [113 / 13 / 30](contracts/dotnet.json) | [113 / 13 / 30](contracts/blood.json) | [113 / 13 / 51](contracts/rattle.json) |
+| Shared upload limit stages, first build | [9](limits/dotnet.json) | [9](limits/blood.json) | [9](limits/rattle.json) |
+| Requests through nginx per load build | [21/21](load/dotnet.json) | [21/21](load/blood.json) | [21/21](load/rattle.json) |
+| Waiting GET from dial, left | [291.36 ms](profile/dotnet-left.json) | [254.89 ms](profile/blood-left.json) | [253.96 ms](profile/rattle-left.json) |
+| Waiting GET from dial, longer right | [293.60 ms](profile/dotnet-longer-right.json) | [252.77 ms](profile/blood-longer-right.json) | [252.26 ms](profile/rattle-longer-right.json) |
 
 **Pass [#6](https://github.com/davidfowl/wirelab/issues/6) for the private C# origin.**
 Each build ran 374 server schedules, 48 request body schedules and
@@ -69,14 +70,15 @@ Use the [archive procedure](../97696b55/results.md) with the RC9 revision,
 these records and [nginx 1.31.12](interop/SHA256SUMS). We ran
 [contracts](../97696b55/contracts.py) on CPUs 0–1 and the [route and
 64-slot waiter](../97696b55/profile.py) on CPUs 3–4 in separate loopback
-namespaces. Both tests used harness `cfec4c75`. All four processes
-returned 32 MiB of credit and drained. Retain the earlier [1,431 ms
+namespaces. C# and Blood used harness `cfec4c75`. Rattle used
+`d532a6ef` with the same drivers. All six builds returned 32 MiB
+of credit and drained. Retain the earlier [1,431 ms
 miss](../../../bench/soak/origin/slots/). A short check on shared
 hardware cannot qualify a sustained run.
 
 The [fresh rebuild](rebuild/) matched all 62 C# and Blood file copies.
-A second reviewer [ran 28 admission and pressure schedules](review/)
-on the original kits. All 28 reproduced the hosted results.
+A second reviewer [ran 42 admission and pressure schedules](review/)
+on all three original kits. All 42 reproduced the hosted results.
 
 ## What happened during a process failure?
 
