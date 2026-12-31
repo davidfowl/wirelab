@@ -4,30 +4,49 @@
 tick 1ms
 policy workers = 2
 policy stopping = false
+-- #500. A C# counter can be sampled before the producer resumes. The
+-- driver must still see both failed writes, both refusals and both counts.
+policy independent_metrics = false
 chan exited
 
 mutant early "release the replacement requests after only one entry"
 mutant backwards "record refused retries before the writer reports failure"
 mutant premature "record cancellation before retry refusal"
+mutant counts_only "start recovery with both counts but without the producer reports"
+
+proc Metric(id)
+  if stopping
+    mark cancelled
+  else
+    mark timeout
+  send exited <- id
 
 proc Writer(id)
+  if independent_metrics and not stopping and broken counts_only
+    wait first_replacement
+      owner writer
+      holds nothing
+      on when seen(entered)
+      forever "delay both callbacks until the driver has acted on the metrics"
   if broken backwards
     mark refused(id)
     yield
   mark failed(id)
   yield
-  if stopping and broken premature
+  if stopping and not independent_metrics and broken premature
     mark cancelled
     yield
   if not broken backwards
     mark refused(id)
     yield
-  if not stopping
-    mark timeout
-  else
-    if not broken premature
-      mark cancelled
-  send exited <- id
+  if not independent_metrics
+    if not stopping
+      mark timeout
+    else
+      if not broken premature
+        mark cancelled
+  if not independent_metrics or stopping or not broken counts_only
+    send exited <- id
 
 proc Driver()
   mark queued
@@ -35,7 +54,9 @@ proc Driver()
     mark stop
   for id in 1..workers
     spawn Writer(id)
-  for n in 1..workers
+    if independent_metrics
+      spawn Metric(id)
+  for n in 1..(if independent_metrics and (stopping or not broken counts_only) then 2 * workers else workers)
     wait result
       owner driver
       holds nothing
@@ -57,7 +78,8 @@ proc Driver()
 
 always pressure: count(queued) >= count(stop) and count(failed) <= workers * (if stopping then count(stop) else count(queued))
 always retries: (not seen(refused, 1) or seen(failed, 1)) and (not seen(refused, 2) or seen(failed, 2))
-always outcomes: count(timeout) + count(cancelled) <= count(refused)
+always outcomes: count(timeout) + count(cancelled) <= (if independent_metrics then workers * (if stopping then count(stop) else count(queued)) else count(refused))
+always producers: (count(entered) == 0 and count(expired) == 0) or count(refused) == workers
 always recovery: (count(entered) == 0 or count(timeout) == workers) and count(entered) >= workers * count(release)
 always finish: count(completed) <= workers * count(release) and count(completed) >= workers * count(drained) and count(cancelled) >= workers * count(expired)
 finally writers: count(queued) == 1 and count(failed) == workers and count(refused) == workers and seen(failed, 1) and seen(failed, 2) and seen(refused, 1) and seen(refused, 2)
@@ -85,3 +107,19 @@ scenario "cancellation must follow refusal" with premature
   let stopping = true
   spawn Driver()
   expect violates outcomes
+
+scenario "sample timeouts independently of callbacks"
+  let independent_metrics = true
+  spawn Driver()
+  expect holds
+
+scenario "sample cancellations independently of callbacks"
+  let independent_metrics = true
+  let stopping = true
+  spawn Driver()
+  expect holds
+
+scenario "two timeouts alone do not establish producer exit" with counts_only
+  let independent_metrics = true
+  spawn Driver()
+  expect violates producers

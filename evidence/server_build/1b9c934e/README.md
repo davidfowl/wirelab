@@ -22,6 +22,7 @@ and 512 MiB per origin. No deployment took place.
 | [Reference servers and nginx](interop/) | All 595 store cases and 12 direct duplex exchanges passed. | Six fixed-length uploads passed through nginx. All six that required a request trailer failed the body check. |
 | [Two nginx workers](interop/#what-happens-to-request-57) | Each origin completed 56 uploads. nginx refused the next GET locally, then admitted a fresh GET after one release. | One short check per load app. Sustained overload remains open. |
 | [Protocol handoff](interop/#when-can-an-upgraded-client-stop-sending) | All 33 CONNECT expectations and 54 counted echoes matched. | Closing the sending side early cut short 16 of 18 nginx echoes. These routes use separate configurations. |
+| [Blocked response writers](producers/) | All 16 producers refused both retries. Both replacement requests entered in each timeout run. | Four hosts, two workers each. The new C# test host loaded the archived library. Blood still closes normally under [#436](https://github.com/davidfowl/wirelab/issues/436). |
 
 The source of all three servers matches [RC5](../e204023f/).
 [#491](https://github.com/davidfowl/wirelab/issues/491) repaired the

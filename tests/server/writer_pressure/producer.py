@@ -122,7 +122,7 @@ def run(server, binary, buffered=False):
             observe(command, mode == "cancel", reset=server != "Blood", row=rows[-1])
         if identity(server, binary) != before:
             raise ValueError("build changed during check")
-        judge_producer(rows)
+        judge_producer(rows, independent_metrics=server == "C#")
     except Exception as error:
         # Keep the observed prefix even if the host stops or Vigil rejects it.
         print(json.dumps(dict(record, failure=type(error).__name__)), flush=True)

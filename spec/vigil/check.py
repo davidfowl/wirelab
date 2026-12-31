@@ -513,11 +513,11 @@ PRODUCER_EVENTS = {"queued", "stop", "failed(1)", "failed(2)", "refused(1)", "re
                    "timeout", "cancelled", "entered", "release", "completed", "drained", "expired"}
 
 
-def judge_events(model, rows, modes, allowed):
+def judge_events(model, rows, modes, allowed, *, first_scenario=1):
     # Give each observation a distinct ordinal. Timing bounds are checked
     # separately against the recorded clocks, never against these ticks.
     lines = []
-    for scenario, (mode, row) in enumerate(zip(modes, rows, strict=True), 1):
+    for scenario, (mode, row) in enumerate(zip(modes, rows, strict=True), first_scenario):
         if (row.get("mode") != mode or not isinstance(row.get("events"), list) or
                 any(not isinstance(event, str) or event not in allowed for event in row["events"])):
             raise ValueError("unknown mode or event")
@@ -533,7 +533,7 @@ def judge_writer(rows):
     judge_events("writer_pressure.vigil", rows, ("resume", "expire"), WRITER_EVENTS)
 
 
-def judge_producer(rows):
+def judge_producer(rows, *, independent_metrics=False):
     modes = ("timeout", "cancel")
     for mode, row in zip(modes, rows, strict=True):
         for key, minimum in (("queued_bytes", 1), ("prefix_bytes", 8)):
@@ -550,7 +550,10 @@ def judge_producer(rows):
                 raise ValueError("invalid recovery time")
         elif "recovery_ms" in row:
             raise ValueError("unexpected recovery after cancellation")
-    judge_events("producer_exit.vigil", rows, modes, PRODUCER_EVENTS)
+    # Scenarios 6 and 7 allow sampled counts to precede the producer's
+    # continuation. Keep the observed order and the native scenarios intact.
+    judge_events("producer_exit.vigil", rows, modes, PRODUCER_EVENTS,
+                 first_scenario=6 if independent_metrics else 1)
 
 
 def producer_exit():

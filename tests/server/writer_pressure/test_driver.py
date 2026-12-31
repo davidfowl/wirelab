@@ -87,14 +87,50 @@ class Ordering(TestCase):
 
 
 class Producer(TestCase):
+    def test_rc6_reports_match_retained_builds(self):
+        root = producer.ROOT / "evidence/server_build/1b9c934e"
+        records = (root / "producers/observations.jsonl").read_text().splitlines()
+        native = "src/rattle/bazel-bin/handler_checks"
+        cases = [("Blood", "blood", "tests/library/blood/checks"),
+                 ("C#", "dotnet", "Http11.dll"),
+                 ("Rattle", "rattle", native), ("Rattle buffered", "rattle", native)]
+        for (server, manifest, path), line in zip(cases, records, strict=True):
+            record = json.loads(line)
+            self.assertNotIn("failure", record)
+            self.assertEqual(record["server"], server)
+            files = json.loads((root / f"{manifest}.json").read_text())["files"]
+            self.assertEqual(record["builds"][path.split("/")[-1]], files[path])
+            judge_producer(record["observations"], independent_metrics=server == "C#")
+            if server == "C#":
+                # This capture also met the original callback ordering.
+                judge_producer(record["observations"])
+
+    def test_sampled_counts_cannot_replace_producer_reports(self):
+        line = (HERE / "traces/producer_exit.jsonl").read_text().splitlines()[0]
+        for index, count, next_phase in ((0, "timeout", "entered"), (1, "cancelled", "expired")):
+            rows = json.loads(line)["observations"]
+            events = rows[index]["events"]
+            # A timer sees both counts before either callback can resume.
+            events.remove(count)
+            events.remove(count)
+            events[1 + index:1 + index] = [count, count]
+            judge_producer(rows, independent_metrics=True)
+            with self.assertRaises(ValueError):
+                judge_producer(rows)
+            phase = events.index(next_phase)
+            events[phase - 1], events[phase] = events[phase], events[phase - 1]
+            with self.assertRaises(ValueError):
+                judge_producer(rows, independent_metrics=True)
+
     def test_csharp_runs_both_modes_and_retains_a_failed_judgment(self):
         with (patch.object(producer, "identity", return_value={"Http11.dll": "hash"}),
               patch.object(producer, "observe") as observe,
-              patch.object(producer, "judge_producer", side_effect=ValueError("order")),
+              patch.object(producer, "judge_producer", side_effect=ValueError("order")) as judge,
               patch("sys.stdout", new_callable=io.StringIO) as out):
             with self.assertRaisesRegex(ValueError, "order"):
                 producer.run("C#", "Producer.dll")
         record = json.loads(out.getvalue())
+        judge.assert_called_once_with(record["observations"], independent_metrics=True)
         self.assertEqual(record["failure"], "ValueError")
         self.assertEqual([r["mode"] for r in record["observations"]], ["timeout", "cancel"])
         self.assertEqual([call.args for call in observe.call_args_list],

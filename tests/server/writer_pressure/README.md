@@ -102,6 +102,15 @@ close in the ordinary way, until it can reset.
   of grace. Require two cancellations, a timed-out stop and process exit.
   Both runs check every outcome counter, including the zeros.
 
+[RC6 results](../../../evidence/server_build/1b9c934e/producers/) include
+the [C# test host](csharp/Program.cs). It samples counters every 5 ms.
+A sample can precede a producer's retry report. Vigil allows that order
+only for this host. Both failure and refusal pairs and both counts must
+arrive before recovery or the final stop report.
+
+The original [#392 recordings](../../../spec/vigil/traces/producer_exit.jsonl)
+covered the following native hosts.
+
 | Listener | Both timeouts observed | Both replacements entered | Stop finished |
 | --- | ---: | ---: | ---: |
 | Blood | 2,004 ms | 7 ms | 302 ms |
@@ -121,10 +130,10 @@ Run from the root on Linux with Vigil built as above.
 ```sh
 (cd tests/library/blood && blood build -o checks)
 (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build :handler_checks)
+dotnet build tests/server/writer_pressure/csharp -c Release
 python -B -u -m tests.server.writer_pressure.producer
 vigil/bin/vigil mutants spec/vigil/producer_exit.vigil
 ```
 
 Both live drivers require a matching native verdict for Rattle by
-default. The nightly compatibility job passes `--mode compat` to
-exercise just Blood here and Blood and C# in the fixed-length check.
+default. Passing `--mode compat` exercises Blood and C# in both drivers.
