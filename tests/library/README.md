@@ -705,7 +705,15 @@ dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics
 python evidence/check-stop-window.py
 ```
 
-The 39 ordinary schedules use loopback sockets. They include an application that throws an `IOException` without touching the connection, a producer that fails after its deadline has already passed, and a stop with an idle peer, a partial head and a stuck handler. We made 15 separate changes to the implementation, such as counting the 503 as a rejection or keeping the previous phase after a deadline moves on. The original checks caught 14. The survivor counted a host stop after a complete head as a rejection.
+The [RC6 adapters](../../evidence/server_build/1b9c934e/outcomes/) ran
+these exchange checks separately from the listener traces. The C#
+`metrics` command counts 68 schedules. Of these, 29 control the clock
+while a write is blocked and 39 use loopback sockets. They include an
+application that throws an `IOException` without touching the connection,
+a producer that fails after its deadline has already passed, and a stop
+with an idle peer, a partial head and a stuck handler.
+
+We made 15 separate changes to the implementation, such as counting the 503 as a rejection or keeping the previous phase after a deadline moves on. The original checks caught 14. The survivor counted a host stop after a complete head as a rejection.
 
 [Two more schedules](../../evidence/check-stop-window.py) stop the listener immediately before or after it reads the [admission flag](../../spec/SHUTDOWN.md#where-the-rfc-ends). Before the read we expect silence, zero handler calls and one cancellation. After it we expect one call, one completion and a complete 200 response with `Connection: close`, the two-byte body and EOF. Removing cancellation accounting fails the first check. Reading the flag twice, as the server originally did, fails the second. The driver inserts a callback in temporary builds only. It exercises these two orders without proving all possible interleavings.
 
@@ -717,11 +725,16 @@ python -m tests.library.outcomes
 tests/library/blood/checks --response-writes
 ```
 
-It runs 54 schedules, including resets in every phase, callbacks that ignore a failed read or write and callbacks that finish after their deadline. The 26 response-write schedules check outcomes on a virtual clock, including a timeout the host reports before our deadline. We altered the implementation in 20 ways and the two commands caught them all.
+The observer runs 76 schedules, including resets in every phase,
+callbacks that ignore a failed read or write and callbacks that finish
+after their deadline. The separate [response-write command](blood/response_writes.blood)
+checks 32 write schedules, eight producer deadlines and two cancellations
+on a virtual clock. We altered the implementation in 20 ways and the two
+commands caught them all.
 
 The [Rattle adapter](../../src/rattle/checks/outcomes.rs) runs the same
-[observer](outcomes.py) in two modes. The streaming server has 65 schedules
-and the buffered server has 59. Only the buffered server can exhaust a body
+[observer](outcomes.py) in two modes. The streaming server has 85 schedules
+and the buffered server has 74. Only the buffered server can exhaust a body
 reservation. Only the streaming server has a reader callback. The adapter
 prints every event and, after shutdown, the library's ten totals including
 zeros. The observer compares the event order on a single worker and accepts

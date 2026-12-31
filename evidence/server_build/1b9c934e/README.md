@@ -23,6 +23,7 @@ and 512 MiB per origin. No deployment took place.
 | [Two nginx workers](interop/#what-happens-to-request-57) | Each origin completed 56 uploads. nginx refused the next GET locally, then admitted a fresh GET after one release. | One short check per load app. Sustained overload remains open. |
 | [Shared limit across reload](reload/) | Each replacement admitted upload 56, served a fresh GET after one release and recovered its upload credit. nginx refused GET 57 locally. | Two processes of the same RC6 build. Cross-version rollback under pressure remains open. |
 | [Protocol handoff](interop/#when-can-an-upgraded-client-stop-sending) | All 33 CONNECT expectations and 54 counted echoes matched. | Closing the sending side early cut short 16 of 18 nginx echoes. These routes use separate configurations. |
+| [Outcome counters](outcomes/) | 303 exchange schedules passed. Vigil matched all nine listener observations. | The archived adapters expose the totals. The load hosts do not export them. |
 | [Blocked response writers](producers/) | All 16 producers refused both retries. Both replacement requests entered in each timeout run. | Four hosts, two workers each. The new C# test host loaded the archived library. Blood still closes normally under [#436](https://github.com/davidfowl/wirelab/issues/436). |
 
 The source of all three servers matches [RC5](../e204023f/).

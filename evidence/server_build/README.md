@@ -404,6 +404,30 @@ Replay checks the candidate, file hashes and complete matrix. Compare
 the recorded harness and archive digests with GitHub separately. Only
 a live run can check the actual replies.
 
+## How can I check the outcome counters?
+
+Use the same three verified ZIPs as the direct pairings. Set `archives`
+to their directory, `records` to the candidate directory containing
+`archives.csv` and the three build records, and `revision` to the full
+candidate commit. Build [Vigil](../../vigil/) before starting.
+
+```sh
+set -eu
+export DOTNET_PROCESSOR_COUNT=2
+python3 -B tools/netns.py taskset -c 0,1 python3 -B -u -m evidence.server_build.outcomes \
+  --archives "$archives" --records "$records" --revision "$revision" > outcomes.trace
+vigil/bin/vigil check spec/vigil/native_listeners.vigil
+vigil/bin/vigil mutants spec/vigil/native_listeners.vigil
+vigil/bin/vigil judge spec/vigil/native_listeners.vigil outcomes.trace --unit ms
+```
+
+The [runner](outcomes.py) checks both builds and runs the first
+adapter from each ZIP. Keep the exit status and partial trace on failure.
+Require all three reports and the final file check. Vigil judges only
+the listener marks in the supplied trace. To replay those alone, pass
+the [RC6 trace](1b9c934e/outcomes/rc6.trace) to the last command.
+See [what the load host can report](1b9c934e/outcomes/).
+
 ## Which library did Lean check?
 
 The [release workflow](../../.github/workflows/release-build.yml) uses
