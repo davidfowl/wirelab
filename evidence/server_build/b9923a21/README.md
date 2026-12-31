@@ -30,10 +30,10 @@ The C# assemblies include the revision. We checked the new files.
 | HTTP behavior · pass | Both builds passed the public profiles and private route checks below. |
 | Proof coverage | Review the [remaining reader obligations](https://github.com/davidfowl/wirelab/issues/7#issuecomment-8254263500) and compiled links independently. The owners reconciled two records. That work added no proof. |
 | Interoperability · pass | The private route passed. All six trailer-dependent cases failed outside the contract. |
-| Resources | The [full-slot waiter and 20 recovery waves](resources/) passed under the deployment limits. Check continuous mixed pressure. Preserve the [earlier misses](../97696b55/resources/level/). |
+| Resources | [Allocation exceeded the limit](resources/) at 100/s with the revised writer and at both rates with a larger pool. Keep the default pool. All three waiters and 60 waves passed. |
 | Sustained service | Use a [separate driver](../../../bench/soak/origin/split/) for three starts at 100 and 200 offers/s plus stress at 400/s. Require [nginx costs](../../../bench/soak/origin/split/#what-did-nginx-cost) separately. |
 | Operations | The short checks passed. RC6 is for rehearsal. Sustained rollback needs an approved fallback. |
-| Reproducibility | Clean builds agree. Check strict receipts, complete one uninterrupted clean run and attach independent release review. |
+| Reproducibility | Clean builds agree. [Strict part 1](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279365) failed in a background client during a rustc compatibility test. An uninterrupted clean run and independent release review remain open. |
 
 Blood remains in verification for [#436](https://github.com/davidfowl/wirelab/issues/436).
 Native Rattle still needs the memory and progress checks at the

@@ -10,6 +10,28 @@ observer and the driver share those CPUs outside the origin group.
 That arrangement can show what the origin retained. It cannot qualify
 [separate-host throughput](../../../../bench/soak/origin/split/).
 
+## Should we keep more arrays in the shared pool?
+
+**Keep the default pool.** We [required all four checks to pass](https://github.com/davidfowl/wirelab/issues/4#issuecomment-8260353381)
+with the same settings. Allowing [64 arrays per partition](pool/array-pool.txt)
+passed the [64-slot waiter](pool/waiter.json) and [20 recovery waves](pool/waves.json.gz).
+The waiting GET finished in 264.32 ms from dial. The slowest wave
+recovered in 44.49 ms. Both ten-minute runs missed on managed allocation
+alone. The default also has an open miss at 100/s.
+
+| Rate | Checked | Refused | KiB above payload / limit | Peak RSS | Peak group | Worst window p99 | Most CPU seconds in 30 s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [100/s](pool/half/score.json) | 59,876 | 124 | 102.21 / 96 | 160.13 MiB | 155.66 MiB | 35.41 ms | 53.22 |
+| [200/s](pool/mixed/score.json) | 119,889 | 111 | 49.90 / 48 | 158.63 MiB | 157.67 MiB | 19.93 ms | 34.97 |
+
+All 180,000 steady offers started. Each refusal matched one upstream
+503. No steady attempt failed or skipped. The [100/s run](https://github.com/davidfowl/wirelab/actions/runs/53004679541)
+exceeded the allowance by 380,879,916 bytes and the [200/s run](https://github.com/davidfowl/wirelab/actions/runs/53004685680)
+by 233,064,946 bytes. The [app and library](pool/dotnet.json) matched the
+revised writer below. Fresh VMs, different amounts of background work
+and a different counter build limit timing comparisons. These runs give
+no reason to raise the pool limit or to keep tuning it.
+
 ## Did a reusable writer meet the allocation budget?
 
 **Only at 200/s with the default pool.** Each run lasts ten minutes.
@@ -81,8 +103,8 @@ RC10 kit before and after building the app. Only the app DLL and
 its symbols changed. Both copies passed 14 route exchanges with and
 without counters. The [new waiter](writer/waiter.json) took 12.04 ms
 after the first upload started sending its body and 262.72 ms from
-dial. The [20 new waves](writer/waves.json.gz) recovered within
-40.11 ms. RSS peaked at 146.84 MiB and the group at 116.54 MiB.
+dial. The [20 new waves](writer/waves.json.gz) had a maximum
+recovery time of 40.10 ms. RSS peaked at 146.84 MiB and the group at 116.54 MiB.
 All quiet readings had 18 threads and the same two socket identities.
 The original waiter and wave results below belong to the old app.
 Codex reviewer `review24` independently replayed the four scored runs.
@@ -184,6 +206,7 @@ Repeat the two continuous runs with `-f workload=half` and
 `-f workload=mixed`. For the revised app append
 `-f probe_revision=65a2276205b3ba8774af704f70c7cc923979a944` to each
 of the four commands. This builds the new load app against RC10.
+For the pool comparison also append `-f cache_upload_blocks=true`.
 
 ### Replay the saved observations
 
@@ -192,7 +215,7 @@ python3 -B -m evidence.server_build.b9923a21.resources.replay
 ```
 
 The [replay](replay.py) matches the saved load manifests and library
-hashes, recomputes both deadlines and all waves, checks each steady turn
+hashes, recomputes all three waiter results and 60 waves, checks each steady turn
 against nginx and compares the recalculated scores to the archived ones.
 It prints the original verdicts. Exit 1 means a measured miss. Exit 3
 means all local checks passed with a shared driver. The command itself

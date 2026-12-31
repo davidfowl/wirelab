@@ -248,11 +248,15 @@ and independent rebuild checks remain blockers even if load tests pass.
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
-**[RC10 at b9923a21](../evidence/server_build/b9923a21/) is frozen.**
+**[RC10 at b9923a21](../evidence/server_build/b9923a21/) is on hold.**
 The server sources match RC9. The Blood check now follows the saved
 decision through cancellation and expiry. The private C# origin passes HTTP
 behavior and [interoperability](../evidence/server_build/b9923a21/#what-passed-through-nginx),
 **2 of 7**. The route still excludes applications requiring request trailers.
+The [allocation checks](../evidence/server_build/b9923a21/resources/) missed
+at 100/s with the revised app. Raising the pool limit missed at both rates.
+Keep the defaults. [Strict part 1](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279365)
+failed while a background test client was connecting.
 
 **[RC9 at 5fcf11ef](../evidence/server_build/5fcf11ef/) failed strict verification.**
 The [Blood duplex observer](../evidence/server_build/5fcf11ef/#why-did-the-blood-proof-check-stop)

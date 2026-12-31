@@ -27,12 +27,19 @@ def inputs(directory, mode):
         archive = digest(RC / "archives.csv", "load-dotnet.zip")
     else:
         app = json.loads((directory / "dotnet.json").read_bytes())
-        if mode in ("half", "mixed"):
+        if directory.name == "pool":
+            writer = json.loads((HERE / "writer/measured.json").read_bytes())
+            setting = (directory / "array-pool.txt").read_bytes()
+            if setting != b"DOTNET_SYSTEM_BUFFERS_SHAREDARRAYPOOL_MAXARRAYSPERPARTITION=64\n":
+                raise ValueError("different array pool setting")
+            if dict(writer, harness=app["harness"]) != app:
+                raise ValueError("different application in array pool comparison")
+        elif mode in ("half", "mixed"):
             measured = json.loads((directory / "measured.json").read_bytes())
             if dict(app, harness=measured["harness"]) != measured:
                 raise ValueError("different application after observer change")
             app = measured
-        archive = digest(HERE / "archives.csv", f"writer-{mode}-load.zip")
+        archive = digest(HERE / "archives.csv", f"{directory.name}-{mode}-load.zip")
     kit = RC / "dotnet.json"
     original = json.loads(kit.read_bytes())
     if original["revision"] != app["revision"] or sha256(kit.read_bytes()).hexdigest() != app["kit_sha256"]:
@@ -82,7 +89,7 @@ def replay(directory):
             waiter.validate(row)
         else:
             REPEAT.validate(row, isolated=True)
-    print("original" if directory == HERE else "revised", "waiter and 20 waves passed")
+    print("original" if directory == HERE else directory.name, "waiter and 20 waves passed")
     mixed(directory, "half", 100)
     mixed(directory, "mixed", 200)
 
@@ -90,3 +97,4 @@ def replay(directory):
 if __name__ == "__main__":
     replay(HERE)
     replay(HERE / "writer")
+    replay(HERE / "pool")
