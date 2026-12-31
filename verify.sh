@@ -470,6 +470,7 @@ python -u evidence/check-soak.py
   python -u -m tests.server.upgrade.blood.mutation
   (cd tests/server/duplex/blood && mkdir -p bin && blood check && blood lint && blood build -o bin/duplex)
   python -u -m tests.server.duplex.blood.run tests/server/duplex/blood/bin/duplex
+  python -B -m unittest tests.server.duplex.blood.test_proof
   python -u -m tests.server.duplex.blood.proof
   python -u -m tests.server.duplex.blood.mutation
   (cd bench/blood/duplex && mkdir -p bin && blood check && blood lint && blood build -o bin/progress)

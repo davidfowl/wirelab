@@ -5,9 +5,24 @@
 **Hold.** The source is [5fcf11ef45df59f7a0766c916a72c66eeee419c3](https://github.com/davidfowl/wirelab/tree/5fcf11ef45df59f7a0766c916a72c66eeee419c3).
 On 31 December 2026 we requested [strict verification](https://github.com/davidfowl/wirelab/actions/runs/52943983785)
 and [paired builds](https://github.com/davidfowl/wirelab/actions/runs/52943983811)
-on that revision. Keep all archive results provisional until the
-[three strict receipts](../#did-the-three-machines-verify-the-same-revision)
-pass together. A clean uninterrupted run and independent review remain open.
+on that revision. [Part 1 failed](#why-did-the-blood-proof-check-stop).
+The two scoped C# passes stand. The failed suite rules out this release.
+
+## Why did the Blood proof check stop?
+
+[Part 1](https://github.com/davidfowl/wirelab/actions/runs/52943983785/job/163938437924)
+passed the hosted duplex cases and then rejected the producer branch
+before invoking Lean. The [receipt](archives.csv) matched the expected
+revision, script and compiler. Codex reviewer `review24` reproduced
+the failure independently on the local export. The previous observer
+expected the decision to be negated immediately. The [caller changed](https://github.com/davidfowl/wirelab/commit/fcf922e4)
+to save it during partial write accounting.
+
+The [updated observer](../../../tests/server/duplex/) checked the saved
+decision, both reloads, cancellation and the deadline. Lean passed the
+same 11-block decision. On private loopback the existing altered build
+still ended a reply prematurely for both fixed and chunked uploads.
+These local results apply to the revised check. RC9 stays rejected.
 
 ## Why change candidates?
 
@@ -51,7 +66,7 @@ against a release until the isolated test establishes recovery.
 | Decision | RC9 evidence and remaining work |
 |---|---|
 | HTTP behavior · pass | [Both builds](#what-passed-on-the-archived-servers) meet the private profile with two documented RFC departures. |
-| Proof coverage · hold | [Independent scope review](https://github.com/davidfowl/wirelab/issues/7#issuecomment-8251969403) accepts selected compiled paths. The proof owners still need to reconcile two published case mappings and review reader obligations. |
+| Proof coverage · hold | [Independent scope review](https://github.com/davidfowl/wirelab/issues/7#issuecomment-8251969403) accepts selected compiled paths. The [owners reconciled the two case records](https://github.com/davidfowl/wirelab/commit/27950ea4) after the freeze. Reader obligations remain open. |
 | Interoperability · pass | [The proxy matrix](interop/) supports body data. Do not depend on request trailers. |
 | Resources · hold | [Short admission checks](review/) cannot establish recovery at 64 slots. Check all queues, threads, memory and sockets on the isolated origin. |
 | Sustained service · hold | Run three fresh starts at 100 and 200 offers/s and observe stress at 400/s using the [separate driver with proxy accounting](../../../bench/soak/origin/split/). |

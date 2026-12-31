@@ -15,28 +15,70 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 
 
+# #436 saves the decision while clearing Exchange.partial for a completed
+# response with an empty tail. Pin the emitted instructions through the
+# cancellation and deadline branches. Input values, field layout,
+# clock semantics and the final write remain assumptions.
+TERMINAL = (HERE / "terminal.template").read_text().rstrip()
+
+
+def shape(text):
+    # Accept consistent temporary and label renumbering. Distinct names must
+    # stay distinct, including the four flags and both pairs of successors.
+    names = {}
+
+    def rename(match):
+        key = match[0]
+        return names.setdefault(key, match[1] + str(len(names)))
+
+    text = re.sub(r"Clock\.Live_[a-f0-9]+\$", "Clock.Live_INSTANCE$", text)
+    text = re.sub(r"\$[a-f0-9]{32}\(", "$HASH(", text)
+    return re.sub(r"\b(r_|bz8_|slot_|gep_f_|bb_)\d+\b", rename, text)
+
+
+def check_branch(body, symbol):
+    call = "call fastcc i1 @blood$wire_wire.duplex_end$" + symbol + "("
+    start = re.search(r"^  %r_\d+ = " + re.escape(call), body, re.M)
+    if not start or body.count(call) != 1 or body.count("@blood$std.tasks.scope_cancelled$") != 1:
+        raise ValueError("Expected one Blood duplex terminal call and cancellation check")
+    decision = "\n".join(body[start.start():].splitlines()[:len(TERMINAL.splitlines())])
+    stop = start.start() + len(decision)
+    if shape(decision) != shape(TERMINAL):
+        raise ValueError("Unexpected Blood duplex terminal branch")
+
+    # Only the allocation, one store and two loads may mention this byte.
+    slot = re.search(r"ptr (%slot_\d+),", decision)[1]
+    before = body[:start.start()]
+    if (before.splitlines().count(f"  {slot} = alloca i8, align 1") != 1
+            or len(re.findall(rf"{slot}\b", body)) != 4):
+        raise ValueError("Unexpected use of the saved Blood duplex decision")
+    # The two final labels have no definitions inside the template. Bind
+    # the refusal edge to the block calling failure, not just to a new name.
+    refusal, proceed = re.findall(r"label %(bb_\d+)", decision.splitlines()[-1])
+    failure = re.match(rf"\n{refusal}:\n((?:  .+\n)+){proceed}:\n", body[stop:])
+    if (not failure or failure[1].count("call fastcc i8 @blood$wire_wire.failure_") != 1
+            or not failure[1].splitlines()[-1].startswith("  br ")
+            or failure[1].count("  br ") != 1):
+        raise ValueError("Unexpected Blood duplex refusal edge")
+
+    # The adjacent cleanup block has a separate entry. No outside jump
+    # may enter the tail test, decision reload or cancellation check.
+    labels = set(re.findall(r"^(bb_\d+):", decision, re.M))
+    targets = set(re.findall(r"label %(bb_\d+)", decision))
+    outside = set(re.findall(r"label %(bb_\d+)", before + body[stop:]))
+    if labels & targets & outside:
+        raise ValueError("Unexpected entry into the Blood duplex terminal branch")
+
+
 def check_calls(modules, symbol):
-    # Verify a distinct SSA operand for each flag. The inverted result
-    # must branch before sampling cancellation. The flag values and the
-    # subsequent control flow through the final write remain assumptions.
     # The read and write closures share the name prefix but return values directly.
     callers = [body for text in modules.values() for body in re.findall(
         r"^define \w+ fastcc void @blood\$wire_wire\.run_duplex_[a-f0-9]+\$[a-f0-9]+\(.*?^}",
         text, re.M | re.S)]
-    call = "call fastcc i1 @blood$wire_wire.duplex_end$" + symbol + "("
-    pattern = (r"  (%r_\d+) = " + re.escape(call) +
-               r"i1 (%r_\d+), i1 (%r_\d+), i1 (%r_\d+), i1 (%r_\d+)\)\n"
-               r"  (%r_\d+) = xor i1 \1, true\n"
-               r"  br i1 \6, label %bb_(\d+), label %bb_(\d+)\n")
     if not callers:
         raise ValueError("Missing Blood duplex producer")
     for body in callers:
-        match = re.search(pattern, body)
-        if (body.count(call) != 1 or not match or len(set(match.groups()[1:5])) != 4
-                or match[7] == match[8] or not re.search(
-                    rf"^bb_{match[8]}:\n  %r_\d+ = call fastcc i1 @blood\$std\.tasks\.scope_cancelled\$",
-                    body, re.M)):
-            raise ValueError("Unexpected Blood duplex terminal call")
+        check_branch(body, symbol)
     print("Checked the terminal branch in", len(callers), "duplex producer definition(s)")
 
 

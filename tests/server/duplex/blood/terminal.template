@@ -1,0 +1,55 @@
+  %r_42 = call fastcc i1 @blood$wire_wire.duplex_end$HASH(i1 %r_38, i1 %r_39, i1 %r_40, i1 %r_41)
+  %bz8_26 = zext i1 %r_42 to i8
+  store i8 %bz8_26, ptr %slot_36, align 1
+  %r_43.b8 = load i8, ptr %slot_36, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_43 = trunc i8 %r_43.b8 to i1
+  br i1 %r_43, label %bb_12, label %bb_13
+bb_11:
+  br label %bb_16
+bb_12:
+  %r_45 = call fastcc i64 @blood$std.bytes.Bytes.len$HASH(ptr %arg_6)
+  %r_47 = icmp eq i64 %r_45, 0
+  br i1 %r_47, label %bb_14, label %bb_15
+bb_13:
+  br label %bb_11
+bb_14:
+  %gep_f_27 = getelementptr inbounds i8, ptr %arg_7, i64 10
+  %bz8_28 = zext i1 false to i8
+  store i8 %bz8_28, ptr %gep_f_27, align 1
+  br label %bb_16
+bb_15:
+  br label %bb_11
+bb_16:
+  %r_51 = select i1 true, i8 0, i8 0
+  %r_52.b8 = load i8, ptr %slot_36, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_52 = trunc i8 %r_52.b8 to i1
+  %r_53 = xor i1 %r_52, true
+  br i1 %r_53, label %bb_19, label %bb_20
+bb_17:
+  br label %bb_34
+bb_18:
+  %bz8_29 = zext i1 true to i8
+  store i8 %bz8_29, ptr %slot_40, align 1
+  br label %bb_25
+bb_19:
+  br label %bb_18
+bb_20:
+  %r_54 = call fastcc i1 @blood$std.tasks.scope_cancelled$HASH()
+  br i1 %r_54, label %bb_21, label %bb_22
+bb_21:
+  br label %bb_18
+bb_22:
+  %r_55 = call fastcc i64 @blood$std.sys.Clock.Live_INSTANCE$HASH()
+  %r_56 = load i64, ptr %slot_10, align 8
+  %r_57 = icmp uge i64 %r_55, %r_56
+  br i1 %r_57, label %bb_23, label %bb_24
+bb_23:
+  br label %bb_18
+bb_24:
+  %bz8_30 = zext i1 false to i8
+  store i8 %bz8_30, ptr %slot_40, align 1
+  br label %bb_25
+bb_25:
+  %r_60.b8 = load i8, ptr %slot_40, align 1, !range !{i8 0, i8 2}, !noundef !{}
+  %r_60 = trunc i8 %r_60.b8 to i1
+  br i1 %r_60, label %bb_26, label %bb_27
