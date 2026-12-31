@@ -1,5 +1,6 @@
 """Replay the existing head and framing proofs on a verified C# candidate library."""
 import argparse
+from contextlib import redirect_stdout
 from hashlib import sha256
 import importlib.util
 import json
@@ -32,7 +33,9 @@ def prove(dll, work):
     spec.loader.exec_module(head)
     lean = work / "lean"
     # HeadPaths builds Policy and Selector in this fresh directory too.
-    paths = head.verify(dll, lean, head.tables(dll))
+    # Keep the extractor summary separate from the machine-readable receipt.
+    with redirect_stdout(sys.stderr):
+        paths = head.verify(dll, lean, head.tables(dll))
     subprocess.run([sys.executable, "-B", ROOT / "tools/cil.py", "--selector", dll],
                    cwd=work, check=True, timeout=60)
     subprocess.run([sys.executable, "-B", ROOT / "verification/grant_contract.py",
