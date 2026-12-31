@@ -5,7 +5,7 @@
 **Hold all three servers. Qualify C# first.** The source and workflow are
 [97696b5577fd0298012d3521e4e7ba100a55830c](https://github.com/davidfowl/wirelab/tree/97696b5577fd0298012d3521e4e7ba100a55830c).
 [Strict run 52917531915](https://github.com/davidfowl/wirelab/actions/runs/52917531915)
-was requested on 31 December 2026. Paired builds may run in parallel.
+started on 31 December 2026. The parallel [paired builds](https://github.com/davidfowl/wirelab/actions/runs/52919282576) passed.
 All results remain provisional until the strict checks pass.
 
 [RC7 stopped in part 3](https://github.com/davidfowl/wirelab/actions/runs/52887059924).
@@ -14,13 +14,13 @@ distinguishes a silent close from a reply. The server sources under
 `src/` are unchanged from RC7. This change cannot resolve Blood's
 queued output after timeout.
 
-[First four archive results](results.md) · [What carries forward from RC6](impact.md)
+[Six archive results](results.md) · [What carries forward from RC6](impact.md)
 
-**C# passes the private server HTTP behavior checks.** Both copies
-passed the six profiles and both probes, the RFC and duplex checks,
-the real nginx application route and the one-second waiter check.
-The remaining six decisions are open. The mixed-version check used
-RC6 Rattle. It cannot qualify a third RC8 build.
+**C# passes two of seven private origin decisions.** Both builds
+passed the HTTP behavior checks. The [interoperability results](results.md#can-these-clients-use-the-private-origin)
+cover all nine pairs, the seven stores and the selected nginx route.
+Six trailer-dependent requests failed outside this contract.
+The other five decisions remain open.
 
 ## Which origin are we qualifying?
 
@@ -34,30 +34,25 @@ languages in verification and record a separate decision for each.
 | Server | Decision and next check |
 |---|---|
 | C# | Use .NET 11 JIT with SDK 11.0.101. The [paired build](../soak.py) checks the exact managed library and symbols in both load applications. Native AOT needs separate provenance. Both archive copies passed the [one-second waiter check](results.md). Preserve the [earlier 1,431 ms miss](../../../bench/soak/origin/slots/) for the sustained review. |
-| Blood | Hold on [#436](https://github.com/davidfowl/wirelab/issues/436). Releasing a worker does not bound how long queued bytes survive. Require a supported way to abort and a passing teardown check. |
-| Native Rattle | Keep 64 workers in the current archive contract. That configuration exceeded the local RSS limit. [Eight workers with 64 slots](../../../bench/soak/origin/retained/rattle-eight/) fit the RSS limit but missed throughput and latency in 20 of 20 windows on shared hardware. Neither run qualifies a release. |
+| Blood | Hold on [#436](https://github.com/davidfowl/wirelab/issues/436). Releasing a worker does not bound how long queued bytes survive. The [opt-in Linux fix](https://github.com/davidfowl/wirelab/commit/fcf922e4) came after the freeze. |
+| Native Rattle | Keep 64 workers in the current archive contract. That configuration exceeded the local RSS limit. [Eight workers with 64 slots](../../../bench/soak/origin/retained/rattle-eight/) fit the RSS limit but missed throughput and latency in 20 of 20 windows on shared hardware. The [later stalled-write change](https://github.com/davidfowl/wirelab/commit/b241af3c) also missed a short window. |
 
 ## What must pass next?
 
 1. **[#11](https://github.com/davidfowl/wirelab/issues/11)** Verify all three
    [strict receipts](../#did-the-three-machines-verify-the-same-revision)
-   from one successful attempt before accepting paired builds. Require
-   both copies to pass the ordinary route checks and report 14 completed
-   exchanges with counters enabled. Keep the uninterrupted clean-host
-   check and independent archive review open.
-2. **[#6](https://github.com/davidfowl/wirelab/issues/6) and [#8](https://github.com/davidfowl/wirelab/issues/8)**
-   Run all six public server profiles and the reference and nine-pair
-   matrix. Verify the [private route contract](../../../bench/soak/origin/#private-origin-contract)
-   through nginx on the actual applications. Record the next exchange or
-   close. The RC6 framing observer replaced the application.
-3. **[#4](https://github.com/davidfowl/wirelab/issues/4) and [#9](https://github.com/davidfowl/wirelab/issues/9)**
+   from one successful attempt before accepting paired builds. Both
+   copies passed the ordinary route checks and reported 14 completions
+   with counters enabled. The [archive review](results.md#can-these-clients-use-the-private-origin)
+   passed. The uninterrupted clean-host check and final review remain open.
+2. **[#4](https://github.com/davidfowl/wirelab/issues/4) and [#9](https://github.com/davidfowl/wirelab/issues/9)**
    Check admission, resource recovery and all sustained windows on
    isolated hardware. Preserve skipped offers and background errors.
    Stop if the host fails the resource check.
-4. **[#10](https://github.com/davidfowl/wirelab/issues/10)** Use RC6 only
+3. **[#10](https://github.com/davidfowl/wirelab/issues/10)** Use RC6 only
    for a version-swap rehearsal. Production needs an approved fallback
    and a successful drain, restart and rollback under load. None is approved.
-5. **[#7](https://github.com/davidfowl/wirelab/issues/7)** Independent
+4. **[#7](https://github.com/davidfowl/wirelab/issues/7)** Independent
    review of the proofs and shipped readers and writers remains mandatory.
 
 ## Strict verification inputs

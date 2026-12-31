@@ -248,9 +248,11 @@ and independent rebuild checks remain blockers even if load tests pass.
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
-**C# private origin — 1 of 7 decisions passed.** The [archive results](../evidence/server_build/97696b55/results.md)
-cover HTTP behavior for the selected route. The broader client work in
-[#6](https://github.com/davidfowl/wirelab/issues/6) stays open. Release still requires all seven decisions on the same
+**C# private origin — 2 of 7 decisions passed.** The [archive results](../evidence/server_build/97696b55/results.md)
+cover HTTP behavior and interoperability for the selected route.
+The six [request trailer mismatches](../evidence/server_build/97696b55/results.md#can-these-clients-use-the-private-origin)
+fall outside that contract. The broader [client](https://github.com/davidfowl/wirelab/issues/6)
+and [interoperability](https://github.com/davidfowl/wirelab/issues/8) issues stay open. Release still requires all seven decisions on the same
 candidate, including verification and independent review.
 
 **[RC8 at 97696b55](../evidence/server_build/97696b55/) is frozen.

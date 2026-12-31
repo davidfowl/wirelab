@@ -1,0 +1,111 @@
+{
+  "server": "Rattle",
+  "connections": 64,
+  "workers": 64,
+  "revision": "1b9c934e3ff6c9e254e7c1298dfc3da834aabbc7",
+  "archive": "a86ac7476b6a9a0ea86d7232e68b88f5079e5198a02073e34e6acead262f2423",
+  "files": {
+    "src/rattle/bazel-bin/soak": "411a181cfd189b425f68f05427b72919868a18ffdda264edea6b9b320359f5de",
+    "src/rattle/bazel-bin/soak.verdict": "411a181cfd189b425f68f05427b72919868a18ffdda264edea6b9b320359f5de"
+  },
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "6e60f7419703fa55280a8d3d54c4de996dec5ecb7f4605b04d2a438ed73ce839",
+  "filesCheckedAfter": true,
+  "free": [
+    [
+      33554432,
+      33554432
+    ],
+    [
+      33554322,
+      33554432
+    ],
+    [
+      33554322,
+      33554430
+    ],
+    [
+      null,
+      33554430
+    ],
+    [
+      null,
+      33554430
+    ],
+    [
+      null,
+      33554430
+    ],
+    [
+      null,
+      33554432
+    ],
+    [
+      null,
+      33554320
+    ],
+    [
+      null,
+      33554320
+    ],
+    [
+      null,
+      33554432
+    ]
+  ],
+  "gets": [
+    503,
+    200,
+    503
+  ],
+  "checked": 112,
+  "drained": true,
+  "replacement": {
+    "revision": "97696b5577fd0298012d3521e4e7ba100a55830c",
+    "archive": "d6ab430ffd6d3dbba7aa2f3418ba3cfab1d3160fc47f323b90c45d20021e5b74",
+    "files": {
+      "src/rattle/bazel-bin/soak": "ab91e5b0dbe9dbc8ee756c72750e37e3f6de70e7f60c350c6732e4ab8d3c4628",
+      "src/rattle/bazel-bin/soak.verdict": "ab91e5b0dbe9dbc8ee756c72750e37e3f6de70e7f60c350c6732e4ab8d3c4628"
+    }
+  },
+  "events": [
+    "held",
+    "switched",
+    "filled",
+    "stopping",
+    "offline(55)",
+    "refused(57)",
+    "released(1)",
+    "upstream(58, 0)",
+    "drained",
+    "refilled(56)",
+    "refused(115)",
+    "recovered(56)"
+  ],
+  "retired": 2,
+  "listener": [
+    [
+      1,
+      55
+    ],
+    [
+      0,
+      55
+    ],
+    [
+      0,
+      54
+    ]
+  ],
+  "proxy": {
+    "old": [
+      27,
+      28
+    ],
+    "new": 1,
+    "rejected": 2,
+    "replacement": 1,
+    "refilled": 56
+  },
+  "log_rows": 115
+}

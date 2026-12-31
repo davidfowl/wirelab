@@ -1,0 +1,147 @@
+{
+  "server": "Rattle",
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "134f5788f9299fa0291005185c227c7d90f2ab49a82ab141213edb624800f1d4",
+  "app": {
+    "soak": "ab91e5b0dbe9dbc8ee756c72750e37e3f6de70e7f60c350c6732e4ab8d3c4628"
+  },
+  "candidate": {
+    "language": "rattle",
+    "revision": "97696b5577fd0298012d3521e4e7ba100a55830c",
+    "harness": "13a4c8305dc44840f8af2dee19ecf47f2cdb980f",
+    "kit_sha256": "19afb6fa1bd7b8c693d0e3b1ea12d7e542b81328d0e2137ed456813a74d87f6e",
+    "route_args": [
+      "64",
+      "33554432",
+      "64"
+    ],
+    "passed": [
+      "left",
+      "longer-right"
+    ],
+    "files": {
+      "src/rattle/bazel-bin/soak": "ab91e5b0dbe9dbc8ee756c72750e37e3f6de70e7f60c350c6732e4ab8d3c4628",
+      "src/rattle/bazel-bin/soak.verdict": "ab91e5b0dbe9dbc8ee756c72750e37e3f6de70e7f60c350c6732e4ab8d3c4628"
+    },
+    "outcome_args": [
+      "64",
+      "33554432",
+      "64",
+      "--outcomes"
+    ],
+    "archive_sha256": "d6ab430ffd6d3dbba7aa2f3418ba3cfab1d3160fc47f323b90c45d20021e5b74",
+    "root": "longer-right"
+  },
+  "connections": 64,
+  "workers": 64,
+  "passed": true,
+  "edge": {
+    "uploads": [
+      {
+        "size": 1,
+        "checksum": 0,
+        "framing": "fixed",
+        "successor": "?after=1"
+      },
+      {
+        "size": 1,
+        "checksum": 0,
+        "framing": "chunked",
+        "successor": "?after=3"
+      },
+      {
+        "size": 1000,
+        "checksum": 626000126,
+        "framing": "fixed",
+        "successor": "?after=5"
+      },
+      {
+        "size": 1000,
+        "checksum": 626000126,
+        "framing": "chunked",
+        "successor": "?after=7"
+      },
+      {
+        "size": 65536,
+        "checksum": 2293258191,
+        "framing": "fixed",
+        "successor": "?after=9"
+      },
+      {
+        "size": 65536,
+        "checksum": 2293258191,
+        "framing": "chunked",
+        "successor": "?after=11"
+      },
+      {
+        "size": 300000,
+        "checksum": 3109464606,
+        "framing": "fixed",
+        "successor": "?after=13"
+      },
+      {
+        "size": 300000,
+        "checksum": 3109464606,
+        "framing": "chunked",
+        "successor": "?after=15"
+      },
+      {
+        "size": 4194304,
+        "checksum": 0,
+        "framing": "fixed",
+        "successor": "?after=17"
+      },
+      {
+        "size": 4194304,
+        "checksum": 0,
+        "framing": "chunked",
+        "successor": "?after=19"
+      }
+    ],
+    "outcomes": {
+      "Completed": 22,
+      "Rejected": 0,
+      "Overloaded": 0,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    },
+    "drained": true,
+    "origin_port": 54875,
+    "download": 16385,
+    "downstream_connections": 1,
+    "attempt_log": "0 POST /sum PASSED 127.0.0.1:54875 200 200\n1 GET /echo PASSED 127.0.0.1:54875 200 200\n2 POST /sum PASSED 127.0.0.1:54875 200 200\n3 GET /echo PASSED 127.0.0.1:54875 200 200\n4 POST /sum PASSED 127.0.0.1:54875 200 200\n5 GET /echo PASSED 127.0.0.1:54875 200 200\n6 POST /sum PASSED 127.0.0.1:54875 200 200\n7 GET /echo PASSED 127.0.0.1:54875 200 200\n8 POST /sum PASSED 127.0.0.1:54875 200 200\n9 GET /echo PASSED 127.0.0.1:54875 200 200\n10 POST /sum PASSED 127.0.0.1:54875 200 200\n11 GET /echo PASSED 127.0.0.1:54875 200 200\n12 POST /sum PASSED 127.0.0.1:54875 200 200\n13 GET /echo PASSED 127.0.0.1:54875 200 200\n14 POST /sum PASSED 127.0.0.1:54875 200 200\n15 GET /echo PASSED 127.0.0.1:54875 200 200\n16 POST /sum PASSED 127.0.0.1:54875 200 200\n17 GET /echo PASSED 127.0.0.1:54875 200 200\n18 POST /sum PASSED 127.0.0.1:54875 200 200\n19 GET /echo PASSED 127.0.0.1:54875 200 200\n20 GET /bytes/16385 PASSED 127.0.0.1:54875 200 200\n",
+    "log_rows": 21,
+    "free": 33554432
+  },
+  "direct_waiter": {
+    "outcomes": {
+      "Completed": 66,
+      "Rejected": 0,
+      "Overloaded": 0,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    },
+    "drained": true,
+    "occupied": 64,
+    "connections": 64,
+    "admitted": 64,
+    "finished": 64,
+    "upload_ns": 623704,
+    "get_head_ns": 1144326,
+    "get_ns": 1172518,
+    "dial_to_get_ns": 254345533,
+    "waiter_ns": 1172518,
+    "free": 33554432
+  },
+  "checked_after": true
+}
