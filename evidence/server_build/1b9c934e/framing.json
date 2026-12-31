@@ -1,0 +1,57 @@
+{
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "134f5788f9299fa0291005185c227c7d90f2ab49a82ab141213edb624800f1d4",
+  "attempts": 10,
+  "uploads": [
+    {
+      "size": 1,
+      "client": "fixed",
+      "origin": "fixed"
+    },
+    {
+      "size": 1,
+      "client": "chunked",
+      "origin": "chunked"
+    },
+    {
+      "size": 1000,
+      "client": "fixed",
+      "origin": "fixed"
+    },
+    {
+      "size": 1000,
+      "client": "chunked",
+      "origin": "chunked"
+    },
+    {
+      "size": 65536,
+      "client": "fixed",
+      "origin": "fixed"
+    },
+    {
+      "size": 65536,
+      "client": "chunked",
+      "origin": "chunked"
+    },
+    {
+      "size": 300000,
+      "client": "fixed",
+      "origin": "fixed"
+    },
+    {
+      "size": 300000,
+      "client": "chunked",
+      "origin": "chunked"
+    },
+    {
+      "size": 4194304,
+      "client": "fixed",
+      "origin": "fixed"
+    },
+    {
+      "size": 4194304,
+      "client": "chunked",
+      "origin": "chunked"
+    }
+  ]
+}

@@ -62,6 +62,19 @@ rows concern date parsing. The load handlers do not interpret request dates.
 The owner still needs to accept the restrictions on the origin leg or
 require wider support. No claim that nginx forwards either example unchanged.
 
+**Recommendation for the private origin only.** Keep the two restrictions
+for the proposed workload. In [ten ordinary uploads](framing.json) through
+the timed nginx configuration, the [test receiver](../../../bench/soak/origin/#what-framing-does-the-origin-receive)
+saw five exact lengths and five single chunked codings with bare sizes.
+All payloads matched, including both 4 MiB uploads. Neither restriction
+affected the observed inputs. This leaves the RFC differences above intact.
+
+On 31 December 2026 the [observer at 6b5ff2e1](https://github.com/davidfowl/wirelab/tree/6b5ff2e125484b7639659a8bad0443ba48834f28/bench/soak/origin/framing.py)
+used the same upload method, payloads and template as RC6 and the nginx
+binary from [the comparison](interop/SHA256SUMS). It replaced the origin
+application to inspect the forwarded requests. No RC6 server ran in this
+check.
+
 Since RC4, [#478](https://github.com/davidfowl/wirelab/issues/478) changed
 how long native Rattle waits before retiring a quiet connection. The
 [timed nginx configuration](../../../bench/soak/origin/paced.conf.in)

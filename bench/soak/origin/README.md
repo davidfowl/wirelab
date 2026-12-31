@@ -41,6 +41,37 @@ Count latency through connection setup. Keep the origin's management
 queries separate from application traffic. A quiet client at the edge
 may still leave an upstream connection idle in nginx.
 
+## What framing does the origin receive?
+
+The [ten observations](../../../evidence/server_build/1b9c934e/framing.json)
+cover 1, 1,000, 65,536, 300,000 and 4,194,304 bytes in each mode.
+The [paced client](proxied.py) sent five fixed lengths and five chunked
+uploads through [nginx](paced.conf.in). A [test receiver](framing.py)
+in place of the application saw the same framing mode on the origin
+leg each time. It checked the full payload and allowed nginx to choose
+new chunk boundaries. All chunk sizes were bare hexadecimal, including
+the last zero. Every chunked request carried a single
+`Transfer-Encoding: chunked` and ended without trailers.
+
+Each request arrived over HTTP/1.1 with `Connection: close`, without
+`Expect` or the offer tag. The driver checked the replies and matched
+one upstream attempt per upload. The test sends requests individually
+and tags even the 4 MiB uploads to check the access log. The sustained
+workload sends those in untagged bursts. This check measures neither
+capacity nor connection reuse.
+
+To repeat on private Linux loopback, set `nginx` to the verified
+[nginx 1.31.12 binary](../../../evidence/server_build/1b9c934e/interop/SHA256SUMS)
+and run from the repository root.
+
+```sh
+python3 -B -m unittest bench.soak.origin.test_framing
+python3 -B tools/netns.py taskset -c 0,1 python3 -B -m bench.soak.origin.framing "$nginx"
+```
+
+Compare the binary and template hashes with the observations. The report
+keeps framing modes and sizes. Repeat the live check to verify bytes.
+
 ## Can nginx send 100 when the origin is full?
 
 **Yes.** On C#, Blood and native Rattle a downstream client saw
