@@ -62,6 +62,22 @@ dated to RC9. The [new listener checks](outcomes/rc10.trace) passed
 68 C#, 76 Blood and 159 native Rattle exchange schedules. Vigil
 matched all nine observations on the three archived adapters.
 
+## What did a second reviewer run?
+
+On 31 December 2026 Codex `rc9_execution` reproduced all [42
+schedules](review/results.jsonl) on the first archived copy of each
+server. Each ran four admission and ten pressure schedules. All six
+commands exited zero with empty stderr. Their results matched both
+hosted reports and the RC9 observations. The reviewer checked all
+[26 input hashes](review/SHA256SUMS) before and after execution.
+A changed slot count, missing case and wrong program were each rejected.
+
+Use the [loopback procedure](../97696b55/review/#repeat-the-six-commands)
+with RC10 and observer `e2a0cda3`, Python 3.12.14 and .NET 11.0.1.
+The reviewer used CPUs 0–1 for all six commands. Pressure used 128
+slots for C# and eight each for Blood and Rattle. The 64-slot
+deployment still needs its own resource and recovery evidence.
+
 ## What passed through nginx?
 
 The [direct matrix](pairs.json) passed 18/18 on each build run.

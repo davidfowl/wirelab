@@ -5,14 +5,16 @@
 **Hold.** The source is [5fcf11ef45df59f7a0766c916a72c66eeee419c3](https://github.com/davidfowl/wirelab/tree/5fcf11ef45df59f7a0766c916a72c66eeee419c3).
 On 31 December 2026 we requested [strict verification](https://github.com/davidfowl/wirelab/actions/runs/52943983785)
 and [paired builds](https://github.com/davidfowl/wirelab/actions/runs/52943983811)
-on that revision. [Part 1 failed](#why-did-the-blood-proof-check-stop).
+on that revision. [All three parts failed](#why-did-the-blood-proof-check-stop).
 The two scoped C# passes stand. The failed suite rules out this release.
 
 ## Why did the Blood proof check stop?
 
-[Part 1](https://github.com/davidfowl/wirelab/actions/runs/52943983785/job/163938437924)
+[Part 1](https://github.com/davidfowl/wirelab/actions/runs/52943983785/job/163938437924),
+[part 2](https://github.com/davidfowl/wirelab/actions/runs/52943983785/job/163938438310)
+and [part 3](https://github.com/davidfowl/wirelab/actions/runs/52943983785/job/163938438180)
 passed the hosted duplex cases and then rejected the producer branch
-before invoking Lean. The [receipt](archives.csv) matched the expected
+before invoking Lean. All three [receipts](archives.csv) matched the expected
 revision, script and compiler. Codex reviewer `review24` reproduced
 the failure independently on the local export. The previous observer
 expected the decision to be negated immediately. The [caller changed](https://github.com/davidfowl/wirelab/commit/fcf922e4)
