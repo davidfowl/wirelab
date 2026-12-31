@@ -12,17 +12,23 @@ from zipfile import BadZipFile, ZipFile
 from bench.soak import run
 from bench.soak.origin import admission, demand, proxied, resources, trial as scoring
 from . import check, soak
-from .edge import SERVERS, fingerprint
+from .edge import SERVERS, fingerprint, select_probe
 
 ROOTS = {"left": "apps/", "longer-right": "apps/longer-right/"}
 
 
-def selected(records, archive, revision, language, root):
+def selected(records, archive, revision, language, root, *, probe_revision=None):
     """Use the reviewer's records and revision independently of the plan."""
-    kit = records / f"{language}.json"
-    record = json.loads((records / "load" / kit.name).read_text())
-    with (records / "archives.csv").open() as source:
-        digest, = [r["sha256"] for r in csv.DictReader(source) if r["name"] == f"load-{language}.zip"]
+    if probe_revision is not None:
+        if language != "dotnet":
+            raise ValueError("--probe-revision only applies to C#")
+        target = select_probe(records, revision, probe_revision)
+        kit, record, digest = target.kit, target.record, target.digest
+    else:
+        kit = records / f"{language}.json"
+        record = json.loads((records / "load" / kit.name).read_text())
+        with (records / "archives.csv").open() as source:
+            digest, = [r["sha256"] for r in csv.DictReader(source) if r["name"] == f"load-{language}.zip"]
     # Pin both workload inputs from the reviewed local record, never the ZIP or plan.
     if soak.verify(archive, digest, kit, language, revision, record["harness"],
                    probe_revision=record.get("probe_revision")) != record:
@@ -81,6 +87,7 @@ def staged(expected, records, archive, nginx):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--probe-revision", help="full commit of the separately measured C# writer")
     parser.add_argument("--language", choices=SERVERS, required=True)
     parser.add_argument("--root", choices=ROOTS, required=True)
     parser.add_argument("--records", type=Path, required=True)
@@ -100,7 +107,8 @@ def main():
     if bool(args.nginx) == bool(args.replay):
         parser.error("provide --nginx only for inspection and capture")
     try:
-        expected = selected(args.records, args.archive, args.revision, args.language, args.root)
+        expected = selected(args.records, args.archive, args.revision, args.language, args.root,
+                            probe_revision=args.probe_revision)
         if args.replay:
             result = scoring.score(args.plan, *args.replay, candidate_inputs=expected)
             print(json.dumps(result, indent=2))

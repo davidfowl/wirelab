@@ -194,7 +194,8 @@ def capture(args, expected, verify, result, stream):
 
 
 def measure(args):
-    expected = archives.selected(args.records, args.archive, args.revision, args.language, args.root)
+    expected = archives.selected(args.records, args.archive, args.revision, args.language, args.root,
+                                 probe_revision=args.probe_revision)
     name = expected["server"]
     path = args.output / "traffic.jsonl"
     if args.counter:
@@ -228,6 +229,7 @@ def main():
     for arg in ("records", "archive", "nginx", "output"):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--probe-revision", help="full commit of the separately measured C# writer")
     parser.add_argument("--language", choices=archives.SERVERS, required=True)
     parser.add_argument("--root", choices=archives.ROOTS, required=True)
     tier = parser.add_mutually_exclusive_group(required=True)

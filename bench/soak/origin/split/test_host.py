@@ -1,5 +1,5 @@
 """Exercise the host handoff offline, including a missing or stale driver."""
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -9,6 +9,26 @@ from . import channel, host, proxy
 
 
 class Host(TestCase):
+    def test_archive_selection_precedes_capture(self):
+        revision = "a" * 40
+        args = ["host", "--records", "records", "--archive", "load.zip", "--nginx", "nginx",
+                "--revision", revision, "--language", "dotnet", "--root", "left", "--rate", "100",
+                "--control"]
+        for probe in (None, "b" * 40):
+            extra = ["--probe-revision", probe] if probe else []
+            with self.subTest(probe=probe), TemporaryDirectory() as tmp:
+                output = Path(tmp) / "result"
+                with patch("sys.argv", [*args, "--output", str(output), *extra]), \
+                        patch("sys.stderr", new_callable=StringIO) as errors, \
+                        patch.object(host.archives, "selected", side_effect=ValueError("wrong app")) as select, \
+                        patch.object(host, "capture") as capture:
+                    self.assertEqual(host.main(), 2)
+                select.assert_called_once_with(Path("records"), Path("load.zip"), revision, "dotnet", "left",
+                                               probe_revision=probe)
+                self.assertIn("wrong app", errors.getvalue())
+                capture.assert_not_called()
+                self.assertFalse(output.exists())
+
     def test_wrong_trial_and_wrong_step(self):
         for kind, digest in (("tail", "b"), ("ready", "a")):
             reader = BytesIO()

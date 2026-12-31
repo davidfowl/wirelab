@@ -29,8 +29,10 @@ all 72 file copies across both build roots of the six revised
 [load archives](../resources/archives.csv), including the two incomplete
 runs. The binaries matched. The observer revision changed. For subsequent
 work select **writer-half-load.zip** (artifact 18345561612) with
-[the revised manifest](../resources/writer/measured.json). The default
-[load record](../load/dotnet.json) selects the earlier application.
+[the revised manifest](../resources/writer/measured.json). Use the
+[split-host commands](../../../../bench/soak/origin/split/#which-app-should-run-for-rc10)
+to select it directly. The default [load record](../load/dotnet.json)
+selects the earlier application.
 
 The 17 reader theorem reports rely on the [translation and runtime
 assumptions](../reader/#independent-decision). They leave the application

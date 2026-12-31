@@ -44,6 +44,34 @@ class PlannedOrigin(TestCase):
         with patch.object(trial.subprocess, "check_output", return_value=proxied.TEMPLATE.read_bytes()):
             return trial.selected(base, archive, "a" * 40, language, root)
 
+    def test_inspection_and_replay_select_the_same_measured_writer(self):
+        probe = "c" * 40
+        base, archive, nginx = self.archive("dotnet", probe_revision=probe)
+        resources = base / "resources"
+        (resources / "writer").mkdir(parents=True)
+        (base / "load/dotnet.json").rename(resources / "writer/measured.json")
+        (resources / "archives.csv").write_text(
+            f"name,sha256\nwriter-half-load.zip,{fingerprint(archive)}\n")
+        common = ["trial", "--records", str(base), "--archive", str(archive), "--revision", "a" * 40,
+                  "--root", "longer-right", "--probe-revision", probe, "--language"]
+        inspect = ["--nginx", str(nginx)]
+        replay = ["--plan", "plan", "--replay", "traffic", "samples"]
+        with patch.object(trial.subprocess, "check_output", return_value=proxied.TEMPLATE.read_bytes()):
+            with patch("sys.argv", [*common, "dotnet", *inspect]), redirect_stdout(StringIO()) as output:
+                self.assertEqual(trial.main(), 0)
+            expected = json.loads(output.getvalue())
+            self.assertEqual(expected["candidate"]["probe_revision"], probe)
+            self.assertEqual(expected["candidate"]["root"], "longer-right")
+            with (patch("sys.argv", [*common, "dotnet", *replay]), redirect_stdout(StringIO()),
+                  patch.object(scoring, "score", return_value={}) as score,
+                  patch.object(scoring, "status", return_value=1)):
+                self.assertEqual(trial.main(), 1)
+                score.assert_called_once_with(Path("plan"), Path("traffic"), Path("samples"),
+                                              candidate_inputs=expected)
+            for language in ("rattle", "blood"):
+                with self.subTest(language=language), self.assertRaisesRegex(ValueError, "only applies to C#"):
+                    trial.selected(base, archive, "a" * 40, language, "left", probe_revision=probe)
+
     def test_separate_probe_must_match_the_reviewed_record(self):
         probe = "c" * 40
         base, archive, nginx = self.archive("dotnet", probe_revision=probe)
