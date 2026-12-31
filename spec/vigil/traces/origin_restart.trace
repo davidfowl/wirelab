@@ -1,0 +1,13 @@
+trace "C# RC8 origin restart"
+  from scenario 1 seed 0
+  observes held, bind_failed, completed, lost, failed, rebound, drained
+  expect holds
+  held(1) 0
+  bind_failed 1
+  completed(1) 2
+  held(2) 3
+  lost 4
+  failed(2) 5
+  rebound 6
+  completed(3) 7
+  drained 8

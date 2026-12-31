@@ -32,6 +32,9 @@ The other five decisions remain open.
 - [At the 32 MiB upload limit](resources/), a competing GET succeeded.
   Cancelling one client returned exactly 4 MiB for a new request.
   The remaining resident memory still needs a sustained check.
+- [An occupied port and a forced stop](restart/) left the incumbent
+  serving the first upload, returned a proxy failure on the second,
+  then served a fresh POST on the same port after restart.
 - [Two C# rollout rehearsals](rollout/) checked every attempted
   request across four version changes. The driver skipped 64 of
   36,000 scheduled starts. Three of six windows missed the p99 budget.

@@ -342,6 +342,27 @@ def native_listeners():
         assert not ok and count(text, f"violates {rule}") == len(languages), text
 
 
+def origin_restart():
+    """RC8 serves the first POST despite a bind failure and never repeats the interrupted second POST."""
+    model = HERE / "origin_restart.vigil"
+    trace = HERE / "traces/origin_restart.trace"
+    ok, text = judge(model, trace, "ms")
+    assert ok and count(text, "every property holds") == 1 and "a run of the scenario" in text, text
+
+    # Keep the client-visible failure before the rebind. A fresh success
+    # cannot replace that outcome or prove an interrupted POST had no effect.
+    recorded = trace.read_text()
+    for before, after, rule in [
+        ("completed(1)", "failed(1)", "incumbent"),
+        ("failed(2) 5\n  rebound 6", "rebound 5\n  failed(2) 6", "restart"),
+        ("completed(3)", "completed(2)", "no_retry"),
+    ]:
+        assert recorded.count(before) == 1, before
+        ok, text = judge_text(model, recorded.replace(before, after), "ms")
+        failures = text.splitlines()[0].partition("violates ")[2].split(", ")
+        assert not ok and {"conformance", rule} <= set(failures), text
+
+
 def listener_outcomes():
     """A failed handler can drain and a completed drain can still fail cleanup."""
     model = HERE / "listener_outcomes.vigil"
@@ -935,7 +956,7 @@ def connection_budget():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
-                  native_listeners, generation_credit, upload_idle,
+                  native_listeners, origin_restart, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
                   connection_budget, request_budget, shared_refund, read_cancel, edge_reload]:
         check()

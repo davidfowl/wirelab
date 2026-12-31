@@ -92,7 +92,7 @@ python -u -m tests.server.shutdown.handover.rattle.replay
 python -m unittest bench.rollout.first_request.test_history bench.rollout.first_request.test_replay
 python -u bench/rollout/first_request/model/check.py
 lean -DwarningAsError=true bench/rollout/receipts/model/Receipts.lean
-python -B -m unittest evidence.server_build.test_limits evidence.server_build.test_soak evidence.server_build.test_edge evidence.server_build.test_trial tests.server.admission.qualification.test_aggregate
+python -B -m unittest evidence.server_build.test_limits evidence.server_build.test_soak evidence.server_build.test_edge evidence.server_build.test_trial evidence.server_build.97696b55.restart.test_restart tests.server.admission.qualification.test_aggregate
 python -m unittest tests.server.admission.startup.test_run
 python -u -m tests.server.admission.startup.run --replay tests/server/admission/startup/gated.jsonl
 python -u -m tests.server.admission.startup.model

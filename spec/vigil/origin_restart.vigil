@@ -1,0 +1,99 @@
+-- #10, RFC 9110 §9.2.2. One exclusive listener, three distinct POSTs,
+-- and no upstream retry on this route even if no reply arrives.
+-- Ticks order observations. The driver checks the process, port, attempts
+-- and replies. A failed POST gives no evidence about application effects.
+tick 1ms
+use "../../vigil/std/crash.vigil"
+policy listeners = 1
+pool port = listeners
+
+mutant stop_incumbent "stop the serving process when a second bind fails"
+mutant replay_post "send the interrupted POST to the replacement"
+
+proc Origin(id)
+  if free(port) == 0
+    mark bind_failed
+    done
+  wait bind
+    owner supervisor
+    holds nothing
+    on take port
+    forever "the supervisor starts a single process on the free port"
+
+  if id == 1
+    mark held(1)
+    wait first_body
+      owner uploader
+      holds port
+      on when seen(bind_failed)
+      forever "the uploader finishes the first POST after the competing bind"
+    sleep 1ms
+    mark completed(1)
+    sleep 1ms
+    mark held(2)
+    wait next_body
+      owner uploader
+      holds port
+      on when seen(lost)
+      forever "the uploader withholds the last byte until the process is lost"
+    mark completed(2)
+    give port
+  else
+    mark rebound
+    if broken replay_post
+      mark held(2)
+      mark completed(2)
+    sleep 1ms
+    mark completed(3)
+    sleep 1ms
+    give port
+    mark drained
+
+proc Restart()
+  spawn Origin(1)
+  sleep 1ms
+  spawn Origin(2)
+  wait startup
+    owner challenger
+    holds nothing
+    on when seen(bind_failed)
+    forever "the second process reports that the port is occupied"
+  if broken stop_incumbent
+    do crash("Origin", 1)
+    mark failed(1)
+    done
+  wait pending
+    owner uploader
+    holds nothing
+    on when seen(held, 2)
+    forever "the driver waits for the second upload to reach the origin"
+  sleep 1ms
+  do crash("Origin", 1)
+  mark lost
+  sleep 1ms
+  mark failed(2)
+  sleep 1ms
+  spawn Origin(3)
+
+always occupied: not seen(bind_failed) or seen(held, 1)
+always incumbent: not seen(failed, 1) and (not seen(completed, 1) or seen(bind_failed))
+always next: not seen(held, 2) or seen(completed, 1)
+always pending: not seen(lost) or seen(held, 2)
+always interrupted: not seen(failed, 2) or seen(lost)
+always restart: not seen(rebound) or seen(failed, 2)
+always no_retry: count(held) <= 2 and not seen(completed, 2)
+always fresh: not seen(completed, 3) or seen(rebound)
+always clean: not seen(drained) or seen(completed, 3)
+finally finished: count(bind_failed) == 1 and count(lost) == 1 and count(failed) == 1 and count(rebound) == 1 and count(drained) == 1
+
+scenario "an occupied bind preserves the first POST and a crash interrupts the second"
+  spawn Restart()
+  expect holds
+
+scenario "the failed challenger takes the incumbent down" with stop_incumbent
+  spawn Restart()
+  expect violates incumbent, finished
+
+scenario "the replacement repeats an interrupted POST" with replay_post
+  spawn Restart()
+  expect violates no_retry
