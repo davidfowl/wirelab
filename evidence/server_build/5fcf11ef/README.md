@@ -74,6 +74,10 @@ returned 32 MiB of credit and drained. Retain the earlier [1,431 ms
 miss](../../../bench/soak/origin/slots/). A short check on shared
 hardware cannot qualify a sustained run.
 
+The [fresh rebuild](rebuild/) matched all 62 C# and Blood file copies.
+A second reviewer [ran 28 admission and pressure schedules](review/)
+on the original kits. All 28 reproduced the hosted results.
+
 ## What happened during a process failure?
 
 The [C# operations checks](restart/) distinguished local and upstream
