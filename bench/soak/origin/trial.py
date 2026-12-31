@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 from .. import run
-from . import demand, replay
+from . import clock, demand, replay
 
 
 def read_plan(path):
@@ -18,6 +18,7 @@ def read_plan(path):
             or not demand.count(plan, "driver_start_ns") or not demand.count(plan, "origin_start_ns")
             or demand.count(plan, "uncertainty_ns") >= demand.SECONDS * replay.SECOND // 2):
         raise ValueError("invalid trial schedule")
+    clock.check(plan)
     names = {"Probe.dll", "Http11.dll"} if plan["server"] == "C#" else {"soak"}
     if (not isinstance(plan["app"], dict) or set(plan["app"]) != names or
             any(not re.fullmatch("[0-9a-f]{64}", digest)
@@ -52,7 +53,7 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
             any(traffic.get(k) != plan[k] for k in ("server", "nginx", "template", "app"))):
         raise ValueError("traffic differs from the plan")
     cpu = resources.replay(samples_path, plan["server"], plan["origin_start_ns"],
-                           plan["uncertainty_ns"], plan_sha256=digest)
+                           plan["uncertainty_ns"], plan_sha256=digest, exchange=plan.get("clock_exchange"))
     origin = traffic.get("origin_identity")
     if (not isinstance(origin, dict) or origin != cpu["origin_identity"]
             or any(type(v) is not int for v in origin.values())):

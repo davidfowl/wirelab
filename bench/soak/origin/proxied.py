@@ -134,7 +134,7 @@ def measure(name, nginx, rate, seconds, output, *, start_ns=None, plan_path=None
         report_outcomes = plan.get("collect_outcomes", False)
         check_candidate(plan, verify_candidate() if verify_candidate else None)
         # This driver starts the origin on the same monotonic clock.
-        if plan["driver_start_ns"] != plan["origin_start_ns"]:
+        if "clock_exchange" in plan or plan["driver_start_ns"] != plan["origin_start_ns"]:
             raise ValueError("the loopback driver and origin share one clock")
         expected = inputs(name, nginx)
         if (any(plan[k] != v for k, v in expected.items()) or name != plan["server"]

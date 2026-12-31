@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from tests.library.outcomes import OUTCOMES
 
-from . import demand, proxied, replay, resources, trial
+from . import clock, demand, proxied, replay, resources, trial
 from .test_continuous import MS, summary, uninterrupted
 from .test_limits import SyntheticOrigin
 from .test_resources import ERROR, START
@@ -21,14 +21,18 @@ class Trial(SyntheticOrigin):
         self.traffic = self.proc.parent / "traffic.jsonl"
         self.samples = self.proc.parent / "samples.jsonl"
         start = 10 * resources.SECOND
+        sent = start - resources.SECOND
+        self.exchange = dict(send_ns=sent - MS // 2, receive_ns=sent + MS // 2,
+                             stamp_ns=START - resources.SECOND, drift_ppb=500, error_ns=100)
         app = {"Probe.dll": "c" * 64, "Http11.dll": "d" * 64}
         self.plan.write_text(json.dumps(dict(server="C#", rate=200, driver_start_ns=start,
-                                             origin_start_ns=START, uncertainty_ns=ERROR,
+                                             origin_start_ns=START, uncertainty_ns=ERROR, clock_exchange=self.exchange,
                                              nginx="a" * 64, template="b" * 64, app=app)))
         digest = sha256(self.plan.read_bytes()).hexdigest()
         self.header = dict(server="C#", start_ns=START, uncertainty_ns=ERROR, plan_sha256=digest)
         base = self.sample()
-        self.rows = [dict(base, began_ns=0, ended_ns=1)]
+        idle = START - 100 * MS
+        self.rows = [dict(base, began_ns=idle, ended_ns=idle + 1)]
         for i, (early, late) in enumerate(resources.schedule(START, ERROR)):
             for instant in (early - 1, late):
                 cpu = base["cpu"].copy()
@@ -82,6 +86,41 @@ class Trial(SyntheticOrigin):
         self.assertEqual(trial.status(result), 0)
         self.assertEqual([(w["traffic"]["window"], w["cpu"]["window"]) for w in result["windows"]],
                          [(0, 1), (1, 2)])
+
+    def test_exchange_covers_setup_and_all_twenty_windows(self):
+        plan = json.loads(self.plan.read_bytes())
+        start = plan["driver_start_ns"]
+        # A 5 ns round trip ending 1 s before start. At 1 ppb, the
+        # earliest possible stamp needs an extra ns of outward rounding.
+        end = start - resources.SECOND
+        sample = dict(send_ns=end - 5, receive_ns=end, stamp_ns=resources.SECOND,
+                      drift_ppb=1, error_ns=2)
+        with patch.object(demand, "PERIODS", 20):
+            offset = START - start
+            self.assertEqual(clock.bounds(sample, start), (offset - 603, offset + 609))
+            for shift, required in ((0, 609), (3, 606), (8, 611)):
+                plan.update(origin_start_ns=START + shift, clock_exchange=sample, uncertainty_ns=required)
+                self.plan.write_text(json.dumps(plan))
+                trial.read_plan(self.plan)
+                plan["uncertainty_ns"] -= 1
+                self.plan.write_text(json.dumps(plan))
+                with self.assertRaisesRegex(ValueError, "too small"):
+                    trial.read_plan(self.plan)
+
+    def test_plan_and_idle_sample_must_follow_the_exchange(self):
+        plan = json.loads(self.plan.read_bytes())
+        start = plan["driver_start_ns"]
+        for change in (dict(send_ns=start), dict(receive_ns=start), dict(stamp_ns=START - ERROR),
+                       dict(drift_ppb=True), dict(drift_ppb=10**9), dict(error_ns=-1), dict(extra=0)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                clock.check(plan | dict(clock_exchange=self.exchange | change))
+        with self.assertRaisesRegex(ValueError, "local clock"):
+            clock.check(plan | dict(candidate={}))
+        with self.assertRaisesRegex(ValueError, "require a pre-start"):
+            clock.check({k: v for k, v in plan.items() if k != "clock_exchange"})
+        self.rows[0]["began_ns"] = self.exchange["stamp_ns"]
+        with self.assertRaisesRegex(ValueError, "baseline"):
+            self.score()
 
     def test_second_window_overrun_and_uncertainty(self):
         self.rows[-1]["cpu"]["usage_usec"] += 1
@@ -155,12 +194,15 @@ class Trial(SyntheticOrigin):
         for name in ("Probe.dll", "Http11.dll", "soak"):
             (self.proc.parent / name).write_bytes(name.encode())
         settings = json.loads(self.plan.read_bytes())
+        settings.pop("clock_exchange")
         commands = {"C#": ["dotnet", self.proc.parent / "Probe.dll"],
                     "Blood": [self.proc.parent / "soak"], "Rattle": [self.proc.parent / "soak"]}
         with patch.dict(proxied.run.SERVERS, commands), patch.object(proxied.admission, "origin_server") as launch:
             for name in commands:
                 inputs = proxied.inputs(name, nginx)
-                for change in (dict(origin_start_ns=1), dict(nginx="f" * 64), dict(template="e" * 64),
+                same_start = dict(self.exchange, send_ns=resources.SECOND, receive_ns=resources.SECOND)
+                for change in (dict(clock_exchange=same_start), dict(origin_start_ns=1),
+                               dict(nginx="f" * 64), dict(template="e" * 64),
                                dict(app={k: "d" * 64 for k in inputs["app"]})):
                     plan = settings | inputs | dict(server=name, driver_start_ns=START) | change
                     self.plan.write_text(json.dumps(plan))
@@ -173,6 +215,7 @@ class Trial(SyntheticOrigin):
         # Exercise the two file writers, without sleeping or opening sockets.
         plan = json.loads(self.plan.read_text())
         plan["origin_start_ns"] = plan["driver_start_ns"]
+        del plan["clock_exchange"]
         plan["collect_outcomes"] = True
         self.plan.write_text(json.dumps(plan))
         start = plan["origin_start_ns"]

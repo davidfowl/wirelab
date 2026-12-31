@@ -447,6 +447,7 @@ bytes to the [driver](proxied.py) and [observer](resources.py) with
 | `server`, `rate` | `C#`, `Blood` or `Rattle` and 100 or 200 offers per second |
 | `driver_start_ns`, `origin_start_ns` | Positive integer readings of the respective monotonic clocks for the same scheduled instant |
 | `uncertainty_ns` | Nonnegative integer upper bound on clock mapping error throughout the run |
+| `clock_exchange` | Required for separate clocks. Omit for one local clock. [Derivation and example](#how-much-can-the-two-clocks-disagree) |
 | `nginx`, `template` | Lowercase SHA-256 of the proxy executable and [unexpanded template](paced.conf.in) |
 | `app` | Object mapping each file name to its lowercase SHA-256 from the [verified load record](../../../evidence/server_build/#check-a-load-zip-offline). Use `Probe.dll` and `Http11.dll` for C#, or `soak` for either native app. |
 
@@ -490,6 +491,51 @@ attribute CPU to individual replies or cover the entire shutdown.
 Separate hosts still need a driver on the other machine, independent
 clock calibration and evidence that the process observed served that
 traffic. The simulation cannot qualify a release.
+
+## How much can the two clocks disagree?
+
+An offset measured before traffic can change before the last CPU sample.
+For example, a relative drift of 10 parts per million adds up to 6 ms
+over ten minutes. Taking another 100 seconds to start adds 1 ms more.
+The [Vigil example](../../../spec/vigil/steady_windows.vigil) starts with
+2 ms of error. A limit of 8 ms fails. A limit of 9 ms covers the example.
+
+For a separate driver, retain one timed exchange before the idle baseline.
+Use monotonic nanoseconds throughout. The driver records send and receipt.
+The origin reads its clock between receiving the request and replying.
+Put all three readings and both independent error bounds into the plan
+before either capture. These illustrative values go with a driver start
+of 10,000,000,000 ns and an origin start of 2,000,000,000 ns.
+
+```json
+{
+  "clock_exchange": {
+    "send_ns": 8999500000,
+    "stamp_ns": 1000000000,
+    "receive_ns": 9000500000,
+    "drift_ppb": 500,
+    "error_ns": 100
+  }
+}
+```
+
+The [clock check](clock.py) allows the origin to have stamped at **any**
+driver time between send and receipt. For each endpoint, subtract the
+driver time from the stamp. Widen by the combined reading error and
+the maximum relative drift from that endpoint through the scheduled
+finish, rounding up to whole nanoseconds. The planned offset (origin
+start minus driver start) plus or minus `uncertainty_ns` must contain
+the entire interval. Here the earlier endpoint needs 500,000 ns for
+transit, 100 ns for reading error and 300,501 ns for drift. The minimum
+allowance is **800,601 ns**.
+
+Document how the two machines bound reading error and relative rate
+in parts per billion over the whole interval. A single exchange cannot
+measure either bound. Keep the raw readings and reject clock steps or
+unexplained pauses. The [plan reader](trial.py) checks the arithmetic.
+Older plans with unequal starts and no exchange cannot establish it.
+The local driver and candidate checks still require one shared clock,
+even if two machines happen to give the same start number.
 
 ## How do we score ten uninterrupted minutes?
 

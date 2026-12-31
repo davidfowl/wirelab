@@ -192,7 +192,7 @@ def score(rows, name, start, uncertainty):
                 misses=misses, uncertain_windows=uncertain)
 
 
-def replay(path, server, start, uncertainty, *, plan_sha256=None):
+def replay(path, server, start, uncertainty, *, plan_sha256=None, exchange=None):
     with path.open() as stream:
         header = json.loads(stream.readline())
         digest = header.pop("plan_sha256", None)
@@ -203,6 +203,8 @@ def replay(path, server, start, uncertainty, *, plan_sha256=None):
             raise ValueError("application or schedule changed")
         rows = [json.loads(line) for line in stream]
         result = score(rows, server, start, uncertainty)
+        if exchange is not None and rows[0]["began_ns"] <= exchange["stamp_ns"]:
+            raise ValueError("idle baseline must follow the origin clock stamp")
         if digest is not None:
             result["opening"] = opening(dict(header, plan_sha256=digest), rows[0], rows[1])
         return result
@@ -226,7 +228,8 @@ def main():
                 raise ValueError("observer arguments differ from plan")
         if args.capture_pid is not None:
             capture(args.record, args.capture_pid, args.server, args.start_ns, args.uncertainty_ns, plan_sha256=digest)
-        result = replay(args.record, args.server, args.start_ns, args.uncertainty_ns, plan_sha256=digest)
+        result = replay(args.record, args.server, args.start_ns, args.uncertainty_ns, plan_sha256=digest,
+                        exchange=plan.get("clock_exchange") if args.plan else None)
     except WrongHost as error:
         print(json.dumps(dict(rejected=str(error))))
         return 1
