@@ -1,5 +1,13 @@
 namespace soak
 
+// #436. The host lends the standard library's typed operation only.
+// Borrowed access ends before WireLab closes the socket.
+priv layer LinuxAbort: wire.ReplyAbort needs { std.os.Libc } {
+    fn disconnect(peer: std.os.BorrowedFd, address: std.os.SockAddrIn) -> bool {
+        (try std.os.Libc.connect(peer.raw_fd(), address, 16u32)) is .Ok(_)
+    }
+}
+
 struct App {
     budget: wire.RequestBodyBudget,
     metrics: Option<view wire.ServerMetrics> = .None,
@@ -54,10 +62,10 @@ impl wire.Handler for App {
 }
 
 priv fn drain(options: wire.ServerOptions, app: App) -> bool
-    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, wire.ReplyAbort } {
     let control = wire.Shutdown.new()
     scope {
-        let serving = fork { try app.budget.listen_gracefully(options, app, control, 2000) }
+        let serving = fork { try app.budget.listen_with_abort(options, app, control, 2000) }
         let input = std.bytes.Bytes.new()
         while (std.sys.Stdio.read_in(mut input) ?? 0) > 0 {}
         control.stop()
@@ -75,7 +83,7 @@ priv fn total(metrics: wire.ServerMetrics, outcome: wire.ExchangeOutcome, name: 
 // port, workers, budget, optional connection limit (default 512), optional --outcomes.
 // Print totals only after a successful drain on stdin EOF.
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, LinuxAbort } {
         let args = std.os.args()
         if args.len() < 3 || args.len() > 5 { return 2 }
         let outcomes = args[args.len() - 1] == "--outcomes"

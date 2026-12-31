@@ -1,0 +1,36 @@
+namespace wire
+
+/// A Linux host that opts into listen_with_abort supplies the typed
+/// connect operation from std.os.Libc. Use the borrowed socket only for
+/// this call. Never retain or close it. The listener still owns the close.
+pub shareable service ReplyAbort {
+    fn disconnect(peer: std.os.BorrowedFd, address: std.os.SockAddrIn) -> bool;
+}
+
+priv layer NoReplyAbort: ReplyAbort {
+    fn disconnect(_peer: std.os.BorrowedFd, _address: std.os.SockAddrIn) -> bool { false }
+}
+
+// #436, spec/TEARDOWN.md. Linux disconnects a TCP socket on connect with
+// AF_UNSPEC. Linux stores both bytes of the family in len and family.
+// This operation is never for a buffered provider or a virtual descriptor.
+priv fn abort_reply(peer: std.os.Fd) -> bool needs { std.sys.Net, ReplyAbort } {
+    if !(std.os.target() is .Linux) || std.sys.Net.native_fd(peer) is .None { return false }
+    let address = std.os.sockaddr_in(0, 0)
+    address.len = 0
+    address.family = 0
+    ReplyAbort.disconnect(peer.borrow(), address)
+}
+
+/// Like listen_gracefully, with a host-supplied Linux reset for replies
+/// abandoned at a deadline, shutdown or eviction. Failure to disconnect
+/// leaves the ordinary close in place.
+pub fn RequestBodyBudget.listen_with_abort<H: ?Discard + Handler + std.Shareable>(
+    budget: view RequestBodyBudget, options: ServerOptions, app: H,
+    control: Shutdown, grace_ms: u64) -> ShutdownResult
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, ReplyAbort }
+    fails { std.sys.IoError } {
+    provide { NoPeerAddress, NoRelay } {
+        listen_relayed(budget, .None, options, app, control, grace_ms)?
+    }
+}

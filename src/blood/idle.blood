@@ -167,6 +167,8 @@ priv struct Unsent {
     size: u64,
     // Others needed the memory.
     dropped: bool = false,
+    // A later piece can have a zero offset after earlier pieces were sent.
+    started: bool = false,
     // The parts above are one piece of it. This makes the next one.
     flow: Option<Flow> = .None,
     // What is left of a file, between first and tail.
@@ -175,7 +177,7 @@ priv struct Unsent {
 
 // Send what the client takes. Returns false if the rest should wait without
 // this worker. A client that keeps reading keeps it.
-priv fn deliver(peer: std.os.Fd, first: [u8], body: [u8], tail: [u8], mut sent: u64, until: u64, listener: Acceptor, place: u64, size: u64, most: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+priv fn deliver(peer: std.os.Fd, first: [u8], body: [u8], tail: [u8], mut sent: u64, mut started: bool, until: u64, listener: Acceptor, place: u64, size: u64, most: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let total = first.len + body.len + tail.len
     let patience = if sent == 0 { UPLOAD_GLANCE_NS } else { 0 }
     let taken: u64 = 0
@@ -188,6 +190,7 @@ priv fn deliver(peer: std.os.Fd, first: [u8], body: [u8], tail: [u8], mut sent: 
         match result {
             .Ok(n) => {
                 if n == 0 { fail std.sys.io_of(std.os.EIO, "") }
+                started = true
                 sent += n
                 taken += n
                 looked = false
@@ -231,9 +234,10 @@ priv fn take_waiting(mut visit: Visit) -> (Option<Upload>, Option<Unsent>) {
 }
 
 // The names that a pattern binds are copies. Change what was moved out.
-priv fn wait_to_send(mut visit: Visit, until: u64, move reply: Unsent, sent: u64) {
+priv fn wait_to_send(mut visit: Visit, until: u64, move reply: Unsent, sent: u64, started: bool) {
     let rest = move reply
     rest.sent = sent
+    rest.started = started
     visit.until = until
     visit.since = NEVER
     visit.parked = true

@@ -70,12 +70,14 @@ priv fn next_part<H: ?Discard + Handler>(app: H, req: Request, mut rest: Unsent,
     true
 }
 
-priv fn is_last(rest: Unsent) -> bool {
-    if rest.flow is .Some(flow) { flow.done } else { true }
+// #436. More can fill Content-Length exactly. Still ask for the
+// final empty Last, but a late callback cannot make those bytes partial.
+priv fn piece_handed_over(flow: Flow) -> bool {
+    flow.done || flow.left is .Some(0)
 }
 
 // Slow means that the reply should wait without this worker.
-priv fn send_pieces<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request, mut rest: Unsent, until: u64,
+priv fn send_pieces<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request, mut rest: Unsent, mut started: bool, until: u64,
     listener: Option<view Acceptor>, place: u64, most: u64) -> PiecesEnd
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let nothing = std.bytes.Bytes.new()
@@ -86,7 +88,7 @@ priv fn send_pieces<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request
         let tail = rest.tail.view_of()
         if listener is .Some(full) {
             let sent = rest.sent
-            let done = deliver(peer, first, body, tail, mut sent, until, full, place, rest.size, most)?
+            let done = deliver(peer, first, body, tail, mut sent, mut started, until, full, place, rest.size, most)?
             rest.sent = sent
             if !done { return .Slow }
         } else {
@@ -94,7 +96,9 @@ priv fn send_pieces<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request
             let past = transmit_prefix(peer, body[into..body.len], tail, until)?
             let _ = transmit_prefix(peer, tail[past..tail.len], b"", until)?
         }
-        if is_last(rest) { return .Sent }
+        let .Some(flow) = rest.flow else { return .Sent }
+        if piece_handed_over(flow) { started = false }
+        if flow.done { return .Sent }
         require_time(until)?
         rest.first.clear()
         if !next_part(app, req, mut rest, mut nothing) { return .Broken }

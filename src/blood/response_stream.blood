@@ -12,6 +12,8 @@ priv struct Output {
     until: u64,
     prefix: std.bytes.Bytes = std.bytes.Bytes.new(),
     failed: bool = false,
+    // A fixed-length reply can finish even when its final write returns late.
+    handed_over: bool = false,
 }
 
 // RFC 9112 §§6.3, 8. Never send a partial segment to fill the last slot.
@@ -39,6 +41,7 @@ priv fn write_segment(peer: std.os.Fd, mut output: Output, data: [u8]) -> bool n
         let end: [u8] = if output.chunked { b"\r\n" } else { b"" }
         let sent = transmit_prefix(peer, data[start..data.len], end, output.until)?
         let _ = transmit_prefix(peer, end[sent..end.len], b"", output.until)?
+        if output.remaining is .Some(left) && data.len == left { output.handed_over = true }
         // The last send can finish late. Report that to the producer
         // before debiting the segment or clearing the failure flag.
         if std.sys.Clock.now() >= output.until { return false }
@@ -51,7 +54,8 @@ priv fn write_segment(peer: std.os.Fd, mut output: Output, data: [u8]) -> bool n
 
 priv fn produce_response<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request, stream: Stream, tx: std.bytes.Bytes, tail: std.bytes.Bytes, mut exchange: Exchange) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let until = exchange.until
-    transmit(peer, tx, until)?
+    transmit_marked(peer, tx, 0, until, mut exchange.partial)?
+    if stream.length is .Some(0) { exchange.partial = false }
     if std.sys.Clock.now() >= until || std.tasks.scope_cancelled() {
         settle(app, mut exchange, failure(exchange))
         return false
@@ -64,6 +68,7 @@ priv fn produce_response<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Re
         }
     }
     let short = if output.remaining is .Some(left) { left != 0 } else { false }
+    if tail.len() == 0 && (output.handed_over || (ok && !short && !output.failed)) { exchange.partial = false }
     if !ok || output.failed || short || std.sys.Clock.now() >= until || std.tasks.scope_cancelled() {
         settle(app, mut exchange, failure(exchange))
         return false

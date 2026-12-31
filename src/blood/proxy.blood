@@ -32,7 +32,7 @@ pub fn listen_forwarding<H: ?Discard + Handler + std.Shareable>(pool: std.sync.S
     let budget = RequestBodyBudget.new(options.max_buffered_body_bytes)
     let rules = std.sync.Shared.new(proxy.clone())
     defer { std.sync.Shared.release(move rules) }
-    provide { NoPeerAddress, PoolRelay(pool, rules) } {
+    provide { NoPeerAddress, NoReplyAbort, PoolRelay(pool, rules) } {
         listen_relayed(budget, .None, options, app, control, grace_ms)?
     }
 }

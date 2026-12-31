@@ -41,6 +41,24 @@ A handler that keeps content for many clients can return it from `handle_shared`
 
 One `write_timeout_ms` deadline covers short writes, the final chunk and the host flush for a response. A host callback must cooperate with cancellation. If the last write or flush returns at or after the deadline, the server closes without dispatching a buffered successor. Bytes already sent can still reach the peer. Run `tests/library/blood/checks --response-writes` after building the [test application](../../tests/library/blood/response_writes.blood) to exercise short writes across chunk boundaries, interrupted output and both deadline checks with a virtual clock.
 
+## Resetting an abandoned reply
+
+On Linux the [load host](../../bench/soak/blood/main.blood) opts into
+[`RequestBodyBudget.listen_with_abort`](abort.blood). Use the same
+arguments as `listen_gracefully` and provide a `wire.ReplyAbort` layer
+alongside `std.os.Libc` at the host entry point. Only the host manifest
+needs `ffi: Ffi {}`. The library requests no new permissions.
+
+When a deadline, forced stop or eviction cuts a reply, the worker calls
+the layer after it has joined any concurrent writer. The host borrows
+the native socket for one typed Linux disconnect. The listener still
+closes it. Once the kernel has taken the entire reply, even a late
+deadline check must preserve ordinary delivery.
+
+Other entry points, virtual sockets and failed disconnects retain the
+[ordinary close](../../spec/TEARDOWN.md#what-if-we-give-up-on-a-reply).
+Those paths may leave queued bytes after a slot returns.
+
 ## Sharing a pressure reading
 
 The [overload policy](../../spec/OVERLOAD.md) is off by default. A host

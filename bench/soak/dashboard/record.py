@@ -29,7 +29,8 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #489: only the short leak check delays RSS scoring. Nightly still scores all 20 periods.
 # #10: nightly still uses three arguments. Neither host enables outcome counters.
 # #506: include the shared argument builder. Nightly retains its three arguments and CSV.
-REVIEWED = "ccd529235c4c45b0332889c2b1d67ad77a7da740b0bcf9ee5426cf1dff910e2f"
+# #436: the Blood host opts into aborting partial replies. Traffic, schema and limits are unchanged.
+REVIEWED = "943458f3edd3cc805d80f6b8b685facbdbb7909278ea3028a7284c4158cb3275"
 PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
                  "scripts/setup-dotnet.sh", "bench/soak/origin/__init__.py")

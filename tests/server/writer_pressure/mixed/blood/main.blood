@@ -1,5 +1,13 @@
 namespace mixed
 
+// #436. The host lends the standard library's typed operation only.
+// Borrowed access ends before WireLab closes the socket.
+priv layer LinuxAbort: wire.ReplyAbort needs { std.os.Libc } {
+    fn disconnect(peer: std.os.BorrowedFd, address: std.os.SockAddrIn) -> bool {
+        (try std.os.Libc.connect(peer.raw_fd(), address, 16u32)) is .Ok(_)
+    }
+}
+
 priv struct Reports {
     metrics: wire.ServerMetrics = wire.ServerMetrics.new(),
     total: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0),
@@ -40,12 +48,12 @@ priv fn command() -> str needs { std.sys.Stdio } {
 }
 
 priv fn generation(options: wire.ServerOptions, budget: view wire.RequestBodyBudget, grace: u64) -> bool
-    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks, wire.ReplyAbort } {
     let reports = Reports {}
     let app = App { reports: .Some(reports) }
     let control = wire.Shutdown.new()
     scope {
-        let server = fork { try budget.listen_gracefully(options, app, control, grace) }
+        let server = fork { try budget.listen_with_abort(options, app, control, grace) }
         let ok = control.wait_bound()
         if ok {
             let ready = budget.available()
@@ -73,7 +81,7 @@ priv fn generation(options: wire.ServerOptions, budget: view wire.RequestBodyBud
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, LinuxAbort } {
         let args = std.os.args()
         if args.len() < 2 { return 2 }
         let stopping = args[0] == "--mixed-stop"

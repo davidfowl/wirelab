@@ -118,8 +118,7 @@ def run(server, binary, buffered=False):
         for mode in ("timeout", "cancel"):
             rows.append(dict(mode=mode, events=[]))
             # A server resets the connection when it gives up on a reply (spec/TEARDOWN.md).
-            # Blood's standard library has no call for that yet (#436).
-            observe(command, mode == "cancel", reset=server != "Blood", row=rows[-1])
+            observe(command, mode == "cancel", reset=True, row=rows[-1])
         if identity(server, binary) != before:
             raise ValueError("build changed during check")
         judge_producer(rows, independent_metrics=server == "C#")

@@ -84,7 +84,7 @@ BLOOD_REPLIES = {
     "keep the worker": (
         "                if may_wait(listener, size, most) { return false }\n", "", replies.stall),
     "send a byte twice": (
-        "    rest.sent = sent\n    visit.until", "    rest.sent = if sent > 0 { sent - 1 } else { 0 }\n    visit.until", replies.sips),
+        "    rest.sent = sent\n    rest.started", "    rest.sent = if sent > 0 { sent - 1 } else { 0 }\n    rest.started", replies.sips),
     "forget the request behind it": (
         "    visit.head.push_bytes(rx.view_of())\n}", "}", replies.stall),
     "wait for input instead of room": (
@@ -169,7 +169,7 @@ RATTLE_PIECES = {
 }
 BLOOD_PIECES = {
     "keep the worker": (
-        "req.request, mut rest, until, listener, index", "req.request, mut rest, until, .None, index"),
+        "req.request, mut rest, mut exchange.partial, until, listener, index", "req.request, mut rest, mut exchange.partial, until, .None, index"),
     "end the reply with the first piece": (
         "if flow.done { rest.tail.push_bytes", "if flow.done || flow.made == size { rest.tail.push_bytes"),
     "send a piece again": (

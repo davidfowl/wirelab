@@ -458,8 +458,8 @@ priv fn transmit_shared(peer: std.os.Fd, head: [u8], shared: std.sync.Shared<std
     if result is .Err(error) { fail error }
 }
 
-priv fn deliver_shared(peer: std.os.Fd, first: [u8], shared: std.sync.Shared<std.bytes.Bytes>, tail: [u8], mut sent: u64, until: u64, listener: Acceptor, place: u64, size: u64, most: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
-    let result = shared.with { bytes => try deliver(peer, first, bytes.view_of(), tail, mut sent, until, listener, place, size, most) }
+priv fn deliver_shared(peer: std.os.Fd, first: [u8], shared: std.sync.Shared<std.bytes.Bytes>, tail: [u8], mut sent: u64, mut started: bool, until: u64, listener: Acceptor, place: u64, size: u64, most: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let result = shared.with { bytes => try deliver(peer, first, bytes.view_of(), tail, mut sent, mut started, until, listener, place, size, most) }
     result?
 }
 
@@ -617,6 +617,7 @@ priv fn serve_application<H: ?Discard + Handler + std.Shareable>(
         -> Result<BodyStep, std.sys.IoError>,
     flush: () -> bool) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, Relay } fails { std.sys.IoError } {
     let exchange = Exchange {}
+    defer { visit.reset = exchange.reset }
     let result = provide { ApplicationHead } {
         try serve_exchanges(peer, options, app, budget, control, listener, index, mut visit, pair, flush, mut exchange)
     }
@@ -662,12 +663,18 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
         if unsent is .Some(rest) && listener is .Some(full) {
             let size = rest.size
             take_back(full, size)
+            if !rest.last {
+                exchange.partial = rest.started
+                // An eviction is reported as a transport error, but the
+                // reply was abandoned by us. Do not leave its bytes queued.
+                if rest.dropped { exchange.reset = rest.started }
+            }
             if rest.last {
                 begin_phase(mut exchange, .ResponseTimeout, visit.until)
                 if rest.dropped { fail std.sys.io_of(std.os.EIO, "") }
                 let sent = rest.sent
-                if !deliver(peer, rest.first.view_of(), b"", b"", mut sent, exchange.until, full, index, rest.size, pending_limit)? {
-                    if move unsent is .Some(more) { wait_to_send(mut visit, exchange.until, move more, sent) }
+                if !deliver(peer, rest.first.view_of(), b"", b"", mut sent, mut exchange.partial, exchange.until, full, index, rest.size, pending_limit)? {
+                    if move unsent is .Some(more) { wait_to_send(mut visit, exchange.until, move more, sent, exchange.partial) }
                     return
                 }
                 finish_write(exchange.until, flush)?
@@ -776,10 +783,10 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             let .Some(more) = move unsent else { return }
             let rest = move more
             if rest.dropped { fail std.sys.io_of(std.os.EIO, "") }
-            match send_pieces(peer, app, req.request, mut rest, exchange.until, .Some(full), index, pending_limit)? {
+            match send_pieces(peer, app, req.request, mut rest, mut exchange.partial, exchange.until, .Some(full), index, pending_limit)? {
                 .Slow => {
                     let sent = rest.sent
-                    wait_to_send(mut visit, exchange.until, move rest, sent)
+                    wait_to_send(mut visit, exchange.until, move rest, sent, exchange.partial)
                     keep_request(mut visit, mut head, taken, rx)
                     exchange.active = false
                     parted = true
@@ -788,6 +795,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 .Broken => { settle(app, mut exchange, failure(exchange)); return },
                 .Sent => {},
             }
+            exchange.partial = false
             finish_write(exchange.until, flush)?
             settle(app, mut exchange, .Completed)
             if rest.close { return }
@@ -798,10 +806,10 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             let .Some(more) = move unsent else { return }
             let rest = move more
             let .Some(file) = visit.file else { return }
-            match send_file(peer, file, mut rest, exchange.until, .Some(full), index, pending_limit)? {
+            match send_file(peer, file, mut rest, mut exchange.partial, exchange.until, .Some(full), index, pending_limit)? {
                 .Slow => {
                     let sent = rest.sent
-                    wait_to_send(mut visit, exchange.until, move rest, sent)
+                    wait_to_send(mut visit, exchange.until, move rest, sent, exchange.partial)
                     keep_request(mut visit, mut head, taken, rx)
                     exchange.active = false
                     parted = true
@@ -810,6 +818,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                 .Broken => { settle(app, mut exchange, failure(exchange)); return },
                 .Sent => close_file(mut visit),
             }
+            exchange.partial = false
             finish_write(exchange.until, flush)?
             settle(app, mut exchange, .Completed)
             if rest.close { return }
@@ -822,13 +831,14 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             let sent = rest.sent
             let stored = prepared_reply(chosen)
             let content = if stored is .Some(reply) { reply.body.view_of() } else { rest.body.view_of() }
-            if !deliver(peer, rest.first.view_of(), content, rest.tail.view_of(), mut sent, exchange.until, full, index, rest.size, pending_limit)? {
-                if move unsent is .Some(more) { wait_to_send(mut visit, exchange.until, move more, sent) }
+            if !deliver(peer, rest.first.view_of(), content, rest.tail.view_of(), mut sent, mut exchange.partial, exchange.until, full, index, rest.size, pending_limit)? {
+                if move unsent is .Some(more) { wait_to_send(mut visit, exchange.until, move more, sent, exchange.partial) }
                 keep_request(mut visit, mut head, taken, rx)
                 exchange.active = false
                 parted = true
                 return
             }
+            exchange.partial = false
             finish_write(exchange.until, flush)?
             settle(app, mut exchange, .Completed)
             if rest.close { return }
@@ -1026,10 +1036,10 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                     .Buffered => {
                         if listener is .Some(full) {
                             let sent: u64 = 0
-                            if !deliver(peer, tx.view_of(), b"", b"", mut sent, until, full, index, tx.len(), pending_limit)? {
+                            if !deliver(peer, tx.view_of(), b"", b"", mut sent, mut exchange.partial, until, full, index, tx.len(), pending_limit)? {
                                 let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
                                 let size = first.len()
-                                wait_to_send(mut visit, until, Unsent { first: move first, sent, close: req.close, size }, sent)
+                                wait_to_send(mut visit, until, Unsent { first: move first, sent, close: req.close, size }, sent, exchange.partial)
                                 left = true
                             }
                         } else { transmit(peer, tx, until)? }
@@ -1040,11 +1050,11 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                             let rest = frame_file(mut tx, mut tail, whole, req.close)
                             visit.large = whole.left >= LARGE_REPLY_BYTES
                             let .Some(file) = visit.file else { return }
-                            let end = send_file(peer, file, mut rest, until, listener, index, pending_limit)?
+                            let end = send_file(peer, file, mut rest, mut exchange.partial, until, listener, index, pending_limit)?
                             if end == .Broken { settle(app, mut exchange, failure(exchange)); return }
                             if end == .Slow {
                                 let sent = rest.sent
-                                wait_to_send(mut visit, until, move rest, sent)
+                                wait_to_send(mut visit, until, move rest, sent, exchange.partial)
                                 left = true
                             } else { close_file(mut visit) }
                         } else if flow is .Some(_) {
@@ -1055,11 +1065,11 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                             // Nothing has been sent yet, so a failure can still be a 500.
                             if !next_part(app, req.request, mut rest, mut tail) { status = 500 }
                             else {
-                                let end = send_pieces(peer, app, req.request, mut rest, until, listener, index, pending_limit)?
+                                let end = send_pieces(peer, app, req.request, mut rest, mut exchange.partial, until, listener, index, pending_limit)?
                                 if end == .Broken { settle(app, mut exchange, failure(exchange)); return }
                                 if end == .Slow {
                                     let sent = rest.sent
-                                    wait_to_send(mut visit, until, move rest, sent)
+                                    wait_to_send(mut visit, until, move rest, sent, exchange.partial)
                                     left = true
                                 }
                             }
@@ -1077,11 +1087,11 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                                 // It counts in full, because a wait takes a copy.
                                 size += shared_size(value)
                                 visit.large = shared_size(value) >= LARGE_REPLY_BYTES
-                                deliver_shared(peer, tx.view_of(), value, tail.view_of(), mut sent, until, full, index, size, pending_limit)?
+                                deliver_shared(peer, tx.view_of(), value, tail.view_of(), mut sent, mut exchange.partial, until, full, index, size, pending_limit)?
                             } else {
                                 let content = if prepared is .Some(reply) { reply.body.view_of() } else { res.body.view_of() }
                                 visit.large = content.len >= LARGE_REPLY_BYTES
-                                deliver(peer, tx.view_of(), content, tail.view_of(), mut sent, until, full, index, size, pending_limit)?
+                                deliver(peer, tx.view_of(), content, tail.view_of(), mut sent, mut exchange.partial, until, full, index, size, pending_limit)?
                             }
                             if !done {
                                 // Only a client that reads slowly costs a copy. A later
@@ -1089,7 +1099,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                                 if shared is .Some(value) { copy_shared(value, mut res.body) }
                                 let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
                                 let body = std.mem.replace<std.bytes.Bytes>(mut res.body, std.bytes.Bytes.new())
-                                wait_to_send(mut visit, until, Unsent { first: move first, body: move body, tail: move tail, sent, close: req.close, size }, sent)
+                                wait_to_send(mut visit, until, Unsent { first: move first, body: move body, tail: move tail, sent, close: req.close, size }, sent, exchange.partial)
                                 left = true
                             }
                         }
@@ -1110,6 +1120,7 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
                     return
                 }
                 if status == 0 {
+                    exchange.partial = false
                     finish_write(until, flush)?
                     settle(app, mut exchange, .Completed)
                 }
@@ -1128,10 +1139,10 @@ priv fn serve_exchanges<H: ?Discard + Handler + std.Shareable>(
             let until = fixed ?? (hint_until ?? deadline(options.write_timeout_ms))
             if listener is .Some(full) {
                 let sent: u64 = 0
-                if !deliver(peer, tx.view_of(), b"", b"", mut sent, until, full, index, tx.len(), pending_limit)? {
+                if !deliver(peer, tx.view_of(), b"", b"", mut sent, mut exchange.partial, until, full, index, tx.len(), pending_limit)? {
                     let first = std.mem.replace<std.bytes.Bytes>(mut tx, std.bytes.Bytes.new())
                     let size = first.len()
-                    wait_to_send(mut visit, until, Unsent { first: move first, sent, close: true, last: true, size }, sent)
+                    wait_to_send(mut visit, until, Unsent { first: move first, sent, close: true, last: true, size }, sent, exchange.partial)
                     return
                 }
             } else { transmit(peer, tx, until)? }

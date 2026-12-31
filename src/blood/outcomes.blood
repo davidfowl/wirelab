@@ -124,6 +124,10 @@ pub fn ServerMetrics.count(metrics: ServerMetrics, outcome: ExchangeOutcome) -> 
 priv struct Exchange {
     active: bool = false,
     broken: bool = false,
+    // #436. The kernel accepted part of this reply. Clear the flag before
+    // the post-write deadline check if the last byte went out.
+    partial: bool = false,
+    reset: bool = false,
     phase: ExchangeOutcome = .HeaderTimeout,
     until: u64 = 0,
 }
@@ -136,6 +140,9 @@ priv fn begin_phase(mut exchange: Exchange, phase: ExchangeOutcome, until: u64) 
 priv fn settle<H: ?Discard + Handler>(app: H, mut exchange: Exchange, outcome: ExchangeOutcome) {
     if !exchange.active { return }
     exchange.active = false
+    if exchange.partial && outcome is .Cancelled | .ResponseTimeout | .BodyTimeout {
+        exchange.reset = true
+    }
     Handler.ended(app, outcome)
 }
 

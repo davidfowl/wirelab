@@ -55,16 +55,17 @@ connection to end. In Rattle we ran only this test, not the proxy.
 
 ## What if we give up on a reply?
 
-**We reset the connection. C# and Rattle do. Blood cannot yet.**
+**Reset a connection when the server abandons a partial reply.** C# and
+native Rattle do this. The Blood listener needs a Linux host that opts in.
 
 An ordinary close asks the kernel to deliver what we have already handed over. If the client has stopped reading, the kernel keeps those bytes and tries for minutes, and the client never hears that the rest will not come. We measured this on all three servers ([#436](https://github.com/davidfowl/wirelab/issues/436)): each closed on time, and 36 to 212 KB was still in the kernel 150 s later. No limit of ours counted that memory.
 
-- **We gave up** when a reply had begun and its write or body deadline passed, the grace period of a stop ended, or, in Rattle, the memory limit dropped it. A reset frees the bytes at once, and the client's next read fails.
+- **We gave up** when a reply had begun and its write or body deadline passed, the grace period of a stop ended, or the listener evicted the reply to reclaim memory. A reset frees the bytes at once, and the client's next read fails.
 - **An HTTP/1.0 client gains most.** A reply of unknown length ends with the close there, so an ordinary close makes half a reply look whole.
 - **A reply handed over in full** keeps the ordinary close, however slowly the client reads.
 - **A refusal, a request that timed out and a producer that failed** keep the ordinary close too. There the client is still reading.
 - **C#** closes with no time to linger. **Rattle** has no stable call for that in its standard library, so it connects the socket to no address family, which on Linux ends the connection the same way.
-- **Blood's standard library offers neither**, and a library may not call C by itself. Every program that uses our server would have to allow foreign code and hand it in. We would rather wait for a call in Blood. Usually part of the upload is still unread when Blood closes, and then the kernel resets the connection by itself. In 42,694 runs of [one test](../tests/library/duplex.py) four clients were not told, and the kernel still held 102 or 164 KB of the reply seven seconds later. The test accepts exactly that state from Blood and says so.
+- **Blood** can use a [Linux host layer](../src/blood/#resetting-an-abandoned-reply) for the same disconnect. The host supplies the typed standard library call on a borrowed socket. The worker tracks the first accepted byte across [parked replies](../src/blood/idle.blood) and clears that state after the last byte, before checking the deadline again. It [disconnects](../src/blood/shutdown.blood) only after any duplex tasks have joined. The [load host](../bench/soak/blood/main.blood) and [duplex host](../tests/library/blood/duplex.blood) enable it. With ordinary close, four of 42,694 earlier trials still held 102 or 164 KB seven seconds later. The [duplex check](../tests/library/duplex.py) now fails that observation on all three hosts.
 - **C17** [closes in the ordinary way](../src/c/core/listener.c) too. We read its code and did not measure it.
 
 [The test](../tests/library/cut_replies.py) fills a client that has stopped reading, then looks in the kernel's table for the server's end. The builds before this change fail it. [Another](../tests/server/writer_pressure/mixed/stop.py) pauses a reply that waits without a worker in Rattle and ends the grace period. Our first Rattle version closed that one in the ordinary way. [reply_cut.vigil](vigil/reply_cut.vigil) states the rule. nginx has the same reset as an option, [`reset_timedout_connection`](https://nginx.org/en/docs/http/ngx_http_core_module.html#reset_timedout_connection), off by default.

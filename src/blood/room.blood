@@ -62,6 +62,7 @@ priv linear struct Visit {
     since: u64,
     until: u64,
     parked: bool = false,
+    reset: bool = false,
     upload: Option<Upload> = .None,
     head: std.bytes.Bytes = std.bytes.Bytes.new(),
     large: bool = false,

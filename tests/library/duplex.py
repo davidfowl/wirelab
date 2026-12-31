@@ -46,9 +46,6 @@ DIFFERENCES = {
     # the server refuses before any 103. In C# and Rattle the step after a
     # flushed hint returns the duplex reply, so the 103 is already sent.
     "hint before refusal": {"csharp": HINT, "rattle": HINT, "blood": b""},
-    # Blood cannot reset a connection yet (#436). It closes on time, but if all
-    # input was read then, the client is not told and the kernel keeps the reply.
-    "client told": {"csharp": True, "rattle": True, "blood": False},
 }
 
 
@@ -418,9 +415,8 @@ def blocked(port, library):
         try:
             peer.sendall(request(b"POST", b"/echo", b"Content-Length: %d\r\n" % size) + bytes(size))
         except socket.timeout:
-            if silent_close(port, peer) and not different("client told", library):
-                print(library, "closed without telling the client (#436)", flush=True)
-                return
+            if silent_close(port, peer):
+                raise ValueError(f"{library} closed without telling the client (#436)") from None
             state = kernel(port, peer.getsockname()[1])
             detail = timeout_report(port, "sendall", start)
             raise ValueError(f"the server was still open after the upload stalled: {state} ({detail})") from None
@@ -507,7 +503,7 @@ CASES = {
     "write": [("stalled upload at the write deadline", stalled), ("slow upload at the write deadline", trickle),
               ("unread reply at the write deadline", blocked), ("3 response timeouts", outcomes, 0, 0, 0, 0, 0, 3)],
 }
-# Only the Rattle host has these modes. The C# and Blood versions are in tests/server/duplex.
+# C# and Blood run these cases in tests/server/duplex. Their hosts also support expire for cut_replies.
 # "hosted" repeats the normal cases on a transport that sends nothing before a flush.
 RATTLE_CASES = {
     "hosted": [*CASES["normal"], ("205, 304 and CONNECT refusals", more_refusals)],

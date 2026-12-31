@@ -38,18 +38,17 @@ class SilentClose(unittest.TestCase):
         self.server.close()
         self.assertFalse(duplex.silent_close(self.port, self.client))
 
-    def test_only_blood_may_do_it(self):
-        """The upload times out. The state in the kernel decides, and then the library."""
+    def test_every_enabled_host_must_reset(self):
+        """An ordinary close must fail even if it releases a listener slot."""
         with mock.patch.object(duplex, "kernel", return_value=("04", 2, 0)), \
                 mock.patch.object(duplex.socket.socket, "sendall", side_effect=socket.timeout), \
                 socket.create_server((duplex.HOST, 0)) as listener:
             port = listener.getsockname()[1]
             with mock.patch.object(duplex, "timeout_report") as probe:
-                duplex.blocked(port, "blood")
+                for library in ("blood", "csharp", "rattle", "rust"):
+                    with self.assertRaisesRegex(ValueError, "closed without telling"):
+                        duplex.blocked(port, library)
                 probe.assert_not_called()
-            for library in ("csharp", "rattle", "rust"):
-                with self.assertRaisesRegex(ValueError, "still open"):
-                    duplex.blocked(port, library)
             with mock.patch.object(duplex, "kernel", return_value=("01", 2, 0)), self.assertRaisesRegex(ValueError, "still open"):
                 duplex.blocked(port, "blood")
 

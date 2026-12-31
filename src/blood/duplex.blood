@@ -34,7 +34,7 @@ priv fn run_duplex<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request,
     flush: () -> bool) -> bool
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let until = exchange.until
-    transmit(peer, tx, until)?
+    transmit_marked(peer, tx, 0, until, mut exchange.partial)?
     finish_write(until, flush)?
     // RFC 9112 §6.1, #129. As in produce_response, the staged tail
     // selects framing. An HTTP/1.0 reply has no last chunk and sends
@@ -71,7 +71,9 @@ priv fn run_duplex<H: ?Discard + Handler>(peer: std.os.Fd, app: H, req: Request,
     }
     let read_ok = cursor.error == 0
     let write_ok = !output.failed && !failed
-    if !duplex_end(cursor.complete, read_ok, write_ok, produced) || std.tasks.scope_cancelled() || std.sys.Clock.now() >= until {
+    let complete = duplex_end(cursor.complete, read_ok, write_ok, produced)
+    if complete && tail.len() == 0 { exchange.partial = false }
+    if !complete || std.tasks.scope_cancelled() || std.sys.Clock.now() >= until {
         exchange.broken = broken
         let outcome = failure(exchange)
         if outcome == .ApplicationFailed && cursor.error != 0 { settle(app, mut exchange, refusal(exchange, cursor.error)) }

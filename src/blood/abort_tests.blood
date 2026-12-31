@@ -1,0 +1,41 @@
+namespace wire
+
+@derive(Copy)
+priv struct AbortTestApp {}
+
+impl Handler for AbortTestApp {
+    fn handle(_app: AbortTestApp, _req: Request, mut _res: Response) {}
+}
+
+test "only abandoned partial replies request a reset" {
+    let app = AbortTestApp {}
+    for outcome in [ExchangeOutcome.ResponseTimeout, .BodyTimeout, .Cancelled] {
+        let partial = Exchange { active: true, partial: true }
+        settle(app, mut partial, outcome)
+        assert partial.reset
+
+        // Also covers the last write finishing at the deadline. Its
+        // exchange is late even though the kernel already has every byte.
+        let whole = Exchange { active: true }
+        settle(app, mut whole, outcome)
+        assert !whole.reset
+    }
+
+    for outcome in [ExchangeOutcome.ApplicationFailed, .Rejected, .TransportFailed] {
+        let failed = Exchange { active: true, partial: true }
+        settle(app, mut failed, outcome)
+        settle(app, mut failed, .Cancelled)
+        assert !failed.reset
+    }
+}
+
+test "the last declared byte can arrive before the producer says Last" {
+    let flow = Flow { state: std.bytes.Bytes.new(), left: .Some(1) }
+    assert !piece_handed_over(flow)
+    flow.left = .Some(0)
+    assert piece_handed_over(flow)
+    flow.left = .None
+    assert !piece_handed_over(flow)
+    flow.done = true
+    assert piece_handed_over(flow)
+}

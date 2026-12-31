@@ -123,17 +123,18 @@ priv fn send_with_head(peer: std.os.Fd, file: std.os.Fd, mut rest: Unsent, until
 }
 
 // Slow means that the reply should wait without this worker, as in deliver.
-priv fn send_file(peer: std.os.Fd, file: std.os.Fd, mut rest: Unsent, until: u64, listener: Option<view Acceptor>, place: u64, most: u64) -> PiecesEnd
+priv fn send_file(peer: std.os.Fd, file: std.os.Fd, mut rest: Unsent, mut started: bool, until: u64, listener: Option<view Acceptor>, place: u64, most: u64) -> PiecesEnd
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let block = std.bytes.Bytes.new()
     send_with_head(peer, file, mut rest, until, mut block)?
+    if rest.sent != 0 { started = true }
     let .Some(start) = rest.part else { return .Broken }
     let part = start
     let head = rest.first.len()
     let sent = rest.sent
     if sent < head {
         if listener is .Some(full) {
-            let done = deliver(peer, rest.first.view_of(), b"", b"", mut sent, until, full, place, rest.size, most)?
+            let done = deliver(peer, rest.first.view_of(), b"", b"", mut sent, mut started, until, full, place, rest.size, most)?
             rest.sent = sent
             if !done { return .Slow }
         } else { let _ = transmit_prefix(peer, rest.first.view_of(), b"", until)? }
@@ -180,7 +181,7 @@ priv fn send_file(peer: std.os.Fd, file: std.os.Fd, mut rest: Unsent, until: u64
     }
     if listener is .Some(full) {
         let past = sent - head
-        let done = deliver(peer, rest.tail.view_of(), b"", b"", mut past, until, full, place, rest.size, most)?
+        let done = deliver(peer, rest.tail.view_of(), b"", b"", mut past, mut started, until, full, place, rest.size, most)?
         rest.sent = head + past
         if !done { return .Slow }
     } else { let _ = transmit_prefix(peer, rest.tail.view_of(), b"", until)? }

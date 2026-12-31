@@ -1,5 +1,13 @@
 namespace checks
 
+// #436. The host lends the standard library's typed operation only.
+// Borrowed access ends before WireLab closes the socket.
+priv layer LinuxAbort: wire.ReplyAbort needs { std.os.Libc } {
+    fn disconnect(peer: std.os.BorrowedFd, address: std.os.SockAddrIn) -> bool {
+        (try std.os.Libc.connect(peer.raw_fd(), address, 16u32)) is .Ok(_)
+    }
+}
+
 priv fn header(mut res: wire.Response, name: str, value: str) {
     let field = wire.Field { name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new() }
     field.name.push_str(name)
@@ -237,7 +245,7 @@ impl wire.Handler for App {
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, LinuxAbort } {
         let args = std.os.args()
         if args.len() == 3 && args[0] == "--pipeline-pressure" {
             let .Some(port) = wire.port_number(args[1]) else { return 2 }

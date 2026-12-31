@@ -4,6 +4,7 @@ An ordinary close sends what is left first, however long that takes. The client
 here takes nothing more, so its share of the reply would stay for minutes. See
 spec/TEARDOWN.md, "What if we give up on a reply?"."""
 import errno
+from io import BytesIO
 import socket
 import sys
 import time
@@ -11,8 +12,8 @@ import time
 from tests.library import duplex
 from tests.library.duplex import CHUNKED, HOST, LAST, SHORT_SECONDS, chunk, kernel, request
 
-# Blood's standard library has no call that resets a connection. See the same section.
-LIBRARIES = ("csharp", "rattle")
+# The Linux Blood host supplies the reset operation for this listener.
+LIBRARIES = ("csharp", "blood", "rattle")
 # Far above the time a loaded machine needs, and far below the minutes that the kernel waits.
 SOON = 5
 
@@ -99,6 +100,15 @@ def complete(port):
         while part := peer.recv(1 << 16):
             got += part
     assert got.count(b"HTTP/1.1 200") == 1 and got.endswith(LAST) and len(got) > len(data), bytes(got[:200])
+    # The echo can split a single upload chunk across several reads.
+    reader = BytesIO(got)
+    duplex.chunked_head(reader)
+    echoed = bytearray()
+    while size := int(reader.readline(), 16):
+        echoed += reader.read(size)
+        assert reader.read(2) == b"\r\n"
+    assert reader.read() == b"\r\n"
+    assert echoed == data + b"end:0", "echo data or trailer count changed"
     return f"{len(got)} bytes, then an ordinary end"
 
 
