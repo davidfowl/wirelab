@@ -493,7 +493,7 @@ lean lean/EarlyHints.lean
 
 One [wire test](duplex.py) runs the same cases against a duplex host in each library: [C#](csharp/DuplexHost.cs), [Blood](blood/duplex.blood) and [Rattle](../../src/rattle/checks/duplex.rs). It requires the same bytes from all three apart from the date. Each acknowledged record must arrive before the client sends the next one. The other cases cover a head sent before any upload, a held last byte of the trailer section, reuse and close, a producer that stops reading or fails, a truncated and a malformed upload, HEAD, 204, a hint and a buffered handler, HTTP/1.0, a second client, and a stalled, slow or unread exchange at the body and at the write deadline.
 
-[A second test](cut_replies.py) uses all three Linux hosts. Blood enables the [host-supplied reset](../../src/blood/#resetting-an-abandoned-reply). It stops reading, waits until the server gives up at the write deadline or at the end of a stop, and requires that the kernel then holds nothing of the reply. A complete reply that is read late must still arrive.
+[A second test](cut_replies.py) uses all three Linux hosts. Blood enables the [host-supplied reset](../../src/blood/#resetting-an-abandoned-reply). It stops reading, waits until the server gives up at the write deadline or at the end of a stop, and requires that the kernel then holds nothing of the reply. A complete reply that is read late must still arrive. [A third](live_cut.py) asks the same of the [live examples](../../examples/live) with an endless event stream.
 
 Two differences are written into the test as expected values. Only Rattle puts a reason phrase on the closing 500. Blood refuses a hint combined with duplex before any 103, because its handler sets both on one response.
 

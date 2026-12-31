@@ -43,7 +43,10 @@ One `write_timeout_ms` deadline covers short writes, the final chunk and the hos
 
 ## Resetting an abandoned reply
 
-On Linux the [load host](../../bench/soak/blood/main.blood) opts into
+**Do this if your handler streams.** A stalled client can otherwise leave
+megabytes in the kernel for minutes after its slot returns.
+
+On Linux the [live example](../../examples/live/blood/main.blood) opts into
 [`RequestBodyBudget.listen_with_abort`](abort.blood). Use the same
 arguments as `listen_gracefully` and provide a `wire.ReplyAbort` layer
 alongside `std.os.Libc` at the host entry point. Only the host manifest

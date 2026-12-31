@@ -12875,3 +12875,14 @@ Their memory maps differed in one place: glibc's pools, 7 to 54 MiB.
 the same server rests at 15 to 26 MiB instead of 56 to 89 and peaks at 81
 instead of 150. We already recommended that build. The long soak did not use it.
 A soak has to run the program that people will run.
+
+## 946 · The example that people copy kept the fault
+
+Blood can reset a reply it gave up on since [#436](https://github.com/davidfowl/wirelab/issues/436),
+if the host lends it one call. Our test hosts did. The live example did not,
+and it is the host that streams to clients that may stall. One stalled client
+left 3.3 MB in the kernel after the server had closed.
+
+It lends the call now, and [a test](../tests/library/live_cut.py) runs the live
+hosts of all three languages. An option that is off by default needs a test on
+the program that we tell people to start from.

@@ -187,7 +187,7 @@ echo "48 C# policy outputs agree with Lean"
 if [[ ${1:-native} == native ]]; then
   python evidence/check-rattle-plan.py
   # The checks below also read the compiler and the proofs. With a disk cache Bazel leaves those out unless asked.
-  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build --remote_download_outputs=all :wire :hello :store :handler_checks :client_example :activation :duplex_progress :soak :framing_marks :shutdown_marks :files)
+  (cd src/rattle && bazel --output_user_root="$XDG_CACHE_HOME/bazel" --batch build --remote_download_outputs=all :wire :hello :store :handler_checks :client_example :activation :duplex_progress :soak :framing_marks :shutdown_marks :files :live)
   cmp src/rattle/bazel-bin/activation.verdict src/rattle/bazel-bin/activation
   cmp src/rattle/bazel-bin/framing_marks.verdict src/rattle/bazel-bin/framing_marks
   cmp src/rattle/bazel-bin/shutdown_marks.verdict src/rattle/bazel-bin/shutdown_marks
@@ -387,6 +387,10 @@ if [[ ${1:-native} == native ]]; then
   python -B -m unittest tests.library.test_duplex
   python -u -m tests.library.duplex
   python -u -m tests.library.cut_replies
+  # #436. The live examples stream to clients that can stall, and people copy them.
+  dotnet build examples/live/csharp -c Release
+  (cd examples/live/blood && mkdir -p bin && blood check && blood lint && blood build -o bin/live)
+  python -u -m tests.library.live_cut
   python -u evidence/check-rattle-duplex.py
   python -u evidence/check-rattle-duplex-rule.py
   dotnet run --project tests/server/duplex -c Release
