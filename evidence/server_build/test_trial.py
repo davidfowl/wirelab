@@ -67,8 +67,9 @@ class PlannedOrigin(TestCase):
             manifest.write_text(json.dumps(changed))
             with self.subTest(other=other), self.assertRaises(ValueError):
                 self.select(base, archive, "dotnet", "left")
+            candidate = dict(changed, root="left", archive_sha256=fingerprint(archive))
             with self.assertRaises(ValueError):
-                scoring.check_candidate(dict(expected, candidate=changed), expected)
+                scoring.check_candidate(dict(expected, candidate=candidate), expected)
 
     def test_check_supporting_files_and_restore_command(self):
         for language, changed in (("dotnet", "Probe.runtimeconfig.json"),

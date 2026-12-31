@@ -35,6 +35,22 @@ class Queueing(TestCase):
         self.rows = [queueing.reading(123, 8000, self.proc, check_backlog=edge) for edge in (True, False, True)]
         self.rows[1].update(queued=56, sockets=65, fds=448)
 
+    def test_transient_descriptor_loss_keeps_the_original_start(self):
+        snapshot = queueing.sockets.snapshot(123, 8000, self.proc)
+        lost = FileNotFoundError(2, "closed", str(self.proc / "123/fd/57"))
+        self.clock.side_effect = (1, 2, 3, 4, 5)
+        with patch.object(queueing.sockets, "snapshot", side_effect=[lost, lost, lost, snapshot]):
+            row = queueing.reading(123, 8000, self.proc)
+        self.assertEqual((row["began_ns"], row["ended_ns"], row["fd_retries"]), (1, 5, 3))
+
+    def test_incomplete_walk_never_extends_the_gap_or_hides_a_lost_process(self):
+        for missing in ("fd/57", "net/tcp"):
+            failure = FileNotFoundError(2, "missing", str(self.proc / "123" / missing))
+            self.clock.side_effect = (1, 1_000_000_001) if missing == "fd/57" else (1,)
+            with self.subTest(missing=missing), patch.object(queueing.sockets, "snapshot", side_effect=failure), \
+                    self.assertRaises(FileNotFoundError):
+                queueing.reading(123, 8000, self.proc)
+
     def test_limits_and_peak_at_the_boundary(self):
         self.assertEqual(self.ss.call_count, 2)
         result = queueing.score(self.rows, LISTENER)

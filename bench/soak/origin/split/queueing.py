@@ -32,13 +32,20 @@ def reading(pid, port, proc=Path("/proc"), *, check_backlog=False):
         raise ValueError("origin and observer need the same network namespace")
     # A request may finish during the fd walk. Retry the whole walk,
     # keeping the original start time so the sampling gap stays visible.
-    for attempt in range(3):
+    retries = 0
+    while True:
         try:
             row = sockets.snapshot(pid, port, proc)
             break
-        except FileNotFoundError:
-            if attempt == 2:
+        except FileNotFoundError as error:
+            # #4. Three walks can race three different closes. Only retry
+            # a vanished descriptor, never a missing process or TCP table.
+            lost = Path(error.filename or "")
+            if (lost.parent != process / "fd" or not lost.name.isdecimal()
+                    or monotonic_ns() - began >= replay.SECOND):
                 raise
+            retries += 1
+    row["fd_retries"] = retries
     row["fds"] = len(list((process / "fd").iterdir()))
     if check_backlog:
         row.update(backlog(row["listener"]))
