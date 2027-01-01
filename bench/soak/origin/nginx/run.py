@@ -38,7 +38,8 @@ def overload(nginx):
     return row
 
 
-def capture(mode, archive, nginx, output):
+def capture(mode, archive, nginx, output, *, group_prefix=None):
+    require(group_prefix is None or mode == "compare", "--group-prefix requires compare")
     require({n for _, n in socket.if_nameindex()} == {"lo"}, "use tools/netns.py")
     require(len(os.sched_getaffinity(0)) == 4 and os.environ["DOTNET_PROCESSOR_COUNT"] == "4"
             and int(os.environ["DOTNET_GCHeapHardLimit"], 16) == run.HEAP_LIMIT
@@ -60,7 +61,9 @@ def capture(mode, archive, nginx, output):
                     info["controls"] = check(nginx)
                 else:
                     from .measure import measure
-                    info["exits"] = measure(nginx, output)
+                    if group_prefix is not None:
+                        info["hosted"] = True
+                    info["exits"] = measure(nginx, output, group_prefix=group_prefix)
             verify()
             require(edge.fingerprint(nginx) == NGINX and edge.fingerprint(CONFIG) == info["deployment"]
                     and edge.fingerprint(proxied.TEMPLATE) == info["baseline"], "changed nginx inputs")
@@ -74,4 +77,8 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=["check", "compare"])
     for name in ("archive", "nginx", "output"):
         parser.add_argument(name, type=Path)
-    capture(**vars(parser.parse_args()))
+    parser.add_argument("--group-prefix", type=Path, help="compare only, prefix of fresh cgroups -a1, -b1, -b2, -a2")
+    args = parser.parse_args()
+    if args.mode != "compare" and args.group_prefix is not None:
+        parser.error("--group-prefix requires compare")
+    capture(**vars(args))

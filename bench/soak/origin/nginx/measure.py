@@ -6,6 +6,7 @@ from time import monotonic_ns
 from unittest.mock import patch
 
 from bench.library import memory, process_clock
+from evidence.server_build.b9923a21.rollout import samples
 from .. import admission, proxied
 from ..split import proxy
 
@@ -31,7 +32,7 @@ def instrument(text):
     return text.replace(log, steady).replace(expect, expect + "\n" + line("add_header X-WireLab-Upstream "))
 
 
-def snapshot(pid, directory):
+def snapshot(pid, directory, group=None):
     began = monotonic_ns()
     origin = proxied.origin_identity(pid)
     origin.update(rss_kib=memory(pid, "status", "VmRSS"), hwm_kib=memory(pid, "status", "VmHWM"))
@@ -40,11 +41,12 @@ def snapshot(pid, directory):
         row["cpu_ns"] = process_clock(row["pid"])()
         if not proxied.origin_identity(row["pid"]).items() <= row.items():
             raise ValueError("process changed during sampling")
-    return dict(began_ns=began, ended_ns=monotonic_ns(), origin=origin, nginx=nginx)
+    extra = {} if group is None else {"limits": samples.sample(group, pid)}
+    return dict(began_ns=began, ended_ns=monotonic_ns(), origin=origin, nginx=nginx, **extra)
 
 
 @contextmanager
-def observe(template):
+def observe(template, group=None):
     # Both arms use proxied.measure's own startup, workload, recovery and drain.
     server, edge = admission.origin_server, proxied.recorded_edge
     pid = None
@@ -60,23 +62,25 @@ def observe(template):
     def monitored(nginx, port, result):
         with edge(nginx, port, result) as endpoints:
             directory = endpoints[2].parent
-            cost = result["cost"] = dict(before=snapshot(pid, directory))
+            cost = result["cost"] = dict(before=snapshot(pid, directory, group))
             try:
                 yield endpoints
             finally:
-                cost["after"] = snapshot(pid, directory)
+                cost["after"] = snapshot(pid, directory, group)
 
     with patch.object(admission, "origin_server", origin), patch.object(proxied, "recorded_edge", monitored), \
             patch.object(proxied, "TEMPLATE", template):
         yield
 
 
-def measure(nginx: Path, out: Path):
+def measure(nginx: Path, out: Path, *, group_prefix=None):
     exits = {}
     with TemporaryDirectory() as tmp:
         alternate = Path(tmp) / "instrumented.conf.in"
         alternate.write_text(instrument(ORIGIN.read_text()))
         for name in ORDER:
-            with observe(PACED if name.startswith("a") else alternate):
-                exits[name] = proxied.measure("C#", nginx, 100, 30, out / f"{name}.jsonl", report_outcomes=True)
+            group = Path(f"{group_prefix}-{name}") if group_prefix is not None else None
+            with observe(PACED if name.startswith("a") else alternate, group):
+                exits[name] = proxied.measure("C#", nginx, 100, 30, out / f"{name}.jsonl",
+                                              origin_group=group, report_outcomes=True)
     return exits

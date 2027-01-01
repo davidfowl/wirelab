@@ -9,6 +9,10 @@ on:
         description: Run the controller handoff at the configured listen depth instead of the paced rollout
         type: boolean
         default: false
+      nginx_compare:
+        description: Check the private nginx route and compare both configurations on RC10
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,12 +26,19 @@ jobs:
   rollout:
     env:
       BACKLOG_ONLY: ${{ inputs.backlog_only }}
+      NGINX_COMPARE: ${{ inputs.nginx_compare }}
       RC9: evidence/server_build/5fcf11ef
       RC10: evidence/server_build/b9923a21
     if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Reject conflicting diagnostics
+        if: inputs.backlog_only && inputs.nginx_compare
+        run: |
+          echo "Choose only one of backlog_only and nginx_compare." >&2
+          exit 2
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -91,6 +102,9 @@ jobs:
           if [[ $BACKLOG_ONLY == true ]]; then
             leaves=("$prefix"-{promotion,rollback}-{0,1})
             label=backlog-handoff
+          elif [[ $NGINX_COMPARE == true ]]; then
+            leaves=("$prefix"-{a1,b1,b2,a2})
+            label=nginx-compare
           fi
           for group in "${leaves[@]}"; do
             sudo mkdir "$group"
@@ -137,8 +151,28 @@ jobs:
           cmp "$results/backlog.trace" "$results/replay.trace"
           exit "$status"
 
+      - name: Check the private route and compare nginx configurations on RC10
+        if: inputs.nginx_compare
+        run: |
+          source env.sh
+          results="$RUNNER_TEMP/results"
+          trap 'echo "$?" > "$results/exit.txt"' EXIT
+          run_nginx_trial() {
+            local mode=$1
+            shift
+            sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" DOTNET_PROCESSOR_COUNT=4 \
+              DOTNET_GCHeapHardLimit=0x6000000 DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+              GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" \
+              prlimit --nofile=512:512 python3 -B tools/netns.py \
+              python3 -B -m bench.soak.origin.nginx.run "$mode" \
+              "$RUNNER_TEMP/rc10.zip" "$NGINX" "$results/$mode" "$@"
+          }
+          run_nginx_trial check
+          run_nginx_trial compare --group-prefix "$GROUP_PREFIX"
+          python3 -B -m bench.soak.origin.nginx.report --hosted "$results/compare" > "$results/score.jsonl"
+
       - name: Promote RC10 and roll back to a fresh RC9 on private loopback
-        if: ${{ !inputs.backlog_only }}
+        if: ${{ !inputs.backlog_only && !inputs.nginx_compare }}
         run: |
           source env.sh
           results="$RUNNER_TEMP/results"
@@ -157,7 +191,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ${{ inputs.backlog_only && 'backlog-handoff' || 'rollout' }}-${{ github.run_attempt }}
+          name: ${{ inputs.backlog_only && 'backlog-handoff' || inputs.nginx_compare && 'nginx-compare' || 'rollout' }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/results/
           if-no-files-found: warn
           retention-days: 30

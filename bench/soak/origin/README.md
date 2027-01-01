@@ -47,6 +47,10 @@ may still leave an upstream connection idle in nginx.
 
 ## Private origin contract
 
+The [operational nginx profile](nginx/) compares bounded upstream
+reuse with the frozen route. Its results stay separate from the release
+score. Keep the configuration digest with every run.
+
 Use [nginx 1.31.12](../../../evidence/server_build/1b9c934e/interop/SHA256SUMS)
 and the [paced template](paced.conf.in) for this qualification. Send
 HTTP/1.1 on both legs. Two nginx workers share 56 places for `/sum`,

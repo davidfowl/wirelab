@@ -1,0 +1,50 @@
+-- #517. Snapshot of the private HTTP/1.1 route to one origin. Each
+-- active request costs at most one upstream socket. The request limit
+-- is shared across generations, but every worker has its own idle pool.
+-- Excludes sockets still closing, direct probes and the listen queue.
+-- No claim about TCP timing, idle expiry or actual free listener slots.
+tick 1ms
+policy slots = 64
+policy requests = 56
+policy workers = 2
+policy per_worker = 2
+policy generations = 2
+policy steady_spare = 4
+
+mutant oversized "give each worker one more idle socket"
+mutant overlap "start a third generation before the oldest retires"
+
+proc Account()
+  live = if broken overlap then generations + 1 else generations
+  limit = if broken oversized then per_worker + 1 else per_worker
+  choose active in 0..requests
+  -- Only the sum matters. Every total from zero to the sum of the
+  -- per-worker bounds is possible in this conservative accounting.
+  choose cached in 0..(live * workers * limit)
+  used = active + cached
+  mark snapshot(active, cached, used)
+  if used > slots
+    mark excess(used)
+  if live == 1 and used > slots - steady_spare
+    mark crowded
+
+always fits: count(excess) == 0
+always steady: not seen(crowded)
+finally counted: count(snapshot) == 1
+
+scenario "one generation budgets at most 60 sockets"
+  let generations = 1
+  spawn Account()
+  expect holds
+
+scenario "one reload budgets at most 64 sockets"
+  spawn Account()
+  expect holds
+
+scenario "three idle sockets per worker can exceed 64 during reload" with oversized
+  spawn Account()
+  expect violates fits
+
+scenario "two overlapping reloads can exceed 64" with overlap
+  spawn Account()
+  expect violates fits
