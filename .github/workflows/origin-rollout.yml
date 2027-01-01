@@ -102,6 +102,7 @@ jobs:
             evidence.server_build.97696b55.rollout.test_run \
             evidence.server_build.b9923a21.rollout.test_run \
             evidence.server_build.d994cb7c.rollout.test_run \
+            evidence.server_build.d994cb7c.rollout.test_loss \
             evidence.server_build.b9923a21.rollout.test_samples \
             evidence.server_build.b9923a21.rollout.test_takeover \
             evidence.server_build.b9923a21.rollout.test_pressure \

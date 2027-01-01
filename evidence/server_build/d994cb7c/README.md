@@ -127,7 +127,8 @@ Moving the refill ahead of the drain breaks its rule in both directions.
 
 **It also holds under steady traffic.** In a [12-minute run](rollout/) at
 200 requests a second from RC10 to RC11 and back, all 144,000 requests
-completed. All of this ran on one machine at a time, and the operations
+completed. Killing the controller halfway [lost no reply](rollout/#what-if-the-controller-dies-during-a-change)
+either. All of this ran on one machine at a time, and the operations
 decision stays open.
 
 ## Do the reader proofs hold for this library?

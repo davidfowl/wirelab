@@ -1,0 +1,440 @@
+[
+  {
+    "direction": "promotion",
+    "builds": [
+      {
+        "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+        "archive": "71db0295015e02dccd075d1a52bce87db223f4c0baa8a36611cf9a055ee11db8",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "3e7631c8236df21856ecd49758c5a4a83d358794a911897c9b078fe58ef2263c",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "9312cb0674017d3f1858d74438f64ac008e59c19904a07d4269c218746d593d2",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        }
+      },
+      {
+        "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
+        "archive": "90610671d7a6725ff8dad18bafe33673db1eddc4dec5d4528f1e51a9478e111d",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "89490507f7648d44961ebec6e9ee658b86b92bd200eb4f8e0892e483c8afa2ff",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "8025dd5de31197a2571dd35230452ffdad96ae07345064c84bb4ec508c3e4100",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "7eae5c5f811ab8e005ec895d36ea695e989044fe870f6f9b443f063a33e6979e",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "8618f78717bbfc3d04b41500ab8c3eb0f397ab7286392abb817920a077341124",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        }
+      }
+    ],
+    "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "runtime": "11.0.1",
+    "processors": 4,
+    "heap": 100663296,
+    "nofile": [
+      512,
+      512
+    ],
+    "observer": "1601341cae33a7be7f4b7f39947c280a84716bbb",
+    "template": "5ae8c794565b8032ac93a66c2fe68537a7f107572ffd965fe45668fbaa818f1d",
+    "step": {
+      "checked": 55,
+      "credit_queries": 4,
+      "held": 45298153,
+      "reload": 46288739,
+      "first": 150056768,
+      "first_worker": 0,
+      "writers": [
+        1528058,
+        1526599
+      ],
+      "fill": [
+        33554322
+      ],
+      "full": 233774854,
+      "held_before_loss": 33554430,
+      "before_free": 33554322,
+      "before": 236842202,
+      "lost": 238816204,
+      "controller_exit": -9,
+      "retained": [
+        1528058,
+        1526599
+      ],
+      "at_loss": {
+        "workers": [
+          "27270",
+          "27271",
+          "27274",
+          "27275"
+        ],
+        "events": {
+          "27270": [
+            "gracefully shutting down",
+            "exiting",
+            "exit",
+            "retired"
+          ],
+          "27271": [
+            "gracefully shutting down"
+          ],
+          "27274": [],
+          "27275": []
+        }
+      },
+      "held_after_loss": 33554430,
+      "takeover": 240639227,
+      "after_free": 33554322,
+      "after": 241712100,
+      "returned_free": 33554324,
+      "returned": 245675239,
+      "fresh": 247667992,
+      "released": 247919802,
+      "exited": 255681993,
+      "free": 33554432,
+      "stopped": 272289272,
+      "remaining_free": 33554324,
+      "finished": 279177962
+    },
+    "outcomes": [
+      {
+        "Completed": 5,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      },
+      {
+        "Completed": 62,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      }
+    ],
+    "ports": [
+      37535,
+      40283
+    ],
+    "free": 33554432,
+    "workers": [
+      "27270",
+      "27271",
+      "27274",
+      "27275"
+    ],
+    "events": {
+      "27270": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "27271": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "27274": [],
+      "27275": []
+    },
+    "attempts": [
+      "27274 -3 GET /echo REJECTED - - 503",
+      "27275 -4 GET /echo REJECTED - - 503",
+      "27274 1 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 -2 GET /echo PASSED 127.0.0.1:40283 200 200",
+      "27271 -1 POST /sum PASSED 127.0.0.1:37535 200 200",
+      "27275 2 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 18 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 5 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 3 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 10 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 17 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 11 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 16 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 15 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 6 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 7 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 8 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 4 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 12 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 13 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 14 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 9 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 21 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 24 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 28 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 29 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 19 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 31 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 20 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 34 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 22 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 38 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 23 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 40 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 43 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 25 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 47 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 26 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 27 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 30 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 32 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 33 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 48 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 35 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 51 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 36 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 37 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 39 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 41 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 52 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 45 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 46 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 54 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 49 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27275 50 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 42 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 44 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 53 POST /sum PASSED 127.0.0.1:40283 200 200",
+      "27274 55 POST /sum PASSED 127.0.0.1:40283 200 200"
+    ],
+    "exits": [
+      0,
+      0
+    ],
+    "checked_after": true
+  },
+  {
+    "direction": "rollback",
+    "builds": [
+      {
+        "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
+        "archive": "90610671d7a6725ff8dad18bafe33673db1eddc4dec5d4528f1e51a9478e111d",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "89490507f7648d44961ebec6e9ee658b86b92bd200eb4f8e0892e483c8afa2ff",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "8025dd5de31197a2571dd35230452ffdad96ae07345064c84bb4ec508c3e4100",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "7eae5c5f811ab8e005ec895d36ea695e989044fe870f6f9b443f063a33e6979e",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "8618f78717bbfc3d04b41500ab8c3eb0f397ab7286392abb817920a077341124",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        }
+      },
+      {
+        "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+        "archive": "71db0295015e02dccd075d1a52bce87db223f4c0baa8a36611cf9a055ee11db8",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "3e7631c8236df21856ecd49758c5a4a83d358794a911897c9b078fe58ef2263c",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "9312cb0674017d3f1858d74438f64ac008e59c19904a07d4269c218746d593d2",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        }
+      }
+    ],
+    "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "runtime": "11.0.1",
+    "processors": 4,
+    "heap": 100663296,
+    "nofile": [
+      512,
+      512
+    ],
+    "observer": "1601341cae33a7be7f4b7f39947c280a84716bbb",
+    "template": "5ae8c794565b8032ac93a66c2fe68537a7f107572ffd965fe45668fbaa818f1d",
+    "step": {
+      "checked": 55,
+      "credit_queries": 4,
+      "held": 38476159,
+      "reload": 39468515,
+      "first": 142481832,
+      "first_worker": 0,
+      "writers": [
+        1526670,
+        1526687
+      ],
+      "fill": [
+        33554322
+      ],
+      "full": 211051522,
+      "held_before_loss": 33554430,
+      "before_free": 33554322,
+      "before": 214983854,
+      "lost": 216323602,
+      "controller_exit": -9,
+      "retained": [
+        1526670,
+        1526687
+      ],
+      "at_loss": {
+        "workers": [
+          "27324",
+          "27325",
+          "27328",
+          "27329"
+        ],
+        "events": {
+          "27324": [
+            "gracefully shutting down",
+            "exiting",
+            "exit",
+            "retired"
+          ],
+          "27325": [
+            "gracefully shutting down"
+          ],
+          "27328": [],
+          "27329": []
+        }
+      },
+      "held_after_loss": 33554430,
+      "takeover": 217388235,
+      "after_free": 33554322,
+      "after": 221264130,
+      "returned_free": 33554324,
+      "returned": 225566263,
+      "fresh": 227605503,
+      "released": 227870132,
+      "exited": 235870825,
+      "free": 33554432,
+      "stopped": 257963106,
+      "remaining_free": 33554324,
+      "finished": 265231730
+    },
+    "outcomes": [
+      {
+        "Completed": 5,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      },
+      {
+        "Completed": 62,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      }
+    ],
+    "ports": [
+      46971,
+      59383
+    ],
+    "free": 33554432,
+    "workers": [
+      "27324",
+      "27325",
+      "27328",
+      "27329"
+    ],
+    "events": {
+      "27324": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "27325": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "27328": [],
+      "27329": []
+    },
+    "attempts": [
+      "27328 -3 GET /echo REJECTED - - 503",
+      "27329 -4 GET /echo REJECTED - - 503",
+      "27328 1 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 -2 GET /echo PASSED 127.0.0.1:59383 200 200",
+      "27325 -1 POST /sum PASSED 127.0.0.1:46971 200 200",
+      "27328 3 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 2 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 5 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 6 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 7 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 26 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 10 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 4 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 14 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 8 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 9 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 15 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 11 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 12 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 13 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 16 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 18 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 17 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 22 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 23 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 19 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 20 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 21 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 24 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 25 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 27 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 31 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 32 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 34 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 36 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 37 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 39 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 44 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 48 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 49 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 50 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 52 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27328 53 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 29 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 33 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 28 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 30 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 35 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 42 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 38 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 43 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 40 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 45 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 41 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 46 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 47 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 54 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 51 POST /sum PASSED 127.0.0.1:59383 200 200",
+      "27329 55 POST /sum PASSED 127.0.0.1:59383 200 200"
+    ],
+    "exits": [
+      0,
+      0
+    ],
+    "checked_after": true
+  }
+]
