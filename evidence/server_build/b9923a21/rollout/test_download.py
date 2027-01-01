@@ -1,8 +1,11 @@
 """Check the origin's pending output across a controller handoff."""
+import asyncio
 from functools import partial
+from hashlib import sha256
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
 
 from . import download
@@ -75,3 +78,54 @@ class PendingDownload(TestCase):
             self.ss.side_effect = change
             with self.subTest(change=change), self.assertRaises(ValueError):
                 download.pending(42, 9000)
+
+
+class StreamDelivery(IsolatedAsyncioTestCase):
+    async def test_short_final_segment_and_eof(self):
+        data = download.BLOCK + bytes(range(37))
+
+        async def receive(payload):
+            reader = asyncio.StreamReader()
+            reader.feed_data(payload)
+            reader.feed_eof()
+            return await download.receive(reader, len(data))
+
+        self.assertEqual(await receive(data), sha256(data).hexdigest())
+        with self.assertRaises(asyncio.IncompleteReadError):
+            await receive(data[:-1])
+        for body in (data + b"!", data[:-1] + b"!", data[1:] + b"!"):
+            with self.assertRaises(ValueError):
+                await receive(body)
+
+
+class DeliveryReceipt(TestCase):
+    def test_local_kernel_missing_acknowledgements(self):
+        rows = json.loads(Path(__file__).with_name("download.json").read_bytes())
+        for row in rows:
+            self.assertEqual(row["step"]["body_sha256"], download.expected_digest())
+            self.assertEqual(row["exits"], [0, 0])
+        with self.assertRaisesRegex(ValueError, "inconclusive"):
+            download.validate(rows)
+
+    def test_hosted_handoffs(self):
+        root = Path(__file__).parent
+        rows = json.loads((root / "hosted-download/download.json").read_bytes())
+        self.assertEqual(download.validate(rows, hosted=True), (root / "download.trace").read_text())
+        for row in rows:
+            step = row["step"]
+            for record, change in (
+                (row, dict(checked_after=False)),
+                (row, dict(attempts=row["attempts"][::-1])),
+                (row, dict(pids=row["pids"][::-1])),
+                (row, dict(exits=[0, 1])),
+                (step, dict(body_sha256="0" * 64)),
+                (step, dict(pending_after=step["lost"])),
+                (step, dict(complete=step["released"])),
+                (step, dict(retained=[])),
+                (step["after"], dict(began_ns=row["base_ns"])),
+                (row["limits"][0][1], dict(ended_ns=row["base_ns"] + step["lost"])),
+                (row["outcomes"][0], dict(Completed=1)),
+            ):
+                with self.subTest(direction=row["direction"], change=change), patch.dict(record, change), \
+                     self.assertRaises(ValueError):
+                    download.validate(rows, hosted=True)

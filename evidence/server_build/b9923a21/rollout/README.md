@@ -403,6 +403,63 @@ vigil/bin/vigil judge spec/vigil/supervisor_takeover.vigil "$d/steady.trace" --u
 python3 -B -m unittest "$module.test_paced_loss"
 ```
 
+### Could the original download finish after control passed to the standby?
+
+RC9 allocated a writer for each 16 KiB segment. The [revised RC10
+app](../resources/writer/) uses one writer for the response and advances
+its offset after each awaited write. The earlier upload handoff never
+forced that writer to wait.
+
+The [driver](download.py) requests a 33,554,469-byte response, leaving a
+37-byte final segment. After reading the headers, the client waits for
+nginx to reload, the primary controller to die, the standby to take over
+and a fresh GET to reach the replacement. It then checks byte `i` against
+`i % 251` and requires EOF on the original connection. Both workers must
+retire cleanly before the standby stops the old origin. The two-second
+application deadlines stay in effect.
+
+A nonempty send queue alone could contain the entire rest of the body.
+The observer checks the same retiring process, descriptor, inode and TCP
+endpoints just before and after controller loss. On both readings it
+requires positive `bytes_acked` and `Send-Q` with their sum below the body
+size. The counters include headers, making that test conservative. This
+samples the transport twice. It cannot identify a suspended C# callback
+or establish continuous blockage.
+
+**Local exit 1.** Both bodies and EOF checked out. The kernel omitted
+`bytes_acked` four times. The [original record](download.json) retains
+those nulls and the failed validation. Never substitute zero. No separate
+resource groups were used for that control.
+
+**[Hosted exit 0](https://github.com/davidfowl/wirelab/actions/runs/53184365441).**
+Each origin had four shared CPUs and a fresh 512 MiB group with no swap.
+The [two switches](hosted-download/download.json) retained the same
+counters across each loss. Times start at confirmed primary exit.
+
+| Retiring app | Acknowledged bytes | Send queue | Fresh GET | Full body and EOF | Origin stopped |
+|---|---:|---:|---:|---:|---:|
+| RC9 | 7,009,521 | 4,153,730 | 44.52 ms | 106.81 ms | 128.91 ms |
+| RC10 writer | 7,113,316 | 4,153,783 | 36.82 ms | 89.62 ms | 111.77 ms |
+
+The [machine record](hosted-download/machine.txt) identifies both
+archives, nginx and the harness at `b450a8ea`. The [4,694-byte ZIP](https://github.com/davidfowl/wirelab/actions/runs/53184365441/artifacts/18419607955)
+has SHA-256 `58f4ed7b03a744fda44521d836da606ed2014d78c0b045885295a39fdb84867a`.
+[Vigil](../../../../spec/vigil/download_takeover.vigil) explored 83
+states, caught six mutants and matched both [12-mark orders](download.trace).
+The model checks order with logical ticks. The driver checks the bytes,
+TCP readings, worker identities and drain. This exercises a rehearsal
+standby, one download per direction and no sustained background traffic.
+
+```sh
+d=evidence/server_build/b9923a21/rollout
+module=evidence.server_build.b9923a21.rollout.download
+python3 -B -m "$module" --hosted --replay "$d/hosted-download/download.json" | cmp - "$d/download.trace"
+python3 -B -m unittest evidence.server_build.b9923a21.rollout.test_download
+vigil/bin/vigil judge spec/vigil/download_takeover.vigil "$d/download.trace" --unit ms
+# The retained local observation still fails with missing bytes_acked.
+python3 -B -m "$module" --replay "$d/download.json"
+```
+
 ## What is still open?
 
 **Keep #10 open.** RC6 and RC9 are rehearsal partners. The release still needs

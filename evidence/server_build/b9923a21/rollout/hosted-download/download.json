@@ -1,0 +1,1046 @@
+[
+  {
+    "direction": "promotion",
+    "builds": [
+      {
+        "revision": "5fcf11ef45df59f7a0766c916a72c66eeee419c3",
+        "archive": "e9156a8b7b58dbf283080b8f78bba94b632deb5767b23646350259e86d640442",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "4692509727c3c7092ef3f8015b56a534b3834f5af621690d5f915a6bd7dd9a78",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "7714067e73de1576124f541cc394190d6f345525433255df1a2cd958a6a31ff7",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "a49a7ab8b713f84dd0a502c05d34b7589c640dd751ecdc4822fd3dbc7c205074",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "7648f5408be5f8b5cf9eecc4e64c35ca60ff12e60f5e4f5971b6176c34500a69",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        }
+      },
+      {
+        "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+        "archive": "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "639105fd56b543ed5cbb01cbb28532acb68e989905667c264e3ce70f2769b336",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "1f1ebbfc3cfbd555e5e18aaf13fd17e532925626cf6ef3eff40adf86474defda",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        },
+        "probe_revision": "65a2276205b3ba8774af704f70c7cc923979a944"
+      }
+    ],
+    "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "runtime": "11.0.1",
+    "processors": 4,
+    "heap": 100663296,
+    "nofile": [
+      512,
+      512
+    ],
+    "observer": "b450a8ea7c0d8ba3a98a35d6e2089f9cdbc6bfa4",
+    "template": "5ae8c794565b8032ac93a66c2fe68537a7f107572ffd965fe45668fbaa818f1d",
+    "step": {
+      "held": 44571613,
+      "reload": 45211859,
+      "first": 150683934,
+      "first_worker": 1,
+      "writers": [
+        22263,
+        22288
+      ],
+      "before": {
+        "pid": 6538,
+        "start_ticks": 7768,
+        "port": 59345,
+        "peer_port": 36968,
+        "fd": 51,
+        "inode": 24840,
+        "send_q": 4153730,
+        "bytes_acked": 7009521,
+        "began_ns": 77967117590,
+        "ended_ns": 78032196666
+      },
+      "pending": 220812842,
+      "lost": 222651424,
+      "controller_exit": -9,
+      "retained": [
+        22263,
+        22288
+      ],
+      "at_loss": {
+        "workers": [
+          "6577",
+          "6578",
+          "6584",
+          "6585"
+        ],
+        "events": {
+          "6577": [
+            "gracefully shutting down"
+          ],
+          "6578": [
+            "gracefully shutting down",
+            "exiting",
+            "exit",
+            "retired"
+          ],
+          "6584": [],
+          "6585": []
+        }
+      },
+      "takeover": 223156826,
+      "after": {
+        "pid": 6538,
+        "start_ticks": 7768,
+        "port": 59345,
+        "peer_port": 36968,
+        "fd": 51,
+        "inode": 24840,
+        "send_q": 4153730,
+        "bytes_acked": 7009521,
+        "began_ns": 78037036629,
+        "ended_ns": 78050957097
+      },
+      "pending_after": 237084124,
+      "fresh": 267175072,
+      "released": 267485408,
+      "body_sha256": "ce24578ae2ec6c530b343cfabe01f1e9393ab921af17a01ffa7c7c2e0a531495",
+      "complete": 329460518,
+      "exited": 335008031,
+      "free": 33554432,
+      "stopped": 351560036
+    },
+    "outcomes": [
+      {
+        "Completed": 2,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      },
+      {
+        "Completed": 2,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      }
+    ],
+    "ports": [
+      59345,
+      50735
+    ],
+    "base_ns": 77813877990,
+    "pids": [
+      6538,
+      6556
+    ],
+    "limits": [
+      [
+        {
+          "identity": {
+            "pid": 6538,
+            "start_ticks": 7768,
+            "group_inode": 8390,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 70167,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 10649600,
+          "peak_bytes": 10649600,
+          "rss_kib": 38852,
+          "hwm_kib": 38852,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 51,
+          "sockets": 2,
+          "fd_retries": 0,
+          "began_ns": 77831812787,
+          "ended_ns": 77833914806
+        },
+        {
+          "identity": {
+            "pid": 6538,
+            "start_ticks": 7768,
+            "group_inode": 8390,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 121288,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 15843328,
+          "peak_bytes": 15925248,
+          "rss_kib": 41368,
+          "hwm_kib": 41368,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 52,
+          "sockets": 3,
+          "fd_retries": 0,
+          "began_ns": 78032210316,
+          "ended_ns": 78033502525
+        },
+        {
+          "identity": {
+            "pid": 6538,
+            "start_ticks": 7768,
+            "group_inode": 8390,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 183997,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 12038144,
+          "peak_bytes": 15925248,
+          "rss_kib": 41632,
+          "hwm_kib": 41632,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 51,
+          "sockets": 2,
+          "fd_retries": 0,
+          "began_ns": 78152307439,
+          "ended_ns": 78153694938
+        }
+      ],
+      [
+        {
+          "identity": {
+            "pid": 6556,
+            "start_ticks": 7774,
+            "group_inode": 8477,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 66584,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 10878976,
+          "peak_bytes": 10878976,
+          "rss_kib": 39120,
+          "hwm_kib": 39120,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 51,
+          "sockets": 2,
+          "fd_retries": 0,
+          "began_ns": 77833999220,
+          "ended_ns": 77835305039
+        },
+        {
+          "identity": {
+            "pid": 6556,
+            "start_ticks": 7774,
+            "group_inode": 8477,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 66882,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 10878976,
+          "peak_bytes": 10878976,
+          "rss_kib": 39120,
+          "hwm_kib": 39120,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 51,
+          "sockets": 2,
+          "fd_retries": 0,
+          "began_ns": 78033523366,
+          "ended_ns": 78034676901
+        },
+        {
+          "identity": {
+            "pid": 6556,
+            "start_ticks": 7774,
+            "group_inode": 8477,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 98273,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 11661312,
+          "peak_bytes": 11665408,
+          "rss_kib": 41348,
+          "hwm_kib": 41348,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 52,
+          "sockets": 3,
+          "fd_retries": 0,
+          "began_ns": 78153717081,
+          "ended_ns": 78154955922
+        }
+      ]
+    ],
+    "free": 33554432,
+    "workers": [
+      "6577",
+      "6578",
+      "6584",
+      "6585"
+    ],
+    "events": {
+      "6577": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "6578": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "6584": [],
+      "6585": []
+    },
+    "attempts": [
+      "6585 -2 GET /echo PASSED 127.0.0.1:50735 200 200",
+      "6577 -1 GET /bytes/33554469 PASSED 127.0.0.1:59345 200 200"
+    ],
+    "exits": [
+      0,
+      0
+    ],
+    "checked_after": true
+  },
+  {
+    "direction": "rollback",
+    "builds": [
+      {
+        "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+        "archive": "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "639105fd56b543ed5cbb01cbb28532acb68e989905667c264e3ce70f2769b336",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "1f1ebbfc3cfbd555e5e18aaf13fd17e532925626cf6ef3eff40adf86474defda",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        },
+        "probe_revision": "65a2276205b3ba8774af704f70c7cc923979a944"
+      },
+      {
+        "revision": "5fcf11ef45df59f7a0766c916a72c66eeee419c3",
+        "archive": "e9156a8b7b58dbf283080b8f78bba94b632deb5767b23646350259e86d640442",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "4692509727c3c7092ef3f8015b56a534b3834f5af621690d5f915a6bd7dd9a78",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "7714067e73de1576124f541cc394190d6f345525433255df1a2cd958a6a31ff7",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "a49a7ab8b713f84dd0a502c05d34b7589c640dd751ecdc4822fd3dbc7c205074",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "7648f5408be5f8b5cf9eecc4e64c35ca60ff12e60f5e4f5971b6176c34500a69",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        }
+      }
+    ],
+    "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "runtime": "11.0.1",
+    "processors": 4,
+    "heap": 100663296,
+    "nofile": [
+      512,
+      512
+    ],
+    "observer": "b450a8ea7c0d8ba3a98a35d6e2089f9cdbc6bfa4",
+    "template": "5ae8c794565b8032ac93a66c2fe68537a7f107572ffd965fe45668fbaa818f1d",
+    "step": {
+      "held": 28469038,
+      "reload": 29051915,
+      "first": 133142429,
+      "first_worker": 0,
+      "writers": [
+        24862,
+        24870
+      ],
+      "before": {
+        "pid": 6599,
+        "start_ticks": 7820,
+        "port": 41927,
+        "peer_port": 56588,
+        "fd": 49,
+        "inode": 24953,
+        "send_q": 4153783,
+        "bytes_acked": 7113316,
+        "began_ns": 78469677123,
+        "ended_ns": 78484248608
+      },
+      "pending": 155132876,
+      "lost": 157022303,
+      "controller_exit": -9,
+      "retained": [
+        24862,
+        24870
+      ],
+      "at_loss": {
+        "workers": [
+          "6640",
+          "6641",
+          "6644",
+          "6645"
+        ],
+        "events": {
+          "6640": [
+            "gracefully shutting down",
+            "exiting",
+            "exit",
+            "retired"
+          ],
+          "6641": [
+            "gracefully shutting down"
+          ],
+          "6644": [],
+          "6645": []
+        }
+      },
+      "takeover": 157190300,
+      "after": {
+        "pid": 6599,
+        "start_ticks": 7820,
+        "port": 41927,
+        "peer_port": 56588,
+        "fd": 49,
+        "inode": 24953,
+        "send_q": 4153783,
+        "bytes_acked": 7113316,
+        "began_ns": 78488885693,
+        "ended_ns": 78502448985
+      },
+      "pending_after": 170759772,
+      "fresh": 193838429,
+      "released": 194118591,
+      "body_sha256": "ce24578ae2ec6c530b343cfabe01f1e9393ab921af17a01ffa7c7c2e0a531495",
+      "complete": 246645525,
+      "exited": 252219147,
+      "free": 33554432,
+      "stopped": 268792974
+    },
+    "outcomes": [
+      {
+        "Completed": 2,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      },
+      {
+        "Completed": 2,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      }
+    ],
+    "ports": [
+      41927,
+      44681
+    ],
+    "base_ns": 78331694241,
+    "pids": [
+      6599,
+      6610
+    ],
+    "limits": [
+      [
+        {
+          "identity": {
+            "pid": 6599,
+            "start_ticks": 7820,
+            "group_inode": 8564,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 72550,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 10874880,
+          "peak_bytes": 10874880,
+          "rss_kib": 39068,
+          "hwm_kib": 39068,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 51,
+          "sockets": 2,
+          "fd_retries": 0,
+          "began_ns": 78334660780,
+          "ended_ns": 78336775137
+        },
+        {
+          "identity": {
+            "pid": 6599,
+            "start_ticks": 7820,
+            "group_inode": 8564,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 126087,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 15593472,
+          "peak_bytes": 15876096,
+          "rss_kib": 41552,
+          "hwm_kib": 41552,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 52,
+          "sockets": 3,
+          "fd_retries": 0,
+          "began_ns": 78484260786,
+          "ended_ns": 78485530712
+        },
+        {
+          "identity": {
+            "pid": 6599,
+            "start_ticks": 7820,
+            "group_inode": 8564,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 174607,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 12263424,
+          "peak_bytes": 16195584,
+          "rss_kib": 42132,
+          "hwm_kib": 42132,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 51,
+          "sockets": 2,
+          "fd_retries": 0,
+          "began_ns": 78587387633,
+          "ended_ns": 78588820649
+        }
+      ],
+      [
+        {
+          "identity": {
+            "pid": 6610,
+            "start_ticks": 7824,
+            "group_inode": 8651,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 75022,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 10891264,
+          "peak_bytes": 10891264,
+          "rss_kib": 39020,
+          "hwm_kib": 39020,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 51,
+          "sockets": 2,
+          "fd_retries": 0,
+          "began_ns": 78336833754,
+          "ended_ns": 78338148997
+        },
+        {
+          "identity": {
+            "pid": 6610,
+            "start_ticks": 7824,
+            "group_inode": 8651,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 75292,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 10891264,
+          "peak_bytes": 10891264,
+          "rss_kib": 39020,
+          "hwm_kib": 39020,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 51,
+          "sockets": 2,
+          "fd_retries": 0,
+          "began_ns": 78485551903,
+          "ended_ns": 78486810963
+        },
+        {
+          "identity": {
+            "pid": 6610,
+            "start_ticks": 7824,
+            "group_inode": 8651,
+            "effective": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "allowed": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "member": true,
+          "processes": 1,
+          "descendants": 0,
+          "limits": {
+            "quota_us": 400000,
+            "period_us": 100000,
+            "memory_bytes": 536870912,
+            "high_bytes": null
+          },
+          "ancestors": [],
+          "swap": "0",
+          "effective_cpus": 4,
+          "allowed_cpus": 4,
+          "cpu": {
+            "usage_usec": 99675,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "events": {
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0
+          },
+          "current_bytes": 11411456,
+          "peak_bytes": 11415552,
+          "rss_kib": 41232,
+          "hwm_kib": 41232,
+          "issues": [],
+          "soft": 512,
+          "hard": 512,
+          "threads": 20,
+          "fds": 52,
+          "sockets": 3,
+          "fd_retries": 0,
+          "began_ns": 78588843403,
+          "ended_ns": 78590047793
+        }
+      ]
+    ],
+    "free": 33554432,
+    "workers": [
+      "6640",
+      "6641",
+      "6644",
+      "6645"
+    ],
+    "events": {
+      "6640": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "6641": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "6644": [],
+      "6645": []
+    },
+    "attempts": [
+      "6644 -2 GET /echo PASSED 127.0.0.1:44681 200 200",
+      "6641 -1 GET /bytes/33554469 PASSED 127.0.0.1:41927 200 200"
+    ],
+    "exits": [
+      0,
+      0
+    ],
+    "checked_after": true
+  }
+]

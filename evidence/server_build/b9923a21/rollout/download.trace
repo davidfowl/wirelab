@@ -1,0 +1,33 @@
+trace "promotion download"
+  from scenario 1 seed 0
+  observes held, reload, first, pending, lost, takeover, pending_after, fresh, released, complete, exited, stopped
+  expect holds
+  held 0
+  reload 1
+  first 2
+  pending 3
+  lost 4
+  takeover 5
+  pending_after 6
+  fresh 7
+  released 8
+  complete 9
+  exited 10
+  stopped 11
+
+trace "rollback download"
+  from scenario 1 seed 0
+  observes held, reload, first, pending, lost, takeover, pending_after, fresh, released, complete, exited, stopped
+  expect holds
+  held 0
+  reload 1
+  first 2
+  pending 3
+  lost 4
+  takeover 5
+  pending_after 6
+  fresh 7
+  released 8
+  complete 9
+  exited 10
+  stopped 11

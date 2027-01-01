@@ -1,0 +1,120 @@
+-- #526. The two controllers share both stdin writers as in the upload
+-- rehearsal. Ticks order observations. The driver checks the same transport
+-- at two instants. Neither sample establishes a runtime callback state.
+tick 1ms
+use "supervisor_takeover.vigil"
+policy ordinal = 1ms
+policy body_size = 33554469
+var connection = 1
+var before_sum = 0
+var after_sum = 0
+var received = 0
+var eof = false
+
+mutant reconnect "accept a different connection for the second pending observation"
+mutant buffered "mistake queued bytes for an unfinished send when the whole body can fit"
+mutant short "mistake a truncated body followed by EOF for a complete reply"
+mutant unchecked "confirm completion without checking EOF"
+
+proc Client()
+  wait retiring
+    owner master
+    holds nothing
+    on when seen(reload)
+    forever "the idle worker exits while the client holds its download"
+  sleep ordinal
+  mark first
+  sleep ordinal
+  -- Model the two boundaries of bytes_acked + send_q. Both counters
+  -- are positive and include transport bytes outside the body.
+  choose accounted in {2, body_size - 1}
+  before_sum = accounted
+  mark pending
+  sleep ordinal
+  do crash("Primary", 1)
+  mark lost
+  wait replacement
+    owner standby
+    holds nothing
+    on when seen(fresh) or not alive(DownloadStandby)
+    forever "the client waits for the fresh GET before reading again"
+  if seen(fresh)
+    sleep ordinal
+    mark released
+    sleep ordinal
+    received = if broken short then body_size - 1 else body_size
+    eof = not broken unchecked
+    mark complete
+    sleep ordinal
+    -- The driver confirms both exits here, regardless of when they happened.
+    mark exited
+
+proc DownloadStandby()
+  do Writers()
+  if broken missing
+    give old_pipe
+  spawn Primary(1)
+  spawn Client()
+  wait failure
+    owner observer
+    holds old_pipe * mine(old_pipe), new_pipe
+    on when seen(lost)
+    forever "the primary exits with a send still pending"
+  if held(old_pipe) == 0
+    give all
+    done
+  sleep ordinal
+  mark takeover
+  sleep ordinal
+  if broken reconnect
+    connection = connection + 1
+  choose observed in {2, body_size - 1}
+  after_sum = if broken buffered then body_size else observed
+  mark pending_after
+  sleep ordinal
+  mark fresh
+  wait retirement
+    owner master
+    holds old_pipe, new_pipe
+    on when seen(exited) or broken early
+    forever "the standby checks the download and both exits before stopping"
+  give old_pipe
+  sleep ordinal
+  mark stopped
+  give new_pipe
+
+always pressure: count(lost) <= count(pending) and count(pending) <= count(first)
+always retained: count(fresh) <= count(pending_after) and count(pending_after) <= count(takeover)
+always writers: not seen(takeover) or seen(exited) or (held(old_pipe) == 1 and held(new_pipe) == 1)
+always original: not seen(pending_after) or connection == 1
+always partial: (not seen(pending) or before_sum < body_size) and (not seen(pending_after) or after_sum < body_size)
+always delivery: not seen(complete) or (received == body_size and eof)
+always drain: count(exited) <= count(complete) and count(complete) <= count(released)
+
+scenario "finish the original response across promotion or rollback"
+  spawn DownloadStandby()
+  expect holds
+
+scenario "the standby loses the retiring writer" with missing
+  spawn DownloadStandby()
+  expect violates continuity
+
+scenario "a fresh GET cannot retire the writer" with early
+  spawn DownloadStandby()
+  expect violates barrier, writers
+
+scenario "the second observation belongs to a replacement connection" with reconnect
+  spawn DownloadStandby()
+  expect violates original
+
+scenario "the entire response may already be in TCP" with buffered
+  spawn DownloadStandby()
+  expect violates partial
+
+scenario "the old worker closes one byte early" with short
+  spawn DownloadStandby()
+  expect violates delivery
+
+scenario "the advertised length alone cannot confirm EOF" with unchecked
+  spawn DownloadStandby()
+  expect violates delivery

@@ -1,0 +1,363 @@
+[
+  {
+    "direction": "promotion",
+    "builds": [
+      {
+        "revision": "5fcf11ef45df59f7a0766c916a72c66eeee419c3",
+        "archive": "e9156a8b7b58dbf283080b8f78bba94b632deb5767b23646350259e86d640442",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "4692509727c3c7092ef3f8015b56a534b3834f5af621690d5f915a6bd7dd9a78",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "7714067e73de1576124f541cc394190d6f345525433255df1a2cd958a6a31ff7",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "a49a7ab8b713f84dd0a502c05d34b7589c640dd751ecdc4822fd3dbc7c205074",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "7648f5408be5f8b5cf9eecc4e64c35ca60ff12e60f5e4f5971b6176c34500a69",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        }
+      },
+      {
+        "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+        "archive": "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "639105fd56b543ed5cbb01cbb28532acb68e989905667c264e3ce70f2769b336",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "1f1ebbfc3cfbd555e5e18aaf13fd17e532925626cf6ef3eff40adf86474defda",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        },
+        "probe_revision": "65a2276205b3ba8774af704f70c7cc923979a944"
+      }
+    ],
+    "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "runtime": "11.0.1",
+    "processors": 4,
+    "heap": 100663296,
+    "nofile": [
+      512,
+      512
+    ],
+    "observer": "b450a8ea7c0d8ba3a98a35d6e2089f9cdbc6bfa4",
+    "template": "5ae8c794565b8032ac93a66c2fe68537a7f107572ffd965fe45668fbaa818f1d",
+    "step": {
+      "held": 71376774,
+      "reload": 76996518,
+      "first": 194185691,
+      "first_worker": 1,
+      "writers": [
+        25308221,
+        25308239
+      ],
+      "before": {
+        "pid": 1135819,
+        "start_ticks": 42407523,
+        "port": 34333,
+        "peer_port": 48912,
+        "fd": 49,
+        "inode": 25306381,
+        "send_q": 4190912,
+        "bytes_acked": null,
+        "began_ns": 424075764323482,
+        "ended_ns": 424075778531623
+      },
+      "pending": 210220724,
+      "lost": 211648965,
+      "controller_exit": -9,
+      "retained": [
+        25308221,
+        25308239
+      ],
+      "at_loss": {
+        "workers": [
+          "1135852",
+          "1135853",
+          "1135864",
+          "1135865"
+        ],
+        "events": {
+          "1135852": [
+            "gracefully shutting down"
+          ],
+          "1135853": [
+            "gracefully shutting down",
+            "exiting",
+            "exit",
+            "retired"
+          ],
+          "1135864": [],
+          "1135865": []
+        }
+      },
+      "takeover": 212564809,
+      "after": {
+        "pid": 1135819,
+        "start_ticks": 42407523,
+        "port": 34333,
+        "peer_port": 48912,
+        "fd": 49,
+        "inode": 25306381,
+        "send_q": 4190912,
+        "bytes_acked": null,
+        "began_ns": 424075780894457,
+        "ended_ns": 424075789572376
+      },
+      "pending_after": 221258442,
+      "fresh": 267514135,
+      "released": 267900457,
+      "body_sha256": "ce24578ae2ec6c530b343cfabe01f1e9393ab921af17a01ffa7c7c2e0a531495",
+      "complete": 384461166,
+      "exited": 390573862,
+      "free": 33554432,
+      "stopped": 419441353
+    },
+    "outcomes": [
+      {
+        "Completed": 2,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      },
+      {
+        "Completed": 2,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      }
+    ],
+    "ports": [
+      34333,
+      57343
+    ],
+    "base_ns": 424075568327154,
+    "pids": [
+      1135819,
+      1135835
+    ],
+    "free": 33554432,
+    "workers": [
+      "1135852",
+      "1135853",
+      "1135864",
+      "1135865"
+    ],
+    "events": {
+      "1135852": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "1135853": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "1135864": [],
+      "1135865": []
+    },
+    "attempts": [
+      "1135865 -2 GET /echo PASSED 127.0.0.1:57343 200 200",
+      "1135852 -1 GET /bytes/33554469 PASSED 127.0.0.1:34333 200 200"
+    ],
+    "exits": [
+      0,
+      0
+    ],
+    "checked_after": true
+  },
+  {
+    "direction": "rollback",
+    "builds": [
+      {
+        "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+        "archive": "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "639105fd56b543ed5cbb01cbb28532acb68e989905667c264e3ce70f2769b336",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "1f1ebbfc3cfbd555e5e18aaf13fd17e532925626cf6ef3eff40adf86474defda",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        },
+        "probe_revision": "65a2276205b3ba8774af704f70c7cc923979a944"
+      },
+      {
+        "revision": "5fcf11ef45df59f7a0766c916a72c66eeee419c3",
+        "archive": "e9156a8b7b58dbf283080b8f78bba94b632deb5767b23646350259e86d640442",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "4692509727c3c7092ef3f8015b56a534b3834f5af621690d5f915a6bd7dd9a78",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "7714067e73de1576124f541cc394190d6f345525433255df1a2cd958a6a31ff7",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "a49a7ab8b713f84dd0a502c05d34b7589c640dd751ecdc4822fd3dbc7c205074",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "7648f5408be5f8b5cf9eecc4e64c35ca60ff12e60f5e4f5971b6176c34500a69",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        }
+      }
+    ],
+    "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "runtime": "11.0.1",
+    "processors": 4,
+    "heap": 100663296,
+    "nofile": [
+      512,
+      512
+    ],
+    "observer": "b450a8ea7c0d8ba3a98a35d6e2089f9cdbc6bfa4",
+    "template": "5ae8c794565b8032ac93a66c2fe68537a7f107572ffd965fe45668fbaa818f1d",
+    "step": {
+      "held": 88802003,
+      "reload": 90006809,
+      "first": 216319266,
+      "first_worker": 0,
+      "writers": [
+        25308326,
+        25308339
+      ],
+      "before": {
+        "pid": 1135876,
+        "start_ticks": 42407606,
+        "port": 59273,
+        "peer_port": 39038,
+        "fd": 49,
+        "inode": 25308404,
+        "send_q": 3536082,
+        "bytes_acked": null,
+        "began_ns": 424076521054938,
+        "ended_ns": 424076560575343
+      },
+      "pending": 263241630,
+      "lost": 270961784,
+      "controller_exit": -9,
+      "retained": [
+        25308326,
+        25308339
+      ],
+      "at_loss": {
+        "workers": [
+          "1135914",
+          "1135915",
+          "1135921",
+          "1135922"
+        ],
+        "events": {
+          "1135914": [
+            "gracefully shutting down",
+            "exiting",
+            "exit",
+            "retired"
+          ],
+          "1135915": [
+            "gracefully shutting down"
+          ],
+          "1135921": [],
+          "1135922": []
+        }
+      },
+      "takeover": 271608450,
+      "after": {
+        "pid": 1135876,
+        "start_ticks": 42407606,
+        "port": 59273,
+        "peer_port": 39038,
+        "fd": 49,
+        "inode": 25308404,
+        "send_q": 4190912,
+        "bytes_acked": null,
+        "began_ns": 424076569094649,
+        "ended_ns": 424076595776588
+      },
+      "pending_after": 298305341,
+      "fresh": 380758987,
+      "released": 381203805,
+      "body_sha256": "ce24578ae2ec6c530b343cfabe01f1e9393ab921af17a01ffa7c7c2e0a531495",
+      "complete": 467103206,
+      "exited": 473373937,
+      "free": 33554432,
+      "stopped": 512275873
+    },
+    "outcomes": [
+      {
+        "Completed": 2,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      },
+      {
+        "Completed": 2,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      }
+    ],
+    "ports": [
+      59273,
+      51577
+    ],
+    "base_ns": 424076297483385,
+    "pids": [
+      1135876,
+      1135892
+    ],
+    "free": 33554432,
+    "workers": [
+      "1135914",
+      "1135915",
+      "1135921",
+      "1135922"
+    ],
+    "events": {
+      "1135914": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "1135915": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "1135921": [],
+      "1135922": []
+    },
+    "attempts": [
+      "1135922 -2 GET /echo PASSED 127.0.0.1:51577 200 200",
+      "1135915 -1 GET /bytes/33554469 PASSED 127.0.0.1:59273 200 200"
+    ],
+    "exits": [
+      0,
+      0
+    ],
+    "checked_after": true,
+    "failure": "ValueError"
+  }
+]

@@ -380,6 +380,31 @@ def supervisor_takeover():
         assert not ok and {"conformance", rule} <= set(failures), text
 
 
+def download_takeover():
+    """Both switches keep the same download pending through takeover and check EOF before stop."""
+    model = HERE / "download_takeover.vigil"
+    trace = HERE.parents[1] / "evidence/server_build/b9923a21/rollout/download.trace"
+    recorded = trace.read_text()
+    ok, text = judge_text(model, recorded, "ms")
+    assert ok and count(text, "every property holds") == count(text, "exactly these 12 marks") == 2, text
+    for direction in ("promotion", "rollback"):
+        assert recorded.count(f'trace "{direction} download"') == 1, direction
+    for before, after, rule in [
+        ("pending 3\n  lost 4", "lost 3\n  pending 4", "pressure"),
+        ("takeover 5\n  pending_after 6", "pending_after 5\n  takeover 6", "retained"),
+        ("released 8\n  complete 9", "complete 8\n  released 9", "drain"),
+        ("complete 9\n  exited 10", "exited 9\n  complete 10", "drain"),
+        ("exited 10\n  stopped 11", "stopped 10\n  exited 11", "barrier"),
+    ]:
+        assert recorded.count(before) == 2, before
+        ok, text = judge_text(model, recorded.replace(before, after), "ms")
+        assert not ok and count(text, "violates") == 2, text
+        for line in text.splitlines():
+            if "violates" in line:
+                failures = line.partition("violates ")[2].split(" (")[0].split(", ")
+                assert {"conformance", rule} <= set(failures), text
+
+
 def proxy_queue():
     """Both switches preserve queued proxy clients before the replacement workers resume."""
     model = HERE / "proxy_queue.vigil"
@@ -990,7 +1015,7 @@ def connection_budget():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
-                  native_listeners, origin_restart, supervisor_takeover, proxy_queue, generation_credit, upload_idle,
+                  native_listeners, origin_restart, supervisor_takeover, download_takeover, proxy_queue, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
                   connection_budget, request_budget, shared_refund, read_cancel, edge_reload]:
         check()
