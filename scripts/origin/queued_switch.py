@@ -52,7 +52,7 @@ def check_counts(report):
 
 
 def check(report):
-    require("failure" not in report and report["builds"] == [t.identity() for t in run.targets(run.RC9)]
+    require(report["builds"] == [t.identity() for t in run.targets(run.RC9)]
             and report["template"] == sha256(driver.template().encode()).hexdigest(), "wrong inputs")
     for revision in (run.RC9, run.RC10):
         pins = driver.BASE / revision[:8] / "interop/SHA256SUMS"
@@ -83,6 +83,9 @@ def check(report):
     require(next(points, None) is None, "extra samples")
     for rows in groups:
         samples.validate(rows)
+    # Reproduce the original reason where possible, but never accept a
+    # failed capture even when the recorded measurements would pass.
+    require("failure" not in report, "failed capture")
     return trace(rollback)
 
 

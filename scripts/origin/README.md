@@ -82,9 +82,91 @@ completed exchanges per service, no other outcomes and both zero exits.
 The [Vigil trace](../../spec/vigil/origin_service.vigil) checks order.
 Its ticks are ordinal and give no wall-clock guarantee.
 
-The unit check validates syntax. The [placement tests](test_service.py)
-use synthetic files and the existing release observer. Before relying on
-the template, repeat with systemd as PID 1, inspect both real subgroups,
-exercise stop and forced cleanup, and check a normal and an interrupted
-nginx reload with the selected fallback. The same-build test gives no
-cross-version rollback or separate-host load result.
+## Test the service manager and nginx together
+
+The [workflow](../../.github/workflows/origin-service.yml) uses a fresh
+Ubuntu 24.04 runner for each mode. The units, nginx and clients share
+four CPUs and a private loopback. Each service has its own memory cap.
+The private upstream serves a stateless fixture. This is a lifecycle
+test, with no external traffic or Azure provisioning.
+
+| Mode | What it exercises |
+|---|---|
+| `units` | Two copies of RC10. Stop one while the other serves a request. |
+| `rollout` | RC9 → RC10 writer → fresh RC9. Offer 200 requests/s for 720 seconds through the [two-worker nginx configuration](../../bench/soak/origin/paced.conf.in). |
+| `queue` | Same switches in a separate run. Before rollback, hold 64 direct uploads on the new RC9 service and fill its private accept queue with 1,024 tagged GETs. |
+
+On each switch, a [disposable helper](switch.py) checks the old route,
+tests a staged file with the pinned nginx executable, replaces the file
+and sends one SIGHUP. The first helper acknowledges the signal. The
+rollback helper dies after signalling and before answering. A missing
+acknowledgement cannot authorize a second signal. The observer checks the
+master's sender and worker notices, a held POST on the old service and
+a fresh GET on the new one. It releases the upload and requires both old
+workers to retire before requesting a stop. The recorded times tell us
+when events were observed. An idle worker could exit before the observer
+learns the helper has died.
+
+In [queue mode](queued_switch.py) the driver checks the same listener
+before and after helper loss using both `ss` and the TCP table. It checks
+the original replies, EOF, the listen counters and all three sets of
+application totals. Only the direct client needs 2,048 descriptors.
+The origins keep 512 each. The 1,024 connections bypass nginx deliberately.
+The proxy still limits requests to 56.
+
+```bash
+# Choose one mode. The original captures ran on branch pushes.
+gh workflow run origin-service.yml -R davidfowl/wirelab --ref main -f mode=rollout
+```
+
+For replay, verify the original ZIP against its Actions digest and put
+its contents in an empty directory named by `out`. Check `machine.txt`,
+the three per-port manifests for a switch and both exit codes in
+`exit.txt`. The first code is the exercise, the second is cleanup.
+Only `0 0` can pass. Use the block for the corresponding mode.
+
+```bash
+set -eo pipefail
+source env.sh
+# units
+python3 -B -c 'from scripts.origin.receipt import check; import sys,json; check(json.load(open(sys.argv[1]))["samples"])' "$out/report.json"
+vigil/bin/vigil judge spec/vigil/origin_service.vigil "$out/live.trace" --unit ms
+
+# rollout
+python3 -B -m scripts.origin.rollout --replay "$out" | cmp - "$out/service.trace"
+vigil/bin/vigil judge spec/vigil/service_reload.vigil "$out/service.trace" --unit ms
+vigil/bin/vigil judge spec/vigil/worker_retirement.vigil "$out/switches.trace" --unit ms
+
+# queue
+python3 -B -m scripts.origin.queued_switch --replay "$out/queue.json" | cmp - "$out/queue.trace"
+vigil/bin/vigil judge spec/vigil/service_queue.vigil "$out/queue.trace" --unit ms
+```
+
+## What happened on January 1, 2027
+
+- [Units, first attempt](https://github.com/davidfowl/wirelab/actions/runs/53195189659)
+  failed because `ip netns exec` hid the cgroup mount. Entering only the
+  network namespace with `nsenter --net` preserved the controller file.
+  [The next run](https://github.com/davidfowl/wirelab/actions/runs/53195320262)
+  passed with four completed exchanges per unit. [#532](https://github.com/davidfowl/wirelab/issues/532)
+  records the readiness readings and hashes.
+- [Rollout](https://github.com/davidfowl/wirelab/actions/runs/53196152699)
+  **failed** the same memory guard described below. The fresh RC9
+  process reported 41,352 then 41,348 KiB. All 144,000 scheduled requests
+  passed. Due-to-check p99 was 3.659 ms. Both held uploads finished and
+  both services retired in order. Cleanup passed. The retirement trace
+  is available, but the failed replay cannot produce a service trace.
+  See [#533](https://github.com/davidfowl/wirelab/issues/533).
+- [Queue](https://github.com/davidfowl/wirelab/actions/runs/53197259590)
+  **failed**. All 1,024 GETs and 64 uploads finished. RC10 reported
+  41,704 then 41,700 KiB for `VmHWM` while its cgroup peak stayed at
+  12,136,448 bytes. The [lifetime counter check](../../bench/soak/origin/observer/)
+  rejected the result. Cleanup succeeded. Replay the JSON alone to
+  reproduce the error. No passing trace was issued. See
+  [#534](https://github.com/davidfowl/wirelab/issues/534).
+
+RC9 is a rehearsal partner. Its C# library source is identical to RC10's.
+Reverting the writer would leave a shared library defect in place.
+[Operations review](https://github.com/davidfowl/wirelab/issues/10) still
+needs an approved fallback and the resource decision. These checks do
+not establish [separate-host performance](../../bench/soak/origin/split/).

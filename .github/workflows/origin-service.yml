@@ -7,9 +7,6 @@ on:
         type: choice
         options: [units, rollout, queue]
         default: units
-  push:
-    branches: [wirelab-origin-service]
-    paths: [.github/workflows/origin-service.yml]
 
 permissions:
   contents: read
@@ -17,11 +14,11 @@ permissions:
 
 jobs:
   service:
-    if: github.repository == 'davidfowl/wirelab' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/wirelab-origin-service')
+    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      MODE: ${{ github.event_name == 'push' && 'queue' || inputs.mode }}
+      MODE: ${{ inputs.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
