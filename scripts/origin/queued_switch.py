@@ -51,7 +51,7 @@ def check_counts(report):
             "missing final credit")
 
 
-def check(report):
+def measurement_groups(report):
     require(report["builds"] == [t.identity() for t in run.targets(run.RC9)]
             and report["template"] == sha256(driver.template().encode()).hexdigest(), "wrong inputs")
     for revision in (run.RC9, run.RC10):
@@ -81,12 +81,16 @@ def check(report):
             for offset, row in enumerate(point["readings"]):
                 groups[i + offset].append(row)
     require(next(points, None) is None, "extra samples")
-    for rows in groups:
+    return groups
+
+
+def check(report):
+    for rows in measurement_groups(report):
         samples.validate(rows)
     # Reproduce the original reason where possible, but never accept a
     # failed capture even when the recorded measurements would pass.
     require("failure" not in report, "failed capture")
-    return trace(rollback)
+    return trace(report["switches"][-1])
 
 
 async def exercise(nginx, root, stack, report):

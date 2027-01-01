@@ -168,5 +168,48 @@ vigil/bin/vigil judge spec/vigil/service_queue.vigil "$out/queue.trace" --unit m
 RC9 is a rehearsal partner. Its C# library source is identical to RC10's.
 Reverting the writer would leave a shared library defect in place.
 [Operations review](https://github.com/davidfowl/wirelab/issues/10) still
-needs an approved fallback and the resource decision. These checks do
+needs an approved fallback and a decision on the evidence below. These checks do
 not establish [separate-host performance](../../bench/soak/origin/split/).
+
+### What changes with a 4 KiB tolerance?
+
+David accepted a bounded tolerance for reported memory use. For these
+two archives I chose **one decline of at most 4 KiB per process lifetime**.
+That is one base page on the test hosts. It is an engineering tolerance,
+not a guarantee of Linux measurement accuracy. The choice came after
+seeing the observations. Keep the original failed statuses.
+
+The [separate assessment](assessment.py) accepts only the two original ZIP
+digests. It reproduces the strict rejection, checks cleanup, each binary
+manifest, every request and all resource samples. It reads readiness,
+then each primary reading and its second service snapshot in order.
+Any second decrease fails even after recovery. There is no allowance
+for a ceiling breach, CPU or cgroup peak regression, identity change,
+pressure event or failed exchange. The original 176 MiB process and
+384 MiB group ceilings remain. The assessment also applies 384 MiB to
+the whole unit, including the wrapper.
+
+| Run | RC9 start | RC10 writer | Fresh RC9 | Largest unit peak |
+|---|---:|---:|---:|---:|
+| 53196152699 | 0 KiB | 0 KiB | 4 KiB | 48,287,744 B |
+| 53197259590 | 4 KiB | 4 KiB | 0 KiB | 22,675,456 B |
+
+Each cell under a process shows the downward movement of its reported
+high-water mark. In the queue test the starting RC9 also fell from
+40,452 to 40,448 KiB within one milestone. The original guard compared
+only primary readings. Checking both reads makes this extra drop visible.
+
+Both handoffs meet this narrow [#535](https://github.com/davidfowl/wirelab/issues/535)
+criterion. The original strict validator still rejects them. Nothing
+changes for a new run, a different build or the separate-host budget.
+
+```bash
+set -eo pipefail
+source env.sh
+python3 -B -m unittest scripts.origin.test_assessment bench.soak.origin.test_memory_observer
+# Point these at the original Actions ZIPs, without repacking them.
+python3 -B -m scripts.origin.assessment "$rollout_zip" |
+  vigil/bin/vigil judge spec/vigil/service_reload.vigil /dev/stdin --unit ms
+python3 -B -m scripts.origin.assessment "$queue_zip" |
+  vigil/bin/vigil judge spec/vigil/service_queue.vigil /dev/stdin --unit ms
+```

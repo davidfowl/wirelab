@@ -77,7 +77,7 @@ class Monitor:
             f.write(gzip.compress(raw, compresslevel=3, mtime=0))
 
 
-def measurements(report):
+def measurement_groups(report):
     expected = [("baseline", 0)]
     generation = 0
     for second in range(demand.SECONDS, SECONDS, demand.SECONDS):
@@ -99,10 +99,14 @@ def measurements(report):
             require(step[event] <= row["begin"] <= row["end"] <= step[following], "outside overlap")
         for offset, sample in enumerate(row["readings"]):
             groups[first + offset].append(sample)
-    for records in groups:
-        samples.validate(records)
     for key in ("pid", "group_inode"):
         require(len({records[0]["identity"][key] for records in groups}) == 3, "reused origin identity")
+    return groups
+
+
+def measurements(report):
+    for records in measurement_groups(report):
+        samples.validate(records)
 
 
 def schedule(report):

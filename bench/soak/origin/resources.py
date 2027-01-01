@@ -28,6 +28,14 @@ def validate(row, previous):
     began = demand.count(row, "began_ns")
     if demand.count(row, "ended_ns") < began:
         raise ValueError("sample clock reversed")
+    if previous is not None and began < previous["ended_ns"]:
+        raise ValueError("overlapping samples")
+    if hwm_drop(row, previous):
+        raise ValueError("lifetime counter decreased")
+
+
+def hwm_drop(row, previous):
+    """Validate accounting and return any fall in Linux's reported VmHWM in KiB."""
     problems = limits.issues(row)
     if problems or row["issues"] != []:
         raise WrongHost(", ".join(problems) or "observer rejected host")
@@ -40,16 +48,15 @@ def validate(row, previous):
     if "listener" in row:
         sockets.validate(row["listener"])
     if previous is None:
-        return
+        return 0
     if row.get("listener") != previous.get("listener"):
         raise ValueError("listener changed during CPU sampling")
-    if began < previous["ended_ns"]:
-        raise ValueError("overlapping samples")
     if any(row[key] != previous[key] for key in ("identity", "limits", "ancestors")):
         raise ValueError("origin or limits changed")
     if (any(row["cpu"][k] < previous["cpu"][k] for k in CPU_FIELDS) or
-            any(row[k] < previous[k] for k in ("peak_bytes", "hwm_kib"))):
+            row["peak_bytes"] < previous["peak_bytes"]):
         raise ValueError("lifetime counter decreased")
+    return max(0, previous["hwm_kib"] - row["hwm_kib"])
 
 
 def schedule(start, uncertainty):

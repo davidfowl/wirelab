@@ -41,6 +41,15 @@ def check_traffic(report, traffic, fallback):
 def check(report, traffic, trace, status, *, fallback=run.RC6):
     run.schedule(report)
     run.measurements(report)
+    check_payload(report, traffic, trace, fallback)
+    if report["issues"]:
+        require(status == 1 and report.get("failure") == "ValueError", "missing traffic failure")
+    else:
+        require(status == 0 and "failure" not in report, "unexpected failure")
+
+
+def check_payload(report, traffic, trace, fallback):
+    """Check the application, traffic and trace independently of the capture exit code."""
     require(report["drained"] is True and report["checked_after"] is True and
             report["final_free"] == BUDGET, "final drain or credit")
     require(report["builds"] == [target.identity() for target in run.targets(fallback)], "wrong applications")
@@ -54,10 +63,6 @@ def check(report, traffic, trace, status, *, fallback=run.RC6):
     with redirect_stdout(text):
         run.driver.trace(report["switches"])
     require(text.getvalue() == trace, "different retirement trace")
-    if report["issues"]:
-        require(status == 1 and report.get("failure") == "ValueError", "missing traffic failure")
-    else:
-        require(status == 0 and "failure" not in report, "unexpected failure")
 
 
 def check_restart(folder, report):
