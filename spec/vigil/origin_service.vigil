@@ -1,0 +1,131 @@
+-- #532. Only the service wrapper owns the child origin's stdin writer.
+-- The live trace orders observations. Longer modeled waits exercise the
+-- application's grace period and the wrapper's separate stop deadline.
+tick 1ms
+use "../../vigil/std/crash.vigil"
+policy ordinal = 1ms
+policy writers = 1
+policy grace = 2s
+policy stop_limit = 4s
+policy early = false
+policy unresponsive = false
+pool writer = writers
+var elapsed = 0ms
+
+mutant drop "close the origin's writer when the reload helper exits"
+mutant skip_wait "report a successful drain immediately on closing the pipe"
+mutant accept "report an unexpected or forced exit as a clean stop"
+mutant restart "start the wrapper deadline at EOF instead of SIGTERM"
+
+proc Origin(id)
+  if early
+    done
+  wait eof
+    owner wrapper
+    holds nothing
+    on when free(writer) == writers
+    forever "the host reads stdin while serving requests"
+  if unresponsive
+    sleep stop_limit + ordinal "the application stays blocked even after grace"
+  else
+    choose drain in {ordinal, grace}
+    sleep drain
+
+proc Reload()
+  sleep ordinal
+  mark helper_exit
+
+proc Service()
+  wait launch
+    owner launcher
+    holds nothing
+    on take writer
+    forever "the wrapper creates the private stdin pipe before launch"
+  spawn Origin(1)
+  mark ready
+  spawn Reload()
+  wait helper
+    owner observer
+    holds writer
+    on when not alive(Reload)
+    forever "the rehearsal observes helper exit before checking service"
+  if not alive(Origin, 1)
+    give writer
+    if broken accept
+      mark stopped
+    else
+      mark failed
+    done
+  if broken drop
+    give writer
+    mark closed
+  sleep ordinal
+  mark served
+  sleep ordinal
+  began = now
+  mark stop
+  sleep ordinal
+  if mine(writer) == 1
+    give writer
+    mark closed
+  if broken skip_wait
+    mark stopped
+    done
+  wait child
+    owner origin
+    holds nothing
+    on when not alive(Origin, 1)
+      mark exited
+    within stop_limit since if broken restart then now else began
+      do crash("Origin", 1)
+      mark forced
+  elapsed = now - began
+  if seen(forced) and not broken accept
+    mark failed
+  else
+    sleep ordinal
+    mark stopped
+
+always ownership: not seen(ready) or seen(stop) or early or held(writer) == writers
+always available: count(helper_exit) <= count(ready) and count(served) <= count(helper_exit) and count(stop) <= count(served)
+always drain: count(closed) <= count(stop) and count(exited) <= count(closed)
+always joined: count(stopped) <= count(exited)
+always bounded: elapsed <= stop_limit
+finally outcome: if early or unresponsive then seen(failed) and not seen(stopped) else seen(stopped) and not seen(failed)
+
+scenario "the origin serves after helper exit and drains on SIGTERM"
+  spawn Service()
+  expect holds
+
+scenario "early child exit fails the service"
+  let early = true
+  spawn Service()
+  expect holds
+
+scenario "the wrapper forces a stuck child to exit and reports failure"
+  let unresponsive = true
+  spawn Service()
+  expect holds
+
+scenario "helper exit cannot signal EOF" with drop
+  spawn Service()
+  expect violates ownership, drain
+
+scenario "closing stdin alone cannot certify a clean exit" with skip_wait
+  spawn Service()
+  expect violates joined
+
+scenario "an early exit is a failure even with a zero child status" with accept
+  let early = true
+  spawn Service()
+  expect violates joined, outcome
+
+scenario "a forced stop is a failure" with accept
+  let unresponsive = true
+  spawn Service()
+  expect violates joined, outcome
+
+scenario "delayed EOF cannot extend the wrapper deadline" with restart
+  let unresponsive = true
+  spawn Service()
+  expect violates bounded

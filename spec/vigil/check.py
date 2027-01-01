@@ -380,6 +380,28 @@ def supervisor_takeover():
         assert not ok and {"conformance", rule} <= set(failures), text
 
 
+def origin_service():
+    """The origin outlives its helper and the wrapper waits for child exit."""
+    model = HERE / "origin_service.vigil"
+    # Synthetic order controls. Use scripts/origin/live.py for actual observations.
+    marks = "ready helper_exit served stop closed exited stopped".split()
+
+    def check(order):
+        trace = ('trace "service control"\n  from scenario 1 seed 0\n  observes '
+                 + ", ".join(marks) + "\n  expect holds\n"
+                 + "".join(f"  {name} {i}\n" for i, name in enumerate(order)))
+        return judge_text(model, trace, "ms")
+
+    ok, text = check(marks)
+    assert ok and "every property holds" in text and "exactly these 7 marks" in text, text
+    for i, rule in enumerate(("available", "available", "available", "drain", "drain", "joined")):
+        swapped = marks.copy()
+        swapped[i], swapped[i + 1] = swapped[i + 1], swapped[i]
+        ok, text = check(swapped)
+        failures = text.splitlines()[0].partition("violates ")[2].split(" (")[0].split(", ")
+        assert not ok and {"conformance", rule} <= set(failures), text
+
+
 def early_takeover():
     """Both switches lose the primary before discovering the first clean worker exit."""
     model = HERE / "early_takeover.vigil"
@@ -1038,7 +1060,7 @@ def connection_budget():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
-                  native_listeners, origin_restart, supervisor_takeover, early_takeover, download_takeover, proxy_queue, generation_credit, upload_idle,
+                  native_listeners, origin_restart, supervisor_takeover, origin_service, early_takeover, download_takeover, proxy_queue, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
                   connection_budget, request_budget, shared_refund, read_cancel, edge_reload]:
         check()
