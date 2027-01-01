@@ -33,7 +33,7 @@ CHANGES = [
     ("remove the limit on hints", "let mut left = self.options.max_interim - granted as usize;",
      "let mut left = usize::MAX - granted as usize;",
      "final failure expected b'HTTP/1.1 500 Internal Server Error', got b'HTTP/1.1 103 Early Hints'"),
-    ("give the final response a new clock", "            Some(budget) => Output { socket, budget },",
+    ("give the final response a new clock", "            Some(budget) => Output::with(socket, budget, None),",
      "            Some(_) => Output::new(socket, self.options.write_timeout),",
      "no body after the shared budget ran out expected b'', got b'x'"),
 ]

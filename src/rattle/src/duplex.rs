@@ -86,7 +86,7 @@ impl Duplex<'_> {
                 let mut running = Running(shared, true);
                 let mut socket = &shared.socket;
                 let mut body = ResponseBody {
-                    output: Output { socket: &mut socket, budget },
+                    output: Output::with(&mut socket, budget, None),
                     remaining: None, chunked, failed: None,
                 };
                 let result = write(&mut |bytes| {

@@ -1588,3 +1588,89 @@ fn large_blocks_go_back_now_and_then() {
     drop(slot);
     assert!(room.give_back() == due && !news());
 }
+
+// #436. Time runs out while the transport takes one exact byte of a reply. A
+// reply that is whole by then ends in order. One byte less is given up.
+#[cfg(test)]
+#[test]
+fn a_reply_that_is_out_in_time_is_not_cut() {
+    use super::{Response, ServerTransport, TimedRead};
+    use std::io::{Read, Write};
+
+    struct Slow<'a> { input: &'a [u8], sent: &'a Cell<usize>, until: usize, cut: &'a Cell<bool> }
+    impl Read for Slow<'_> {
+        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> { self.input.read(bytes) }
+    }
+    impl Write for Slow<'_> {
+        // Short writes, and the last of them stops at `until`.
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let before = self.sent.get();
+            let count = bytes.len().min(700).min(if before < self.until { self.until - before } else { usize::MAX });
+            self.sent.set(before + count);
+            if before + count == self.until { std::thread::sleep(Duration::from_millis(60)); }
+            Ok(count)
+        }
+        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    }
+    impl TimedRead for Slow<'_> { fn read_timeout(&self, _: Duration) -> io::Result<()> { Ok(()) } }
+    impl ServerTransport for Slow<'_> {
+        fn write_timeout(&self, _: Duration) -> io::Result<()> { Ok(()) }
+        fn abandon(&mut self) { self.cut.set(true); }
+    }
+
+    // A function, because native Rattle gives the closure one lifetime.
+    fn never(_: &Slow<'_>, _: u32) -> bool { false }
+    fn pieces(length: Option<usize>) -> Response {
+        let mut left = 3;
+        Response::pieces(200, length, move |piece| { left -= 1; piece.resize(1000, b'x'); Ok(left > 0) })
+    }
+    fn stream(length: Option<usize>) -> Response {
+        Response::stream(200, length, |body| { for _ in 0..3 { body.write(&[b'x'; 1000])?; } Ok(()) })
+    }
+    fn file(chunked: bool) -> Response {
+        let file = std::fs::File::open("/proc/self/exe").unwrap();
+        let mut response = Response::file(200, file, 0, 3000);
+        if chunked { response.trailers.push(("X-End".to_owned(), b"1".to_vec())); }
+        response
+    }
+    fn duplex() -> Response {
+        Response::duplex(200, |both| { both.drain()?; for _ in 0..3 { both.write(&[b'x'; 1000])?; } Ok(()) })
+    }
+    let replies: [(&str, &str, fn() -> Response); 11] = [
+        ("small", "GET", || Response::text(200, "hello")),
+        ("large", "GET", || Response::new(200, vec![b'x'; 3000])),
+        ("empty", "GET", || Response::new(204, Vec::new())),
+        ("head", "HEAD", || Response::text(200, "hello")),
+        ("pieces", "GET", || pieces(Some(3000))),
+        ("chunked pieces", "GET", || pieces(None)),
+        ("stream", "GET", || stream(Some(3000))),
+        ("chunked stream", "GET", || stream(None)),
+        ("file", "GET", || file(false)),
+        ("chunked file", "GET", || file(true)),
+        ("duplex", "POST", duplex),
+    ];
+    let queue = super::Server::bind("127.0.0.1:0", super::ServerOptions::default()).unwrap();
+    for (name, method, reply) in replies {
+        let length = if method == "POST" { "Content-Length: 2\r\n\r\nab" } else { "\r\n" };
+        let input = format!("{method} / HTTP/1.1\r\nHost: x\r\nConnection: TE, close\r\nTE: trailers\r\n{length}");
+        // With a slot the reply could wait for its client. Without one it cannot.
+        for slot in [true, false] {
+            let run = |until: usize| {
+                let (sent, cut) = (Cell::new(0), Cell::new(false));
+                let server = super::ServerProtocol::new(super::ServerOptions {
+                    write_timeout: Duration::from_millis(50), ..super::ServerOptions::default() }).unwrap();
+                let transport = Slow { input: input.as_bytes(), sent: &sent, until, cut: &cut };
+                let mut reader = BufReader::new(transport);
+                let room = Room::new(queue.rules(), false).unwrap();
+                let slot = slot.then(|| room.script(&queue.listener, 1, None));
+                let idle: Option<Idle<'_, Slow<'_>>> = match &slot { Some(slot) => Some((slot, &never)), None => None };
+                let _ = server.session(&mut reader, false, super::Capture::Full, &mut |_, _, _, _| Some(reply()), None, idle);
+                (sent.get(), cut.get())
+            };
+            let (size, cut) = run(usize::MAX);
+            assert!(!cut && size > 60, "{name}: {size} bytes");
+            assert!(run(size) == (size, false), "cut at the wrong byte, {name}: a whole reply was cut, slot {slot}");
+            assert!(run(size - 1) == (size - 1, true), "cut at the wrong byte, {name}: a short reply was not cut, slot {slot}");
+        }
+    }
+}

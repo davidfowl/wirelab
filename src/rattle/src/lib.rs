@@ -306,11 +306,31 @@ type AfterHints = Box<dyn FnOnce() -> Response + Send>;
 pub(crate) struct Output<'a> {
     socket: &'a mut dyn ServerTransport,
     budget: phase::Budget,
+    // #436. Set once the last byte of the reply is out, even if it was late.
+    whole: Option<&'a Cell<bool>>,
+    // What is left of the last write. Otherwise more than any write holds.
+    left: usize,
 }
 
 impl<'a> Output<'a> {
     fn new(socket: &'a mut dyn ServerTransport, timeout: Duration) -> Self {
-        Self { socket, budget: phase::Budget::start(timeout) }
+        Self::with(socket, phase::Budget::start(timeout), None)
+    }
+
+    fn with(socket: &'a mut dyn ServerTransport, budget: phase::Budget, whole: Option<&'a Cell<bool>>) -> Self {
+        Self { socket, budget, whole, left: usize::MAX }
+    }
+
+    // The next bytes are the last of the reply.
+    fn last(&mut self, size: usize) { self.left = size; }
+
+    fn took(&mut self, count: usize) {
+        if self.left != usize::MAX { self.left -= count; }
+        if self.left == 0 { self.hand_over(); }
+    }
+
+    fn hand_over(&self) {
+        if let Some(whole) = self.whole { whole.set(true); }
     }
 
     fn failure(&self) -> ExchangeOutcome {
@@ -415,10 +435,11 @@ impl Output<'_> {
                 Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => 0,
                 Err(error) => return Err(error),
             };
-            // Even a late success must preclude reuse.
-            let now = self.budget.wait()?;
             if !from_file { reply.sent += count; }
             let unsent = if from_file { reply.file_waits() } else { reply.sent < total };
+            if !unsent && reply.response.finished(&reply.envelope) { self.hand_over(); }
+            // Even a late success must preclude reuse.
+            let now = self.budget.wait()?;
             patience = patience.saturating_sub(left.saturating_sub(now).as_nanos() as u64);
             if unsent && count < phase::BODY_RATE_BYTES as usize && (patience == 0 || slot.alone()) {
                 if slot.holds(total) {
@@ -447,6 +468,7 @@ impl Write for Output<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.socket.write_timeout(self.budget.wait()?)?;
         let count = self.socket.write(bytes)?;
+        self.took(count);
         self.budget.wait()?;
         Ok(count)
     }
@@ -454,6 +476,7 @@ impl Write for Output<'_> {
     fn write_vectored(&mut self, parts: &[IoSlice<'_>]) -> io::Result<usize> {
         self.socket.write_timeout(self.budget.wait()?)?;
         let count = self.socket.write_vectored(parts)?;
+        self.took(count);
         self.budget.wait()?;
         Ok(count)
     }
@@ -510,6 +533,7 @@ impl ResponseBody<'_> {
                 let used = WIDTH - free.len();
                 self.output.write_parts(&prefix[..used], bytes, b"\r\n")
             } else {
+                if next == Some(0) { self.output.last(bytes.len()); }
                 self.output.write_all(bytes)
             };
             if let Err(error) = result {
@@ -528,6 +552,7 @@ impl ResponseBody<'_> {
         if produced.is_err() || self.remaining.unwrap_or(0) != 0 {
             return Err(ExchangeOutcome::ApplicationFailed);
         }
+        if !end.is_empty() { self.output.last(end.len()); }
         self.output.write_all(end).map_err(|_| self.output.failure())
     }
 }
@@ -563,7 +588,7 @@ impl Duplex<'_> {
         // the producer catches the error and carries on.
         if self.input.broken() { return Err(io::ErrorKind::BrokenPipe.into()); }
         let mut body = ResponseBody {
-            output: Output { socket: self.input.socket(), budget: self.budget.clone() },
+            output: Output::with(self.input.socket(), self.budget.clone(), None),
             remaining: None, chunked: self.chunked, failed: self.failed,
         };
         let result = Self::segment(&mut body, bytes);
@@ -584,9 +609,10 @@ impl Duplex<'_> {
     }
 
     // The head, or the last chunk and trailers. Neither is chunk data.
-    fn commit(&mut self, bytes: &[u8]) -> Result<(), ExchangeOutcome> {
+    fn commit(&mut self, bytes: &[u8], whole: Option<&Cell<bool>>) -> Result<(), ExchangeOutcome> {
         let late = self.late;
-        let mut output = Output { socket: self.input.socket(), budget: self.budget.clone() };
+        let mut output = Output::with(self.input.socket(), self.budget.clone(), whole);
+        output.last(bytes.len());
         output.write_all(bytes).and_then(|_| output.flush()).map_err(|_| {
             if output.budget.remaining() == 0 { late } else { ExchangeOutcome::TransportFailed }
         })
@@ -642,10 +668,21 @@ impl Response {
         Ok(true)
     }
 
+    // Whether nothing follows the parts at hand.
+    fn finished(&self, envelope: &Envelope) -> bool {
+        !envelope.send_body || match &self.stream {
+            Some(Content::File(part)) => part.finished(),
+            Some(Content::Pieces(pieces)) => pieces.done,
+            _ => true,
+        }
+    }
+
     fn send(mut self, mut output: Output<'_>, mut envelope: Envelope) -> Result<(), ExchangeOutcome> {
         if !envelope.send_body {
+            output.last(envelope.head.len());
             output.write_all(&envelope.head).map_err(|_| output.failure())?;
         } else if let Some(Content::Stream(length, produce)) = self.stream {
+            if length == Some(0) { output.last(envelope.head.len()); }
             output.write_all(&envelope.head).map_err(|_| output.failure())?;
             let mut writer = ResponseBody {
                 output, remaining: length, chunked: !envelope.end.is_empty(), failed: None,
@@ -657,7 +694,11 @@ impl Response {
             loop {
                 match &mut self.stream {
                     Some(Content::File(part)) if part.left > 0 => output.send_file(&envelope.head, part)?,
-                    _ => output.write_parts(&envelope.head, self.payload(), &envelope.end).map_err(|_| output.failure())?,
+                    _ => {
+                        let body = self.payload();
+                        if self.finished(&envelope) { output.last(envelope.head.len() + body.len() + envelope.end.len()); }
+                        output.write_parts(&envelope.head, body, &envelope.end).map_err(|_| output.failure())?
+                    }
                 }
                 if !self.turn(&mut envelope).map_err(|_| ExchangeOutcome::ApplicationFailed)? { break; }
             }
@@ -1402,7 +1443,7 @@ impl ServerProtocol {
     // The final response after a hint keeps the hint's clock.
     fn output<'a>(&self, socket: &'a mut dyn ServerTransport, hinted: Option<phase::Budget>) -> Output<'a> {
         match hinted {
-            Some(budget) => Output { socket, budget },
+            Some(budget) => Output::with(socket, budget, None),
             None => Output::new(socket, self.options.write_timeout),
         }
     }
@@ -1413,11 +1454,11 @@ impl ServerProtocol {
     // chunk goes out only after the whole upload was read and the producer
     // returned success.
     fn duplex(&self, input: &mut dyn request_body::Upload, produce: DuplexProducer, envelope: &Envelope,
-              chunked: bool, worker: Option<&shutdown::Worker<'_>>) -> Result<(), ExchangeOutcome> {
+              chunked: bool, worker: Option<&shutdown::Worker<'_>>, whole: &Cell<bool>) -> Result<(), ExchangeOutcome> {
         let (budget, write_first) = input.share_deadline(self.options.write_timeout);
         let late = if write_first { ExchangeOutcome::ResponseTimeout } else { ExchangeOutcome::BodyTimeout };
         let mut duplex = Duplex { input, budget, late, chunked, failed: None };
-        duplex.commit(&envelope.head)?;
+        duplex.commit(&envelope.head, None)?;
         let produced = produce(&mut duplex);
         let expired = duplex.budget.remaining() == 0;
         let produced = produced.is_ok() && !worker.is_some_and(|slot| slot.cancelled());
@@ -1428,7 +1469,7 @@ impl ServerProtocol {
             return Err(duplex.failed.or_else(|| duplex.input.fault(late))
                 .unwrap_or(if expired { late } else { ExchangeOutcome::ApplicationFailed }));
         }
-        duplex.commit(&envelope.end)
+        duplex.commit(&envelope.end, Some(whole))
     }
 
     fn session<T: ServerTransport>(&self, reader: &mut BufReader<T>, buffer: bool,
@@ -1497,6 +1538,7 @@ impl ServerProtocol {
             // The rest of the head is slow. Another worker continues.
             if first.is_none() && idle.is_some_and(|(slot, _)| slot.parted(index)) { return None; }
             if first == Some(false) { return Some(()); }
+            let handed = Cell::new(false);
             let mut exchange = outcomes::Exchange {
                 observer: if head.phase.saw_byte { self.options.observer.as_deref() } else { None },
                 worker,
@@ -1504,6 +1546,7 @@ impl ServerProtocol {
                 // A reply that waited for its client has begun, even if a stop
                 // now ends this exchange before the next line of it (#436).
                 replying: upload.as_ref().is_some_and(|it| matches!(it.stage, room::Stage::Reply(_))),
+                whole: &handed,
                 cut,
             };
             if first.is_none() {
@@ -1645,6 +1688,7 @@ impl ServerProtocol {
                 Some(room::Stage::Reply(mut reply)) => {
                     let Some((slot, _)) = idle else { return None; };
                     let mut output = Output::new(reader.get_mut(), self.options.write_timeout);
+                    output.whole = Some(&handed);
                     slot.resume(&mut output.budget);
                     match output.deliver(&mut reply, slot, true, &mut 0) {
                         Ok(true) => {}
@@ -1767,7 +1811,7 @@ impl ServerProtocol {
                     };
                     let Some(Content::Duplex(produce)) = response.stream else { return None; };
                     exchange.replying = !worker.is_some_and(|slot| slot.cancelled());
-                    if let Err(failure) = self.duplex(&mut input, produce, &envelope, !h.legacy, worker) {
+                    if let Err(failure) = self.duplex(&mut input, produce, &envelope, !h.legacy, worker, &handed) {
                         exchange.outcome = failure;
                         return None;
                     }
@@ -1862,6 +1906,7 @@ impl ServerProtocol {
             // Reading content, a 100 and a 103 all set timeouts of their own.
             if hinted.is_some() || h.mode == policy::Mode::Chunks || h.size > 0 { armed = Timers::default(); }
             let mut output = self.output(reader.get_mut(), hinted);
+            output.whole = Some(&handed);
             // A producer writes as it goes and keeps its worker.
             if let (Some((slot, _)), false) = (idle, matches!(response.stream, Some(Content::Stream(..)))) {
                 let mut reply = Reply { response, envelope, sent: 0, close, failed: false };

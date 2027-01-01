@@ -21,7 +21,7 @@ STEPS = [[*RUSTC, "--crate-type", "rlib", "--crate-name", "http11", "src/lib.rs"
          [*RUSTC, "--extern", "http11=libhttp11.rlib", "checks/handler.rs", "-o", "handler"]]
 LIBRARY = "src/lib.rs"
 REFUSAL = "expected b'HTTP/1.1 500 Internal Server Error', got b'HTTP/1.1 200 OK'"
-START = "        duplex.commit(&envelope.head)?;\n        let produced = produce(&mut duplex);\n"
+START = "        duplex.commit(&envelope.head, None)?;\n        let produced = produce(&mut duplex);\n"
 CHANGES = [
     ("finish without the whole upload", LIBRARY,
      "duplex_end(duplex.input.ended(), !", "duplex_end(true, !",
@@ -44,7 +44,7 @@ CHANGES = [
      "                    if close { break; }\n                    continue;", "                    break;",
      "each record acknowledged, head before upload, reuse: expected CRLF line, got b''"),
     ("run the producer before sending the head", LIBRARY, START,
-     "        let produced = produce(&mut duplex);\n        duplex.commit(&envelope.head)?;\n",
+     "        let produced = produce(&mut duplex);\n        duplex.commit(&envelope.head, None)?;\n",
      "each record acknowledged, head before upload, reuse: timed out"),
     ("leave the head in the transport buffer", LIBRARY,
      "output.write_all(bytes).and_then(|_| output.flush()).map_err(|_| {", "output.write_all(bytes).map_err(|_| {",
@@ -71,8 +71,8 @@ CHANGES = [
     ("accept a duplex reply after a hint", LIBRARY,
      "\n            if response.needs_upload() {", "\n            if response.needs_upload() && hinted.is_none() {", "duplex after a hint " + REFUSAL),
     ("send chunks to HTTP/1.0", LIBRARY,
-     "self.duplex(&mut input, produce, &envelope, !h.legacy, worker)",
-     "self.duplex(&mut input, produce, &envelope, true, worker)",
+     "self.duplex(&mut input, produce, &envelope, !h.legacy, worker, &handed)",
+     "self.duplex(&mut input, produce, &envelope, true, worker, &handed)",
      "HTTP/1.0 content expected b'aend:0', got b'1\\r\\na\\r\\n"),
 ]
 

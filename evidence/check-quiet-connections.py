@@ -68,6 +68,12 @@ BLOOD = {
         "room", *PAUSE, "        if news { table.news[place] = true }\n", "", quiet.next_request),
 }
 
+# #436. Time runs out at one exact byte of a reply.
+CUTS = {
+    "cut a reply that went out late but whole": ("src/outcomes.rs", "!self.whole.get() && ", ""),
+    "take every part of a reply for its last": ("src/lib.rs", "if !unsent && reply.response.finished(&reply.envelope) {", "if !unsent {"),
+    "take every byte of a stream for its last": ("src/lib.rs", "if next == Some(0) { self.output", "if next.is_some() { self.output"),
+}
 DRIP = ROOM, "room.now().saturating_sub(self.sat).max(LATE_LEAST)", "u64::MAX"
 
 
@@ -103,7 +109,8 @@ def rattle(work, change):
 
 REMEMBERS = "a_waiting_connection_keeps_the_timeouts_it_has"
 DRIPS = "a_dripping_head_gets_its_time_once"
-COMPLAINTS = {REMEMBERS: "closed before ", DRIPS: "a head with a limit of "}
+ENDS = "a_reply_that_is_out_in_time_is_not_cut"
+COMPLAINTS = {REMEMBERS: "closed before ", DRIPS: "a head with a limit of ", ENDS: "cut at the wrong byte, "}
 
 
 def unit_result(test, run):
@@ -171,9 +178,10 @@ def main():
             assert error, f"missed: {title}"
             print(f"{name}: caught {title}: {error}", flush=True)
         if name == "rattle":
-            for test in (REMEMBERS, DRIPS):
+            for test in (REMEMBERS, DRIPS, ENDS):
                 assert (error := unit(test, None)) is None, error
             for title, (test, change) in {**{title: (REMEMBERS, it) for title, it in TIMEOUTS.items()},
+                                          **{title: (ENDS, it) for title, it in CUTS.items()},
                                           "give a late head its whole time again": (DRIPS, DRIP)}.items():
                 error = unit(test, change)
                 assert error, f"missed: {title}"

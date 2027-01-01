@@ -110,6 +110,8 @@ pub(super) struct Exchange<'a> {
     pub outcome: ExchangeOutcome,
     // Set before the first byte of the final reply, unless a stop came first.
     pub replying: bool,
+    // Set once its last byte is out. Then the client may take its time.
+    pub whole: &'a Cell<bool>,
     pub cut: &'a Cell<bool>,
 }
 
@@ -121,7 +123,7 @@ impl Drop for Exchange<'_> {
             ExchangeOutcome::Cancelled
         } else { self.outcome };
         // #436. We gave up on a reply. A producer that failed is another matter.
-        if self.replying && self.outcome != ExchangeOutcome::Completed
+        if self.replying && !self.whole.get() && self.outcome != ExchangeOutcome::Completed
             && matches!(outcome, ExchangeOutcome::Cancelled | ExchangeOutcome::BodyTimeout | ExchangeOutcome::ResponseTimeout) {
             self.cut.set(true);
         }

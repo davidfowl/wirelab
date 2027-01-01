@@ -66,6 +66,9 @@ impl FilePart {
         Ok(true)
     }
 
+    // Whether the end is out too, or there is none.
+    pub(super) fn finished(&self) -> bool { self.left == 0 && self.end.as_ref().is_some_and(Vec::is_empty) }
+
     // Send what the client takes now, by one call.
     pub(super) fn send(&mut self, socket: &mut dyn ServerTransport) -> io::Result<usize> {
         let sent = match socket.direct() {
@@ -121,7 +124,10 @@ impl Output<'_> {
             let result = self.budget.wait()
                 .and_then(|left| self.socket.write_timeout(left))
                 .and_then(|_| part.send(self.socket))
-                .and_then(|_| self.budget.wait());
+                .and_then(|_| {
+                    if part.finished() { self.hand_over(); }
+                    self.budget.wait()
+                });
             match result {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(_) if part.broken => return Err(ExchangeOutcome::ApplicationFailed),
