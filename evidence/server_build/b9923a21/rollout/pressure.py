@@ -191,8 +191,8 @@ def exercise(archives, nginx, rows, controller, groups=None):
             row["checked_after"] = True
 
 
-def main(capture, validate):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(capture, validate, description=__doc__):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--replay", action="store_true")
     parser.add_argument("inputs", nargs="*", type=Path, help="RC9 load ZIP, RC10 writer-half-load ZIP, nginx")
     parser.add_argument("report", type=Path)
