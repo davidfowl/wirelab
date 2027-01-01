@@ -61,7 +61,7 @@ Expected native script `373f404a65079c393436391969795825c3af74f65d30e74c4850c3f8
 with [guest script](../../../../scripts/azure/verify.sh)
 `3a89c925c9139b896d7264cbc7c6d4f28063115c53ba92904a6ebde8921be2ce`
 and [C17 check](../../../../scripts/azure/c17.sh)
-`fa1eeb12b4e2ed08d7447027480912cbe1d87791e9d55a89e4552e51f347fe07`.
+`c48c88a3e753a3b4dc719cf92f1c3e677ef2b58959cce7d413b690e225902b9b`.
 
 [Run 53174723635](https://github.com/davidfowl/wirelab/actions/runs/53174723635)
 stopped at ThreadSanitizer startup with the default compiler. Keep the new

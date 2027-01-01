@@ -10,7 +10,8 @@ git archive "$revision" src/c | tar -x -C "$work"
 cd "$work/src/c"
 uname -r
 "${CC:?}" --version
-runtime=$("$CC" --print-runtime-dir)/libclang_rt.tsan-x86_64.a
+# Ubuntu ships the archive outside Clang's reported target directory.
+runtime=$(dpkg-query -L libclang-rt-19-dev:amd64 | grep '/libclang_rt[.]tsan-x86_64[.]a$')
 sha256sum "$CC" "$runtime"
 . ./core/release.sh
 export TSAN_OPTIONS=halt_on_error=1
