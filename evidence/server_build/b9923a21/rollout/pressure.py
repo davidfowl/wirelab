@@ -120,6 +120,11 @@ def check_attempts(row):
 
 
 def validate(rows):
+    require(all("backlog" not in row["step"] for row in rows), "use the backlog replay")
+    return check_pressure(rows, 0)
+
+
+def check_pressure(rows, extra_completed):
     pair = targets(RC9)
     traces = []
     for row, direction, builds in zip(rows, DIRECTIONS, (pair, pair[::-1]), strict=True):
@@ -142,16 +147,22 @@ def validate(rows):
         check_attempts(row)
         # New origin sees NEW uploads, one fresh GET, the fill polls and
         # five direct reads (before, after, returned, remaining and final).
-        takeover.check_counts(row, step["credit_queries"] + 1, NEW + 1 + len(fill) + 5)
+        takeover.check_counts(row, step["credit_queries"] + 1, NEW + 1 + len(fill) + 5 + extra_completed)
         traces.append(takeover.trace(f"{direction} under pressure"))
     return "\n".join(traces)
 
 
 def capture(archives, nginx, rows):
+    exercise(archives, nginx, rows, Pressure)
+    return validate(rows)
+
+
+def exercise(archives, nginx, rows, controller, groups=None):
     pair = targets(RC9)
     edge.distinct(pair[0].record, pair[0].digest, pair[1])
     for direction, order in zip(DIRECTIONS, ((0, 1), (1, 0)), strict=True):
         row = dict(direction=direction, builds=[pair[i].identity() for i in order])
+        leaves = groups[direction] if groups else (None, None)
         rows.append(row)
         takeover.environment(nginx, row, template())
         with TemporaryDirectory() as tmp:
@@ -160,9 +171,10 @@ def capture(archives, nginx, rows):
             for check in checks:
                 check()
             with ExitStack() as stack:
-                ports, hosts = zip(*(driver.start(stack, command, os.sched_getaffinity(0), totals)
-                                     for command, totals in zip(commands, row["outcomes"], strict=True)))
-                proxy = Pressure(root, [driver.free_port(), *ports], 2)
+                ports, hosts = zip(*(driver.start(stack, command, os.sched_getaffinity(0), totals, group)
+                                     for command, totals, group in zip(commands, row["outcomes"], leaves, strict=True)))
+                proxy = controller(root, [driver.free_port(), *ports], 2)
+                proxy.groups = leaves
                 proxy.start(nginx.resolve(), stack)
                 start = monotonic_ns()
                 proxy.supervise(stack, hosts, start)
@@ -177,10 +189,9 @@ def capture(archives, nginx, rows):
                 check()
             require(edge.fingerprint(nginx) == row["nginx"], "changed nginx")
             row["checked_after"] = True
-    return validate(rows)
 
 
-if __name__ == "__main__":
+def main(capture, validate):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--replay", action="store_true")
     parser.add_argument("inputs", nargs="*", type=Path, help="RC9 load ZIP, RC10 writer-half-load ZIP, nginx")
@@ -189,7 +200,8 @@ if __name__ == "__main__":
     if args.replay:
         if args.inputs:
             parser.error("replay takes a report only")
-        print(validate(json.loads(args.report.read_bytes())), end="")
+        report = json.loads(args.report.read_bytes())
+        print(validate(report), end="")
     else:
         if len(args.inputs) != 3:
             parser.error("provide both archives, nginx and an unused report path")
@@ -203,3 +215,8 @@ if __name__ == "__main__":
                 raise
             finally:
                 print(json.dumps(report, indent=2), file=stream)
+    return report
+
+
+if __name__ == "__main__":
+    main(capture, validate)

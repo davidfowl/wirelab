@@ -4,6 +4,15 @@ name: C# origin promotion and rollback
 # All processes share one runner. This cannot qualify separate-host demand.
 on:
   workflow_dispatch:
+    inputs:
+      backlog_only:
+        description: Run the controller handoff at the configured listen depth instead of the paced rollout
+        type: boolean
+        default: false
+      nginx_compare:
+        description: Check the private nginx route and compare both configurations on RC10
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,13 +24,21 @@ defaults:
 
 jobs:
   rollout:
+    env:
+      BACKLOG_ONLY: ${{ inputs.backlog_only }}
+      NGINX_COMPARE: ${{ inputs.nginx_compare }}
+      RC9: evidence/server_build/5fcf11ef
+      RC10: evidence/server_build/b9923a21
     if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      RC9: evidence/server_build/5fcf11ef
-      RC10: evidence/server_build/b9923a21
     steps:
+      - name: Reject conflicting diagnostics
+        if: inputs.backlog_only && inputs.nginx_compare
+        run: |
+          echo "Choose only one of backlog_only and nginx_compare." >&2
+          exit 2
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -72,12 +89,24 @@ jobs:
           python3 -B -m unittest evidence.server_build.test_edge \
             evidence.server_build.97696b55.rollout.test_run \
             evidence.server_build.b9923a21.rollout.test_run \
-            evidence.server_build.b9923a21.rollout.test_samples
+            evidence.server_build.b9923a21.rollout.test_samples \
+            evidence.server_build.b9923a21.rollout.test_takeover \
+            evidence.server_build.b9923a21.rollout.test_pressure \
+            evidence.server_build.b9923a21.rollout.test_backlog
 
           test "$(nproc)" = 4
           prefix="/sys/fs/cgroup/wirelab-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo '+cpu +memory +cpuset' | sudo tee /sys/fs/cgroup/cgroup.subtree_control
-          for group in "$prefix-before" "$prefix-candidate" "$prefix-after"; do
+          leaves=("$prefix-before" "$prefix-candidate" "$prefix-after")
+          label=rollout-counted
+          if [[ $BACKLOG_ONLY == true ]]; then
+            leaves=("$prefix"-{promotion,rollback}-{0,1})
+            label=backlog-handoff
+          elif [[ $NGINX_COMPARE == true ]]; then
+            leaves=("$prefix"-{a1,b1,b2,a2})
+            label=nginx-compare
+          fi
+          for group in "${leaves[@]}"; do
             sudo mkdir "$group"
             echo '400000 100000' | sudo tee "$group/cpu.max"
             echo 536870912 | sudo tee "$group/memory.max"
@@ -85,7 +114,7 @@ jobs:
           done
           echo "GROUP_PREFIX=$prefix" >> "$GITHUB_ENV"
           {
-            echo rollout-counted
+            echo "$label"
             echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT"
             echo "$GITHUB_WORKFLOW_SHA $RUNNER_OS $RUNNER_ARCH"
             jq -r .revision "$RC9/load/dotnet.json"
@@ -94,14 +123,56 @@ jobs:
             dpkg-query -W libc6 libcrypt1 libpcre2-8-0 cgroup-tools
             docker image inspect --format '{{index .RepoDigests 0}}' debian:trixie-slim
             nproc
-            cat "$prefix-candidate/cpuset.cpus.effective"
+            cat "${leaves[1]}/cpuset.cpus.effective"
             python3 --version
             dotnet --version
             dotnet --list-runtimes | cut -d' ' -f1,2
             sha256sum "$NGINX" "$RUNNER_TEMP/rc9.zip" "$RUNNER_TEMP/rc10.zip" | cut -d' ' -f1
           } > "$RUNNER_TEMP/results/machine.txt"
 
+      - name: Check controller loss with the configured number of pending GETs
+        if: inputs.backlog_only
+        run: |
+          source env.sh
+          results="$RUNNER_TEMP/results"
+          module=evidence.server_build.b9923a21.rollout.backlog
+          status=0
+          sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" DOTNET_PROCESSOR_COUNT=4 \
+            DOTNET_GCHeapHardLimit=0x6000000 DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" \
+            prlimit --nofile=2048:2048 python3 -B tools/netns.py \
+            python3 -B -m "$module" --hosted "$GROUP_PREFIX" \
+            "$RUNNER_TEMP/rc9.zip" "$RUNNER_TEMP/rc10.zip" "$NGINX" "$results/backlog.json" \
+            > "$results/backlog.trace" || status=$?
+          echo "$status" > "$results/exit.txt"
+          replay=0
+          python3 -B -m "$module" --hosted --replay "$results/backlog.json" > "$results/replay.trace" || replay=$?
+          [[ $status == "$replay" ]]
+          cmp "$results/backlog.trace" "$results/replay.trace"
+          exit "$status"
+
+      - name: Check the private route and compare nginx configurations on RC10
+        if: inputs.nginx_compare
+        run: |
+          source env.sh
+          results="$RUNNER_TEMP/results"
+          trap 'echo "$?" > "$results/exit.txt"' EXIT
+          run_nginx_trial() {
+            local mode=$1
+            shift
+            sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" DOTNET_PROCESSOR_COUNT=4 \
+              DOTNET_GCHeapHardLimit=0x6000000 DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+              GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" \
+              prlimit --nofile=512:512 python3 -B tools/netns.py \
+              python3 -B -m bench.soak.origin.nginx.run "$mode" \
+              "$RUNNER_TEMP/rc10.zip" "$NGINX" "$results/$mode" "$@"
+          }
+          run_nginx_trial check
+          run_nginx_trial compare --group-prefix "$GROUP_PREFIX"
+          python3 -B -m bench.soak.origin.nginx.report --hosted "$results/compare" > "$results/score.jsonl"
+
       - name: Promote RC10 and roll back to a fresh RC9 on private loopback
+        if: ${{ !inputs.backlog_only && !inputs.nginx_compare }}
         run: |
           source env.sh
           results="$RUNNER_TEMP/results"
@@ -120,7 +191,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: rollout-${{ github.run_attempt }}
+          name: ${{ inputs.backlog_only && 'backlog-handoff' || inputs.nginx_compare && 'nginx-compare' || 'rollout' }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/results/
           if-no-files-found: warn
           retention-days: 30

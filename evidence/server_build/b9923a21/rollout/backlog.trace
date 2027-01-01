@@ -1,0 +1,29 @@
+trace "promotion at configured depth"
+  from scenario 1 seed 0
+  observes full, queued, lost, takeover, retained, vacancy, answered, empty, fresh, stopped
+  expect holds
+  full 0
+  queued 1
+  lost 2
+  takeover 3
+  retained 4
+  vacancy 5
+  answered 6
+  empty 7
+  fresh 8
+  stopped 9
+
+trace "rollback at configured depth"
+  from scenario 1 seed 0
+  observes full, queued, lost, takeover, retained, vacancy, answered, empty, fresh, stopped
+  expect holds
+  full 0
+  queued 1
+  lost 2
+  takeover 3
+  retained 4
+  vacancy 5
+  answered 6
+  empty 7
+  fresh 8
+  stopped 9
