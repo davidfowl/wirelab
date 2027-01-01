@@ -1,6 +1,7 @@
 """Exercise the Actions/guest boundary without Azure or a real HTTP trial."""
 from pathlib import Path
 import os
+import re
 import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
@@ -25,6 +26,54 @@ class PipelineTests(TestCase):
                 provision.plan(settings | change)
         for mode, count in (("verify", 0), ("rollout", 2), ("load", 1)):
             self.assertEqual(len(provision.inputs(mode)), count)
+
+    def test_live_workflow_boundaries(self):
+        workflows = Path(".github/workflows")
+        for name, jobs in (("tests", ("launch", "watch1", "watch2", "watch3", "teardown")),
+                           ("watch", ("collect",)), ("cleanup", ("sweep",))):
+            text = (workflows / f"azure-{name}.yml").read_text()
+            triggers = text.split("\non:\n", 1)[1].split("\n\n", 1)[0]
+            self.assertNotIn("pull_request", triggers)
+            self.assertNotIn("push:", triggers)
+            for job in jobs:
+                block = re.split(r"^  [a-z0-9]+:", text.split(f"\n  {job}:\n", 1)[1],
+                                 maxsplit=1, flags=re.MULTILINE)[0]
+                match = re.search(r"^    if: >-\n((?:      .+\n)+)", block, re.MULTILINE)
+                self.assertIsNotNone(match, job)
+                guard = " ".join(match[1].split())
+                if name != "cleanup":
+                    self.assertNotIn("||", guard)
+                self.assertIn("github.ref == 'refs/heads/main'", guard)
+                self.assertIn("github.event_name == 'workflow_dispatch'", guard)
+                self.assertIn("github.actor_id == '95136'", guard)
+                self.assertIn("github.triggering_actor == 'davidfowl'", guard)
+                if job == "launch":
+                    self.assertIn("inputs.provision && github.run_attempt == '1'", guard)
+                    self.assertIn("vars.WIRELAB_AZURE_ENABLED == 'true'", guard)
+                    self.assertIn("vars.WIRELAB_AZURE_CLIENT_ID != ''", guard)
+
+    def test_group_deployment_contract(self):
+        for mode in ("load", "rollout", "verify"):
+            for generation in ("v5", "v7"):
+                with self.subTest(mode=mode, generation=generation), patch.object(provision, "az") as az:
+                    provision.deploy("123-1", 1800000000, mode, generation, "ssh-ed25519 AAAA")
+                    az.assert_called_once()
+                    args = az.call_args.args
+                    self.assertEqual(args[:7], ("deployment", "group", "create", "-g",
+                                                "wirelab-testing", "-n", "wl-123-1"))
+                    self.assertEqual(args[7:9], ("--mode", "Incremental"))
+                    self.assertTrue(Path(args[10]).is_file())
+                    self.assertEqual(set(args[12:]), {
+                        "prefix=wl-123-1", "storageName=" + provision.storage("123-1"),
+                        "containerName=trial", f"mode={mode}", f"generation={generation}",
+                        "shutdownUtc=0800", "publicKey=ssh-ed25519 AAAA",
+                    })
+
+    def test_reject_unknown_vm_generation_before_reserving(self):
+        with patch.dict(os.environ, WIRELAB_VM_GENERATION="v99"), patch.object(provision, "reserve") as reserve:
+            with self.assertRaises(ValueError):
+                provision.launch({"MODE": "verify"}, None)
+            reserve.assert_not_called()
 
     def test_guest_must_finish_bootstrap(self):
         for code, message in [

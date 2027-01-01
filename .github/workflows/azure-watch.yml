@@ -25,7 +25,11 @@ permissions:
 
 jobs:
   collect:
-    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    if: >-
+      github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor_id == '95136' && github.triggering_actor == 'davidfowl' &&
+      github.workflow_ref == 'davidfowl/wirelab/.github/workflows/azure-tests.yml@refs/heads/main' && github.run_attempt == '1'
     environment: wirelab-azure
     runs-on: ubuntu-24.04
     timeout-minutes: 285

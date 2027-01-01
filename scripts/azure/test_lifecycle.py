@@ -20,6 +20,7 @@ class Lifecycle(TestCase):
         self.resources = {}
         self.busy = set()
         self.hide_once = False
+        self.deployments = []
 
     def add(self, kind, name):
         resource = f"{self.group}/providers/{kind}/{name}"
@@ -41,6 +42,10 @@ class Lifecycle(TestCase):
                     self.assertFalse(self.resources, "lease released with resources still present")
                     del self.tags["wirelabLease"]
                 return
+        if (area, verb) == ("deployment", "group"):
+            self.assertEqual(args[0], "list")
+            self.assertIn("wl-123-2", args[-1])
+            return self.deployments
         if (area, verb) == ("resource", "list"):
             self.assertEqual(args[args.index("-g") + 1], "wirelab-testing")
             if self.hide_once:
@@ -114,6 +119,18 @@ class Lifecycle(TestCase):
             lifecycle.cleanup(expired_only=False)
         self.assertIn(vm, self.resources)
         self.assertIn("wirelabLease", self.tags)
+
+    def test_canceled_runner_cannot_release_an_active_deployment(self):
+        owner, expiry = lifecycle.reserve("load")
+        self.deployments = ["Running"]
+        with self.assertRaises(RuntimeError):
+            lifecycle.cleanup(expired_only=False)
+        self.assertIn("wirelabLease", self.tags)
+        self.add("Microsoft.Compute/disks", f"wl-{owner}-origin-os")
+        self.deployments = ["Failed"]
+        lifecycle.cleanup(expired_only=True, now=expiry)
+        self.assertFalse(self.resources)
+        self.assertNotIn("wirelabLease", self.tags)
 
     def test_busy_vm_keeps_azure_shutdown(self):
         owner, expiry = lifecycle.reserve("load")

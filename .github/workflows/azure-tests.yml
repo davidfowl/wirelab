@@ -44,7 +44,9 @@ env:
 
 jobs:
   preflight:
-    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -56,6 +58,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B -m scripts.azure.provision prepare
+      - name: Compile the trial infrastructure without deploying
+        run: az bicep build --file scripts/azure/trial.bicep --stdout > /dev/null
       - name: Exercise lease, cleanup, transport and receipt handling without Azure
         run: |
           for file in scripts/azure/*.sh; do bash -n "$file"; done
@@ -70,7 +74,12 @@ jobs:
 
   launch:
     needs: preflight
-    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && inputs.provision && github.run_attempt == '1' && vars.WIRELAB_AZURE_ENABLED == 'true'
+    if: >-
+      github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor_id == '95136' && github.triggering_actor == 'davidfowl' &&
+      inputs.provision && github.run_attempt == '1' &&
+      vars.WIRELAB_AZURE_ENABLED == 'true' && vars.WIRELAB_AZURE_CLIENT_ID != ''
     runs-on: ubuntu-24.04
     environment: wirelab-azure
     timeout-minutes: 40
@@ -93,12 +102,18 @@ jobs:
           tenant-id: ${{ vars.WIRELAB_AZURE_TENANT_ID }}
           subscription-id: ${{ vars.WIRELAB_AZURE_SUBSCRIPTION_ID }}
       - name: Start the private trial
+        env:
+          WIRELAB_VM_GENERATION: ${{ vars.WIRELAB_VM_GENERATION }}
         run: python3 -B -m scripts.azure.provision launch
 
   # The VM keeps running when a hosted runner reaches its collection deadline.
   watch1:
     needs: launch
-    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && needs.launch.result == 'success'
+    if: >-
+      github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor_id == '95136' && github.triggering_actor == 'davidfowl' &&
+      needs.launch.result == 'success'
     permissions:
       contents: read
       id-token: write
@@ -111,7 +126,11 @@ jobs:
 
   watch2:
     needs: watch1
-    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && needs.watch1.outputs.done == 'false'
+    if: >-
+      github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor_id == '95136' && github.triggering_actor == 'davidfowl' &&
+      needs.watch1.outputs.done == 'false'
     permissions:
       contents: read
       id-token: write
@@ -124,7 +143,11 @@ jobs:
 
   watch3:
     needs: watch2
-    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && needs.watch2.outputs.done == 'false'
+    if: >-
+      github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor_id == '95136' && github.triggering_actor == 'davidfowl' &&
+      needs.watch2.outputs.done == 'false'
     permissions:
       contents: read
       id-token: write
@@ -137,7 +160,12 @@ jobs:
 
   teardown:
     needs: [launch, watch1, watch2, watch3]
-    if: always() && github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && inputs.provision && needs.launch.result != 'skipped' && github.run_attempt == '1'
+    if: >-
+      always() && github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor_id == '95136' && github.triggering_actor == 'davidfowl' &&
+      inputs.provision &&
+      needs.launch.result != 'skipped' && github.run_attempt == '1'
     permissions:
       contents: read
       id-token: write

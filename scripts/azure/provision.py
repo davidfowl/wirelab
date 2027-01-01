@@ -75,33 +75,14 @@ def blob_url(account, name, permissions, until):
     return url
 
 
-def create(kind, name, *options):
-    az(*kind.split(), "create", "-g", GROUP, "-n", name, *options, output="none")
-
-
-def network(prefix):
-    # NAT is outbound only. Neither NIC receives a public address.
-    create("network public-ip", prefix + "-ip", "--sku", "Standard", "--allocation-method", "Static")
-    create("network nat gateway", prefix + "-nat", "--public-ip-addresses", prefix + "-ip")
-    create("network vnet", prefix + "-net", "--address-prefixes", "10.73.0.0/24")
-    az("network", "vnet", "subnet", "create", "-g", GROUP, "--vnet-name", prefix + "-net",
-       "-n", "private", "--address-prefixes", "10.73.0.0/24", "--nat-gateway", prefix + "-nat", output="none")
-
-
-def machine(prefix, role, verification, key, expiry):
-    name = prefix + "-" + role
-    ip = "10.73.0.4" if role == "origin" else "10.73.0.5"
-    create("network nic", name + "-nic", "--vnet-name", prefix + "-net",
-           "--subnet", "private", "--private-ip-address", ip)
-    create("vm", name, "--nics", name + "-nic", "--admin-username", "wirelab", "--ssh-key-values", str(key),
-           "--image", "Canonical:ubuntu-24_04-lts:server:latest", "--size",
-           "Standard_D8s_v5" if verification else "Standard_D4s_v5", "--os-disk-size-gb", "128",
-           "--os-disk-name", name + "-os", "--os-disk-delete-option", "Delete",
-           "--storage-sku", "StandardSSD_LRS", "--security-type", "Standard")
-    # Independent Azure-side deallocation if GitHub cannot reach the control plane.
-    az("vm", "auto-shutdown", "-g", GROUP, "-n", name,
-       "--time", datetime.fromtimestamp(expiry, timezone.utc).strftime("%H%M"), output="none")
-    return name
+def deploy(owner, expiry, mode, generation, public_key):
+    # Only public deployment inputs belong in ARM history. Delegate blobs later.
+    shutdown = datetime.fromtimestamp(expiry, timezone.utc).strftime("%H%M")
+    az("deployment", "group", "create", "-g", GROUP, "-n", "wl-" + owner,
+       "--mode", "Incremental", "--template-file", str(Path(__file__).with_name("trial.bicep")),
+       "--parameters", f"prefix=wl-{owner}", f"storageName={storage(owner)}",
+       f"containerName={CONTAINER}", f"mode={mode}", f"generation={generation}",
+       f"shutdownUtc={shutdown}", f"publicKey={public_key}", output="none")
 
 
 def invoke(vm, script):
@@ -157,15 +138,20 @@ ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -i /root/.ssh/driver wirelab@1
 
 def launch(settings, folder):
     mode = settings["MODE"]
+    generation = os.environ.get("WIRELAB_VM_GENERATION") or "v5"
+    require(generation in ("v5", "v7"), "Unsupported Dsv generation")
+    with TemporaryDirectory() as tmp:
+        key = Path(tmp) / "bootstrap"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+        bootstrap = public_key(key.with_suffix(".pub").read_text())
     owner, expiry = reserve(mode)
     prefix, account = "wl-" + owner, storage(owner)
-    create("storage account", account, "--sku", "Standard_LRS", "--kind", "StorageV2",
-           "--allow-blob-public-access", "false", "--allow-shared-key-access", "false",
-           "--min-tls-version", "TLS1_2")
+    deploy(owner, expiry, mode, generation, bootstrap)
+    require(lease(group()) == (owner, expiry), "Lease changed during deployment")
     auth = ["--account-name", account, "--auth-mode", "login"]
     for attempt in range(12):
         try:
-            az("storage", "container", "create", *auth, "--name", CONTAINER, output="none")
+            az("storage", "container", "show", *auth, "--name", CONTAINER, output="none")
             break
         except RuntimeError:
             if attempt == 11:
@@ -176,14 +162,9 @@ def launch(settings, folder):
         require(sha256(path.read_bytes()).hexdigest() == row["sha256"], "Changed input")
         az("storage", "blob", "upload", *auth, "--container-name", CONTAINER, "--name", key,
            "--file", str(path), output="none")
-    network(prefix)
-    with TemporaryDirectory() as tmp:
-        key = Path(tmp) / "bootstrap"
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
-        origin = machine(prefix, "origin", mode == "verify", key.with_suffix(".pub"), expiry)
-        if mode == "load":
-            driver = machine(prefix, "driver", False, key.with_suffix(".pub"), expiry)
-            pair(origin, driver, settings["HARNESS"])
+    origin = prefix + "-origin"
+    if mode == "load":
+        pair(origin, prefix + "-driver", settings["HARNESS"])
     invoke(origin, checkout(settings["HARNESS"]))
     require(lease(group()) == (owner, expiry) and expiry - time.time() > 1800, "Lease changed or too short")
     # No identity or Azure account credentials on either VM. Delegate individual blobs.

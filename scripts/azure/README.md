@@ -11,7 +11,37 @@ their digests and runs the offline tests. It needs no Azure account.
 | `rollout` | C# RC9 → RC10 writer → fresh RC9 under traffic, with receipt replay | 1 × D4s v5 | 2 h |
 | `load` | One 10-minute RC10 writer trial behind nginx and independent replay | 2 × D4s v5 | 2 h |
 
-Only a manual dispatch can provision. A push or a PR cannot start a trial.
+Only a fresh manual dispatch by `davidfowl` on `main` can provision. A push
+or a PR cannot start a trial through these workflows. The preflight compiles
+[trial.bicep](trial.bicep) with `az bicep build` without signing in to Azure.
+The live job uses one incremental group deployment per lease. Python owns
+the lease, artifact checks, guest commands, result collection and teardown.
+Only the bootstrap public key enters the deployment. Per-blob URLs stay
+outside the template and deployment history.
+
+The table shows the default VM generation. Set the optional repository
+variable `WIRELAB_VM_GENERATION` to `v7` to select D4s v7 and D8s v7 instead.
+Check regional availability, quota and cost first. Keep measurements from
+different generations separate.
+
+## Access and cost controls
+
+Require approval for all outside contributors' fork workflows. Review changes
+to every workflow and any code it runs before merging. The environment
+credential trusts jobs on the allowed branch, including scheduled cleanup.
+An edited workflow on main can use that identity independently of the
+provisioning switch. A budget alert does not stop spending.
+
+For a disconnected sandbox, keep `WIRELAB_AZURE_ENABLED=false`. After verifying
+the group has no resources or lease and no run is active, remove the app's
+`wirelab-azure` federated credential and the `WIRELAB_AZURE_CLIENT_ID` variable.
+This stops new OIDC sign-ins and skips the sweep. Previously issued tokens
+may remain valid until expiry. To reconnect, review main, restore only that
+credential and variable and run the empty-group sweep before enabling tests.
+Keep the existing group, budget, app and scoped roles.
+
+## Test hosts
+
 A GitHub runner starts the test and collects the result. The guest continues
 across runner time limits. Each VM uses Ubuntu 24.04 and a 128 GiB OS disk.
 The VMs have private addresses, outbound NAT and no Azure identity.
@@ -28,7 +58,7 @@ host outside that limit.
    `main`. Leave timers and reviewer gates off so collection and cleanup
    can run unattended. Anyone who can change trusted workflows on main
    could use the Azure role.
-2. In an Azure subscription with quota for eight Dsv5 vCPUs, create an
+2. In a region with eight available vCPUs in the selected Dsv family, create an
    **empty, dedicated** resource group. Reserve the name `wirelab-testing`
    for these jobs. Choose a region that offers both VM sizes. Set a budget
    alert. VM time, disks, NAT, IP addresses and storage can incur charges.
@@ -36,7 +66,7 @@ host outside that limit.
 3. Give one Entra application access to that group through GitHub OIDC.
    The following Bash example assumes authenticated Azure and GitHub CLIs,
    permission to register providers, create applications and assign roles,
-   and the standard name-based GitHub subject. Check the selected
+   and the default GitHub subject format. Check the selected
    subscription and the OIDC subject before running it.
 
 ```bash
@@ -52,7 +82,9 @@ done
 scope=$(az group create -n "$group" -l "$region" --tags wirelabSandbox="$repo" --query id -o tsv)
 app=$(az ad app create --display-name wirelab-azure --query appId -o tsv)
 principal=$(az ad sp create --id "$app" --query id -o tsv)
-subject="repo:$repo:environment:wirelab-azure"
+prefix=$(gh api "repos/$repo/actions/oidc/customization/sub" --jq 'select(.use_default) | .sub_claim_prefix // empty')
+[[ -n "$prefix" ]] || exit 1
+subject="$prefix:environment:wirelab-azure"
 az ad app federated-credential create --id "$app" --parameters "$(
   jq -nc --arg subject "$subject" '{
     name:"wirelab-azure", issuer:"https://token.actions.githubusercontent.com",
@@ -72,7 +104,7 @@ If GitHub uses immutable IDs or a custom subject, use the exact subject
 for this environment in the federated credential. An Azure login error
 about no matching federated identity shows the presented subject. Keep
 the issuer and audience above. No client secret or publish profile is needed.
-Use **repository Actions variables** for all four values.
+Use **repository Actions variables** for the four required values and the optional VM generation.
 
 4. Once role assignments propagate, run [Sweep expired Azure tests](https://github.com/davidfowl/wirelab/actions/workflows/azure-cleanup.yml)
    manually on main. Check that it actually ran and printed `Group is empty.`
@@ -123,7 +155,10 @@ az resource list -g wirelab-testing --query '[].{name:name,type:type}' -o json
 az group show -n wirelab-testing --query tags -o json
 ```
 
-The group and app remain for reuse. The workflow only deletes resources
+The group and app remain for reuse. ARM deployment history remains visible
+after teardown. Cleanup waits for a terminal deployment state before deleting
+resources. If the deployment outlasts cleanup retries, the lease stays in place
+for the next sweep. The workflow only deletes resources
 matching a leased run's exact names, types and IDs. Unknown resources
 require manual review. A cancellation or outage can interrupt teardown.
 An independent sweep runs twice an hour while the client ID is configured.

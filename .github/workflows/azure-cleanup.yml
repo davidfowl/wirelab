@@ -12,7 +12,11 @@ permissions:
 jobs:
   sweep:
     # Keep sweeping if new provisioning is disabled.
-    if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' && vars.WIRELAB_AZURE_CLIENT_ID != ''
+    if: >-
+      github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' &&
+      github.actor_id == '95136' && github.triggering_actor == 'davidfowl')) &&
+      vars.WIRELAB_AZURE_CLIENT_ID != ''
     environment: wirelab-azure
     runs-on: ubuntu-24.04
     timeout-minutes: 30

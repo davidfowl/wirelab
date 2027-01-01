@@ -112,6 +112,15 @@ def cleanup(*, expired_only, now=None):
     empty = False
     for attempt in range(12):
         require(lease(group()) == (owner, expiry), "Lease changed during cleanup")
+        # Canceling the runner does not stop an ARM deployment. Never release an
+        # apparently empty group while this run can still create more resources.
+        states = az("deployment", "group", "list", "-g", GROUP, "--query",
+                    f"[?name=='wl-{owner}'].properties.provisioningState")
+        if any(state not in ("Succeeded", "Failed", "Canceled") for state in states):
+            empty = False
+            if attempt < 11:
+                time.sleep(15)
+            continue
         rows = inventory()
         if not rows and empty:
             az("group", "update", "-n", GROUP, "--remove", f"tags.{LEASE}", output="none")
