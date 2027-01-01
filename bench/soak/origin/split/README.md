@@ -357,3 +357,41 @@ These two observations can contradict an assumed configuration. They
 cannot rule out an intervening step or a shared pause. Hyper-V time can
 share a source with the guest. A synchronization flag and a 1 ns tick
 do not establish accuracy or independent rate bounds.
+
+## What did the tunnel cost?
+
+Use the original guest archive from the load run. Copy `Result SHA-256`
+from its collection job and the reviewed main commit from the launch.
+Use the same [RC10 writer ZIP](#which-app-should-run-for-rc10) as above.
+
+```sh
+python3 -B -m bench.soak.origin.split.transport \
+  "$results_tgz" "$result_sha256" "$reviewed_sha" "$archive"
+```
+
+The [reader](transport.py) checks the archive digest, receipt, candidate,
+plan, rate and VM sizes. Both Azure roles must match. Keep v5 and v7 reports
+separate. Only v7 is in the current [trial plan](../observer/trials.md).
+A missing or ambiguous timing record leaves the measurement incomplete.
+Keep the original artifact even when the report cannot be produced.
+
+Each `_cs` field is in centiseconds, the precision printed by GNU time
+on the guest. For example, 308 user and 196 system centiseconds total
+5.04 CPU seconds. This is a synthetic example.
+
+| Field | Process timed |
+|---|---|
+| `forwarding_ssh` | SSH client on the origin, including setup, control messages, HTTP forwarding and the result transfer |
+| `driver` | Remote workload process |
+| `witness.ssh` and `witness.responder` | Optional second SSH client and its remote timing process |
+| `witness.observer_cpu_ns` | Local timing observer, in nanoseconds |
+
+`cpu_cs` sums the two printed CPU fields. The elapsed intervals overlap.
+They include the workload and cannot be subtracted to find added latency.
+Remote sshd CPU is unmeasured. Keep the tunnel in end-to-end latency.
+
+`driver_exit` and `responder_exit` are the timed SSH command statuses.
+If a driver connection fails, the pair can exit 2 even when the host
+reported 1. The report keeps those results and the original guest exit.
+Reading the times cannot qualify a trial. Replay the service, application
+and any timing-stream checks separately. Rate 400 remains stress only.

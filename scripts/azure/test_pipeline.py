@@ -1,4 +1,5 @@
 """Exercise the Actions/guest boundary without Azure or a real HTTP trial."""
+import json
 from pathlib import Path
 import os
 import re
@@ -40,6 +41,34 @@ class PipelineTests(TestCase):
                            dict(WIRELAB_VM_GENERATION="v5"), dict(WIRELAB_VM_GENERATION="")):
                 with self.subTest(mode=mode, change=change), self.assertRaises(ValueError):
                     provision.plan(settings | change)
+
+    def test_load_sizes_and_guest_record(self):
+        guest = Path("scripts/azure/guest.sh").read_text().split("esac\n", 1)[1].split("\n{\n", 1)[0]
+        for generation in ("v5", "v7"):
+            size = "Standard_D4s_" + generation
+            with self.subTest(generation=generation), patch.object(provision, "az", return_value=size) as az:
+                hosts = provision.load_hosts("wl-123-1", generation)
+                self.assertEqual(len(az.call_args_list), 2)
+                for role, call in zip(("origin", "driver"), az.call_args_list, strict=True):
+                    self.assertEqual(call.args, ("vm", "show", "-g", provision.GROUP, "--name",
+                                                 "wl-123-1-" + role, "--query", "hardwareProfile.vmSize"))
+                    self.assertTrue(call.kwargs["private"])
+            for change in ({}, {"DRIVER_SIZE": ""}, {"ORIGIN_SIZE": "Standard_D8s_v7"},
+                           {"HARNESS": "b" * 40}, {"MODE": "rollout"}, {"MODE": "verify"}):
+                with self.subTest(change=change), TemporaryDirectory() as tmp:
+                    env = dict(MODE="load", RESULTS=tmp, REVISION=SHA, HARNESS=SHA) | hosts | change
+                    run = subprocess.run(["bash", "-euc", guest], env=env, capture_output=True)
+                    record = Path(tmp, "load-hosts.json")
+                    self.assertEqual(run.returncode == 0, not change or "MODE" in change, run.stderr)
+                    self.assertEqual(record.exists(), not change)
+                    if not change:
+                        self.assertEqual(json.loads(record.read_text()), dict(harness=SHA, origin=size, driver=size))
+
+    def test_wrong_load_generation(self):
+        for sizes in (["Standard_D4s_v5"], ["Standard_D4s_v7", "Standard_D4s_v5"], ["Standard_D4s_v7", None]):
+            with self.subTest(sizes=sizes), patch.object(provision, "az", side_effect=sizes):
+                with self.assertRaises(ValueError):
+                    provision.load_hosts("wl-123-1", "v7")
 
     def test_load_outcomes_with_and_without_extra_stream(self):
         # Run the guest's actual scoring path with no server, SSH or cgroups.

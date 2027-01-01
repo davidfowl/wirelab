@@ -86,6 +86,12 @@ def witnessed(results, revision, args):
         return 2
 
 
+def pair_status(host_exit, driver_exit):
+    if driver_exit != 0 or host_exit not in (0, 1, 2, 3):
+        return 2
+    return host_exit
+
+
 def run(results, revision, args):
     command = ["prlimit", "--nofile=512:512", sys.executable, "-B", "-m",
                "bench.soak.origin.split.host", *args]
@@ -112,9 +118,7 @@ def run(results, revision, args):
                 report["host_exit"] = host.wait()
             finally:
                 (results / "transport.json").write_text(json.dumps(report, indent=2) + "\n")
-    if report.get("driver_exit") != 0 or report["host_exit"] not in (0, 1, 2, 3):
-        return 2
-    return report["host_exit"]
+    return pair_status(report["host_exit"], report.get("driver_exit"))
 
 
 def main(args):
