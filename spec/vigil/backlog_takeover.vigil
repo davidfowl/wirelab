@@ -1,0 +1,190 @@
+-- #516. Ticks order observations. The GETs are counted as a group.
+-- The driver checks the listener identity, individual replies and worker exits.
+tick 1ms
+use "../../vigil/std/crash.vigil"
+policy ordinal = 1ms
+policy nginx_limit = 56
+policy replacement_slots = 64
+policy backlog = 1024
+policy retiring_posts = 1
+policy copies = 2
+pool edge = nginx_limit
+pool slots = replacement_slots
+pool pending_gets = backlog
+pool old_pipe = copies
+pool new_pipe = copies
+var replies = 0
+
+mutant missing "the standby lacks the replacement writer"
+mutant refund "forget the old POST when the primary exits"
+mutant rebind "replace the full listener and lose its queued GETs"
+mutant bypass "serve the queued GETs before the direct uploads return their slots"
+mutant early "stop the outgoing origin before the fresh GET"
+
+routine Writers()
+  wait old_writer
+    owner launcher
+    holds nothing
+    on take old_pipe
+    forever "each controller holds one writer to the retiring origin"
+  wait new_writer
+    owner launcher
+    holds old_pipe
+    on take new_pipe
+    forever "each controller holds one writer to the replacement"
+
+proc Primary(id)
+  do Writers()
+  wait drain
+    owner master
+    holds old_pipe, new_pipe
+    on when seen(fresh)
+    forever "the primary crashes while the retiring POST is held"
+  give all
+
+proc Loss()
+  sleep ordinal
+  do crash("Primary", 1)
+  mark lost
+
+proc Standby()
+  do Writers()
+  spawn Primary(1)
+  wait ready
+    owner launcher
+    holds old_pipe, new_pipe
+    on when held(new_pipe) == copies
+    forever "both controllers have the two writers before the handoff"
+  if broken missing
+    give new_pipe
+  spawn Retiring()
+  spawn Requests()
+  wait failure
+    owner observer
+    holds old_pipe, new_pipe * mine(new_pipe)
+    on when seen(lost)
+    forever "the observer confirms primary exit with a full queue"
+  sleep ordinal
+  mark takeover
+  wait retiring
+    owner master
+    holds old_pipe, new_pipe * mine(new_pipe)
+    on when seen(fresh) or broken early
+    forever "the retiring upload finishes only after the replacement answers"
+  sleep ordinal
+  mark stopped
+  give all
+
+proc Retiring()
+  wait upload
+    owner nginx
+    holds nothing
+    on take edge retiring_posts
+    forever "the original POST holds one shared place"
+  wait release
+    owner uploader
+    holds edge * retiring_posts
+    on when seen(fresh) or (broken refund and seen(lost))
+    forever "the client holds the last byte through the fresh GET"
+  give all
+
+proc Requests()
+  proxied = nginx_limit - retiring_posts
+  direct = replacement_slots - proxied
+  wait admitted
+    owner nginx
+    holds nothing
+    on take edge proxied
+    forever "the retiring POST and replacement uploads share the edge"
+  wait upstream
+    owner replacement
+    holds edge * proxied
+    on take slots proxied
+    forever "only the replacement uploads use the new origin"
+  wait filled
+    owner nginx
+    holds edge * proxied, slots * proxied
+    on when free(edge) == 0
+    forever "the original and replacement requests fill one shared limit"
+  mark full
+  sleep ordinal
+  wait local
+    owner replacement
+    holds edge * proxied, slots * proxied
+    on take slots direct
+    forever "nine direct uploads use no nginx places"
+  wait queue
+    owner listener
+    holds edge * proxied, slots * replacement_slots
+    on take pending_gets backlog
+    forever "direct GETs queue without consuming accepted slots"
+  mark queued
+  spawn Loss()
+  wait handoff
+    owner standby
+    holds edge * proxied, slots * replacement_slots, pending_gets * backlog
+    on when seen(takeover)
+    forever "all uploads stay pending across primary loss"
+  sleep ordinal
+  if broken rebind
+    give pending_gets backlog
+  mark retained
+  sleep ordinal
+  if not broken bypass
+    give slots direct
+  mark vacancy
+  sleep ordinal
+  -- Reuse free slots in batches. No individual order or service time.
+  while mine(pending_gets) > 0 and free(slots) > 0
+    batch = min(mine(pending_gets), free(slots))
+    give pending_gets batch
+    replies = replies + batch
+  mark answered
+  sleep ordinal
+  mark empty
+  sleep ordinal
+  -- A direct slot alone cannot admit another request through nginx.
+  give slots
+  give edge
+  wait fresh_get
+    owner nginx
+    holds slots * mine(slots), edge * (proxied - 1), pending_gets * mine(pending_gets)
+    on take edge
+    forever "one replacement upload returns its nginx place"
+  mark fresh
+  give all
+
+always occupied: not seen(queued) or seen(retained) or held(slots) == replacement_slots
+always pressure: not seen(full) or seen(empty) or held(edge) == nginx_limit
+always writers: not seen(takeover) or seen(stopped) or (held(old_pipe) == 1 and held(new_pipe) == 1)
+always preserved: not seen(queued) or seen(vacancy) or held(pending_gets) == backlog
+always service: not seen(vacancy) or seen(empty) or held(slots) == nginx_limit - retiring_posts
+always complete: not seen(answered) or replies == backlog
+always drained: not seen(empty) or free(pending_gets) == backlog
+always barrier: count(stopped) <= count(fresh)
+finally done_once: count(full) == 1 and count(queued) == 1 and count(lost) == 1 and count(takeover) == 1 and count(retained) == 1
+finally recovered: count(vacancy) == 1 and count(answered) == 1 and count(empty) == 1 and count(fresh) == 1 and count(stopped) == 1
+
+scenario "the same replacement listener serves every queued GET after takeover"
+  spawn Standby()
+  expect holds
+
+scenario "the last replacement writer dies with the primary" with missing
+  spawn Standby()
+  expect violates writers
+
+scenario "the old POST still owns one of the nginx places" with refund
+  spawn Standby()
+  expect violates pressure
+
+scenario "a new listener has no pending GETs" with rebind
+  spawn Standby()
+  expect violates preserved, complete
+
+scenario "queue service needs a real vacancy" with bypass
+  spawn Standby()
+  expect violates service, complete, drained
+
+scenario "retirement skips the fresh GET" with early
+  spawn Standby()
+  expect violates barrier
