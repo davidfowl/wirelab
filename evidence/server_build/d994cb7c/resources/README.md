@@ -42,6 +42,34 @@ resets and bursts of uploads. At 100/s that cost is shared by half as many
 checked replies, which is why only this rate misses. One run per rate on
 different machines cannot tell whether RC11 allocates more than RC10.
 
+## Where do the bytes come from?
+
+**Mostly from uploads, and the overhead mostly from clients that reset.**
+We ran the same traffic at 100/s for three minutes on the archived server
+with a [sampler](allocation/StartupHook.cs) that .NET loads at startup.
+[Its totals](allocation/types.json) by type and size are estimates.
+
+| Allocated | Share | In the allowance? |
+|---|---:|---|
+| Bodies of the 4 MiB uploads | 78% | Yes, as payload |
+| Blocks of 16 to 128 KiB that receive a body as it arrives | 12% | Only bodies of 64 KiB, a small part |
+| Bodies of the 300,000 byte uploads | 3% | Yes, as payload |
+| Everything else: requests, sockets, timers, text, the sampler | 7% | No |
+
+The receiving blocks come from a pool, and in this traffic many were new.
+Only 60,000 replies count in ten minutes, while 182,000 clients start a
+request and reset it. Half of those send half of a 300,000 byte upload.
+The server must take blocks for them, and no counted reply pays for it.
+
+**What would a fix cost?** The miss is 5% of the overhead and the blocks are
+about 60% of it, so the server would have to reuse roughly one more block
+in ten. That changes how it owns upload memory, so it needs a new candidate
+and every check again. [A larger shared pool](../../b9923a21/resources/#should-we-keep-more-arrays-in-the-shared-pool)
+did not help RC10.
+
+The sampler opened a socket of its own, so the run failed the check that
+the socket count returns to its start. The same traffic without it passed.
+
 ## What do these runs not show?
 
 nginx and the clients shared the four CPUs with the origin. The delays
