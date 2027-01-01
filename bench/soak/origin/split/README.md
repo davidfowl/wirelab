@@ -243,6 +243,59 @@ fit the 16 MiB channel. This measures report capacity only.
 python3 -B -c 'from bench.soak.origin.split.test_driver import stress_report; row, size = stress_report(600); print(row["checked"], size)'
 ```
 
+## Which clock limits go into a service trial?
+
+Suppose two clocks can each deviate by one part per billion (ppb).
+In one reference second a fast origin can advance 1,000,000,001 ns
+while a slow driver advances 999,999,999 ns. Two ns divided by that
+**driver** interval is just over two ppb. The smallest safe whole
+number is **three**. This example is synthetic.
+
+[Rate.lean](Rate.lean) proves the upper bound in both directions and
+gives a counterexample for every smaller integer, assuming both rate
+limits hold over the same reference interval. [The tests](test_budget.py)
+compare the [calculator](budget.py) against the Lean function on 48 pairs.
+They also check that an impossible opening fails before spending on VMs.
+Even with zero transit, drift accumulates for three seconds of setup and
+600 seconds of traffic. After charging the combined error and drift, the
+observer needs **more than 50 ms** to begin. A real exchange can cost more.
+
+Before dispatch, retain a JSON file with these fields for each service trial.
+
+| Field | Reviewed input |
+|---|---|
+| `harness`, `archive_sha256` | Full main SHA and SHA-256 of the measured writer ZIP |
+| `vm_size`, `rate` | `Standard_D4s_v7` and 100 or 200 requests/s |
+| `reference` | Independent time reference common to both roles |
+| `origin`, `driver` | One object per role with the six fields below |
+
+Each role supplies `evidence_sha256` for its independent record and
+`rate_ppb` as a whole-number upper bound. Round fractional rates up.
+Use integer picoseconds for the total worst-case contributions across
+the comparison, including both endpoints where applicable. Supply
+`reference_ps`, `resolution_ps`, `bracket_ps` and `other_ps`. The
+calculator sums both roles before rounding up to whole nanoseconds.
+Keep the underlying readings, derivation and valid clock configuration
+with the [review record](../observer/trials.md#separate-host-service-trials).
+
+```sh
+source env.sh
+python3 -B -m unittest bench.soak.origin.split.test_budget
+python3 -B -m bench.soak.origin.split.budget "$review"
+# After collection, supply the digest recorded before dispatch.
+python3 -B -m bench.soak.origin.split.budget "$review" \
+  --review-sha256 "$review_sha256" --results "$extracted_results"
+```
+
+Keep the first output with the approved inputs. The second checks the
+original file digest, harness, archive, rate and both bounds against the
+load receipt, transport and plan. It reports the plan digest and preserves
+the guest exit even for a failed trial. Retain both outputs with the run
+ID and result archive digest. The calculator checks arithmetic only.
+A reviewer must verify the evidence files, their independence and their
+applicability on both fresh VMs through recovery. The plan alone cannot
+establish these facts. Replay the full trial and application checks.
+
 ## Did the clocks stay within the plan?
 
 An opening exchange can look right even if the clocks disagree later.

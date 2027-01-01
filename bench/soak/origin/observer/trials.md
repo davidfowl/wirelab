@@ -109,6 +109,11 @@ timing source and bounds valid for this VM generation and clock configuration.
    both the [trial and application checks](../split/) against the exact
    archive. Include every missed turn and inconclusive CPU window.
 
+Use the [clock calculation](../split/#which-clock-limits-go-into-a-service-trial)
+before dispatch. Save its input digest, `drift_ppb` and `error_ns`. After
+collection, compare the same inputs with the retained plan and receipt.
+Arithmetic agreement alone cannot qualify either clock.
+
 After review the **preflight only** command for each proposed rate is
 
 ```bash
