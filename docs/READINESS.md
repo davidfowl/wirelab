@@ -248,11 +248,17 @@ and independent rebuild checks remain blockers even if load tests pass.
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
+**[RC12 at d51511ae](../evidence/server_build/d51511ae/) has 2 of 7
+decisions for the C# private origin**: HTTP behavior and interoperability.
+It changes how the C# server keeps upload blocks, to meet the allocation
+limit RC11 missed. The ten-minute run that decides this has not happened yet.
+Blood's and Rattle's files are the same as RC11's.
+
 **[RC11 at d994cb7c](../evidence/server_build/d994cb7c/) has 2 of 7
 decisions for the C# private origin.** [HTTP behavior](../evidence/server_build/d994cb7c/#does-the-c-origin-behave-correctly-behind-nginx)
 and [interoperability](../evidence/server_build/d994cb7c/#can-other-clients-and-servers-use-it)
 pass. [Resources](../evidence/server_build/d994cb7c/resources/) miss one limit:
-5.1% too much allocation at 100/s, which waits for the owner. A [12-minute
+5.1% too much allocation at 100/s, which RC12 is meant to fix. A [12-minute
 change](../evidence/server_build/d994cb7c/rollout/) from RC10 to RC11 and back
 lost none of 144,000 requests. Operations still needs an approved fallback. Two clean runs
 made the same files. It has the C# fixes that landed

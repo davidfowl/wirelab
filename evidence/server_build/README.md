@@ -1,5 +1,9 @@
 # Which server passed the suite?
 
+[**Server RC12 at d51511ae**](d51511ae/) is built, and a second C# build
+made the same files. It fixes the allocation RC11 missed on, and has RC11's
+HTTP and interoperability results. The official resource run comes next.
+
 [**Server RC11 at d994cb7c**](d994cb7c/) is built. Both clean runs made the
 same 78 file copies, and all 12 builds passed the server suite. The C#
 private origin has **2 of 7** decisions: HTTP behavior and interoperability.

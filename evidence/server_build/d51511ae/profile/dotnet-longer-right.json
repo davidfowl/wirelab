@@ -1,0 +1,152 @@
+{
+  "server": "C#",
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "134f5788f9299fa0291005185c227c7d90f2ab49a82ab141213edb624800f1d4",
+  "app": {
+    "Probe.dll": "d1d3c8acb882af83c3723aa8f1b7d9bcf6c7daca9ecf9ba8cc209a7c6d964424",
+    "Http11.dll": "96fc480d2432004520f8e230972efe879f58d1cca35acbc344af55e514e9dc91"
+  },
+  "candidate": {
+    "language": "dotnet",
+    "revision": "d51511ae8699eb29d245fb567d4023be4c765568",
+    "harness": "d51511ae8699eb29d245fb567d4023be4c765568",
+    "kit_sha256": "357d45149f9841690f48623f5159d33ad1d6cfb34348c138b28fa94a510d961d",
+    "route_args": [
+      "64",
+      "33554432"
+    ],
+    "passed": [
+      "left",
+      "longer-right"
+    ],
+    "files": {
+      "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "96fc480d2432004520f8e230972efe879f58d1cca35acbc344af55e514e9dc91",
+      "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "ca3f90c896d0f514d18097188747dc687b7be8e283302ba7bdbaf81af286ec53",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "d1d3c8acb882af83c3723aa8f1b7d9bcf6c7daca9ecf9ba8cc209a7c6d964424",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "b421a1e324e76e87e45f889bc0abb58b7c8fe2a79c72b4e1a675b432370a85e4",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+    },
+    "outcome_args": [
+      "64",
+      "33554432",
+      "--outcomes"
+    ],
+    "archive_sha256": "c9e1e99f5d1e491fb73fd7af729dd64a90eabc03e5d1f37392ce401e260fc245",
+    "root": "longer-right"
+  },
+  "connections": 64,
+  "workers": null,
+  "passed": true,
+  "edge": {
+    "uploads": [
+      {
+        "size": 1,
+        "checksum": 0,
+        "framing": "fixed",
+        "successor": "?after=1"
+      },
+      {
+        "size": 1,
+        "checksum": 0,
+        "framing": "chunked",
+        "successor": "?after=3"
+      },
+      {
+        "size": 1000,
+        "checksum": 626000126,
+        "framing": "fixed",
+        "successor": "?after=5"
+      },
+      {
+        "size": 1000,
+        "checksum": 626000126,
+        "framing": "chunked",
+        "successor": "?after=7"
+      },
+      {
+        "size": 65536,
+        "checksum": 2293258191,
+        "framing": "fixed",
+        "successor": "?after=9"
+      },
+      {
+        "size": 65536,
+        "checksum": 2293258191,
+        "framing": "chunked",
+        "successor": "?after=11"
+      },
+      {
+        "size": 300000,
+        "checksum": 3109464606,
+        "framing": "fixed",
+        "successor": "?after=13"
+      },
+      {
+        "size": 300000,
+        "checksum": 3109464606,
+        "framing": "chunked",
+        "successor": "?after=15"
+      },
+      {
+        "size": 4194304,
+        "checksum": 0,
+        "framing": "fixed",
+        "successor": "?after=17"
+      },
+      {
+        "size": 4194304,
+        "checksum": 0,
+        "framing": "chunked",
+        "successor": "?after=19"
+      }
+    ],
+    "outcomes": {
+      "Completed": 22,
+      "Rejected": 0,
+      "Overloaded": 0,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "HandlerTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    },
+    "drained": true,
+    "origin_port": 35833,
+    "download": 16385,
+    "downstream_connections": 1,
+    "attempt_log": "0 POST /sum PASSED 127.0.0.1:35833 200 200\n1 GET /echo PASSED 127.0.0.1:35833 200 200\n2 POST /sum PASSED 127.0.0.1:35833 200 200\n3 GET /echo PASSED 127.0.0.1:35833 200 200\n4 POST /sum PASSED 127.0.0.1:35833 200 200\n5 GET /echo PASSED 127.0.0.1:35833 200 200\n6 POST /sum PASSED 127.0.0.1:35833 200 200\n7 GET /echo PASSED 127.0.0.1:35833 200 200\n8 POST /sum PASSED 127.0.0.1:35833 200 200\n9 GET /echo PASSED 127.0.0.1:35833 200 200\n10 POST /sum PASSED 127.0.0.1:35833 200 200\n11 GET /echo PASSED 127.0.0.1:35833 200 200\n12 POST /sum PASSED 127.0.0.1:35833 200 200\n13 GET /echo PASSED 127.0.0.1:35833 200 200\n14 POST /sum PASSED 127.0.0.1:35833 200 200\n15 GET /echo PASSED 127.0.0.1:35833 200 200\n16 POST /sum PASSED 127.0.0.1:35833 200 200\n17 GET /echo PASSED 127.0.0.1:35833 200 200\n18 POST /sum PASSED 127.0.0.1:35833 200 200\n19 GET /echo PASSED 127.0.0.1:35833 200 200\n20 GET /bytes/16385 PASSED 127.0.0.1:35833 200 200\n",
+    "log_rows": 21,
+    "free": 33554432
+  },
+  "direct_waiter": {
+    "outcomes": {
+      "Completed": 66,
+      "Rejected": 0,
+      "Overloaded": 0,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "HandlerTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    },
+    "drained": true,
+    "occupied": 64,
+    "connections": 64,
+    "admitted": 64,
+    "finished": 64,
+    "upload_ns": 14578951,
+    "get_head_ns": 16300309,
+    "get_ns": 16353241,
+    "dial_to_get_ns": 267253273,
+    "waiter_ns": 16353241,
+    "free": 33554432
+  },
+  "checked_after": true
+}

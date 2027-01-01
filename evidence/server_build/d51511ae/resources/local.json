@@ -1,0 +1,6 @@
+[
+  {"candidate": "rc12", "rate": 100, "checked": 59985, "refused": 15, "burst_checked": 3970, "allocated_above_payload_kib": 26.6, "peak_rss_mib": 159.9, "p99_ms": 30.2},
+  {"candidate": "rc11", "rate": 100, "checked": 59983, "refused": 17, "burst_checked": 3957, "allocated_above_payload_kib": 60.46, "peak_rss_mib": 156.9, "p99_ms": 30.8},
+  {"candidate": "rc12", "rate": 200, "checked": 119955, "refused": 45, "burst_checked": 3949, "allocated_above_payload_kib": 15.1, "peak_rss_mib": 160.7, "p99_ms": 29.5},
+  {"candidate": "rc12", "rate": 100, "checked": 59978, "refused": 22, "burst_checked": 3962, "allocated_above_payload_kib": 26.78, "peak_rss_mib": 157.1, "p99_ms": 29.0}
+]

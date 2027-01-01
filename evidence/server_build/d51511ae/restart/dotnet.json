@@ -1,0 +1,144 @@
+{
+  "server": "C#",
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "134f5788f9299fa0291005185c227c7d90f2ab49a82ab141213edb624800f1d4",
+  "app": {
+    "Probe.dll": "d1d3c8acb882af83c3723aa8f1b7d9bcf6c7daca9ecf9ba8cc209a7c6d964424",
+    "Http11.dll": "96fc480d2432004520f8e230972efe879f58d1cca35acbc344af55e514e9dc91"
+  },
+  "candidate": {
+    "language": "dotnet",
+    "revision": "d51511ae8699eb29d245fb567d4023be4c765568",
+    "harness": "d51511ae8699eb29d245fb567d4023be4c765568",
+    "kit_sha256": "357d45149f9841690f48623f5159d33ad1d6cfb34348c138b28fa94a510d961d",
+    "route_args": [
+      "64",
+      "33554432"
+    ],
+    "passed": [
+      "left",
+      "longer-right"
+    ],
+    "files": {
+      "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "96fc480d2432004520f8e230972efe879f58d1cca35acbc344af55e514e9dc91",
+      "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "ca3f90c896d0f514d18097188747dc687b7be8e283302ba7bdbaf81af286ec53",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "d1d3c8acb882af83c3723aa8f1b7d9bcf6c7daca9ecf9ba8cc209a7c6d964424",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "b421a1e324e76e87e45f889bc0abb58b7c8fe2a79c72b4e1a675b432370a85e4",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+    },
+    "outcome_args": [
+      "64",
+      "33554432",
+      "--outcomes"
+    ],
+    "archive_sha256": "c9e1e99f5d1e491fb73fd7af729dd64a90eabc03e5d1f37392ce401e260fc245",
+    "root": "left"
+  },
+  "heap_limit": 100663296,
+  "checked_after": true,
+  "events": [
+    {
+      "mark": "held(1)",
+      "elapsed_ns": 134785482
+    },
+    {
+      "mark": "bind_failed",
+      "elapsed_ns": 200842006
+    },
+    {
+      "mark": "completed(1)",
+      "elapsed_ns": 203865430
+    },
+    {
+      "mark": "held(2)",
+      "elapsed_ns": 205321284
+    },
+    {
+      "mark": "lost",
+      "elapsed_ns": 207163602
+    },
+    {
+      "mark": "failed(2)",
+      "elapsed_ns": 207467227
+    },
+    {
+      "mark": "rebound",
+      "elapsed_ns": 293851173
+    },
+    {
+      "mark": "completed(3)",
+      "elapsed_ns": 299091832
+    },
+    {
+      "mark": "drained",
+      "elapsed_ns": 310041041
+    }
+  ],
+  "pids": [
+    21708,
+    21725,
+    21739
+  ],
+  "credit": [
+    33554430,
+    33554430,
+    33554432,
+    33554432
+  ],
+  "replies": [
+    {
+      "tag": 1,
+      "status": 200,
+      "upstream": 200,
+      "body_hex": "3220323835"
+    },
+    {
+      "tag": 2,
+      "status": 502,
+      "upstream": 502,
+      "body_bytes": 158
+    },
+    {
+      "tag": 3,
+      "status": 200,
+      "upstream": 200,
+      "body_hex": "3220333435"
+    }
+  ],
+  "origin_port": 35617,
+  "original": {
+    "port": 35617,
+    "fd": 42,
+    "inode": 13908731
+  },
+  "bind_exit": -6,
+  "address_in_use": true,
+  "original_after_bind": {
+    "port": 35617,
+    "fd": 42,
+    "inode": 13908731
+  },
+  "lost_exit": -9,
+  "replacement": {
+    "port": 35617,
+    "fd": 42,
+    "inode": 13911144
+  },
+  "drain_exit": 0,
+  "outcomes": {
+    "Completed": 3,
+    "Rejected": 0,
+    "Overloaded": 0,
+    "ApplicationFailed": 0,
+    "TransportFailed": 0,
+    "Cancelled": 0,
+    "HeaderTimeout": 0,
+    "BodyTimeout": 0,
+    "HandlerTimeout": 0,
+    "ResponseTimeout": 0,
+    "HandoffTimeout": 0
+  },
+  "attempt_log": "1 POST /sum PASSED 127.0.0.1:35617 200 200\n2 POST /sum PASSED 127.0.0.1:35617 502 502\n3 POST /sum PASSED 127.0.0.1:35617 200 200\n",
+  "log_rows": 3
+}

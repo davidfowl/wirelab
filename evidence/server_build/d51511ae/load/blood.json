@@ -1,0 +1,24 @@
+{
+  "language": "blood",
+  "revision": "d51511ae8699eb29d245fb567d4023be4c765568",
+  "harness": "d51511ae8699eb29d245fb567d4023be4c765568",
+  "kit_sha256": "de7126fbbc0f25b65721c76daa750f4ef9e2b45a12723c401cc9a3d3296b207a",
+  "route_args": [
+    "64",
+    "33554432",
+    "64"
+  ],
+  "passed": [
+    "left",
+    "longer-right"
+  ],
+  "files": {
+    "bench/soak/blood/soak": "37d22ba40a9af6f728a4092f3df2b4bb49b67c7deee86fa0e1354c6913363559"
+  },
+  "outcome_args": [
+    "64",
+    "33554432",
+    "64",
+    "--outcomes"
+  ]
+}

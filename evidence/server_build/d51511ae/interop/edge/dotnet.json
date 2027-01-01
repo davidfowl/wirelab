@@ -1,0 +1,43 @@
+{
+  "server": "C#",
+  "connections": 64,
+  "workers": null,
+  "revision": "d51511ae8699eb29d245fb567d4023be4c765568",
+  "archive": "c9e1e99f5d1e491fb73fd7af729dd64a90eabc03e5d1f37392ce401e260fc245",
+  "files": {
+    "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "96fc480d2432004520f8e230972efe879f58d1cca35acbc344af55e514e9dc91",
+    "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "ca3f90c896d0f514d18097188747dc687b7be8e283302ba7bdbaf81af286ec53",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "d1d3c8acb882af83c3723aa8f1b7d9bcf6c7daca9ecf9ba8cc209a7c6d964424",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "b421a1e324e76e87e45f889bc0abb58b7c8fe2a79c72b4e1a675b432370a85e4",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+    "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+  },
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "template": "13adc73bdb176afa241bdd62709569aa97866be9cdd1ffb72495a866662cf665",
+  "filesCheckedAfter": true,
+  "free": [
+    33554432,
+    33554320,
+    33554320,
+    33554322,
+    33554322,
+    33554432
+  ],
+  "gets": [
+    503,
+    200
+  ],
+  "checked": 56,
+  "drained": true,
+  "last_free": 33554432,
+  "log_rows": 58,
+  "proxy": {
+    "held": 56,
+    "rejected": 1,
+    "replacement": 1,
+    "split": [
+      27,
+      29
+    ]
+  }
+}

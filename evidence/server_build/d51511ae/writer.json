@@ -1,0 +1,11 @@
+{
+  "revision": "d51511ae8699eb29d245fb567d4023be4c765568",
+  "harness": "d3a685c790a72b23afdde44255f86143f31f841f",
+  "archive": "abfb85ae79935d05d9f42077017340c124fb495d28dae222581b692f282a89bc",
+  "library": "96fc480d2432004520f8e230972efe879f58d1cca35acbc344af55e514e9dc91",
+  "passed": [
+    "EOFIL",
+    "HeadEOF",
+    "WriterIL"
+  ]
+}
