@@ -27,6 +27,16 @@ class PipelineTests(TestCase):
         for mode, count in (("verify", 0), ("rollout", 2), ("load", 1)):
             self.assertEqual(len(provision.inputs(mode)), count)
 
+    def test_rollup_pinned_before_deployment(self):
+        settings = dict(GITHUB_SHA=SHA, MODE="rollout", WIRELAB_VM_GENERATION="v7")
+        self.assertNotIn("RSS_ROLLUP", provision.plan(settings))
+        settings["ROLLOUT_RSS_SHA"] = SHA
+        self.assertEqual(provision.plan(settings)["RSS_ROLLUP"], "1")
+        for change in (dict(GITHUB_SHA="b" * 40), dict(WIRELAB_VM_GENERATION="v5"),
+                       dict(WIRELAB_VM_GENERATION=""), dict(MODE="verify"), dict(MODE="load")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                provision.plan(settings | change)
+
     def test_live_workflow_boundaries(self):
         workflows = Path(".github/workflows")
         for name, jobs in (("tests", ("launch", "watch1", "watch2", "watch3", "teardown")),

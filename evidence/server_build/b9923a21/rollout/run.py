@@ -55,12 +55,13 @@ class Monitor:
             require(target.record.get("outcome_args") == [*target.record["route_args"], "--outcomes"],
                     "both applications must support outcome reporting")
         self.groups = args.groups
+        self.rss_rollup = args.rss_rollup
         self.output = args.output
         self.report = report
 
     def record(self, now, event, first, *processes):
         begin = now()
-        readings = [samples.sample(self.groups[first + offset], child.pid)
+        readings = [samples.sample(self.groups[first + offset], child.pid, rss_rollup=self.rss_rollup)
                     for offset, child in enumerate(processes)]
         self.report["samples"].append(dict(event=event, first=first, begin=begin, end=now(), readings=readings))
 
@@ -137,5 +138,6 @@ if __name__ == "__main__":
     parser.add_argument("archives", type=Path, nargs=2)
     parser.add_argument("output", type=Path)
     parser.add_argument("--groups", type=Path, nargs=3, required=True)
+    parser.add_argument("--rss-rollup", action="store_true", help="also time and record smaps_rollup RSS")
     parser.set_defaults(driver_cpu=None)
     capture(parser.parse_args())

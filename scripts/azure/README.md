@@ -172,3 +172,24 @@ confirmed test resources or rerun the sweep after expiry. Disable new runs
 by setting `WIRELAB_AZURE_ENABLED` to `false`. Keep the identity, environment
 and ID variables until cleanup is verified. To retire the setup, then
 remove the ID variables, dedicated group and app registration.
+
+## Rollout RSS diagnostics
+
+For a diagnostic run, select `rollout` and set `rollout_rss_sha` to the
+full reviewed main commit. Leave the field empty for ordinary trials. The
+diagnostic requires D4s v7 and the exact dispatch SHA. A mismatch stops
+before leasing resources. First check without provisioning.
+
+```bash
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main \
+  -f mode=rollout -f rollout_rss_sha="${reviewed_sha:?}" -f provision=false
+```
+
+Only a separately approved paid batch can launch the VM. The [observer](../../bench/soak/origin/observer/)
+records RSS from `smaps_rollup` and monotonic start and end times in the
+`rollup` field of each process reading in `report.json`. Both identity
+checks and the original release guard stay in force. A missing read fails
+the diagnostic. A successful replay adds `rollup.json` in generation order
+(first RC9, RC10 writer, fresh RC9). Expect 6, 29 and 6 snapshots. Keep the
+raw report even when replay fails. These snapshots cannot establish an
+exact lifetime peak.

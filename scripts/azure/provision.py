@@ -31,6 +31,11 @@ def plan(env):
         require(re.fullmatch("[0-9a-f]{40}", value), "Expected a full Git commit")
     require(mode == "verify" or revision == harness, "Load and rollout use the frozen C# archives")
     args = dict(MODE=mode, REVISION=revision, HARNESS=harness)
+    if env.get("ROLLOUT_RSS_SHA"):
+        require(mode == "rollout" and env["ROLLOUT_RSS_SHA"] == harness,
+                "RSS diagnostics require the reviewed main SHA and rollout mode")
+        require(env.get("WIRELAB_VM_GENERATION") == "v7", "RSS diagnostics require D4s v7")
+        args["RSS_ROLLUP"] = "1"
     if mode == "load":
         require(env["RATE"] in ("100", "200", "400"), "Unexpected load tier")
         for name in ("DRIFT_PPB", "ERROR_NS"):

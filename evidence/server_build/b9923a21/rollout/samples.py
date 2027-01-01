@@ -4,6 +4,7 @@ from time import monotonic_ns
 
 from bench.soak import run
 from bench.soak.origin import CONNECTIONS, demand, limits, replay, resources
+from bench.soak.origin.observer import rollup
 from bench.soak.origin.split import queueing
 
 
@@ -23,7 +24,7 @@ def _descriptors(directory, began):
             retries += 1
 
 
-def sample(group: Path, pid: int, *, proc=Path("/proc"), mount=Path("/sys/fs/cgroup")) -> dict:
+def sample(group: Path, pid: int, *, rss_rollup=False, proc=Path("/proc"), mount=Path("/sys/fs/cgroup")) -> dict:
     """Observe a running origin in the caller's freshly created leaf group."""
     began = monotonic_ns()
     process = proc / str(pid)
@@ -31,6 +32,10 @@ def sample(group: Path, pid: int, *, proc=Path("/proc"), mount=Path("/sys/fs/cgr
     identity = row["identity"]
     if group.stat().st_ino != identity["group_inode"]:
         raise ValueError("origin outside the selected group")
+    if rss_rollup:
+        # #513. VmHWM can decrease. Retain the independent snapshot and
+        # its time inside this read, before rechecking process placement.
+        row["rollup"] = rollup.read(process)
     files, = [line.split() for line in (process / "limits").read_text().splitlines()
               if line.startswith("Max open files")]
     threads, = [line.split() for line in (process / "status").read_text().splitlines()

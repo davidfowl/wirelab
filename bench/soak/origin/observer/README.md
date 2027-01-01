@@ -114,3 +114,40 @@ to retrieval and pin the replacement explicitly. A rebuild must earn
 new evidence. Do not publish raw guest output without review.
 
 [Candidate, strict verification and separate-host plan](trials.md)
+
+## How much does a page-table snapshot cost?
+
+[The direct Linux check](local.py) starts the archived RC9, RC10 writer and
+a fresh RC9 one at a time. It verifies each archive and staged application
+before and after, then checks graceful drain. Each process serves ten batches
+on 20 lanes. Each lane offers ten triples per batch, an echo, a 16,385-byte
+download and a 65,536-byte upload alternating fixed length and chunked.
+Read the status counters and time `smaps_rollup` at idle and between batches.
+
+```bash
+source env.sh
+DOTNET_PROCESSOR_COUNT=4 DOTNET_GCHeapHardLimit=0x6000000 \
+  python3 -B -m bench.soak.origin.observer.local "$BUNDLE"
+```
+
+[Local readings](local.json) on Linux 6.18.64 and .NET 11.0.1, using the
+[archive IDs and hashes above](#replay-the-original-zips). Each row accounts
+for 6,000 offers. An initial smoke test stopped at a 503 before Continue.
+The counted test kept all refusals separate without retrying them.
+
+| Process | Checked replies | 503 chunked / fixed | Largest sampled RSS (KiB) | Largest difference from VmRSS (KiB) | Slowest read (ms) |
+|---|---:|---:|---:|---:|---:|
+| First RC9 | 5,882 | 118 / 0 | 54,816 | 8 | 3.38 |
+| RC10 writer | 5,890 | 108 / 2 | 51,484 | 28 | 2.91 |
+| Fresh RC9 | 5,909 | 85 / 6 | 51,296 | 24 | 2.70 |
+
+The 33 reads took 57.42 ms in total, averaging 1.74 ms. This measures
+wall time for the extra file read. The two sources are sampled sequentially.
+The difference can include real changes. This shared host had no dedicated
+origin leaf, no nginx, no scheduled arrivals and no overlapping generations.
+The numbers qualify neither performance nor production memory.
+
+The [optional Azure recording](../../../../scripts/azure/#rollout-rss-diagnostics)
+uses the same reader inside each existing rollout sample. Its cost counts
+against the actual switch schedule. Keep those trials separate from
+uninstrumented runs.

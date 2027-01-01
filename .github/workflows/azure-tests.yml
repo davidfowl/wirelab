@@ -22,6 +22,9 @@ on:
       error_ns:
         description: Load only, measured clock error bound in ns
         type: string
+      rollout_rss_sha:
+        description: Optional full main SHA for a D4s v7 rollout with page-table RSS measurements
+        type: string
       provision:
         description: Create billable Azure resources and execute this test
         type: boolean
@@ -37,6 +40,7 @@ concurrency:
 
 env:
   MODE: ${{ inputs.mode }}
+  ROLLOUT_RSS_SHA: ${{ inputs.rollout_rss_sha }}
   REVISION: ${{ inputs.revision }}
   RATE: ${{ inputs.rate }}
   DRIFT_PPB: ${{ inputs.drift_ppb }}
@@ -57,12 +61,14 @@ jobs:
       - name: Validate commit and check frozen archive digests
         env:
           GH_TOKEN: ${{ github.token }}
+          WIRELAB_VM_GENERATION: ${{ vars.WIRELAB_VM_GENERATION }}
         run: python3 -B -m scripts.azure.provision prepare
       - name: Compile the trial infrastructure without deploying
         run: az bicep build --file scripts/azure/trial.bicep --stdout > /dev/null
       - name: Exercise lease, cleanup, transport and receipt handling without Azure
         run: |
           for file in scripts/azure/*.sh; do bash -n "$file"; done
+          python3 -B -m unittest bench.soak.origin.observer.test_rollup
           python3 -B -m unittest scripts.azure.test_lifecycle scripts.azure.test_pair scripts.azure.test_pipeline
       - name: Require explicit enablement and a fresh dispatch
         if: inputs.provision
@@ -95,6 +101,7 @@ jobs:
       - name: Validate commit and check frozen archive digests
         env:
           GH_TOKEN: ${{ github.token }}
+          WIRELAB_VM_GENERATION: ${{ vars.WIRELAB_VM_GENERATION }}
         run: python3 -B -m scripts.azure.provision prepare
       - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e
         with:
