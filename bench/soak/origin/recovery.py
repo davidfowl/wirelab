@@ -8,6 +8,7 @@ from .replay import SECOND
 
 LIMIT_NS = 5 * SECOND
 POLL_SECONDS = .02
+BASELINE_SAMPLES = 5
 MARK = b"?recovered"
 
 
@@ -17,13 +18,18 @@ def idle(sample):
 
 
 async def baseline(pid, origin):
-    # The TCP readiness check may still be leaving the listener.
+    # The TCP readiness check may still be leaving the listener. The kernel
+    # drops its connection up to 2 ms before the server closes the descriptor,
+    # so one idle sample can count a socket that the origin is about to close.
     async with asyncio.timeout(LIMIT_NS / SECOND):
-        while True:
+        last, same = None, 0
+        while same < BASELINE_SAMPLES:
             sample = sockets.snapshot(pid, origin)
-            if idle(sample):
-                return sample
-            await asyncio.sleep(POLL_SECONDS)
+            same = (same + 1 if sample == last else 1) if idle(sample) else 0
+            last = sample
+            if same < BASELINE_SAMPLES:
+                await asyncio.sleep(POLL_SECONDS)
+        return last
 
 
 async def credit(origin):

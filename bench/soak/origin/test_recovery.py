@@ -83,6 +83,15 @@ class Observer(IsolatedAsyncioTestCase):
         self.assertEqual(row["first"], busy)
         self.assertIsNone(recovery.check(row, OFFERS))
 
+    async def test_baseline_waits_for_the_readiness_socket(self):
+        # Seen on C#: the connection is gone and its descriptor is still open.
+        busy, closing = dict(IDLE, active=1, sockets=IDLE["sockets"] + 1), dict(IDLE, sockets=IDLE["sockets"] + 1)
+        samples = [busy, closing, *[IDLE] * recovery.BASELINE_SAMPLES]
+        with patch.object(recovery.sockets, "snapshot", side_effect=samples) as scan, \
+                patch.object(recovery.asyncio, "sleep", AsyncMock()):
+            self.assertEqual(await recovery.baseline(1, 7000), IDLE)
+        self.assertEqual(scan.call_count, len(samples))
+
     async def test_credit_requires_full_final_reply(self):
         for data in (b"200 OK\r\nContent-Length: 1\r\n\r\n22", b"503 Busy\r\nContent-Length: 1\r\n\r\n0"):
             peer = run.Peer(None)

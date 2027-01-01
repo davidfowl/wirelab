@@ -5,6 +5,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from .sockets import LOOPBACK, recheck, snapshot
 
@@ -32,6 +33,24 @@ class Sockets(TestCase):
         self.assertEqual(snapshot(123, 8000, self.proc),
                          dict(sockets=3, queued=2, active=2, pending_bytes=449,
                               listener=dict(port=8000, fd=0, inode=71)))
+
+    def test_socket_that_closes_during_the_walk(self):
+        self.table.write_text(HEADER + entry("0A", 71))
+        read = Path.readlink
+
+        def closing(path):
+            if path.name == "2":
+                raise FileNotFoundError(path)
+            return read(path)
+
+        with patch.object(Path, "readlink", closing):
+            self.assertEqual(snapshot(123, 8000, self.proc)["sockets"], 2)
+
+        def gone(path):
+            raise FileNotFoundError(path)
+
+        with patch.object(Path, "readlink", gone), self.assertRaises(ValueError):
+            snapshot(123, 8000, self.proc)
 
     def test_same_descriptor_now_holds_another_socket(self):
         self.table.write_text(HEADER + entry("0A", 71))
