@@ -380,6 +380,23 @@ def supervisor_takeover():
         assert not ok and {"conformance", rule} <= set(failures), text
 
 
+def proxy_queue():
+    """Both switches preserve queued proxy clients before the replacement workers resume."""
+    model = HERE / "proxy_queue.vigil"
+    trace = HERE.parents[1] / "evidence/server_build/b9923a21/rollout/proxy_queue.trace"
+    recorded = trace.read_text()
+    ok, text = judge_text(model, recorded, "ms")
+    assert ok and count(text, "every property holds") == count(text, "exactly these 14 marks") == 2, text
+    for before, after, rule in [
+        ("queued 4\n  lost 5", "lost 4\n  queued 5", "handoff"),
+        ("preserved 7\n  resumed 8", "resumed 7\n  preserved 8", "resume"),
+        ("answered 9\n  fresh 10", "fresh 9\n  answered 10", "service"),
+    ]:
+        assert recorded.count(before) == 2, before
+        ok, text = judge_text(model, recorded.replace(before, after), "ms")
+        assert not ok and count(text, f"violates conformance, {rule}") == 2, text
+
+
 def listener_outcomes():
     """A failed handler can drain and a completed drain can still fail cleanup."""
     model = HERE / "listener_outcomes.vigil"
@@ -973,7 +990,7 @@ def connection_budget():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
-                  native_listeners, origin_restart, supervisor_takeover, generation_credit, upload_idle,
+                  native_listeners, origin_restart, supervisor_takeover, proxy_queue, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
                   connection_budget, request_budget, shared_refund, read_cancel, edge_reload]:
         check()

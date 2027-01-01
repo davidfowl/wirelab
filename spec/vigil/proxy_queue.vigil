@@ -1,0 +1,132 @@
+-- #522. One waiting GET per lane. The master's two reuseport queues
+-- form one pending set here. The driver checks each inode and depth,
+-- worker generations, individual replies and credit. Ticks order marks.
+tick 1ms
+use "../../vigil/std/crash.vigil"
+policy ordinal = 1ms
+policy lanes = 20
+policy copies = 2
+pool old_pipe = copies
+pool new_pipe = copies
+map pending
+map served
+
+mutant rebind "replace the listener and discard its pending connections"
+mutant repeat "credit the last reply to the first client again"
+mutant early "resume the workers before checking the preserved queue"
+
+routine Writers()
+  wait old_writer
+    owner launcher
+    holds nothing
+    on take old_pipe
+    forever "each controller receives a writer for the retiring origin"
+  wait new_writer
+    owner launcher
+    holds old_pipe
+    on take new_pipe
+    forever "each controller receives a writer for the replacement"
+
+proc Primary(id)
+  do Writers()
+  mark held
+  sleep ordinal
+  mark reload
+  wait drain
+    owner master
+    holds old_pipe, new_pipe
+    on when seen(exited)
+    forever "the primary crashes while the old worker holds the POST"
+  give all
+
+proc Rehearsal()
+  wait switched
+    owner master
+    holds nothing
+    on when seen(reload)
+    forever "one old worker retires after the reload"
+  sleep ordinal
+  mark first
+  sleep ordinal
+  mark paused
+  for peer in 0..(lanes - 1)
+    pending[peer] = peer
+  sleep ordinal
+  mark queued
+  sleep ordinal
+  do crash("Primary", 1)
+  mark lost
+  wait release
+    owner standby
+    holds nothing
+    on when seen(fresh)
+    forever "the client holds the last byte until the fresh GET completes"
+  sleep ordinal
+  mark released
+  sleep ordinal
+  mark exited
+
+proc Standby()
+  do Writers()
+  spawn Primary(1)
+  spawn Rehearsal()
+  wait failure
+    owner observer
+    holds old_pipe, new_pipe
+    on when seen(lost)
+    forever "the observer confirms the primary has exited"
+  sleep ordinal
+  mark takeover
+  if broken rebind
+    while size(pending) > 0
+      del pending[oldest(pending)]
+  if broken early
+    mark resumed
+  sleep ordinal
+  mark preserved
+  sleep ordinal
+  if not broken early
+    mark resumed
+  -- Count replies by identity. The rehearsal imposes no reply order.
+  while size(pending) > 0
+    peer = oldest(pending)
+    del pending[peer]
+    recipient = if broken repeat and peer == lanes - 1 then 0 else peer
+    served[recipient] = peer
+  sleep ordinal
+  mark answered
+  sleep ordinal
+  mark fresh
+  wait retirement
+    owner master
+    holds old_pipe, new_pipe
+    on when seen(exited)
+    forever "only both worker exits permit retirement"
+  sleep ordinal
+  mark stopped
+  give all
+
+always writers: not seen(takeover) or seen(stopped) or (held(old_pipe) == 1 and held(new_pipe) == 1)
+always waiting: not seen(queued) or seen(resumed) or size(pending) == lanes
+always handoff: count(lost) <= count(queued) and count(takeover) <= count(lost)
+always resume: count(resumed) <= count(preserved) and count(preserved) <= count(takeover)
+always complete: not seen(answered) or (size(served) == lanes and size(pending) == 0)
+always service: count(answered) <= count(resumed) and count(fresh) <= count(answered)
+always barrier: count(stopped) <= count(exited) and count(exited) <= count(released) and count(released) <= count(fresh)
+finally finished: count(stopped) == 1
+
+scenario "queued proxy connections survive primary exit in both directions"
+  spawn Standby()
+  expect holds
+
+scenario "a replacement listener starts empty" with rebind
+  spawn Standby()
+  expect violates waiting, complete
+
+scenario "twenty replies can leave a client unanswered" with repeat
+  spawn Standby()
+  expect violates complete
+
+scenario "check the queue before letting the new workers accept" with early
+  spawn Standby()
+  expect violates resume

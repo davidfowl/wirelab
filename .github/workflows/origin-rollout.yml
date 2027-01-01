@@ -106,6 +106,7 @@ jobs:
             evidence.server_build.b9923a21.rollout.test_samples \
             evidence.server_build.b9923a21.rollout.test_takeover \
             evidence.server_build.b9923a21.rollout.test_pressure \
+            evidence.server_build.b9923a21.rollout.test_proxy_queue \
             evidence.server_build.b9923a21.rollout.test_backlog
 
           test "$(nproc)" = 4

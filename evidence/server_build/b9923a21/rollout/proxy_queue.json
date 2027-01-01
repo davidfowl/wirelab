@@ -1,0 +1,434 @@
+[
+  {
+    "direction": "promotion",
+    "builds": [
+      {
+        "revision": "5fcf11ef45df59f7a0766c916a72c66eeee419c3",
+        "archive": "e9156a8b7b58dbf283080b8f78bba94b632deb5767b23646350259e86d640442",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "4692509727c3c7092ef3f8015b56a534b3834f5af621690d5f915a6bd7dd9a78",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "7714067e73de1576124f541cc394190d6f345525433255df1a2cd958a6a31ff7",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "a49a7ab8b713f84dd0a502c05d34b7589c640dd751ecdc4822fd3dbc7c205074",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "7648f5408be5f8b5cf9eecc4e64c35ca60ff12e60f5e4f5971b6176c34500a69",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        }
+      },
+      {
+        "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+        "archive": "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "639105fd56b543ed5cbb01cbb28532acb68e989905667c264e3ce70f2769b336",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "1f1ebbfc3cfbd555e5e18aaf13fd17e532925626cf6ef3eff40adf86474defda",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        },
+        "probe_revision": "65a2276205b3ba8774af704f70c7cc923979a944"
+      }
+    ],
+    "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "runtime": "11.0.1",
+    "processors": 4,
+    "heap": 100663296,
+    "nofile": [
+      512,
+      512
+    ],
+    "observer": "e1a4e3a778b139b210fe2654725c8b1fb67ac135",
+    "template": "5ae8c794565b8032ac93a66c2fe68537a7f107572ffd965fe45668fbaa818f1d",
+    "step": {
+      "credit_queries": 3,
+      "held": 102837239,
+      "reload": 108807963,
+      "first": 226206570,
+      "first_worker": 1,
+      "writers": [
+        25275095,
+        25275115
+      ],
+      "paused_workers": [
+        "1127316",
+        "1127317"
+      ],
+      "paused": 246555307,
+      "initial": {
+        "25276849": 0,
+        "25276848": 0
+      },
+      "before": {
+        "25276849": 10,
+        "25276848": 10
+      },
+      "queued": 268356387,
+      "lost": 274337681,
+      "controller_exit": -9,
+      "retained": [
+        25275095,
+        25275115
+      ],
+      "at_loss": {
+        "workers": [
+          "1127307",
+          "1127308",
+          "1127316",
+          "1127317"
+        ],
+        "events": {
+          "1127307": [
+            "gracefully shutting down"
+          ],
+          "1127308": [
+            "gracefully shutting down",
+            "exiting",
+            "exit",
+            "retired"
+          ],
+          "1127316": [],
+          "1127317": []
+        }
+      },
+      "held_after_loss": 33554430,
+      "takeover": 286869862,
+      "after": {
+        "25276849": 10,
+        "25276848": 10
+      },
+      "preserved": 298106243,
+      "resumed": 299729775,
+      "replies": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19
+      ],
+      "empty": {
+        "25276849": 0,
+        "25276848": 0
+      },
+      "answered": 657461239,
+      "fresh": 663460930,
+      "released": 664328424,
+      "exited": 696484259,
+      "free": 33554432,
+      "stopped": 760867145
+    },
+    "outcomes": [
+      {
+        "Completed": 4,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      },
+      {
+        "Completed": 22,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      }
+    ],
+    "ports": [
+      48713,
+      52345
+    ],
+    "free": 33554432,
+    "workers": [
+      "1127307",
+      "1127308",
+      "1127316",
+      "1127317"
+    ],
+    "events": {
+      "1127307": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "1127308": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "1127316": [],
+      "1127317": []
+    },
+    "attempts": [
+      "1127317 0 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127317 6 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127317 7 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127317 1 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127317 12 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127317 11 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127317 15 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127316 2 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127317 17 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127317 18 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127316 3 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127316 5 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127316 8 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127316 4 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127316 10 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127316 13 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127316 9 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127316 14 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127317 19 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127316 16 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127316 -2 GET /echo PASSED 127.0.0.1:52345 200 200",
+      "1127307 -1 POST /sum PASSED 127.0.0.1:48713 200 200"
+    ],
+    "exits": [
+      0,
+      0
+    ],
+    "checked_after": true
+  },
+  {
+    "direction": "rollback",
+    "builds": [
+      {
+        "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+        "archive": "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "639105fd56b543ed5cbb01cbb28532acb68e989905667c264e3ce70f2769b336",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "1f1ebbfc3cfbd555e5e18aaf13fd17e532925626cf6ef3eff40adf86474defda",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        },
+        "probe_revision": "65a2276205b3ba8774af704f70c7cc923979a944"
+      },
+      {
+        "revision": "5fcf11ef45df59f7a0766c916a72c66eeee419c3",
+        "archive": "e9156a8b7b58dbf283080b8f78bba94b632deb5767b23646350259e86d640442",
+        "files": {
+          "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "4692509727c3c7092ef3f8015b56a534b3834f5af621690d5f915a6bd7dd9a78",
+          "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "7714067e73de1576124f541cc394190d6f345525433255df1a2cd958a6a31ff7",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "a49a7ab8b713f84dd0a502c05d34b7589c640dd751ecdc4822fd3dbc7c205074",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "7648f5408be5f8b5cf9eecc4e64c35ca60ff12e60f5e4f5971b6176c34500a69",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+          "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+        }
+      }
+    ],
+    "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+    "runtime": "11.0.1",
+    "processors": 4,
+    "heap": 100663296,
+    "nofile": [
+      512,
+      512
+    ],
+    "observer": "e1a4e3a778b139b210fe2654725c8b1fb67ac135",
+    "template": "5ae8c794565b8032ac93a66c2fe68537a7f107572ffd965fe45668fbaa818f1d",
+    "step": {
+      "credit_queries": 3,
+      "held": 192341863,
+      "reload": 196046910,
+      "first": 308230957,
+      "first_worker": 1,
+      "writers": [
+        25277858,
+        25277871
+      ],
+      "paused_workers": [
+        "1127373",
+        "1127374"
+      ],
+      "paused": 315710484,
+      "initial": {
+        "25275275": 0,
+        "25275274": 0
+      },
+      "before": {
+        "25275275": 11,
+        "25275274": 9
+      },
+      "queued": 339847995,
+      "lost": 343062511,
+      "controller_exit": -9,
+      "retained": [
+        25277858,
+        25277871
+      ],
+      "at_loss": {
+        "workers": [
+          "1127366",
+          "1127367",
+          "1127373",
+          "1127374"
+        ],
+        "events": {
+          "1127366": [
+            "gracefully shutting down"
+          ],
+          "1127367": [
+            "gracefully shutting down",
+            "exiting",
+            "exit",
+            "retired"
+          ],
+          "1127373": [],
+          "1127374": []
+        }
+      },
+      "held_after_loss": 33554430,
+      "takeover": 346003377,
+      "after": {
+        "25275275": 11,
+        "25275274": 9
+      },
+      "preserved": 349523751,
+      "resumed": 349600415,
+      "replies": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19
+      ],
+      "empty": {
+        "25275275": 0,
+        "25275274": 0
+      },
+      "answered": 425296918,
+      "fresh": 427824678,
+      "released": 428196879,
+      "exited": 437868808,
+      "free": 33554432,
+      "stopped": 474561401
+    },
+    "outcomes": [
+      {
+        "Completed": 4,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      },
+      {
+        "Completed": 22,
+        "Rejected": 0,
+        "Overloaded": 0,
+        "ApplicationFailed": 0,
+        "TransportFailed": 0,
+        "Cancelled": 0,
+        "HeaderTimeout": 0,
+        "BodyTimeout": 0,
+        "HandlerTimeout": 0,
+        "ResponseTimeout": 0,
+        "HandoffTimeout": 0
+      }
+    ],
+    "ports": [
+      49919,
+      33989
+    ],
+    "free": 33554432,
+    "workers": [
+      "1127366",
+      "1127367",
+      "1127373",
+      "1127374"
+    ],
+    "events": {
+      "1127366": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "1127367": [
+        "gracefully shutting down",
+        "exiting",
+        "exit",
+        "retired"
+      ],
+      "1127373": [],
+      "1127374": []
+    },
+    "attempts": [
+      "1127373 1 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127373 5 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127373 4 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127373 6 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127373 9 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127373 11 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127373 12 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127373 13 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 0 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 2 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 3 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 7 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 10 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 8 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 14 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 15 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 16 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127373 17 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 18 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 19 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127374 -2 GET /echo PASSED 127.0.0.1:33989 200 200",
+      "1127366 -1 POST /sum PASSED 127.0.0.1:49919 200 200"
+    ],
+    "exits": [
+      0,
+      0
+    ],
+    "checked_after": true
+  }
+]

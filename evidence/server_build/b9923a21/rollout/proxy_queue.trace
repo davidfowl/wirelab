@@ -1,0 +1,37 @@
+trace "promotion with queued clients"
+  from scenario 1 seed 0
+  observes held, reload, first, paused, queued, lost, takeover, preserved, resumed, answered, fresh, released, exited, stopped
+  expect holds
+  held 0
+  reload 1
+  first 2
+  paused 3
+  queued 4
+  lost 5
+  takeover 6
+  preserved 7
+  resumed 8
+  answered 9
+  fresh 10
+  released 11
+  exited 12
+  stopped 13
+
+trace "rollback with queued clients"
+  from scenario 1 seed 0
+  observes held, reload, first, paused, queued, lost, takeover, preserved, resumed, answered, fresh, released, exited, stopped
+  expect holds
+  held 0
+  reload 1
+  first 2
+  paused 3
+  queued 4
+  lost 5
+  takeover 6
+  preserved 7
+  resumed 8
+  answered 9
+  fresh 10
+  released 11
+  exited 12
+  stopped 13

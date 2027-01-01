@@ -217,7 +217,8 @@ the loss. Both processes drained and returned all upload credit.
 **Exit 3.** On this kernel `ss` reported zero for the listener's effective
 limit. The observed depth matched the configured backlog. Saturation
 remains unconfirmed. This check covers the application's queue on private
-loopback. nginx's listen queue and the deployment supervisor remain open.
+loopback. The [proxy queue check](#what-waited-on-the-nginx-listeners)
+covers a separate set of waiting connections.
 
 [Capture a9d21aab](https://github.com/davidfowl/wirelab/commit/a9d21aab61accfab465408911e7fe7886bdb5daf)
 used the [pinned inputs](../../../../bench/soak/origin/observer/trials.md).
@@ -253,6 +254,64 @@ descriptors while queued. [Machine and inputs](hosted-backlog/machine.txt)
 record observer `7df10e0b` and the three input hashes. The 12,129-byte
 [archive](https://github.com/davidfowl/wirelab/actions/runs/53122453152/artifacts/18394611904)
 has SHA-256 `30140f033cbf2d6c0c5a3c6a20bb62c18d48ab3f5d0e941955ca05b414650a28`.
+
+### What waited on the nginx listeners?
+
+**All 40 queued GETs completed on their original connections.** In
+[#522](https://github.com/davidfowl/wirelab/issues/522) the frozen route
+used two nginx workers with `reuseport`. They listened at the same
+address with two different kernel queues. A single count of 20 could
+hide a change in either queue.
+
+The [driver](proxy_queue.py) held an old POST across reload and paused
+the two replacement workers after one retiring worker exited. One GET
+per steady lane waited for accept. The standby compared the two
+master-owned listener inodes and their individual depths immediately
+before and after primary controller loss. Both queues started and ended
+empty. After resuming the workers, the driver checked all 20 response
+bodies, then checked a fresh GET before releasing the old POST.
+
+| Direction | Queue depths before → after loss | All 20 checked | Old process stopped |
+|---|---|---:|---:|
+| RC9 → RC10 writer | 10 + 10 → 10 + 10 | 383.12 ms | 486.53 ms |
+| RC10 writer → RC9 | 11 + 9 → 11 + 9 | 82.23 ms | 131.50 ms |
+
+Times start at confirmed primary exit. They include the controlled
+pause and observer work. These two observations cannot rank latency.
+The [record](proxy_queue.json) retains the worker and upstream for each
+attempt. Each direction had 22 nginx attempts, four direct credit checks,
+26 origin completions and two clean exits. All 32 MiB of credit returned.
+The live driver verified the bytes. [Replay](test_proxy_queue.py) checks
+the recorded identities, counts, routes and order.
+
+[Vigil](../../../../spec/vigil/proxy_queue.vigil) models one set of
+20 waiting clients across the two queues. It matched 14 ordered
+[marks](proxy_queue.trace) in each direction and detected a discarded
+queue, a repeated client identity and an early resume. Ticks record
+order only. This Linux 6.18.64 loopback check used four shared CPUs,
+.NET 11.0.1, 96 MiB heaps and 512 descriptors. It did not fill the
+proxy queues, use isolated cgroups or exercise a deployment supervisor.
+
+Reproduce with [the archived inputs](../../../../bench/soak/origin/observer/trials.md)
+and a fresh output directory. The capture used observer `e1a4e3a7`.
+
+```sh
+source env.sh
+module=evidence.server_build.b9923a21.rollout
+export DOTNET_PROCESSOR_COUNT=4 DOTNET_GCHeapHardLimit=0x6000000
+prlimit --nofile=512:512 python3 -B tools/netns.py taskset -c 0-3 \
+  python3 -B -m "$module.proxy_queue" "$rc9" "$writer" "$nginx" "$out/proxy_queue.json" > "$out/proxy_queue.trace"
+```
+
+To replay offline from the repository root, use the committed record.
+
+```sh
+module=evidence.server_build.b9923a21.rollout
+d=evidence/server_build/b9923a21/rollout
+python3 -B -m "$module.proxy_queue" --replay "$d/proxy_queue.json" | cmp - "$d/proxy_queue.trace"
+python3 -B -m unittest "$module.test_proxy_queue"
+vigil/bin/vigil judge spec/vigil/proxy_queue.vigil "$d/proxy_queue.trace" --unit ms
+```
 
 ## Who owns an upload after cancellation?
 
