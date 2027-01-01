@@ -1,0 +1,95 @@
+{
+  "harness": "ea60f28f4f95a705fbb29c27a94a5852f66f5a3d",
+  "build": {
+    "revision": "b9923a213f3c5b19a75e137ca252a088fd195573",
+    "archive": "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736",
+    "files": {
+      "bench/soak/csharp/bin/Release/net11.0/Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e",
+      "bench/soak/csharp/bin/Release/net11.0/Http11.pdb": "82615a25514cf433f176d349bf4d9dd4ee26a67dc5a065a68fed43bf1771a2fb",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.dll": "639105fd56b543ed5cbb01cbb28532acb68e989905667c264e3ce70f2769b336",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.pdb": "1f1ebbfc3cfbd555e5e18aaf13fd17e532925626cf6ef3eff40adf86474defda",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.deps.json": "ee90fb42812394e2d85880ed64c1202225be3f4ec3025af5567f0f593414a555",
+      "bench/soak/csharp/bin/Release/net11.0/Probe.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+    },
+    "probe_revision": "65a2276205b3ba8774af704f70c7cc923979a944"
+  },
+  "runtime": "11.0.1",
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "baseline": "134f5788f9299fa0291005185c227c7d90f2ab49a82ab141213edb624800f1d4",
+  "deployment": "9abb1c606aa186938f57c935d3ba317ce55784d7a61d7f3f3c75ef27f896cfae",
+  "overload": {
+    "busy": [
+      100,
+      503
+    ],
+    "fresh": [
+      100,
+      200
+    ],
+    "holder": [
+      100,
+      200
+    ],
+    "free": [
+      4194304,
+      0,
+      0,
+      4194304,
+      4194304
+    ],
+    "outcomes": {
+      "Completed": 7,
+      "Rejected": 0,
+      "Overloaded": 1,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "HandlerTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    }
+  },
+  "controls": {
+    "capacity": {
+      "free": [
+        33554432,
+        33554320,
+        33554320,
+        33554322,
+        33554322,
+        33554432
+      ],
+      "gets": [
+        503,
+        200
+      ],
+      "checked": 56,
+      "last_free": 33554432,
+      "management": 404,
+      "split": [
+        27,
+        29
+      ],
+      "log_rows": 59
+    },
+    "pinned": {
+      "active": 21,
+      "passive": 21,
+      "after_idle_active": 1,
+      "after_idle_passive": 1,
+      "idle_ms": 500.101999,
+      "log_rows": 21
+    },
+    "candidate": {
+      "active": 2,
+      "passive": 2,
+      "after_idle_active": 1,
+      "after_idle_passive": 1,
+      "idle_ms": 500.107199,
+      "log_rows": 21
+    }
+  },
+  "complete": true
+}

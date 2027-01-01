@@ -33,6 +33,23 @@ class Profile(TestCase):
         with self.assertRaises(ValueError):
             routes(["123 GET /echo REJECTED - - 503 0.001 0.000"])
 
+    def test_hosted_comparison(self):
+        root = report.HERE / "hosted"
+        rows = report.compare(root, hosted=True)
+        self.assertEqual(rows, list(map(json.loads, (root / "score.jsonl").read_text().splitlines())))
+        self.assertEqual(sum(r["checked"] for r in rows), 11979)
+        self.assertEqual(sum(r["refused"] for r in rows), 21)
+        self.assertTrue(all(not (r["skipped"] or r["misses"] or r["exit"] or r["errors"]) for r in rows))
+        _, summary = map(json.loads, gzip.decompress((root / "a1.jsonl.gz").read_bytes()).splitlines())
+        before, after = (summary["cost"][key] for key in ("before", "after"))
+        for key in ("pid", "group_inode"):
+            changed = deepcopy(after)
+            changed["origin"][key] += 1
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                report.check_limits(before, changed)
+        with self.assertRaisesRegex(ValueError, "missing hosted"):
+            report.check_limits({}, after)
+
     def test_measurements(self):
         root = report.HERE / "results"
         with self.assertRaisesRegex(ValueError, "expected hosted"):

@@ -100,6 +100,46 @@ local mixed results cannot establish a speed win.
 | B2 | 2,970 | 22 | 8 | 280.30 ms | 19.87 s | 54.73 s |
 | A2 | 2,923 | 72 | 5 | 235.06 ms | 20.62 s | 55.93 s |
 
+## What changed under enforced resource limits?
+
+**Keep the upstream-close policy for RC10 qualification.** The new
+profile reduced connection churn. Its measured recovery took longer and
+the two pairs disagreed on the direction of the p99 change. The data
+cannot establish a speed advantage.
+
+[Hosted run 53123591084](https://github.com/davidfowl/wirelab/actions/runs/53123591084)
+at `ea60f28f` used the same order and archived writer on a different
+[Linux host](hosted/machine.txt). Each measured process had its own
+four-CPU, 512 MiB group with no swap. The driver and nginx shared those
+CPUs outside the origin group. The [route controls](hosted/check.json)
+also passed, with uploads split 27 and 29.
+
+| Arm | Checked / 3,000 | Upload refusals | Start lag p99 | Scheduled p99 | nginx CPU | Origin CPU | Peak group | Recovery |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A1 | 2,994 | 6 | 10.25 ms | 28.55 ms | 27.61 s | 45.68 s | 148.13 MiB | 88 ms |
+| B1 | 2,995 | 5 | 9.05 ms | 27.49 ms | 27.47 s | 46.43 s | 143.25 MiB | 304 ms |
+| B2 | 2,997 | 3 | 10.28 ms | 26.89 ms | 27.75 s | 46.38 s | 148.63 MiB | 310 ms |
+| A2 | 2,993 | 7 | 7.96 ms | 27.36 ms | 27.97 s | 45.81 s | 147.05 MiB | 86 ms |
+
+All 12,000 steady turns started. Every lane checked at least 149 of
+150 responses. The remaining 21 offers received an origin 503 on
+upload. Both pooled runs had three active origin connections at the
+first recovery observation, compared with one in each baseline run.
+All returned to idle within five seconds. A fresh GET had already
+completed within 52 ms of cutoff in every run. The longer recovery
+measures time to idle. Codex reviewer `rc10_strict_review` independently
+matched all 12,000 offers to nginx and reproduced the recorded scores.
+The total nginx and origin
+CPU time was 147.06 s for A and 148.04 s for B. Background work varied
+even within one profile. Keep the negative local findings above. These
+hosts differ in more than resource isolation.
+
+The [capture](hosted/capture.json) pins the writer, library, nginx and
+both configuration hashes. The [score](hosted/score.jsonl) replays
+from the compressed records in that directory. The 223,117-byte
+[original archive](https://github.com/davidfowl/wirelab/actions/runs/53123591084/artifacts/18394813155)
+has SHA-256 `e93f78cdb54d02b1a630528e075163f92bbc86ab71eb3160038dda521a9320df`.
+
 ## Reproduce
 
 Set `writer` to the archived [RC10 writer ZIP](../../../../evidence/server_build/b9923a21/resources/archives.csv)
@@ -120,7 +160,14 @@ python3 -B -m bench.soak.origin.nginx.report
 ```
 
 The separate [GitHub-hosted control](../../../../.github/workflows/origin-rollout.yml)
-uses `-f nginx_compare=true`. It gives each measured origin its own
+uses these commands for launch and offline replay.
+
+```sh
+gh workflow run origin-rollout.yml -R davidfowl/wirelab --ref main -f nginx_compare=true
+python3 -B -m bench.soak.origin.nginx.report --hosted bench/soak/origin/nginx/hosted
+```
+
+It gives each measured origin its own
 four-CPU, 512 MiB group with swap disabled. The driver remains on the
 same runner. Keep failed artifacts. Neither control qualifies service
 on [separate hosts](../split/).
