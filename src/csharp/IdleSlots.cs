@@ -59,7 +59,8 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
         CancellationTokenSource? pending;
         internal Socket? Peer;
         long since = Busy;
-        // Only the worker that owns this slot uses these two.
+        // Only the worker that owns this slot uses these two. Admitted is a
+        // raw timestamp, because whole milliseconds can hide almost one.
         internal long Admitted, Claim = Free;
 
         internal bool HandOver(bool served) => owner?.HandOver(this, served) == true;
@@ -136,7 +137,7 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
     internal void Take(Slot slot, Socket peer)
     {
         slot.Peer = peer;
-        slot.Admitted = stamps.Now();
+        slot.Admitted = clock.GetTimestamp();
         if (Interlocked.Increment(ref taken) == capacity) Start();
     }
 
@@ -167,8 +168,9 @@ sealed class IdleSlots(Socket listener, int capacity, CancellationToken acceptin
     bool HandOver(Slot slot, bool served)
     {
         if (Volatile.Read(ref taken) != capacity) return false;
-        long now = stamps.Now();
-        if (now - slot.Admitted < IntervalMs) return false;
+        long read = clock.GetTimestamp();
+        if (clock.GetElapsedTime(slot.Admitted, read) < TimeSpan.FromMilliseconds(IntervalMs)) return false;
+        long now = stamps.Milliseconds(read);
         // At most one probe of the listener per millisecond.
         long last = Volatile.Read(ref probed);
         if (last == now || Interlocked.CompareExchange(ref probed, now, last) != last) return false;

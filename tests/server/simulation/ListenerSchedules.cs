@@ -331,6 +331,46 @@ static class ListenerSchedules
         Require(result.IsCompletedSuccessfully && result.Result == ShutdownResult.Drained, "handover schedule did not drain");
     }
 
+    // #264. The interval counts from the accept, not from the start of its
+    // millisecond. Admit at 0.9 ms and answer at 100 ms, after 99.1 ms.
+    static void AnnouncedOnTime()
+    {
+        var clock = new ManualClock { HoldTimers = false };
+        var context = new ScheduleContext();
+        var random = new Random(264);
+        using var stop = new CancellationTokenSource();
+        var listener = new ScriptedSocket();
+        var options = new ServerOptions { MaxConnections = 1, TimeProvider = clock, DrainTimeout = TimeSpan.FromSeconds(5) };
+        void Step(Action act)
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try { act(); context.Drain(random); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        }
+        void Advance(int microseconds) => Step(() => clock.Advance(TimeSpan.FromMicroseconds(microseconds)));
+        static void Get(ScriptedSocket peer) => peer.Stream.Feed("GET /x HTTP/1.1\r\nHost: a\r\n\r\n"u8);
+
+        Task<ShutdownResult> result = null!;
+        Step(() => result = HttpServer.ListenGracefullyAsync(listener, options,
+            (request, _) => ValueTask.FromResult(HttpResponse.Text(request.Path)), stop.Token));
+        Advance(900);
+        ScriptedSocket peer = null!, waiter = null!;
+        Step(() => peer = listener.Connect());
+        Step(() => waiter = listener.Connect());
+        Advance(99_100);
+        Step(() => Get(peer));
+        if (LastReplySaysClose(peer)) throw new InvalidDataException("announced after 99.1 ms of service");
+        Advance(900);
+        Step(() => Get(peer));
+        if (!LastReplySaysClose(peer)) throw new InvalidDataException("no announcement after 100 ms of service");
+        Step(peer.Stream.End);
+        Step(waiter.Stream.End);
+        Step(stop.Cancel);
+        if (!result.IsCompletedSuccessfully || result.Result != ShutdownResult.Drained)
+            throw new InvalidDataException("boundary schedule did not drain");
+    }
+
     // #264. One busy peer makes room again and again. A peer silent for less
     // than a second keeps its connection. After a second it loses it.
     static void Quiet()
@@ -745,6 +785,7 @@ static class ListenerSchedules
             Readable(spare: false);
             Readable(spare: true);
             Announced();
+            AnnouncedOnTime();
             Quiet();
             DelayedBatch(128, 16, 0);
             DelayedBatch(128, 16, 13); // TLC counterexample when drain forgets its selection.

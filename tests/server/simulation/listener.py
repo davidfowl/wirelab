@@ -104,7 +104,10 @@ CONTROLS = (
     ("IdleSlots.cs", RELEASE, release_order(CLEAR, VACANCY),
      "repeated selection during release: 15 retired, expected 1"),
     # #264. The rules for a last reply on a full listener.
-    ("IdleSlots.cs", "if (now - slot.Admitted < IntervalMs) return false;", "", "announced before an interval of service"),
+    ("IdleSlots.cs", "if (clock.GetElapsedTime(slot.Admitted, read) < TimeSpan.FromMilliseconds(IntervalMs)) return false;", "",
+     "announced before an interval of service"),
+    ("IdleSlots.cs", "if (clock.GetElapsedTime(slot.Admitted, read) < TimeSpan.FromMilliseconds(IntervalMs)) return false;",
+     "if (stamps.Milliseconds(read) - stamps.Milliseconds(slot.Admitted) < IntervalMs) return false;", "announced after 99.1 ms of service"),
     # After #350 a peer that has had its share can yield even with input ready.
     ("IdleSlots.cs", "if (!HasWaiter() || !served &&", "if (!served &&", "announced with nobody waiting"),
     ("IdleSlots.cs", "!served && slot.Peer?.Available > 0 || !TryClaim(now)", "!TryClaim(now)", "announced over queued input"),

@@ -266,7 +266,7 @@ An idle close has a race. The client may already have sent its next request, and
 All three listeners now do that first ([#264](https://github.com/davidfowl/wirelab/issues/264), [#268](https://github.com/davidfowl/wirelab/issues/268)). Just before a listener writes a reply, it gives up the connection if **all** of these hold.
 
 1. Every slot is taken and another client is in the accept queue.
-2. The connection has held its slot for at least 100 ms.
+2. The connection has held its slot for at least 100 ms. C# used to compare whole milliseconds, so 99.1 ms could pass for 100. The [scripted listener](../tests/server/simulation/ListenerSchedules.cs) covers that.
 3. No byte of a next request has arrived, in our buffer or in the socket. After 100 requests on the connection this no longer matters.
 4. The request is complete and its reply has not started.
 5. Nobody else is already making room. A reply can hold that claim for at most 100 ms, so a client that never reads its last reply cannot block the queue.
