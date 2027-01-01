@@ -18,6 +18,10 @@ on:
         description: Check the private nginx route and compare both configurations on RC10
         type: boolean
         default: false
+      supervised:
+        description: Rehearse supervised RC9 to RC10 promotion and rollback during 12 minutes of traffic
+        type: boolean
+        default: false
       rc11:
         description: Change from RC10 to RC11 and back instead of RC9 and RC10
         type: boolean
@@ -39,6 +43,7 @@ jobs:
       RC9: evidence/server_build/5fcf11ef
       RC10: evidence/server_build/b9923a21
       RC11: evidence/server_build/d994cb7c
+      SUPERVISED: ${{ inputs.supervised }}
       NEXT: ${{ inputs.rc11 }}
     if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -48,9 +53,10 @@ jobs:
         if: >-
           (inputs.backlog_only && inputs.download_only) ||
           (inputs.nginx_compare && (inputs.backlog_only || inputs.download_only)) ||
+          (inputs.supervised && (inputs.backlog_only || inputs.download_only || inputs.nginx_compare || inputs.rc11)) ||
           (inputs.rc11 && (inputs.backlog_only || inputs.download_only || inputs.nginx_compare))
         run: |
-          echo "Choose only one of backlog_only, download_only, nginx_compare and rc11." >&2
+          echo "Choose only one of backlog_only, download_only, nginx_compare, supervised and rc11." >&2
           exit 2
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -110,6 +116,7 @@ jobs:
             evidence.server_build.b9923a21.rollout.test_run \
             evidence.server_build.d994cb7c.rollout.test_run \
             evidence.server_build.d994cb7c.rollout.test_loss \
+            evidence.server_build.b9923a21.rollout.test_supervised \
             evidence.server_build.b9923a21.rollout.test_samples \
             evidence.server_build.b9923a21.rollout.test_takeover \
             evidence.server_build.b9923a21.rollout.test_pressure \
@@ -130,6 +137,8 @@ jobs:
             label=nginx-compare
           elif [[ $NEXT == true ]]; then
             label=rollout-rc11
+          elif [[ $SUPERVISED == true ]]; then
+            label=rollout-supervised
           fi
           before=rc9 candidate=rc10
           if [[ $NEXT == true ]]; then
@@ -214,26 +223,31 @@ jobs:
         run: |
           source env.sh
           results="$RUNNER_TEMP/results"
-          records=b9923a21 before=rc9 candidate=rc10
+          records=b9923a21 before=rc9 candidate=rc10 module=run
           if [[ $NEXT == true ]]; then
             records=d994cb7c before=rc10 candidate=rc11
+          elif [[ $SUPERVISED == true ]]; then
+            module=supervised
           fi
           status=0
           sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" DOTNET_PROCESSOR_COUNT=4 \
             DOTNET_GCHeapHardLimit=0x6000000 DOTNET_CLI_TELEMETRY_OPTOUT=1 \
             GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" \
             prlimit --nofile=512:512 python3 -B tools/netns.py \
-            python3 -B -m "evidence.server_build.$records.rollout.run" \
+            python3 -B -m "evidence.server_build.$records.rollout.$module" \
             "$NGINX" "$RUNNER_TEMP/$before.zip" "$RUNNER_TEMP/$candidate.zip" "$results" \
             --groups "$GROUP_PREFIX-before" "$GROUP_PREFIX-candidate" "$GROUP_PREFIX-after" || status=$?
           echo "$status" > "$results/exit.txt"
+          if [[ $SUPERVISED == true && $status == 0 ]]; then
+            python3 -B -m evidence.server_build.b9923a21.rollout.supervised --replay "$results" > "$results/supervised.trace"
+          fi
           exit "$status"
 
       - name: Preserve partial results too
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ${{ env.HANDOFF && format('{0}-handoff', env.HANDOFF) || inputs.nginx_compare && 'nginx-compare' || 'rollout' }}-${{ github.run_attempt }}
+          name: ${{ env.HANDOFF && format('{0}-handoff', env.HANDOFF) || inputs.nginx_compare && 'nginx-compare' || inputs.supervised && 'rollout-supervised' || 'rollout' }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/results/
           if-no-files-found: warn
           retention-days: 30

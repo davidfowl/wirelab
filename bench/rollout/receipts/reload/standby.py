@@ -23,16 +23,17 @@ async def wait_for_exit(controller):
         loop.remove_reader(controller.sentinel)
 
 
-async def first_retirement(state, width):
+async def first_retirement(state, width, index=0):
     """Require the master to have started all replacements, with one old worker left."""
     snapshot = None
 
     def confirmed():
         nonlocal snapshot
         workers, events = state()
-        gone = retired(workers, events, 0, width)
+        gone = retired(workers, events, index, width)
+        old = workers[index * width:(index + 1) * width]
         require(len(gone) < width, "lost the retiring worker with the pending request")
-        if len(gone) == width - 1 and all(events[w] for w in workers[:width]):
+        if len(gone) == width - 1 and all(events[w] for w in old):
             snapshot = workers, events, gone
             return True
         return False

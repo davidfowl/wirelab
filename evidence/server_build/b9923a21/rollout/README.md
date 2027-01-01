@@ -463,6 +463,52 @@ gzip -dc "$d/early.json.gz" > "$out/recorded-early.json"
 python3 -B -m "$module.early_loss" --replay "$out/recorded-early.json"
 ```
 
+### Can one standby survive both controller failures under sustained traffic?
+
+The [supervised trial](supervised.py) keeps one nginx master and a
+single 720-second schedule. At 30 s it starts the RC10 writer and at
+660 s a fresh RC9. A [new primary](../../../../bench/rollout/receipts/reload/controller.py)
+inherits the two origin stop pipes at each switch. It installs the route,
+signals the master and dies before acknowledging the change. The standby
+keeps the writers throughout. The RC10 writer's pipe must be the same at
+both switches. The master must record exactly one reload from each primary.
+
+The trial keeps all 24 service windows, the three 512 MiB groups and the
+usual [resource checks](samples.py). Each lane must complete a request
+on the outgoing generation before the switch, start and complete one
+on the replacement in the first 200 ms of takeover and complete another
+started after the old origin stops. A missed lane fails capture and replay.
+The [earlier failed windows](#what-if-the-primary-dies-before-it-replies)
+remain separate. The standby is already running. Its restart, loss of the
+nginx master, the approved fallback and an independent driver are outside
+this trial.
+
+The local smoke test starts three real origins in turn. It checks the
+two POSTs, two fresh GETs, pipe ownership, exit notices and credit.
+It supplies no steady offers or cgroup measurements. Use the same three
+inputs as the preceding capture.
+
+```sh
+source env.sh
+export DOTNET_PROCESSOR_COUNT=4 DOTNET_GCHeapHardLimit=0x6000000
+module=evidence.server_build.b9923a21.rollout
+prlimit --nofile=512:512 python3 -B tools/netns.py taskset -c 0-3 \
+  python3 -B -m "$module.test_supervised" "$nginx" "$rc9" "$writer" > "$out/smoke.trace"
+vigil/bin/vigil judge spec/vigil/early_takeover.vigil "$out/smoke.trace" --unit ms
+```
+
+For the full GitHub-hosted run, select only `supervised` in the
+[rollout workflow](../../../../.github/workflows/origin-rollout.yml).
+Keep the run SHA, attempt and original artifact even on failure. Match
+`machine.txt` to the reviewed commit and run ID before using the
+downloaded directory as `results`. Replay requires the first attempt.
+
+```sh
+python3 -B -m evidence.server_build.b9923a21.rollout.supervised --replay "$results" > "$out/replayed.trace"
+cmp "$out/replayed.trace" "$results/supervised.trace"
+vigil/bin/vigil judge spec/vigil/early_takeover.vigil "$out/replayed.trace" --unit ms
+```
+
 ### Could the original download finish after control passed to the standby?
 
 RC9 allocated a writer for each 16 KiB segment. The [revised RC10

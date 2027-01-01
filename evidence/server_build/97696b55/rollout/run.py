@@ -70,7 +70,7 @@ def start(hosts, command, service_cpus, totals=None, group=None):
             "C#", WORKERS, run.BUDGET, connections=CONNECTIONS, totals=totals, group=group))
 
 
-async def swap(proxy, index, old, now, step, observe=None):
+async def swap(proxy, index, old, now, step, observe=None, *, change=None):
     """Hold one POST until the first old worker exits and the replacement serves a GET."""
     upload, fresh = proxied.Peer(proxy.port), proxied.Peer(proxy.port)
     port = proxy.origins[index]
@@ -94,7 +94,7 @@ async def swap(proxy, index, old, now, step, observe=None):
         step["held"] = now()
         if observe:
             observe("held")
-        await proxy.reload(index, now, step)
+        await (change or proxy.reload)(index, now, step)
 
         fresh.ordinal = upload.ordinal - 1
         await fresh.get(b"/echo?fresh", b"?fresh")
@@ -214,8 +214,11 @@ async def exercise(hosts, proxy, current, commands, report, *, monitor=None):
 
             if monitor:
                 observe("ready")
+            change = None
+            if hasattr(monitor, "reload_controller"):
+                change = monitor.reload_controller(proxy, current, replacement)
             async with asyncio.timeout(paced.EXCHANGE_TIMEOUT):
-                await swap(proxy, i, current, now, step, observe if monitor else None)
+                await swap(proxy, i, current, now, step, observe if monitor else None, change=change)
             current = replacement
 
     sample(report, now)
