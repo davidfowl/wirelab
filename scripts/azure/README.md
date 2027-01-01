@@ -138,8 +138,10 @@ in the preflight with the reviewed plan. The hosted runner and guest build
 the candidate’s quiet socket and threaded IPv6 admission tests with Clang
 19 in release mode and under ASan, UBSan and TSan. The second test runs
 in a fresh network namespace with the candidate’s own loopback helper.
-On the hosted runner, only that invocation uses sudo. Keep the compiler
-and runtime digests from each host.
+Of the two tests, only IPv6 uses sudo on the hosted runner. Its package
+step uses the signed Ubuntu archive directly after a [runner mirror
+timeout](https://github.com/davidfowl/wirelab/actions/runs/53183364587).
+Keep the compiler and runtime digests from each host.
 The guest saves `c17.log` before building Rattle. Any failure stops setup.
 A hosted pass cannot establish that TSan starts on the Azure kernel.
 
