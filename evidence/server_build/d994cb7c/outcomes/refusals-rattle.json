@@ -1,0 +1,116 @@
+{
+  "server": "Rattle",
+  "connections": 64,
+  "workers": 64,
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "candidate": {
+    "language": "rattle",
+    "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
+    "harness": "d994cb7ca370ceeabe4c288828105b030e11af51",
+    "kit_sha256": "f33aad7634016fb0f82203d776a1923c9a6ce950e38f388556fefd0e9db499b9",
+    "route_args": [
+      "64",
+      "33554432",
+      "64"
+    ],
+    "passed": [
+      "left",
+      "longer-right"
+    ],
+    "files": {
+      "src/rattle/bazel-bin/soak": "6f3d0da93a0b6111136fe04bec1a98806a5c111dd055c2caa8bfa5e623d5a247",
+      "src/rattle/bazel-bin/soak.verdict": "6f3d0da93a0b6111136fe04bec1a98806a5c111dd055c2caa8bfa5e623d5a247"
+    },
+    "outcome_args": [
+      "64",
+      "33554432",
+      "64",
+      "--outcomes"
+    ],
+    "archive_sha256": "d325f9304f5f3e7bfb45554d2ca4996d67fd3d34ceac03452bc49dfaafa9875a",
+    "root": "left"
+  },
+  "passed": true,
+  "local": {
+    "template": "13adc73bdb176afa241bdd62709569aa97866be9cdd1ffb72495a866662cf665",
+    "connections": 64,
+    "outcomes": {
+      "Completed": 68,
+      "Rejected": 0,
+      "Overloaded": 0,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    },
+    "free": [
+      33554432,
+      33554320,
+      33554320,
+      33554322,
+      33554322,
+      33554432
+    ],
+    "drained": true,
+    "checked": 56,
+    "gets": [
+      503,
+      200
+    ],
+    "credit_gets": 11,
+    "last_free": 33554432,
+    "proxy": {
+      "held": 56,
+      "rejected": 1,
+      "replacement": 1,
+      "split": [
+        25,
+        31
+      ]
+    },
+    "log_rows": 58,
+    "refusal": "GET /echo?busy REJECTED - - 503"
+  },
+  "upstream": {
+    "template": "d34d56b8535bfdf8086e2d8e79596b8640d22a862fc6e76c95588a2e449ffa59",
+    "connections": 64,
+    "outcomes": {
+      "Completed": 14,
+      "Rejected": 0,
+      "Overloaded": 1,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    },
+    "free": [
+      33554432,
+      0,
+      0,
+      33554432,
+      33554432
+    ],
+    "drained": true,
+    "holders": 8,
+    "reserved_each": 4194304,
+    "busy": [
+      100,
+      503
+    ],
+    "fresh": [
+      100,
+      200
+    ],
+    "proxy": [
+      "2 1 POST /sum 503 503",
+      "4 1 POST /sum 200 200"
+    ]
+  },
+  "checked_after": true
+}

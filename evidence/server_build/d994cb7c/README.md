@@ -66,6 +66,27 @@ The [RFC audit](../../RFC9112.md) carries over, because the conformance files
 are the same as RC10's. These checks ran on one machine. They say nothing
 about the slowest replies under load.
 
+## Do Blood and Rattle behave the same way?
+
+**Yes, on every check they passed in RC8 and RC9.** We ran the same drivers
+on both archived copies of each on 1 January 2027.
+
+| Check | Blood | Native Rattle |
+|---|---|---|
+| RFC requests, switch requests and duplex lines per copy | [113, 13 and 30](contracts/blood.json) | [113, 13 and 51](contracts/rattle.json) |
+| Output compared with [RC9](../5fcf11ef/contracts/) | The same | The same |
+| Requests through nginx | 21/21 on [each](profile/blood-left.json) [copy](profile/blood-longer-right.json) | 21/21 on [each](profile/rattle-left.json) [copy](profile/rattle-longer-right.json) |
+| Waiting behind 64 full slots, from dial with the 250 ms hold | 253 ms | 252 ms |
+| Who sent the 503? | [Told apart](outcomes/refusals-blood.json) | [Told apart](outcomes/refusals-rattle.json) |
+| RC10 to RC11 with 55 uploads in flight | [Passed](forward/blood.json) | [Passed](forward/rattle.json) |
+| RC11 back to RC10 | [Passed](rollback/blood.json) | [Passed](rollback/rattle.json) |
+| One server at nginx's limit of 56 | [Passed](interop/edge/blood.json) | [Passed](interop/edge/rattle.json) |
+
+**This is no release decision for either server.** Blood and Rattle need
+their own, and the [route and limits](../../../bench/soak/origin/#release-limits)
+so far are set for C#. Resources, sustained load and crash recovery have not
+run for them on RC11.
+
 ## Can other clients and servers use it?
 
 **Yes, with required data in the body.** Each result below equals RC10's.

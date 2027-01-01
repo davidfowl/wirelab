@@ -1,0 +1,102 @@
+{
+  "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
+  "language": "blood",
+  "archive": "d53e47ae82e13322226ec8deadf1920a9021b5811ce6f1a7baaba3a75fb4293f",
+  "runs": [
+    {
+      "root": "left",
+      "test": "rfc9112",
+      "exit": 0,
+      "checks": [
+        "8 rules refused 18 broken replies in all",
+        "blood 113 requests for 31 sections: 61 refused with one empty reply and a close, 52 served. 13 Upgrade and CONNECT requests: 3 switched and echoed. 7 rules held on every reply. 2 handler replies were refused. 0 recorded gaps gave today's answer."
+      ]
+    },
+    {
+      "root": "left",
+      "test": "duplex",
+      "exit": 0,
+      "checks": [
+        "blood normal passed fixed upload, each record acknowledged, head before upload, reuse",
+        "blood normal passed chunked upload, held trailer end, request trailers, reuse",
+        "blood normal passed fixed upload resumed after a handler read",
+        "blood normal passed chunked upload resumed after a handler read",
+        "blood normal passed Connection: close without trailers",
+        "blood normal passed request without content",
+        "blood normal passed reply before any upload",
+        "blood normal passed producer stopped reading a fixed upload",
+        "blood normal passed producer stopped reading a chunked upload",
+        "blood normal passed producer failed after a fixed upload",
+        "blood normal passed producer failed after a chunked upload",
+        "blood normal passed fixed upload cut short",
+        "blood normal passed chunked upload cut before the last CRLF",
+        "blood normal passed malformed chunk after the head",
+        "blood normal passed HEAD, 204 and hint refusals",
+        "blood normal passed HTTP/1.0 reply without chunks",
+        "blood normal passed second client during a waiting reply",
+        "blood normal passed 17 completed, 3 rejected, 7 application failures",
+        "blood buffered passed buffered handler refusal",
+        "blood buffered passed 1 application failure",
+        "blood body passed stalled upload at the body deadline",
+        "blood body passed slow upload at the body deadline",
+        "blood body passed time earned before the transfer",
+        "blood body passed no time earned after the transfer",
+        "blood body passed unread reply at the body deadline",
+        "blood body passed 5 body timeouts",
+        "blood write passed stalled upload at the write deadline",
+        "blood write passed slow upload at the write deadline",
+        "blood write passed unread reply at the write deadline",
+        "blood write passed 3 response timeouts",
+        "expected differences: reason, hint before refusal"
+      ]
+    },
+    {
+      "root": "longer-right",
+      "test": "rfc9112",
+      "exit": 0,
+      "checks": [
+        "8 rules refused 18 broken replies in all",
+        "blood 113 requests for 31 sections: 61 refused with one empty reply and a close, 52 served. 13 Upgrade and CONNECT requests: 3 switched and echoed. 7 rules held on every reply. 2 handler replies were refused. 0 recorded gaps gave today's answer."
+      ]
+    },
+    {
+      "root": "longer-right",
+      "test": "duplex",
+      "exit": 0,
+      "checks": [
+        "blood normal passed fixed upload, each record acknowledged, head before upload, reuse",
+        "blood normal passed chunked upload, held trailer end, request trailers, reuse",
+        "blood normal passed fixed upload resumed after a handler read",
+        "blood normal passed chunked upload resumed after a handler read",
+        "blood normal passed Connection: close without trailers",
+        "blood normal passed request without content",
+        "blood normal passed reply before any upload",
+        "blood normal passed producer stopped reading a fixed upload",
+        "blood normal passed producer stopped reading a chunked upload",
+        "blood normal passed producer failed after a fixed upload",
+        "blood normal passed producer failed after a chunked upload",
+        "blood normal passed fixed upload cut short",
+        "blood normal passed chunked upload cut before the last CRLF",
+        "blood normal passed malformed chunk after the head",
+        "blood normal passed HEAD, 204 and hint refusals",
+        "blood normal passed HTTP/1.0 reply without chunks",
+        "blood normal passed second client during a waiting reply",
+        "blood normal passed 17 completed, 3 rejected, 7 application failures",
+        "blood buffered passed buffered handler refusal",
+        "blood buffered passed 1 application failure",
+        "blood body passed stalled upload at the body deadline",
+        "blood body passed slow upload at the body deadline",
+        "blood body passed time earned before the transfer",
+        "blood body passed no time earned after the transfer",
+        "blood body passed unread reply at the body deadline",
+        "blood body passed 5 body timeouts",
+        "blood write passed stalled upload at the write deadline",
+        "blood write passed slow upload at the write deadline",
+        "blood write passed unread reply at the write deadline",
+        "blood write passed 3 response timeouts",
+        "expected differences: reason, hint before refusal"
+      ]
+    }
+  ],
+  "passed": true
+}

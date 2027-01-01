@@ -1,0 +1,115 @@
+{
+  "server": "Blood",
+  "connections": 64,
+  "workers": 64,
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
+  "candidate": {
+    "language": "blood",
+    "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
+    "harness": "d994cb7ca370ceeabe4c288828105b030e11af51",
+    "kit_sha256": "5c825d93e04eee6d0f9cbf366f9e40acc950eb8ef33af6382d18ee4fd509fc3d",
+    "route_args": [
+      "64",
+      "33554432",
+      "64"
+    ],
+    "passed": [
+      "left",
+      "longer-right"
+    ],
+    "files": {
+      "bench/soak/blood/soak": "37d22ba40a9af6f728a4092f3df2b4bb49b67c7deee86fa0e1354c6913363559"
+    },
+    "outcome_args": [
+      "64",
+      "33554432",
+      "64",
+      "--outcomes"
+    ],
+    "archive_sha256": "d698a9cec6e61b538089eb6f9f278dc1b37702aee6078288bc95b709a7a0f48d",
+    "root": "left"
+  },
+  "passed": true,
+  "local": {
+    "template": "13adc73bdb176afa241bdd62709569aa97866be9cdd1ffb72495a866662cf665",
+    "connections": 64,
+    "outcomes": {
+      "Completed": 65,
+      "Rejected": 0,
+      "Overloaded": 0,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    },
+    "free": [
+      33554432,
+      33554320,
+      33554320,
+      33554322,
+      33554322,
+      33554432
+    ],
+    "drained": true,
+    "checked": 56,
+    "gets": [
+      503,
+      200
+    ],
+    "credit_gets": 8,
+    "last_free": 33554432,
+    "proxy": {
+      "held": 56,
+      "rejected": 1,
+      "replacement": 1,
+      "split": [
+        26,
+        30
+      ]
+    },
+    "log_rows": 58,
+    "refusal": "GET /echo?busy REJECTED - - 503"
+  },
+  "upstream": {
+    "template": "d34d56b8535bfdf8086e2d8e79596b8640d22a862fc6e76c95588a2e449ffa59",
+    "connections": 64,
+    "outcomes": {
+      "Completed": 14,
+      "Rejected": 0,
+      "Overloaded": 1,
+      "ApplicationFailed": 0,
+      "TransportFailed": 0,
+      "Cancelled": 0,
+      "HeaderTimeout": 0,
+      "BodyTimeout": 0,
+      "ResponseTimeout": 0,
+      "HandoffTimeout": 0
+    },
+    "free": [
+      33554432,
+      0,
+      0,
+      33554432,
+      33554432
+    ],
+    "drained": true,
+    "holders": 8,
+    "reserved_each": 4194304,
+    "busy": [
+      100,
+      503
+    ],
+    "fresh": [
+      100,
+      200
+    ],
+    "proxy": [
+      "2 1 POST /sum 503 503",
+      "4 1 POST /sum 200 200"
+    ]
+  },
+  "checked_after": true
+}
