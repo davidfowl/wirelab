@@ -22,7 +22,7 @@ def build(work):
     session = "await connection.Session(lifetime, createApplication);"
     arrive = "if (phase == Http11.ExchangeOutcome.HeaderTimeout) active = true;"
     handler = "var operation = buffered.Handler(request!, token);"
-    submit = "await deadline.WriteAsync(transport, output.Written[headStart..]);"
+    submit = "await deadline.WriteAsync(transport, output.Written[headStart..], only);"
     edits = [
         ("Wire.cs", anchor, (HERE / "Stages.cs.in").read_text() + "\n" + anchor),
         ("Application.cs", session, f"""connection.peerPort = ((System.Net.IPEndPoint)slot!.Peer!.RemoteEndPoint!).Port;

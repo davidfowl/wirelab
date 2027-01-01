@@ -55,7 +55,7 @@ sealed partial class Wire
         {
             var outcome = connection.StoppedOutcome(ex, cancellation.IsCancellationRequested);
             connection.Settle(outcome);
-            if (connection.replying && outcome is ExchangeOutcome.ResponseTimeout or ExchangeOutcome.BodyTimeout
+            if (connection.CutReply || connection.Replying && outcome is ExchangeOutcome.ResponseTimeout or ExchangeOutcome.BodyTimeout
                 or ExchangeOutcome.HandlerTimeout or ExchangeOutcome.Cancelled) slot?.Abandon();
             // A reply that will not be sent may still have work behind it, such as an exchange
             // of Proxy with the origin. The token is all that can end it.
@@ -154,7 +154,7 @@ sealed partial class Wire
                     bool offered = !legacyPeer && UseTrailers(BodyPlan.Content, head.Te, head.Willing, response.TrailerCount != 0);
                     headStart = SerializeEnvelope(response, close, BodyPlan.Content, chunked: !legacyPeer, offered);
                     allowErrorResponse = false;
-                    replying = !token.IsCancellationRequested;
+                    Replying = !token.IsCancellationRequested;
                     await DuplexAsync(response, body, headStart, lifetime);
                     return !close;
                 }
@@ -284,15 +284,17 @@ sealed partial class Wire
         phase = ExchangeOutcome.ResponseTimeout;
         // A reply that is stopped before its first byte was never begun.
         token.ThrowIfCancellationRequested();
-        replying = true;
+        Replying = true;
         if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);
+        var last = headStart == 0 ? this : null;
+        var only = streaming == null && file == null && placement != BodyWrite.Separate ? last : null;
         if (placement == BodyWrite.Separate && transport is WatchedStream both)
         {
-            await deadline.WriteAsync(both, output.Written[headStart..], data);
+            await deadline.WriteAsync(both, output.Written[headStart..], data, last);
             placement = BodyWrite.Omit;
         }
         else if (file != null && transport is WatchedStream before) await deadline.WriteBeforeFileAsync(before, output.Written[headStart..]);
-        else await deadline.WriteAsync(transport, output.Written[headStart..]);
+        else await deadline.WriteAsync(transport, output.Written[headStart..], only);
         if (streaming != null)
         {
             // Only normal producer completion can authorize the staged zero chunk
@@ -301,16 +303,22 @@ sealed partial class Wire
             await body.ProduceAsync(streaming, this, lifetime);
         }
         if (file != null) await SendFileAsync(file, kept!.ContentLength.GetValueOrDefault(), deadline);
-        if (placement == BodyWrite.Separate) await deadline.WriteAsync(transport, data);
-        if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart]);
+        if (placement == BodyWrite.Separate) await deadline.WriteAsync(transport, data, last);
+        if (headStart != 0) await deadline.WriteAsync(transport, output.Written[..headStart], this);
         output.Reset();
-        replying = false;
+        Replying = false;
         Settle(ExchangeOutcome.Completed);
         return !close;
     }
 
     // Set before the first byte of a final reply, until it is complete.
-    bool replying;
+    internal bool Replying { get; private set; }
+
+    // #436. A streaming reply ended in a write that the client had not taken.
+    internal bool CutReply;
+
+    // The last byte went out. The client may take its time with it.
+    internal void HandedOver() => Replying = false;
 
     // The response of the current exchange. Session closes its file afterwards.
     HttpResponse? kept;
@@ -340,6 +348,7 @@ sealed partial class Wire
                 int part = (int)Math.Min(left, 1 << 30);
                 deadline.Check();
                 unsent = await direct.SendFileAsync(file.Handle, at, part, token);
+                if (left == part && unsent == 0) HandedOver();
                 deadline.Check();
                 at += part - unsent;
                 left -= part - unsent;
@@ -356,7 +365,7 @@ sealed partial class Wire
                 catch (Exception error) when (error is not OperationCanceledException) { throw new ApplicationFailure("The file could not be read", error); }
                 // RFC 9112 §8. Never fill the gap. The peer sees an incomplete response.
                 if (count == 0) throw new ApplicationFailure("The file ended before the response");
-                await deadline.WriteAsync(transport, block.AsMemory(0, count));
+                await deadline.WriteAsync(transport, block.AsMemory(0, count), left == count ? this : null);
                 at += count;
                 left -= count;
             }
@@ -391,7 +400,7 @@ sealed partial class Wire
             await writer.ProduceAsync(response, this, lifetime, input);
             if (!input.IsComplete) throw new ApplicationFailure("Duplex producer left request content unread");
             bodyTimer = null;
-            await deadline.WriteAsync(transport, output.Written[..headStart]);
+            await deadline.WriteAsync(transport, output.Written[..headStart], this);
             await transport.FlushAsync(token);
             deadline.Check();
         }
@@ -403,7 +412,7 @@ sealed partial class Wire
             throw;
         }
         output.Reset();
-        replying = false;
+        Replying = false;
         Settle(ExchangeOutcome.Completed);
     }
 

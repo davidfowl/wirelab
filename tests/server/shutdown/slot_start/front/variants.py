@@ -126,7 +126,7 @@ def configure(src, arm, measure):
         ]
     instrument(server, changes)
     # This GET combines its response head and body in one transport write.
-    write = "else await deadline.WriteAsync(transport, output.Written[headStart..]);"
+    write = "else await deadline.WriteAsync(transport, output.Written[headStart..], only);"
     marker = "if (!hintBudgetStarted) deadline = new ResponseDeadline(lifetime, options.WriteTimeout, clock);"
     instrument(src / "Application.cs", [(marker, marker + """
         bool front = head.Authority == "head";

@@ -25,6 +25,12 @@ if (args is ["watch", .. var watchArgs])
     return;
 }
 
+if (args is ["reply-end"])
+{
+    await ReplyEndChecks.Check();
+    return;
+}
+
 if (args is ["retirement"])
 {
     await RetirementChecks.Check();

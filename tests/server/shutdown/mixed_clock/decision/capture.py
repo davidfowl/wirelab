@@ -42,7 +42,8 @@ def instrument_copy(library, app):
         }
 """
     instrument(library / "HttpResponseBody.cs", [
-        (sample + "        Check();", sample + """        if (bytes.Length == 16 * 1024 * 1024 && bytes.Span[0] is (byte)'2' or (byte)'3')
+        (sample + "        last?.HandedOver();\n        Check();", sample + """        last?.HandedOver();
+        if (bytes.Length == 16 * 1024 * 1024 && bytes.Span[0] is (byte)'2' or (byte)'3')
         {
             bool third = bytes.Span[0] == (byte)'3';
             var decision = third ? Decision.Third : Decision.Second;

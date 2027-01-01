@@ -22,7 +22,7 @@ def trace_second(library: Path, app: Path):
                 }"""),
     ])
     instrument(library / "Application.cs", [
-        ("""else await deadline.WriteAsync(transport, output.Written[headStart..]);
+        ("""else await deadline.WriteAsync(transport, output.Written[headStart..], only);
 """, """else
         {
             if (Trace.Second)
@@ -32,7 +32,7 @@ def trace_second(library: Path, app: Path):
                 await Trace.BeforeWrite();
                 Trace.WriteStart();
             }
-            await deadline.WriteAsync(transport, output.Written[headStart..]);
+            await deadline.WriteAsync(transport, output.Written[headStart..], only);
             if (Trace.Second) Trace.WriteDone();
         }
 """),

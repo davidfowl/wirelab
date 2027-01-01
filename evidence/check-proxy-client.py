@@ -18,6 +18,7 @@ RATTLE, BLOOD = "src/rattle/src/proxy.rs", "src/blood/proxy.blood"
 # What is broken, the case that must fail, the file, its text and the altered text.
 CHANGES = {
     "csharp": [
+        ("close in the ordinary way on a client that stopped", "a client that stops reading leaves nothing in the kernel", "src/csharp/Application.cs", "if (connection.CutReply || ", "if ("),
         ("keep what Connection names", "fields that Connection names go", PROXY, " || named.Contains(name)) continue;\n            if (name == \"max", ") continue;\n            if (name == \"max"),
         ("keep a known field for one connection", "fields for one connection go", PROXY, '"keep-alive", "te", "trailer"', '"te", "trailer"'),
         ("pass our login on", "fields for one connection go", PROXY, ', "proxy-authorization"\n', "\n"),
@@ -69,6 +70,7 @@ CHANGES = {
          "async (body, _) =>\n            {\n                await using (reply) { var all = new MemoryStream(); await reply.CopyToAsync(all); await body.WriteAsync(all.ToArray(), default); }"),
     ],
     "blood": [
+        ("forget that a reply had begun", "a client that stops reading leaves nothing in the kernel", BLOOD, "exchange.partial = went.partial && !went.output.handed_over", "exchange.partial = false"),
         ("keep what Connection names", "fields that Connection names go", BLOOD, 'proxy_field(proxy, key) || listed(named, key) { continue }\n        if options', 'proxy_field(proxy, key) { continue }\n        if options'),
         ("keep a known field for one connection", "fields for one connection go", BLOOD, ' || same(key, "keep-alive")', ''),
         ("pass our login on", "fields for one connection go", BLOOD, ' || same(key, "proxy-authorization")', ''),

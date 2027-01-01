@@ -370,6 +370,7 @@ if [[ ${1:-native} == native ]]; then
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll producer-close
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll reply-end
   # #193. Hold timer delivery across the callback and its pending I/O.
   dotnet build tests/server/late_throws -c Release
   dotnet tests/server/late_throws/bin/Release/net11.0/Probe.dll | python tests/server/late_throws/proof.py /dev/stdin
@@ -549,7 +550,7 @@ python -u evidence/check-soak.py
     for name in cve_public rfc9112 framing_edges deadlines idle_slots duplex cut_replies early_hints handlers teardown; do python -u -m tests.library.$name csharp; done
     for mode in watch waiting-client request-body response-edges listener-stop client server-handoff-lifetime \
       write-lifetime simulation accept-retry schedule stream-schedule exchange-schedule body-lifetime response-writer async-response \
-      metrics producer-close early-hints pipeline retirement request-line field-names span-checks chunk-line close-delimited; do dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll $mode; done'
+      metrics producer-close reply-end early-hints pipeline retirement request-line field-names span-checks chunk-line close-delimited; do dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll $mode; done'
   python -u -m tests.library.upgrade_required
   python -u -m tests.fuzz.differential --seed 1 --cases 4000
   python -u evidence/check-fuzz.py

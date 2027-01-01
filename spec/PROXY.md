@@ -116,6 +116,8 @@ A client that only stops sending counts as gone. HTTP allows it to wait for the 
 | Blood | 13 KiB | 56 KiB |
 | Rattle | 2 KiB | 8 KiB |
 
+A client that stops reading altogether is given up when the exchange or its write runs out of time. Then [the connection is reset](TEARDOWN.md#what-if-we-give-up-on-a-reply), so nothing stays in the kernel for it.
+
 **One origin is slow for everybody.** Give each origin a pool of its own. Its `MaxConnections` is all that this origin can take from the server. With a wait of zero a full pool answers 503 at once, so requests for other origins go on. In Blood and Rattle, have more workers than all pools have places.
 
 **The proxy reaches itself.** Its own name in `Via` gets 508. A loop costs one extra request.

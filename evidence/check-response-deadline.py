@@ -27,10 +27,11 @@ def check(work):
     path = work / "src/csharp/HttpResponseBody.cs"
     original = path.read_text()
     write = "await destination.WriteAsync(bytes, Token);"
-    both = write + "\n        Check();"
+    told = write + "\n        last?.HandedOver();"
+    both = told + "\n        Check();"
     if original.count(both) != 1:
         raise ValueError("Missing post-write check")
-    path.write_text(original.replace(both, write))
+    path.write_text(original.replace(both, told))
     subprocess.run(["dotnet", "build", "-c", "Release"], cwd=work / CHECKS, check=True, timeout=180)
     result = probe(work)
     expected = "InvalidDataException: Late head write 1, timer=False: Completed=1, expected only Cancelled"

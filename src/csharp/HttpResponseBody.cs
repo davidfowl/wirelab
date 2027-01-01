@@ -45,10 +45,13 @@ internal readonly struct ResponseDeadline
             throw new OperationCanceledException("Response write deadline elapsed", Token);
     }
 
-    internal async ValueTask WriteAsync(Stream destination, ReadOnlyMemory<byte> bytes)
+    // #436. A reply that went out in full is not cut if its time ends just then,
+    // so tell `last` before the second check.
+    internal async ValueTask WriteAsync(Stream destination, ReadOnlyMemory<byte> bytes, Wire? last = null)
     {
         Check();
         await destination.WriteAsync(bytes, Token);
+        last?.HandedOver();
         Check();
     }
 
@@ -59,10 +62,11 @@ internal readonly struct ResponseDeadline
         Check();
     }
 
-    internal async ValueTask WriteAsync(WatchedStream destination, ReadOnlyMemory<byte> head, ReadOnlyMemory<byte> body)
+    internal async ValueTask WriteAsync(WatchedStream destination, ReadOnlyMemory<byte> head, ReadOnlyMemory<byte> body, Wire? last)
     {
         Check();
         await destination.WriteAsync(head, body, Token);
+        last?.HandedOver();
         Check();
     }
 }
@@ -122,12 +126,19 @@ public sealed class HttpResponseBody
         deadline.Check();
         token.ThrowIfCancellationRequested();
         await destination.WriteAsync(bytes, token);
+        last?.HandedOver();
         deadline.Check();
         token.ThrowIfCancellationRequested();
     }
 
+    // #436. A write failed, as when a proxy's own time limit cancelled it, and
+    // the client is owed the rest.
+    bool cut;
+    // Who to tell. `last` is only set for the last segment of a known length.
+    Wire? owner, last;
+
     ValueTask WriteSegmentAsync(Stream destination, ReadOnlyMemory<byte> bytes, CancellationTokenSource? link) =>
-        link == null ? deadline.WriteAsync(destination, bytes) : WriteLinkedAsync(destination, bytes, link.Token);
+        link == null ? deadline.WriteAsync(destination, bytes, last) : WriteLinkedAsync(destination, bytes, link.Token);
 
     // The writer permits one operation at a time. A caller must consume each
     // ValueTask once. Reuse the suspended frame on GetResult, after the
@@ -150,6 +161,7 @@ public sealed class HttpResponseBody
                 throw new InvalidOperationException("Overlapping, failed or oversized response write");
             }
             busy = true;
+            last = next == 0 ? owner : null;
         }
 
         bool success = false, sending = false;
@@ -206,6 +218,7 @@ public sealed class HttpResponseBody
                 {
                     failed = true;
                     broken |= sending;
+                    cut |= sending && owner!.Replying;
                 }
                 busy = false;
                 pending?.TrySetResult();
@@ -216,6 +229,7 @@ public sealed class HttpResponseBody
     internal async ValueTask ProduceAsync(HttpResponse response, Wire wire,
         CancellationTokenSource lifetime, HttpRequestBody? input = null)
     {
+        owner = wire;
         bool producerCancelled = false;
         bool expired = false;
         try
@@ -283,6 +297,7 @@ public sealed class HttpResponseBody
             finally
             {
                 if (drain != null) await drain;
+                wire.CutReply |= cut;
                 buffer.Dispose();
                 if (producerCancelled)
                     wire.Settle(expired ? ExchangeOutcome.ResponseTimeout : ExchangeOutcome.ApplicationFailed);

@@ -12889,3 +12889,17 @@ compile. The compiler found all 31 places in one run. [New](../tests/library/liv
 [tests](../tests/library/store_cut.py) cover the live examples and the stores
 in three languages. A safe path that has to be asked for is a path that most
 callers miss.
+
+## 947 · The proxies had the gap too
+
+After [946](#946--a-safe-option-that-nobody-turned-on) we wrote on #436 that
+Blood's proxy was covered, because its listener was. Nobody had tested it. A
+client that stopped reading a forwarded reply left 4.1 MB in the kernel in
+Blood and 3.9 MB in C#. Only Rattle reset the connection. C# took the end of the
+origin's time for a failed producer. Blood lost the note that a reply had begun.
+
+Fixing C# showed the opposite mistake in it. If the deadline passed just as the
+last byte went out, the server reset a reply that was complete. Our test had
+always left seconds between the two. [The new one](../tests/library/csharp/ReplyEndChecks.cs)
+moves the clock when that byte arrives, so it hits the moment every time.
+A rule with two sides needs a test on each side of the line.

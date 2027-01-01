@@ -4,6 +4,7 @@ The test adapter is a server that forwards every request to one origin. This fil
 client on one side and the origin on the other. It compares whole messages, byte for byte
 where the rule is about bytes, so a field that should be gone cannot hide under another name."""
 from concurrent.futures import ThreadPoolExecutor
+import errno
 import os
 import socket
 import struct
@@ -12,6 +13,7 @@ import sys
 import time
 
 from tests.library.clients import STREAMING
+from tests.library.duplex import kernel
 
 TIMEOUT = 10
 QUIET = 0.3  # How long to watch for something that must not happen.
@@ -1162,6 +1164,24 @@ for upload in (False, True):
     def bounded_memory(p, upload=upload):
         held = held_per_exchange(p, upload)
         assert held < 1 << 20, f"{held / 1024:.0f} KiB for each exchange"
+
+
+@case("a client that stops reading leaves nothing in the kernel", exchange=1500)
+def unread(p):
+    """An ordinary close would keep the rest of the reply for minutes (#436)."""
+    client = p.client(get())
+    origin = p.origin()
+    origin.head()
+    origin.send(f"HTTP/1.1 200 OK\r\nContent-Length: {EACH}\r\n\r\n".encode())
+    assert 0 < pump(origin, b"x" * EACH) < EACH, "the client's side never filled"
+    mine = client.peer.getsockname()[1]
+    held = kernel(p.port, mine)
+    assert held and held[1], f"nothing waited in the kernel: {held}"
+    until = time.monotonic() + TIMEOUT
+    while held := kernel(p.port, mine):
+        assert time.monotonic() < until, f"the kernel still holds {held}"
+        time.sleep(.02)
+    assert client.peer.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) == errno.ECONNRESET
 
 
 @case("a full pool keeps one place and answers the rest at once", most=1, wait=0)

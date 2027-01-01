@@ -129,6 +129,8 @@ priv struct Outflow {
     begun: bool = false,
     closing: bool,
     broken: bool = false,
+    // The kernel accepted part of what the client is still owed (#436).
+    partial: bool = false,
 }
 
 priv fn relay_request(pool: view ClientPool<ByName>, proxy: view ProxyOptions, peer: std.os.Fd, mut rx: std.bytes.Bytes,
@@ -172,12 +174,14 @@ priv fn relay_request(pool: view ClientPool<ByName>, proxy: view ProxyOptions, p
     exchange.broken = exchange.broken || came.broken || went.broken
     if went.begun {
         begin_phase(mut exchange, .ResponseTimeout, went.output.until)
+        exchange.partial = went.partial && !went.output.handed_over
         // RFC 9112 §8. Only the whole reply may get its last chunk.
         if !(result is .Reply { .. }) || went.output.failed { return .Broken }
         if (try transmit(peer, went.tail, went.output.until)) is .Err(error) {
             exchange.broken = transport_error(error, went.output.until)
             return .Broken
         }
+        exchange.partial = false
         return .Sent(went.closing || !cursor.complete)
     }
     if came.late { begin_phase(mut exchange, .BodyTimeout, came.until + cursor.earned); return .Broken }
@@ -275,8 +279,8 @@ priv fn relay_interim(peer: std.os.Fd, outflow: view std.sync.Mutex<Outflow>, re
 }
 
 priv fn write_interim(peer: std.os.Fd, mut out: Outflow, head: std.bytes.Bytes, until: u64) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Poll } {
-    match (try transmit(peer, head, until)) {
-        .Ok(_) => true,
+    match (try transmit_marked(peer, head, 0, until, mut out.partial)) {
+        .Ok(_) => { out.partial = false; true },
         // It may be cut short, so nothing can follow it.
         .Err(error) => {
             out.begun = true
@@ -299,8 +303,8 @@ priv fn begin_reply(peer: std.os.Fd, mut out: Outflow, req: Incoming, options: S
     let length: Option<u64> = if res.stream is .Some(stream) { stream.length } else { .None }
     out.output = Output { remaining: length, chunked: out.tail.len() != 0, until }
     out.begun = true
-    match (try transmit(peer, out.tx, until)) {
-        .Ok(_) => true,
+    match (try transmit_marked(peer, out.tx, 0, until, mut out.partial)) {
+        .Ok(_) => { if length is .Some(0) { out.partial = false }; true },
         .Err(error) => { out.output.failed = true; out.broken = transport_error(error, until); false },
     }
 }
