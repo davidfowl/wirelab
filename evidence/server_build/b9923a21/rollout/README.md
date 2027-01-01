@@ -403,6 +403,66 @@ vigil/bin/vigil judge spec/vigil/supervisor_takeover.vigil "$d/steady.trace" --u
 python3 -B -m unittest "$module.test_paced_loss"
 ```
 
+### What if the primary dies before it replies?
+
+**Both handoffs completed. Both traffic windows failed.** The previous
+test waited for the primary to report a clean worker exit. Killing the
+primary before that message left the receiver with `EOFError`. In
+[#528](https://github.com/davidfowl/wirelab/issues/528) the [primary](early_loss.py)
+signals nginx and immediately kills itself. The [standby](../../../../bench/rollout/receipts/reload/standby.py)
+waits for the process sentinel, checks that no reply arrived and reads
+the master's worker notices. Resending the reload could create another
+generation. The replay requires one observed SIGHUP from the primary
+and exactly two replacement workers.
+
+| Local 30 s window at 200/s | Checked | Skipped | Skips due during switch | Due-to-check p99 |
+|---|---:|---:|---:|---:|
+| RC9 → RC10 writer | 5,961 | 39 | 0 | 112.26 ms |
+| RC10 writer → RC9 | 5,983 | 17 | 2 | 149.43 ms |
+
+All attempts checked out. The driver skipped 37 starts on busy lanes
+and 19 late starts. The switch runs from the request to reload through
+the old origin's exit. Timing alone cannot explain the skips. Both
+windows missed the zero-skip rule and 100 ms p99 budget. The driver,
+nginx and origins shared four CPUs without dedicated 512 MiB cgroups.
+Disentangling driver and service delays needs separate hosts.
+
+Both controllers inherited both writers. The standby preserved the
+pending POST, saw all 20 lanes progress on the replacement within
+200 ms of takeover and waited for both clean worker exits before
+closing the old writer. Both uploads returned the expected checksum
+and all credit returned. In the [Vigil model](../../../../spec/vigil/early_takeover.vigil)
+`first` marks when the standby discovered the first retirement. The
+worker could already have exited. The [two traces](early.trace)
+establish observation order only. RC9 remains a rehearsal partner.
+The deployment supervisor, fallback and sustained operation remain open.
+
+[Observer b890cba3](https://github.com/davidfowl/wirelab/commit/b890cba3defc8412e4536ff6c275c9bad4413bd3)
+used the same inputs and limits as the preceding run. The capture command was
+
+```sh
+source env.sh
+export DOTNET_PROCESSOR_COUNT=4 DOTNET_GCHeapHardLimit=0x6000000
+module=evidence.server_build.b9923a21.rollout
+prlimit --nofile=512:512 python3 -B tools/netns.py taskset -c 0-3 \
+  python3 -B -m "$module.early_loss" "$rc9" "$writer" "$nginx" "$out/early.json" > "$out/early.trace"
+```
+
+The [original receipt](early.json.gz) records a final `ValueError`
+because the pair failed validation after both captures. The
+[tests](test_early_loss.py) pin the uncompressed hash, require that
+failure, reconstruct both scores and check the event order independently.
+Strict replay below must exit nonzero with `scheduled traffic miss`.
+
+```sh
+module=evidence.server_build.b9923a21.rollout
+d=evidence/server_build/b9923a21/rollout
+python3 -B -m unittest "$module.test_early_loss"
+vigil/bin/vigil judge spec/vigil/early_takeover.vigil "$d/early.trace" --unit ms
+gzip -dc "$d/early.json.gz" > "$out/recorded-early.json"
+python3 -B -m "$module.early_loss" --replay "$out/recorded-early.json"
+```
+
 ### Could the original download finish after control passed to the standby?
 
 RC9 allocated a writer for each 16 KiB segment. The [revised RC10

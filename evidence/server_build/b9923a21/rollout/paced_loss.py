@@ -89,31 +89,41 @@ def progress(offers, step, routed):
 
 
 def validate(rows):
+    return check_windows(rows, takeover.check_control, takeover.MARKS, "during steady traffic")
+
+
+def check_windows(rows, check_control, marks, label):
     pair = targets(RC9)
     observer = None
     traces = []
     for row, direction, builds in zip(rows, pressure.DIRECTIONS, (pair, pair[::-1]), strict=True):
         require(row.get("checked_after") is True and "failure" not in row, "unfinished capture")
-        require(row["direction"] == direction and row["builds"] == [b.identity() for b in builds],
-                "wrong direction or artifacts")
-        revision = row.get("observer")
-        require(isinstance(revision, str) and re.fullmatch("[a-f0-9]{40}", revision)
-                and observer in (None, revision), "missing or changed observer")
-        observer = revision
-        takeover.check_control(row, pressure.template())
-        offers, step = row["offers"], row["step"]
-        require((offers["period"], offers["seconds"], offers["rate"]) == (0, demand.SECONDS, demand.TARGET),
-                "different schedule")
-        score = dict(issues=[], windows=[], switches=[step.copy()])
-        driver.score(offers, score)
+        score = inspect_window(row, direction, builds, observer, check_control)
+        observer = row["observer"]
         require(not score["issues"], "scheduled traffic miss")
-        routed = routes(row)
-        progress(offers, step, routed)
-        # One extra probe per generation, plus the supervisor's direct credit reads.
-        new = sum(routed.values())
-        takeover.check_counts(row, len(routed) - new + 1 + demand.count(step, "credit_queries"), new + 2)
-        traces.append(takeover.trace(f"{direction} during steady traffic"))
+        traces.append(takeover.trace(f"{direction} {label}", marks))
     return "\n".join(traces)
+
+
+def inspect_window(row, direction, builds, observer, check_control):
+    """Reconstruct routing, progress and the score even for a missed window."""
+    require(row["direction"] == direction and row["builds"] == [b.identity() for b in builds],
+            "wrong direction or artifacts")
+    revision = row.get("observer")
+    require(isinstance(revision, str) and re.fullmatch("[a-f0-9]{40}", revision)
+            and observer in (None, revision), "missing or changed observer")
+    check_control(row, pressure.template())
+    offers, step = row["offers"], row["step"]
+    require((offers["period"], offers["seconds"], offers["rate"]) == (0, demand.SECONDS, demand.TARGET),
+            "different schedule")
+    score = dict(issues=[], windows=[], switches=[step.copy()])
+    driver.score(offers, score)
+    routed = routes(row)
+    progress(offers, step, routed)
+    # One extra probe per generation, plus the supervisor's direct credit reads.
+    new = sum(routed.values())
+    takeover.check_counts(row, len(routed) - new + 1 + demand.count(step, "credit_queries"), new + 2)
+    return score
 
 
 def capture(archives, nginx, rows):

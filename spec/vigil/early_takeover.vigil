@@ -1,0 +1,138 @@
+-- #528. The primary signals nginx and dies without sending a reply.
+-- Ticks order observations. Reload marks the request. The driver checks
+-- the actual signal sender and the empty reply channel separately.
+-- First marks discovery. The master may already have reaped the idle
+-- worker when the standby observes death.
+tick 1ms
+use "../../vigil/std/crash.vigil"
+policy ordinal = 1ms
+policy workers = 2
+policy copies = 2
+pool old_pipe = copies
+pool new_pipe = copies
+var replacements = 0
+var retired = 0
+var acknowledged = false
+
+mutant ack "wait for the dead primary's reply"
+mutant repeat "signal a second reload because the first reply is missing"
+mutant blind "treat the sentinel alone as proof of the worker handoff"
+mutant early "close the retiring origin after the replacement answers"
+
+routine Writers()
+  wait old_writer
+    owner launcher
+    holds nothing
+    on take old_pipe
+    forever "both controllers receive a writer for the retiring origin"
+  wait new_writer
+    owner launcher
+    holds old_pipe
+    on take new_pipe
+    forever "both controllers receive a writer for the replacement"
+
+proc Primary(id)
+  do Writers()
+  mark held
+  sleep ordinal
+  mark reload
+  spawn Crash("Primary", id, ordinal)
+  sleep 2 * ordinal "the crash precedes any acknowledgement"
+  acknowledged = true
+  give all
+
+proc Master()
+  wait signal
+    owner primary
+    holds nothing
+    on when seen(reload)
+    forever "the master acts on the original reload request"
+  choose lag in {0, 1, 2}
+  sleep lag * ordinal
+  replacements = workers
+  choose idle in {0, 1}
+  sleep idle * ordinal
+  retired = 1
+  wait body
+    owner uploader
+    holds nothing
+    on when seen(released)
+    forever "the second worker serves the held POST"
+  sleep ordinal
+  retired = workers
+  mark exited
+
+proc Standby()
+  do Writers()
+  spawn Primary(1)
+  spawn Master()
+  wait sentinel
+    owner observer
+    holds old_pipe, new_pipe
+    on when not alive(Primary, 1)
+    forever "the primary's process sentinel reports its death without a reply"
+  mark lost
+  if broken ack
+    wait reply
+      owner primary
+      holds old_pipe, new_pipe
+      on when acknowledged
+      forever "only the dead primary could send this acknowledgement"
+  if broken repeat
+    mark reload
+  wait notices
+    owner master
+    holds old_pipe, new_pipe
+    on when broken blind or (replacements == workers and retired == 1)
+    forever "the master reports the replacement generation and one clean retirement"
+  sleep ordinal
+  mark first
+  sleep ordinal
+  mark takeover
+  sleep ordinal
+  mark fresh
+  if broken early
+    give old_pipe
+    mark stopped
+  sleep ordinal
+  mark released
+  wait drain
+    owner master
+    holds old_pipe * mine(old_pipe), new_pipe
+    on when seen(exited)
+    forever "both old workers must retire before the old origin stops"
+  sleep ordinal
+  if not broken early
+    give old_pipe
+    mark stopped
+  give new_pipe
+
+always single: count(reload) <= count(held) and count(held) <= 1
+always silent: not acknowledged
+always loss: count(lost) <= count(reload) and count(first) <= count(lost)
+always observed: not seen(first) or (replacements == workers and retired >= 1)
+always handoff: count(takeover) <= count(first)
+always writers: not seen(lost) or seen(exited) or (held(old_pipe) == 1 and held(new_pipe) == 1)
+always service: count(fresh) <= count(takeover) and count(released) <= count(fresh)
+always barrier: count(stopped) <= count(exited) and count(exited) <= count(released)
+finally continuity: count(takeover) == 1 and count(fresh) == 1 and count(stopped) == 1
+
+scenario "recover a reload without any primary acknowledgement"
+  spawn Standby()
+  expect holds
+
+scenario "a dead primary will never reply" with ack
+  spawn Standby()
+  expect violates stuck, continuity
+
+scenario "a missing reply cannot authorize a second reload" with repeat
+  spawn Standby()
+  expect violates single
+
+scenario "the sentinel may precede the worker notices" with blind
+  spawn Standby()
+  expect violates observed
+
+scenario "a fresh reply cannot substitute for the last retirement" with early
+  spawn Standby()
+  expect violates barrier, writers
