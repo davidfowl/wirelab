@@ -1,0 +1,25 @@
+{
+  "language": "rattle",
+  "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
+  "harness": "d994cb7ca370ceeabe4c288828105b030e11af51",
+  "kit_sha256": "f33aad7634016fb0f82203d776a1923c9a6ce950e38f388556fefd0e9db499b9",
+  "route_args": [
+    "64",
+    "33554432",
+    "64"
+  ],
+  "passed": [
+    "left",
+    "longer-right"
+  ],
+  "files": {
+    "src/rattle/bazel-bin/soak": "6f3d0da93a0b6111136fe04bec1a98806a5c111dd055c2caa8bfa5e623d5a247",
+    "src/rattle/bazel-bin/soak.verdict": "6f3d0da93a0b6111136fe04bec1a98806a5c111dd055c2caa8bfa5e623d5a247"
+  },
+  "outcome_args": [
+    "64",
+    "33554432",
+    "64",
+    "--outcomes"
+  ]
+}

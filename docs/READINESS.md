@@ -248,6 +248,11 @@ and independent rebuild checks remain blockers even if load tests pass.
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
+**[RC11 at d994cb7c](../evidence/server_build/d994cb7c/) is built, with no
+decisions yet.** Two clean runs made the same files and passed the server
+suite. It has the C# fixes that landed after RC10. RC10's decisions below
+do not carry over to it.
+
 **[RC10 at b9923a21](../evidence/server_build/b9923a21/) is on hold.**
 The server sources match RC9. The Blood check now follows the saved
 decision through cancellation and expiry. The private C# origin passes HTTP

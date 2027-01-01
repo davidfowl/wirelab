@@ -1,0 +1,149 @@
+{
+  "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
+  "harness": "d994cb7ca370ceeabe4c288828105b030e11af51",
+  "archives": {
+    "dotnet": "225e3bff4ec226a5147ec1ccd6d6c97e316f8af762bf84c12f7e4b222ec62f14",
+    "blood": "d53e47ae82e13322226ec8deadf1920a9021b5811ce6f1a7baaba3a75fb4293f",
+    "rattle": "12a7c4e89f500ceb0e242c52b9ee3b66c167c3dc5a542ee089e5a34396af88eb"
+  },
+  "files": {
+    "dotnet": {
+      "Checks.deps.json": "5dc414b0237137f1f0ebfc4796c5ae3a1b44aef4ae40de599896dea1b0898a42",
+      "Checks.dll": "ec3e6493363718557b95902664f28b0f4fc743e90547925e82f5664a05d09d92",
+      "Checks.pdb": "23689fc280815409d93fd249a6a05a938258bd06d7e8cae1949dab0bbc33421f",
+      "Checks.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9",
+      "Example.deps.json": "65ef444aa238896d90996278a4b01c6736a2b5863226b62c0cb9b8378ca9d6f8",
+      "Example.dll": "90bdd11e7dd69f1991b001436b95969de1478507e81f5d7df64d0ab9caa6ab91",
+      "Example.pdb": "612c490a3b872acaa0a6105c7d710ca8d83eda089b39299214ad78175f67cd91",
+      "Example.runtimeconfig.json": "27ea569245f6e51a2e12e76a1ad32ca9b4f77620bc24cd7ab6df52b118c2fee3",
+      "Http11.deps.json": "529b5855a764570757d90348f3232e740c409d0029a1509fd3f50c360a549dee",
+      "Http11.dll": "89490507f7648d44961ebec6e9ee658b86b92bd200eb4f8e0892e483c8afa2ff",
+      "Http11.pdb": "8025dd5de31197a2571dd35230452ffdad96ae07345064c84bb4ec508c3e4100",
+      "Store.deps.json": "fbfcec30b3bd28507d4c86bb139169ee723ae264e756e0e3c4266328dc7b6579",
+      "Store.dll": "5201e8db53155a68ac8f0157828aeb65b338ffc32f0891506d3c628031243335",
+      "Store.pdb": "988b53e2d089b55742894549a570eff7ae07d11aab4ee708ad2bd56c1b3dae67",
+      "Store.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9"
+    },
+    "blood": {
+      "examples/blood/hello": "20c0fb0a179103bccf33755581cc807e6b4c23a89d725d2285a6d606c3a315c8",
+      "tests/library/blood/checks": "9bd58af72ca0a2241bf920f94762e28abc9b2fe597e61419089e7432845d5c42",
+      "comparison/boundary/blood/store": "652391e9ae149df20e1bfacf747abac2e8e97a689112787c21a3a51637b52c23"
+    },
+    "rattle": {
+      "src/rattle/bazel-bin/hello": "aaf1da3a88ef6696a3813ac24983836b74a3ffc3042a5511b71f1e0a622eb33e",
+      "src/rattle/bazel-bin/handler_checks": "4370ee5704e3ad40b0a6ce16df40ab33e469870cb23d96bb774f34bd369c8018",
+      "src/rattle/bazel-bin/store": "148be9a25bf5caa20e9faeae7b830fb7c412304938b9a5a204132c354ebc6d40"
+    }
+  },
+  "results": [
+    {
+      "profile": "echo",
+      "client": "csharp",
+      "server": "csharp",
+      "status": "passed"
+    },
+    {
+      "profile": "echo",
+      "client": "blood",
+      "server": "csharp",
+      "status": "passed"
+    },
+    {
+      "profile": "echo",
+      "client": "rattle",
+      "server": "csharp",
+      "status": "passed"
+    },
+    {
+      "profile": "echo",
+      "client": "csharp",
+      "server": "blood",
+      "status": "passed"
+    },
+    {
+      "profile": "echo",
+      "client": "blood",
+      "server": "blood",
+      "status": "passed"
+    },
+    {
+      "profile": "echo",
+      "client": "rattle",
+      "server": "blood",
+      "status": "passed"
+    },
+    {
+      "profile": "echo",
+      "client": "csharp",
+      "server": "rattle",
+      "status": "passed"
+    },
+    {
+      "profile": "echo",
+      "client": "blood",
+      "server": "rattle",
+      "status": "passed"
+    },
+    {
+      "profile": "echo",
+      "client": "rattle",
+      "server": "rattle",
+      "status": "passed"
+    },
+    {
+      "profile": "trailers",
+      "client": "csharp",
+      "server": "csharp",
+      "status": "passed"
+    },
+    {
+      "profile": "trailers",
+      "client": "blood",
+      "server": "csharp",
+      "status": "passed"
+    },
+    {
+      "profile": "trailers",
+      "client": "rattle",
+      "server": "csharp",
+      "status": "passed"
+    },
+    {
+      "profile": "trailers",
+      "client": "csharp",
+      "server": "blood",
+      "status": "passed"
+    },
+    {
+      "profile": "trailers",
+      "client": "blood",
+      "server": "blood",
+      "status": "passed"
+    },
+    {
+      "profile": "trailers",
+      "client": "rattle",
+      "server": "blood",
+      "status": "passed"
+    },
+    {
+      "profile": "trailers",
+      "client": "csharp",
+      "server": "rattle",
+      "status": "passed"
+    },
+    {
+      "profile": "trailers",
+      "client": "blood",
+      "server": "rattle",
+      "status": "passed"
+    },
+    {
+      "profile": "trailers",
+      "client": "rattle",
+      "server": "rattle",
+      "status": "passed"
+    }
+  ],
+  "passed": true
+}
