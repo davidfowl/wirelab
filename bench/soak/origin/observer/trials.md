@@ -80,6 +80,34 @@ the full digest. Keep the hosted `948bacd3` and distributed `f0590cb2`
 results separate. An independent reviewer decides whether the combination
 suffices. The previous strict failure stays on record.
 
+### Check the collected guest result
+
+Keep the original Actions ZIP. Take `result_sha256` from the collection
+job's `Result SHA-256` line, `reviewed_sha` from the agreed controller
+revision and `writer` from artifact 18345561612. Use the original
+`results.tgz` in the downloaded bundle. Run the [checker](review.py)
+from a checkout containing this review.
+
+```bash
+source env.sh
+python3 -B -m bench.soak.origin.observer.review "$bundle/results.tgz" \
+  --strict "$result_sha256" "$reviewed_sha" "$writer"
+```
+
+A failed native run can still produce the expected DLL. The checker
+requires both zero exits and matches the machine record, C17 checks,
+native toolchain, Rattle comparison, live trailer results and final Lean
+output before comparing the DLL with the frozen writer. It reports the
+guest compiler and TSan archive digests for the reviewer. Keep changes
+in tool versions and output formats under review.
+
+These are consistency checks on selected records. Inspect the full log,
+the three script hashes, the uninterrupted run and teardown independently.
+A partial transcript can contain all the selected lines. No archive alone
+shows that the workflow launched or that Azure released its resources.
+The [original failure](README.md#restore-the-six-files-privately) still
+belongs in the record.
+
 ## Separate-host service trials
 
 [Performance #9](https://github.com/davidfowl/wirelab/issues/9) needs a
