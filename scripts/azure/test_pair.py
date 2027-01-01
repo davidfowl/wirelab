@@ -114,6 +114,7 @@ class WitnessTests(unittest.TestCase):
         self.assertEqual((results, revision), (self.results, self.revision))
         self.assertEqual(command, [sys.executable, "-B", "-m", "scripts.azure.pair",
                                    str(results), revision, "--stress"])
+        (results / "witness.jsonl").write_bytes(b"stub")
         writer.write(b"stamp\n")
         writer.flush()
         self.assertEqual(reader.readline(), b"reply\n")
@@ -134,6 +135,7 @@ print('clean EOF', file=sys.stderr)
         script = "assert input() == 'stamp'; print('reply', flush=True); raise SystemExit(255)"
         self.assertEqual(self.wrapper(script, self.exchange), 2)
         self.assertEqual(self.child.returncode, 255)
+        self.assertEqual(json.loads((self.results / "witness-exit.json").read_bytes())["responder_exit"], 255)
 
     def test_timeout_reaps_group(self):
         script = "assert input() == 'stamp'; print('reply', flush=True); signal.pause()"

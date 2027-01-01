@@ -208,3 +208,26 @@ the diagnostic. A successful replay adds `rollup.json` in generation order
 (first RC9, RC10 writer, fresh RC9). Expect 6, 29 and 6 snapshots. Keep the
 raw report even when replay fails. These snapshots cannot establish an
 exact lifetime peak.
+
+## Replay the second timing stream
+
+The load guest starts a [clock observer](../../bench/soak/origin/split/#did-the-clocks-stay-within-the-plan)
+on a second SSH connection to the same driver. It checks the same harness
+commit. Only the original connection forwards HTTP. The observer adds
+traffic and CPU cost. Keep `ssh.time` and `driver.stderr` for the workload,
+`witness-ssh.time` and `witness.stderr` for the second connection, and
+`observer_cpu_ns` for the local sampling process. These exclude remote
+sshd CPU. Elapsed time includes the workload.
+
+From the reviewed checkout, use the extracted result directory and
+the exact run SHA. The audit binds the timing stream to the responder
+exit, workload transport, plan and recovery observations.
+
+```sh
+python3 -B -m bench.soak.origin.split.witness --audit "$results" "$reviewed_sha"
+```
+
+Retain `witness.jsonl`, `witness-exit.json` and `timing.json` even on
+failure. A missing receipt or insufficient clock coverage leaves the
+run unqualified. Compare the original workload and application scores
+separately. Never derive drift or reading inputs from this check.

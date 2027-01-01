@@ -1,5 +1,6 @@
 """Independently audit the planned origin-minus-driver offset on a second stream."""
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -134,15 +135,18 @@ def audit(results, revision):
     plan, digest = trial.read_plan(root / "plan.json")
     if not plan.get("split_driver") or not plan.get("candidate") or "local_resources" in plan:
         raise ValueError("expected a split-host candidate")
-    with (results / "witness.jsonl").open() as stream:
-        rows = [json.loads(line) for line in stream]
+    data = (results / "witness.jsonl").read_bytes()
+    status = json.loads((results / "witness-exit.json").read_bytes())
+    if demand.count(status, "responder_exit") or status["sha256"] != sha256(data).hexdigest():
+        raise ValueError("failed timing responder or different stream")
+    rows = list(map(json.loads, data.splitlines()))
     if not rows or not isinstance(rows[-1], dict):
         raise ValueError("missing timing receipt")
     record = rows.pop()
     transport = json.loads((results / "transport.json").read_bytes())
     if (record["plan_sha256"] != digest or record["harness"] != revision or transport["harness"] != revision
-            or demand.count(record, "count") != len(rows) or transport["driver_exit"] != 0
-            or demand.count(record, "pair_exit") != transport["host_exit"]
+            or demand.count(record, "count") != len(rows) or demand.count(transport, "driver_exit")
+            or demand.count(record, "pair_exit") != demand.count(transport, "host_exit")
             or transport["host_exit"] not in (0, 1, 3)):
         raise ValueError("mismatched timing receipt")
     report = envelope(plan, rows)

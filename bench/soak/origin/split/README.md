@@ -242,3 +242,37 @@ fit the 16 MiB channel. This measures report capacity only.
 ```sh
 python3 -B -c 'from bench.soak.origin.split.test_driver import stress_report; row, size = stress_report(600); print(row["checked"], size)'
 ```
+
+## Did the clocks stay within the plan?
+
+An opening exchange can look right even if the clocks disagree later.
+The [independent timing stream](witness.py) checks the planned range
+from the first exchange through all 21 CPU boundaries and recovery.
+A separate SSH process runs one probe at a time without forwarding HTTP.
+The workload starts only after the first reply. The final probe leaves
+after both workload processes have exited.
+
+For probe `i`, the origin records send time `sᵢ` and receive time `rᵢ`.
+The driver reads `dᵢ` between those events. At every instant between
+two consecutive driver stamps the origin clock must be at least `sᵢ`
+and at most `rᵢ₊₁`. If the driver time in that interval is between
+`a` and `b`, subtract opposite endpoints to bound origin minus driver.
+
+```text
+sᵢ − b  ≤  origin clock − driver clock  ≤  rᵢ₊₁ − a
+```
+
+Clip the first interval at the planning send. Split the interval crossing
+cutoff and check both halves. Only the recovery half receives the existing
+five-second drift allowance. Every interval must fit. The worst slack in
+`timing.json` is the smallest remaining margin on either side. Negative
+slack is inconclusive. Even perfectly aligned clocks can have probes
+too far apart to establish the requested precision.
+
+This assumes nondecreasing clocks in the same time domains as the two
+workload processes. It uses no symmetry or average network delay. It
+cannot detect a shared pause or prove the independent rate and reading
+bounds [required before launch](../observer/trials.md). Keep the original
+plan, CPU and recovery checks. A covered interval never supplies a
+service pass. See the [local observer cost](witness_control/) before
+selecting a deployment.

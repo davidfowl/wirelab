@@ -1,5 +1,6 @@
 """Run one separate-driver trial. Keep the SSH byte stream free of diagnostics."""
 from contextlib import suppress
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -65,6 +66,9 @@ def witnessed(results, revision, args):
                 status = witness.capture(results, revision, responder.stdout, responder.stdin, command)
                 responder.stdin.close()
                 code = responder.wait(timeout=RESPONDER_EXIT_SECONDS)
+                digest = sha256((results / "witness.jsonl").read_bytes()).hexdigest()
+                with (results / "witness-exit.json").open("x") as stream:
+                    print(json.dumps(dict(sha256=digest, responder_exit=code)), file=stream)
                 if code:
                     raise ValueError(f"witness SSH exited with status {code}")
                 return status
