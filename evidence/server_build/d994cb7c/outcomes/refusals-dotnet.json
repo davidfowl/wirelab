@@ -2,7 +2,7 @@
   "server": "C#",
   "connections": 64,
   "workers": null,
-  "nginx": "0f2e736f539294214dc1367884342b6f6557f1a7ef6824fe1b43425cff8c3134",
+  "nginx": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
   "candidate": {
     "language": "dotnet",
     "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
@@ -37,7 +37,7 @@
     "template": "13adc73bdb176afa241bdd62709569aa97866be9cdd1ffb72495a866662cf665",
     "connections": 64,
     "outcomes": {
-      "Completed": 65,
+      "Completed": 68,
       "Rejected": 0,
       "Overloaded": 0,
       "ApplicationFailed": 0,
@@ -63,7 +63,7 @@
       503,
       200
     ],
-    "credit_gets": 8,
+    "credit_gets": 11,
     "last_free": 33554432,
     "proxy": {
       "held": 56,

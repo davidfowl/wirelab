@@ -6,10 +6,10 @@
     "rattle": "12a7c4e89f500ceb0e242c52b9ee3b66c167c3dc5a542ee089e5a34396af88eb"
   },
   "nginx": {
-    "binary": "0f2e736f539294214dc1367884342b6f6557f1a7ef6824fe1b43425cff8c3134",
+    "binary": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
     "template": "9927b71c1dcd340d9385fae242002145222f62ac8dbddefa5e4d90fe072f13f1"
   },
-  "harness": "61656ca9a0ce19400a2a92abe4aa599cf3bb40b1",
+  "harness": "34822d5dfb9379946481ddea82371f7b26500faf",
   "results": [
     {
       "server": "csharp",

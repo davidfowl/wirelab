@@ -59,7 +59,7 @@ downloaded files, on private loopback on 1 January 2027.
 |---|---|
 | [RFC, switch and duplex checks](contracts/dotnet.json) | 113 requests, 13 switch requests and 30 duplex lines on each copy. The output is the same as RC10's, line for line. |
 | Requests through nginx | 21/21 on each copy ([first](profile/dotnet-left.json), [second](profile/dotnet-longer-right.json)) |
-| Waiting behind 64 full slots | Answered 272 ms and 277 ms after dialing, including the 250 ms hold |
+| Waiting behind 64 full slots | Answered 270 ms and 269 ms after dialing, including the 250 ms hold |
 | [Who sent the 503?](outcomes/refusals-dotnet.json) | nginx when it was full, with no overload counted at the origin. The origin when its upload credit ran out, with one. |
 
 The [RFC audit](../../RFC9112.md) carries over, because the conformance files
@@ -77,10 +77,12 @@ about the slowest replies under load.
 | [Echo through nginx](interop/echo.json) | 9/9 pairs and 12/12 independent reads |
 | [Seven stores](interop/SHA256SUMS) | 595 cases. The 139 lines match the recorded output except for Node's version. |
 
-The comparison programs were built on this machine as [documented](../819e2e5d/interop/BUILD.md),
-so the nginx, Go and Kestrel files have other hashes than RC10's. nginx is
-still 1.31.12. Node is 24.24.0, where RC10 used 24.22.3. Nobody has
-repeated these checks yet. Use the [archive procedure](../97696b55/results.md#reproduce-the-archive-checks)
+nginx 1.31.12 is the same file as RC10's, built again with the
+[recipe in CI](../../../.github/workflows/origin-recovery.yml). We built
+Go and Kestrel as [documented](../819e2e5d/interop/BUILD.md), and their
+hashes differ from RC10's. Node is 24.24.0, where RC10 used 24.22.3. A
+first round with an nginx built on Ubuntu gave the same results. Nobody
+else has repeated these checks yet. Use the [archive procedure](../97696b55/results.md#reproduce-the-archive-checks)
 and the [comparison procedure](../1b9c934e/interop/#repeat-the-comparison)
 with these [archives](archives.csv) and [inputs](interop/SHA256SUMS).
 

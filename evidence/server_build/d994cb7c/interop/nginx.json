@@ -1,6 +1,6 @@
 {
   "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
-  "harness": "61656ca9a0ce19400a2a92abe4aa599cf3bb40b1",
+  "harness": "34822d5dfb9379946481ddea82371f7b26500faf",
   "go": "go version go1.27.5 linux/amd64",
   "node": "v24.24.0",
   "runtime": "Microsoft.NETCore.App 11.0.1",
@@ -222,7 +222,7 @@
     }
   ],
   "nginx": {
-    "binary": "0f2e736f539294214dc1367884342b6f6557f1a7ef6824fe1b43425cff8c3134",
+    "binary": "a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140",
     "template": "9927b71c1dcd340d9385fae242002145222f62ac8dbddefa5e4d90fe072f13f1"
   },
   "filesCheckedAfter": true
