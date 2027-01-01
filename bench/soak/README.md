@@ -157,6 +157,18 @@ Rattle's rows are means of ten periods and Blood's of the last three of eight. F
 - **We have not seen it level off.** The highest reading rose from 28.9 to 32.2 MiB between the halves, 11% where we allow 10. That is one reading, but the hourly means and the number of high readings rise as well.
 - **The extra threads went away.** The process had 22 threads at first, and in two spells of a few minutes 27 to 34. It had 23 at the end. The limit starts from the first count, which was 27 with the JIT build and 22 here, so the same number of threads fails sooner. We leave both limits as they are and count this as a miss.
 
+**An hour after the change to how a reply ends, at 7b863a8a on 1 January 2027** ([run](https://github.com/davidfowl/wirelab/actions/runs/53086975072), [periods](hours/)). All three servers now [reset a reply that the client stopped reading](../../spec/TEARDOWN.md#what-if-we-give-up-on-a-reply), and had not run this long with it. All 107.1 million replies were right, and **all three kept every limit in all 360 periods**. Each server had its own machine, so do not compare their counts or times.
+
+| | Checked replies | Slowest small GET | Quiet memory, mean of each quarter, MiB | Peak, MiB | Planned | Limits missed |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| C#, Native AOT | 45.7 million | 34 ms | 19.9, 19.2, 18.9, 20.0 | 89.4 | 128 | none |
+| Blood, 8 workers | 21.3 million | 102 ms | 7.6, 8.0, 8.0, 8.0 | 35.8 | 40.1 | none |
+| Native Rattle, 8 workers | 40.1 million | 35 ms | 11.0, 11.8, 12.0, 12.2 | 43.1 | 47.3 | none |
+
+- **The soak uses the new rule.** Six of its clients ask for 100 MB and never read. The server gives up after two seconds and the client only leaves after three. The soak does not count the resets. [A test on the wire](../../spec/TEARDOWN.md#what-if-we-give-up-on-a-reply) checks those.
+- **The whole upload budget was free again** after every period, and no socket or thread was left over.
+- **One hour does not settle whether C# levels off.** It showed no growth here. The four hours above did.
+
 **An hour beside Go, at 819e2e5d** ([periods](hours/)), our first release candidate. It has the same two bugs. The servers ran on different machines, so do not compare their counts or times.
 
 | | Checked replies | Slowest small GET | Quiet memory, mean of each quarter, MiB | Peak, MiB | Limits missed |
