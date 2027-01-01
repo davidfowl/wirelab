@@ -97,6 +97,7 @@ struct wl_connection {
     struct wl_stream stream;
     size_t produced;
     bool chunked;
+    bool partial; /* The client has the start of a reply, and the rest is still owed. */
     enum { WL_START_RECORDS, WL_READ_RECORDS, WL_LAST_CHUNK, WL_RECORDS_DONE } records;
     enum wl_stage stage;
     uint64_t deadline, body_start;

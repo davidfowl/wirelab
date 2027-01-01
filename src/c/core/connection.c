@@ -24,6 +24,7 @@ static void reset(struct wl_connection *c, uint64_t now)
     c->stage = WL_READING_HEAD;
     c->deadline = until(now, c->config.head_ms);
     c->size = 0;
+    c->partial = false;
     c->exchange = (struct wl_exchange){.remaining = c->exchange.remaining};
 }
 
@@ -474,6 +475,7 @@ static bool produce(struct wl_connection *c)
 static void complete(struct wl_connection *c, uint64_t now)
 {
     release(c);
+    c->partial = false;
     if (c->outcome) atomic_store(c->outcome, WL_WRITTEN);
     c->outcome = NULL;
     c->exchange.written = c->exchange.flushed = true;
@@ -504,6 +506,7 @@ static enum wl_io records(struct wl_connection *c, struct wl_cursor *input, bool
         if (!last_chunk(c)) goto failed;
         c->records = WL_RECORDS_DONE;
         if (c->chunked) c->stage = WL_REPLY_DATA;
+        else c->partial = false;
         return WL_AGAIN;
     }
     struct wl_bytes data = {0};
@@ -530,20 +533,39 @@ static enum wl_io records(struct wl_connection *c, struct wl_cursor *input, bool
     if (writer.emitted) c->stage = WL_REPLY_DATA;
     return WL_AGAIN;
 failed:
+    /* The application or the upload ended it. The client may still be reading. */
+    c->partial = false;
     c->stage = WL_BROKEN;
     return WL_DROP;
+}
+
+/* Whether the last byte of a reply is out once the output is empty. */
+static bool whole(const struct wl_connection *c)
+{
+    if (c->output.len) return false;
+    if (c->owner) return true;
+    if (c->stage == WL_REPLY_HEAD && c->pending.len) return false;
+    if (c->stream.duplex) return c->records == WL_RECORDS_DONE;
+    return !c->stream.produce || (!c->chunked && c->produced == c->stream.length);
 }
 
 bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
 {
     if ((c->stage != WL_REPLY_HEAD && c->stage != WL_REPLY_DATA && c->stage != WL_GRANT &&
          c->stage != WL_HINT) ||
-        !sent || sent > c->output.len || now >= c->deadline) {
+        !sent || sent > c->output.len) {
         c->stage = WL_BROKEN;
         return false;
     }
     c->output.data += sent;
     c->output.len -= sent;
+    /* Note what is out before the clock can end it. A whole reply that
+     * goes out a moment late is still whole (spec/TEARDOWN.md). */
+    if (c->stage == WL_REPLY_HEAD || c->stage == WL_REPLY_DATA) c->partial = !whole(c);
+    if (now >= c->deadline) {
+        c->stage = WL_BROKEN;
+        return false;
+    }
     if (c->output.len) return true;
     if (c->stage == WL_HINT) {
         c->stage = WL_HINT_FLUSH;
@@ -563,6 +585,7 @@ bool wl_written(struct wl_connection *c, size_t sent, uint64_t now)
                 /* The previous send succeeded. End HTTP without a last
                  * chunk, but still let the transport shut down and drain. */
                 c->output = (struct wl_bytes){0};
+                c->partial = false;
                 release(c);
                 if (c->outcome) atomic_store(c->outcome, WL_INTERRUPTED);
                 c->outcome = NULL;

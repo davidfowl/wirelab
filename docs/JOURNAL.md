@@ -12902,5 +12902,7 @@ Fixing C# showed the opposite mistake in it. If the deadline passed just as the
 last byte went out, the server reset a reply that was complete. Our test had
 always left seconds between the two. [The new one](../tests/library/csharp/ReplyEndChecks.cs)
 moves the clock when that byte arrives, so it hits the moment every time. Native
-Rattle made the same mistake in all 11 kinds of reply that we tried.
+Rattle made the same mistake in all 11 kinds of reply that we tried. The C
+server did not have the rule at all. We had left that as a note on an issue that
+was already closed. It follows both sides now.
 A rule with two sides needs a test on each side of the line.

@@ -1,7 +1,7 @@
 """Run shared wire cases that use the C callback and TCP transport."""
 import sys
 
-from tests.library import duplex as d
+from tests.library import cut_replies, duplex as d
 
 d.APPS["c"] = ([sys.argv[1]], 0)
 d.DIFFERENCES["reason"]["c"] = b"Internal Server Error"
@@ -21,3 +21,5 @@ for mode, grace in (("stop", True), ("expire", False)):
     with d.host("c", mode) as port:
         d.stopped(port, "c", grace)
     print("c duplex", mode, "passed shutdown and local write outcomes", flush=True)
+
+cut_replies.run("c")

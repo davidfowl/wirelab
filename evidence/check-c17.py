@@ -62,9 +62,17 @@ CASES = {
     "hint-legacy-count": ("connection", "c->interim++;\n    c->hints++;",
                           "if (!c->head.plan.request.legacy) c->interim++;\n    c->hints++;",
                           "connection", "wl_drive(&c, &in, false, 3) == WL_WRITE && calls == 1"),
-    "write-deadline": ("connection", "sent > c->output.len || now >= c->deadline",
-                       "sent > c->output.len || now + 1 >= c->deadline", "connection",
+    "write-deadline": ("connection", "if (now >= c->deadline) {\n        c->stage = WL_BROKEN;\n        return false;\n    }\n    if (c->output.len)",
+                       "if (now + 1 >= c->deadline) {\n        c->stage = WL_BROKEN;\n        return false;\n    }\n    if (c->output.len)", "connection",
                        "wl_written(&c, 1, 60999)"),
+    # #436. Which end of a reply is reset.
+    "whole-but-late": ("connection", "c->partial = !whole(c);", "c->partial = true || !whole(c);", "connection",
+                       "c.partial == (late < size)"),
+    "body-still-owed": ("connection", "if (c->stage == WL_REPLY_HEAD && c->pending.len) return false;",
+                        "", "connection", "c.partial == (late < size)"),
+    "last-chunk-still-owed": ("connection", "!c->chunked && c->produced == c->stream.length",
+                              "c->produced == 3", "connection", "c.partial == (late < size)"),
+    "failed-producer": ("connection", "                c->partial = false;\n", "", "connection", "!c.partial && outcome"),
 }
 
 
@@ -145,7 +153,7 @@ def check(work, reader, sockets):
     def link(test, changed=None):
         exe = work / ("changed" if changed else "observe")
         inputs = [work / "change.o" if name == changed else obj for name, obj in objects.items()]
-        folder = SOURCE / ("fixtures" if test == "listener" else "tests")
+        folder = SOURCE / ("fixtures" if test in ("listener", "duplex") else "tests")
         subprocess.run([*flags, folder / f"test_{test}.c", *inputs, "-o", exe], check=True)
         return exe
 
@@ -200,6 +208,23 @@ def check(work, reader, sockets):
                 print("one-extra-slot detected by isolation", flush=True)
             else:
                 failures.append("isolation missed one-extra-slot")
+        from tests.library import cut_replies, duplex
+
+        def check_cut(exe):
+            duplex.APPS["c"] = ([str(exe)], 0)
+            with duplex.host("c", "write") as cut_port:
+                cut_replies.given_up(cut_port)
+
+        check_cut(link("duplex"))
+        altered("listener", "if (seat->session->http.partial)", "if (false)", "ordinary-close")
+        try:
+            check_cut(link("duplex", "listener"))
+        except AssertionError as error:
+            if "the kernel holds" not in str(error):
+                raise
+            print("ordinary-close detected by cut_replies", flush=True)
+        else:
+            failures.append("cut_replies missed ordinary-close")
     for name in SOCKET_CASES if sockets else CASES:
         if sockets:
             unit, old, new = SOCKET_ONLY[name] if name in SOCKET_ONLY else CASES[name][:3]

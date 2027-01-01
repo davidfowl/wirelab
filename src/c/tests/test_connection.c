@@ -345,6 +345,8 @@ static void duplex(void)
             }
             assert(in.pos == 1);
         }
+        /* Mode 2 ends after the last chunk, so nothing is missing. */
+        assert(c.partial == (mode < 2));
         wl_dispose(&c);
         assert(outcome == (mode == 3 ? WL_WRITTEN : WL_INTERRUPTED));
     }
@@ -374,8 +376,79 @@ static void short_close(void)
     assert(c.output.len == 6 && !memcmp(c.output.data, "1\r\na\r\n", 6));
     assert(wl_written(&c, 6, 3));
     assert(wl_drive(&c, &in, false, 4) == WL_FINISH && !c.output.len);
-    assert(outcome == WL_INTERRUPTED && in.n - in.pos == sizeof GET - 1);
+    /* Our producer failed. The client may still be reading. */
+    assert(!c.partial && outcome == WL_INTERRUPTED && in.n - in.pos == sizeof GET - 1);
     wl_dispose(&c);
+}
+
+static bool letters(void *context, struct wl_writer *writer, size_t offset)
+{
+    (void)context;
+    return offset == 3 || wl_write(writer, (struct wl_bytes){(const uint8_t *)"abc" + offset, 1});
+}
+
+/* The body is the kind of reply: plain, empty, counted, chunked or with a trailer. */
+static struct wl_reply kinds(void *context, const struct wl_head *head,
+                             const struct wl_body *body, struct wl_bytes content)
+{
+    (void)head; (void)body;
+    struct wl_reply r = {.status = 200};
+    char kind = *(const char *)context;
+    if (kind == 'p') r.content = (struct wl_bytes){(const uint8_t *)"abc", 3};
+    if (strchr("nct", kind)) {
+        r.stream.produce = letters;
+        r.stream.length = kind == 'n' ? 3 : SIZE_MAX;
+    }
+    if (kind == 't') r.stream.trailer = (struct wl_header){"X-End", "yes"};
+    assert(!content.len);
+    return r;
+}
+
+/* Send a reply by the byte. Time runs out as byte `late` goes out.
+ * Return the bytes sent, and leave the connection as the deadline found it. */
+static size_t cut_at(const char *kind, const char *request, size_t late)
+{
+    struct wl_config cfg = wl_defaults(kinds);
+    cfg.context = (void *)kind;
+    assert(wl_open(&c, cfg, 0));
+    struct wl_cursor in = bytes(request);
+    assert(wl_drive(&c, &in, false, 1) == WL_WRITE && !c.partial);
+    size_t sent = 0;
+    while (c.stage == WL_REPLY_HEAD || c.stage == WL_REPLY_DATA) {
+        bool last = ++sent == late;
+        assert(wl_written(&c, 1, last ? c.deadline : 2) == !last);
+        if (last) {
+            assert(c.stage == WL_BROKEN);
+            break;
+        }
+    }
+    return sent;
+}
+
+static void cut(void)
+{
+#define ASK " / HTTP/1.1\r\nHost: x\r\nConnection: TE\r\nTE: trailers\r\n\r\n"
+    static const char *const requests[] = {"GET" ASK, "HEAD" ASK};
+    for (const char *kind = "pentc"; *kind; kind++)
+        for (unsigned i = 0; i < 2; i++) {
+            size_t size = cut_at(kind, requests[i], 0);
+            assert(c.stage == WL_READING_HEAD && !c.partial);
+            wl_dispose(&c);
+            for (size_t late = 1; late <= size; late++) {
+                assert(cut_at(kind, requests[i], late) == late);
+                assert(c.partial == (late < size));
+                wl_dispose(&c);
+            }
+        }
+    /* Only the close ends this one, so the client cannot tell which byte is last. */
+    static const char old[] = "GET / HTTP/1.0\r\n\r\n";
+    size_t size = cut_at("c", old, 0);
+    assert(c.stage == WL_CLOSING && !c.partial);
+    wl_dispose(&c);
+    for (size_t late = 1; late <= size; late++) {
+        assert(cut_at("c", old, late) == late && c.partial);
+        wl_dispose(&c);
+    }
 }
 
 int main(void)
@@ -392,6 +465,7 @@ int main(void)
     replies();
     legacy_limit();
     hints();
+    cut();
     duplex();
     short_close();
     puts("connection checks passed");

@@ -183,7 +183,14 @@ static void retire(struct wl_listener *l, struct seat *seat)
     bool full = l->active == l->settings.slots;
     epoll_ctl(l->events, EPOLL_CTL_DEL, seat->fd, NULL);
     unpark(l, seat);
-    if (seat->session) wl_dispose(&seat->session->http);
+    if (seat->session) {
+        /* An ordinary close keeps what is unsent for minutes if the client has
+         * stopped reading. Give up on the rest of a reply with a reset. */
+        struct linger now = {.l_onoff = 1};
+        if (seat->session->http.partial)
+            setsockopt(seat->fd, SOL_SOCKET, SO_LINGER, &now, sizeof now);
+        wl_dispose(&seat->session->http);
+    }
     close(seat->fd);
     free(seat->session);
     seat->session = NULL;
