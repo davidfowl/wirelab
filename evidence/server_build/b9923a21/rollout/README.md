@@ -280,6 +280,70 @@ Codex `field_link` independently reviewed both local receipts from
 14 Vigil scenarios and eight altered traces. The review used the
 retained files. It did not repeat the live runs.
 
+## Did steady requests survive controller loss?
+
+**All 12,000 scheduled responses checked out.** In [#519](https://github.com/davidfowl/wirelab/issues/519)
+the [driver](paced_loss.py) ran one 30-second window per direction at
+200 requests/s. Each window used fresh downstream connections. At 15 s it
+held a two-byte POST open, requested a reload and killed the primary
+controller after the first old worker retired. The standby checked the
+old upload reservation and waited a fixed 200 ms before probing the
+replacement and releasing the upload. No client success could shorten
+or extend the measurement window.
+
+| Direction | Scheduled p99 | Replies during switch | Exchanges entirely within 200 ms of takeover | Lanes making progress |
+|---|---:|---:|---:|---:|
+| RC9 → RC10 | 33.10 ms | 71 | 39 | 20/20 |
+| RC10 → RC9 | 64.32 ms | 72 | 38 | 20/20 |
+
+The third column counts replies between the reload request and the old
+process exit. The fourth requires both the start and the checked reply
+on the replacement within the fixed interval. All 40 turns scheduled
+in each interval eventually completed. The [replay](test_paced_loss.py)
+also requires each lane to complete work on the previous generation
+before reload and on the new one after retirement.
+
+**The 18 responses over 100 ms in the rollback trial were all scheduled
+before the reload.** The slowest took 127.87 ms from its due time at
+10.415 s. The 100 ms budget applies to p99. A single pair cannot establish
+a latency difference between the versions.
+
+The [receipt](steady.json.gz) joins 12,004 nginx attempts, including
+four probes, to the worker, origin and request. Eight direct credit
+checks bring the four origins' total to 12,012 completions. The two pending POSTs
+returned the correct checksums and all credit returned. [Vigil](../../../../spec/vigil/supervisor_takeover.vigil)
+matched both [event orders](steady.trace). The clock and per-lane
+progress checks are empirical. Codex `rc10_strict_review` independently
+replayed both traces and checked the timing and routing counts.
+
+Observer [41515030](https://github.com/davidfowl/wirelab/commit/4151503017fba9b1d268b1c21ea25ff3bff4e685)
+used the [same nginx configuration as the pressure test](pressure.py)
+and shared four logical CPUs with the driver. The 96 MiB heap and 512
+descriptor limits applied. This local run lacked a dedicated 512 MiB
+cgroup. It exercises the rehearsal controllers with both origins already
+running. The full queue was exercised separately.
+
+Use the [archived inputs](../../../../bench/soak/origin/observer/trials.md)
+and a new output directory. For offline replay alone, skip the capture
+and decompress the committed receipt into the new directory.
+
+```sh
+source env.sh
+export DOTNET_PROCESSOR_COUNT=4 DOTNET_GCHeapHardLimit=0x6000000
+module=evidence.server_build.b9923a21.rollout
+prlimit --nofile=512:512 python3 -B tools/netns.py taskset -c 0-3 \
+  python3 -B -m "$module.paced_loss" "$rc9" "$writer" "$nginx" "$out/steady.json" > "$out/steady.trace"
+```
+
+```sh
+module=evidence.server_build.b9923a21.rollout
+d=evidence/server_build/b9923a21/rollout
+gzip -dc "$d/steady.json.gz" > "$out/recorded.json"
+python3 -B -m "$module.paced_loss" --replay "$out/recorded.json" | cmp - "$d/steady.trace"
+vigil/bin/vigil judge spec/vigil/supervisor_takeover.vigil "$d/steady.trace" --unit ms
+python3 -B -m unittest "$module.test_paced_loss"
+```
+
 ## What is still open?
 
 **Keep #10 open.** RC6 and RC9 are rehearsal partners. The release still needs
