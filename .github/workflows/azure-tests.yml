@@ -76,7 +76,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clang-19 libclang-rt-19-dev
-          CC=/usr/bin/clang-19 bash scripts/azure/c17.sh
+          CC=/usr/bin/clang-19 bash scripts/azure/c17.sh sudo -n --preserve-env=TSAN_OPTIONS
       - name: Fetch the measured RC10 writer for the separate identity check
         if: inputs.mode == 'verify' && inputs.revision == 'b9923a213f3c5b19a75e137ca252a088fd195573'
         env:

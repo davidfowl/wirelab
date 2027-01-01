@@ -6,7 +6,7 @@ revision=${REVISION:-HEAD}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 git rev-parse --verify "$revision^{commit}"
-git archive "$revision" src/c | tar -x -C "$work"
+git archive "$revision" src/c tools/netns.py | tar -x -C "$work"
 cd "$work/src/c"
 uname -r
 "${CC:?}" --version
@@ -16,7 +16,7 @@ sha256sum "$CC" "$runtime"
 . ./core/release.sh
 export TSAN_OPTIONS=halt_on_error=1
 for mode in release address undefined thread; do
-    echo "Checking C17 quiet sockets ($mode)"
+    echo "Checking C17 quiet sockets and IPv6 admission ($mode)"
     if [[ $mode == release ]]; then
         flags=($common_cflags $release_cflags)
         link=($release_ldflags)
@@ -25,8 +25,13 @@ for mode in release address undefined thread; do
         link=()
     fi
     core/archive.sh "$work/libwirelab.a" "${flags[@]}"
-    "$CC" "${flags[@]}" -Icore -Ihandlers tests/test_quiet.c handlers/echo.c \
-        "$work/libwirelab.a" "${link[@]}" -o "$work/quiet"
+    for name in quiet address; do
+        "$CC" "${flags[@]}" -Icore -Ihandlers "tests/test_$name.c" handlers/echo.c \
+            "$work/libwirelab.a" "${link[@]}" -o "$work/$name"
+    done
     "$work/quiet"
+    # Only the hosted runner supplies a sudo prefix. Match the candidate's
+    # private loopback path, including pthread startup under ThreadSanitizer.
+    "$@" python3 ../../tools/netns.py "$work/address"
     echo "PASS $mode"
 done

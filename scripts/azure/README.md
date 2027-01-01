@@ -135,8 +135,11 @@ use. It does not select the candidate or authorize a paid run.
 For [RC10 strict verification](../../bench/soak/origin/observer/trials.md#strict-verification-on-one-host)
 set `revision` to the frozen library commit. Compare the three script hashes
 in the preflight with the reviewed plan. The hosted runner and guest build
-the candidate’s quiet socket test with Clang 19 in release mode and under
-ASan, UBSan and TSan. Keep the compiler and runtime digests from each host.
+the candidate’s quiet socket and threaded IPv6 admission tests with Clang
+19 in release mode and under ASan, UBSan and TSan. The second test runs
+in a fresh network namespace with the candidate’s own loopback helper.
+On the hosted runner, only that invocation uses sudo. Keep the compiler
+and runtime digests from each host.
 The guest saves `c17.log` before building Rattle. Any failure stops setup.
 A hosted pass cannot establish that TSan starts on the Azure kernel.
 

@@ -61,11 +61,15 @@ Expected native script `373f404a65079c393436391969795825c3af74f65d30e74c4850c3f8
 with [guest script](../../../../scripts/azure/verify.sh)
 `3a89c925c9139b896d7264cbc7c6d4f28063115c53ba92904a6ebde8921be2ce`
 and [C17 check](../../../../scripts/azure/c17.sh)
-`c48c88a3e753a3b4dc719cf92f1c3e677ef2b58959cce7d413b690e225902b9b`.
+`aa8be888ee6342725fe797e08d8c0d505d433114891cc7a6fdb90640d663772c`.
 
 [Run 53174723635](https://github.com/davidfowl/wirelab/actions/runs/53174723635)
 stopped at ThreadSanitizer startup with the default compiler. Keep the new
-Clang 19 socket check from the runner and the guest's `c17.log` separately.
+Clang 19 output from the runner and the guest's `c17.log` separately.
+For release, ASan, UBSan and TSan, require the quiet socket result and
+the threaded IPv6 admission result from the candidate's private loopback
+namespace before counting that mode as passed. Only the IPv6 test uses
+the namespace. A hosted pass leaves the guest kernel untested.
 The guest checks out the candidate, installs the pinned tools, then runs
 `CC=/usr/bin/clang-19 ./verify.sh native` once without resuming, splitting or skipping.
 Keep the machine record, tool hashes, `Http11.dll`, `strict.sha256`, full log, exit

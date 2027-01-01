@@ -21,6 +21,72 @@ class VerifyTests(TestCase):
             self.assertEqual(run.returncode, 19, run.stderr)
             self.assertEqual(Path(tmp, "c17.log").read_text(), "/usr/bin/clang-19\n")
 
+    def test_candidate_loopback_in_every_mode(self):
+        script = Path(__file__).resolve().with_name("c17.sh")
+        root = Path(self.enterContext(TemporaryDirectory()))
+        (root / "src/c/core").mkdir(parents=True)
+        (root / "src/c/core/release.sh").write_text("common_cflags= release_cflags= release_ldflags=\n")
+        (root / "tools").mkdir()
+        (root / "tools/netns.py").write_text(
+            'import os, sys\n'
+            'assert os.environ["TSAN_OPTIONS"] == "halt_on_error=1"\n'
+            'if os.getenv("FAIL") == "namespace": sys.exit(17)\n'
+            'os.environ["LOOPBACK"] = "yes"\n'
+            'os.execv(sys.argv[1], sys.argv[1:])\n')
+
+        def executable(name, body):
+            path = root / name
+            path.write_text("#!/bin/bash\nset -eu\n" + body + "\n")
+            path.chmod(0o700)
+            return str(path)
+
+        executable("src/c/core/archive.sh", "exit 0")
+        executable("git", '[[ $1 == rev-parse ]] || { [[ $1 == archive && $2 == "$REVISION" ]]; '
+                   'shift 2; tar -cf - "$@"; }')
+        (root / "libclang_rt.tsan-x86_64.a").touch()
+        executable("dpkg-query", 'echo "$TMPDIR/libclang_rt.tsan-x86_64.a"')
+        prefix = executable("sudo", '[[ $1 == -n && $2 == --preserve-env=TSAN_OPTIONS ]]; '
+                            'shift 2; echo prefix; exec "$@"')
+        # Stand in for compilation. Each binary reports its source, flags and namespace.
+        compiler = executable("cc", r"""
+[[ $1 == --version ]] && exit 0
+mode=release
+for arg; do
+    case $arg in
+        -fsanitize=*) mode=${arg#*=} ;;
+        tests/test_*.c) test=${arg##*/} ;;
+    esac
+done
+cat > "${!#}" <<EOF
+#!/bin/bash
+echo "$test $mode \${LOOPBACK:-no}"
+if [[ "$test $mode" == "test_address.c undefined" && \${FAIL:-} == test ]]; then exit 19; fi
+EOF
+chmod +x "${!#}"
+""")
+        env = dict(PATH=f"{root}:{os.defpath}", TMPDIR=str(root), CC=compiler, REVISION="b" * 40)
+
+        def check(args, fail, status, expected):
+            run = subprocess.run(["bash", script, *args], cwd=root, env=dict(env, FAIL=fail),
+                                 text=True, capture_output=True)
+            self.assertEqual(run.returncode, status, run.stderr)
+            lines = [line for line in run.stdout.splitlines() if line.startswith(("test_", "prefix", "PASS "))]
+            self.assertEqual(lines, expected)
+
+        for args in ([], [prefix, "-n", "--preserve-env=TSAN_OPTIONS"]):
+            expected = []
+            for mode in ("release", "address", "undefined", "thread"):
+                expected.append(f"test_quiet.c {mode} no")
+                if args:
+                    expected.append("prefix")
+                if mode == "release":
+                    check(args, "namespace", 17, expected)
+                expected.append(f"test_address.c {mode} yes")
+                if mode == "undefined":
+                    check(args, "test", 19, expected)
+                expected.append(f"PASS {mode}")
+            check(args, "", 0, expected)
+
     def test_blood_mirror(self):
         script = Path(__file__).with_name("verify.sh").read_text()
         # Only the root block after runuser, before the machine report.
