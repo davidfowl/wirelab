@@ -5,7 +5,7 @@ Description=WireLab private HTTP/1.1 origin on port %i
 Type=exec
 WorkingDirectory=/opt/wirelab/origins/%i
 Environment=DOTNET_PROCESSOR_COUNT=4 DOTNET_GCHeapHardLimit=0x6000000 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-ExecStart=/usr/bin/python3 -IB /opt/wirelab/service.py --unit /usr/bin/dotnet ./Probe.dll %i 64 33554432 --outcomes
+ExecStart=/usr/bin/python3 -IB /opt/wirelab/service.py --unit /opt/wirelab/dotnet/dotnet ./Probe.dll %i 64 33554432 --outcomes
 DynamicUser=yes
 KillMode=mixed
 TimeoutStopSec=6s

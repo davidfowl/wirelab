@@ -1,6 +1,7 @@
 """Drain one archived RC10 writer while a second service keeps answering on private loopback."""
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -66,9 +67,9 @@ async def drained(child, marks):
     return totals
 
 
-async def exercise(command):
+async def exercise(start, request_stop, collect):
     original, replacement = [], []
-    async with service(command, original) as (old, first), service(command, replacement) as (new, second):
+    async with start(original) as (old, first), start(replacement) as (new, second):
         # This short-lived readiness helper owns neither service's stop pipe.
         subprocess.run([sys.executable, "-B", "-m", "scripts.origin.live", "--ready", str(old), str(new)],
                        stdin=subprocess.DEVNULL, check=True, timeout=10)
@@ -85,19 +86,29 @@ async def exercise(command):
                 upload.writer.write(b"a")
                 await upload.writer.drain()
                 require(int(await run.ask(old, b"/free")) == run.BUDGET - 2, "missing reservation")
-                await stop(first, original)
+                await request_stop(first, original)
                 await until(lambda: connections(old) == [0, 1])
                 require(await run.ask(new, b"/echo?live") == b"?live", "other service unavailable")
                 upload.writer.write(b"b")
                 await admission.finish(upload, b"ab", 200, statuses)
             finally:
                 upload.close()
-            outgoing = await drained(first, original)
+            outgoing = await collect(first, original)
             await ready(new)
-            await stop(second, replacement)
-            survivor = await drained(second, replacement)
+            await request_stop(second, replacement)
+            survivor = await collect(second, replacement)
             return dict(upload=statuses, outcomes=[outgoing, survivor], traces=[original, replacement],
                         exits=[first.returncode, second.returncode])
+
+
+def trace(report):
+    lines = []
+    for index, marks in enumerate(report["traces"], 1):
+        lines.extend([f'trace "origin {index}"', "  from scenario 1 seed 0",
+                      "  observes ready, helper_exit, served, stop, closed, exited, stopped",
+                      "  expect holds"])
+        lines.extend(f"  {mark} {position}" for position, mark in enumerate(marks))
+    return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":
@@ -111,14 +122,7 @@ if __name__ == "__main__":
         with TemporaryDirectory() as tmp:
             command, check = edge.stage(Path(tmp), Path(archive), build)
             check()
-            report = asyncio.run(exercise(command))
+            report = asyncio.run(exercise(partial(service, command), stop, drained))
             check()
             print(json.dumps(dict(archive=build.digest, **report)), file=sys.stderr)
-
-            for index, marks in enumerate(report["traces"], 1):
-                print(f'trace "origin {index}"')
-                print("  from scenario 1 seed 0")
-                print("  observes ready, helper_exit, served, stop, closed, exited, stopped")
-                print("  expect holds")
-                for position, mark in enumerate(marks):
-                    print(f"  {mark} {position}")
+            sys.stdout.write(trace(report))

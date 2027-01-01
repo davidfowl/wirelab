@@ -40,7 +40,7 @@ excludes wrapper cost.
 
 The template targets Linux with cgroup v2, systemd 254 or later and CPUs
 0–3. It expects Python 3.11 or later at `/usr/bin/python3`, .NET 11.0.1 at
-`/usr/bin/dotnet`, the wrapper at `/opt/wirelab/service.py` and the verified
+`/opt/wirelab/dotnet/dotnet`, the wrapper at `/opt/wirelab/service.py` and the verified
 [writer files](../../evidence/server_build/b9923a21/resources/writer/measured.json)
 together in `/opt/wirelab/origins/8100/` for instance 8100. Each dynamic
 service user needs read access. Use separate ports and immutable directories
