@@ -84,16 +84,17 @@ Its ticks are ordinal and give no wall-clock guarantee.
 
 ## Test the service manager and nginx together
 
-The [workflow](../../.github/workflows/origin-service.yml) uses a fresh
-Ubuntu 24.04 runner for each mode. The units, nginx and clients share
+The [Azure workflow](../../.github/workflows/azure-tests.yml) uses one
+disposable Ubuntu 24.04 VM per workload. The [guest](guest.sh) starts
+the systemd units in their own network namespace. The units, nginx and clients share
 four CPUs and a private loopback. Each service has its own memory cap.
 The private upstream serves a stateless fixture. This is a lifecycle
-test, with no external traffic or Azure provisioning.
+test on private loopback. A live run provisions billable Azure resources.
 
-| Mode | What it exercises |
+| Rollout workload | What it exercises |
 |---|---|
 | `units` | Two copies of RC10. Stop one while the other serves a request. |
-| `rollout` | RC9 → RC10 writer → fresh RC9. Offer 200 requests/s for 720 seconds through the [two-worker nginx configuration](../../bench/soak/origin/paced.conf.in). |
+| `managed` | RC9 → RC10 writer → fresh RC9. Offer 200 requests/s for 720 seconds through the [two-worker nginx configuration](../../bench/soak/origin/paced.conf.in). |
 | `queue` | Same switches in a separate run. Before rollback, hold 64 direct uploads on the new RC9 service and fill its private accept queue with 1,024 tagged GETs. |
 
 On each switch, a [disposable helper](switch.py) checks the old route,
@@ -115,15 +116,18 @@ The origins keep 512 each. The 1,024 connections bypass nginx deliberately.
 The proxy still limits requests to 56.
 
 ```bash
-# Choose one mode. The original captures ran on branch pushes.
-gh workflow run origin-service.yml -R davidfowl/wirelab --ref main -f mode=rollout
+# Preflight only. Choose units, managed or queue.
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main \
+  -f mode=rollout -f workload=managed -f provision=false
 ```
 
-For replay, verify the original ZIP against its Actions digest and put
-its contents in an empty directory named by `out`. Check `machine.txt`,
+For a live run, follow the [Azure runbook](../azure/) for approval, the
+reviewed commit, launch, collection and teardown. Preserve the original
+ZIP, verify its digest and check the outer receipt. Set `out` to the
+`service/` directory in the verified guest result. Check `machine.txt`,
 the three per-port manifests for a switch and both exit codes in
 `exit.txt`. The first code is the exercise, the second is cleanup.
-Only `0 0` can pass. Use the block for the corresponding mode.
+Only `0 0` can pass. Use the block for the corresponding workload.
 
 ```bash
 set -eo pipefail
@@ -132,7 +136,7 @@ source env.sh
 python3 -B -c 'from scripts.origin.receipt import check; import sys,json; check(json.load(open(sys.argv[1]))["samples"])' "$out/report.json"
 vigil/bin/vigil judge spec/vigil/origin_service.vigil "$out/live.trace" --unit ms
 
-# rollout
+# managed
 python3 -B -m scripts.origin.rollout --replay "$out" | cmp - "$out/service.trace"
 vigil/bin/vigil judge spec/vigil/service_reload.vigil "$out/service.trace" --unit ms
 vigil/bin/vigil judge spec/vigil/worker_retirement.vigil "$out/switches.trace" --unit ms
@@ -143,6 +147,10 @@ vigil/bin/vigil judge spec/vigil/service_queue.vigil "$out/queue.trace" --unit m
 ```
 
 ## What happened on January 1, 2027
+
+These are historical GitHub-hosted observations. The original ZIPs
+contain the files directly. They predate the [Azure workload migration](https://github.com/davidfowl/wirelab/issues/536)
+and cannot qualify a deployment.
 
 - [Units, first attempt](https://github.com/davidfowl/wirelab/actions/runs/53195189659)
   failed because `ip netns exec` hid the cgroup mount. Entering only the

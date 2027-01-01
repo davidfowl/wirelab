@@ -43,7 +43,16 @@ or server in a fresh dispatch. Wait for cleanup between launches.
 | `benchmark` | `soak-<server>-<duration>` | Choose `csharp` (JIT), `aot`, `blood`, `rattle` (native), `kestrel` or `go` and `1h`, `4h` or `5h`. One process writes `periods.csv`. |
 | `recovery` | `half`, `mixed`, `waiter`, `recovery` | Set `revision` to the full recorded C# commit. Half and mixed offer 100/s and 200/s with a local driver. Exit 3 from that observer means complete local evidence only. |
 | `rollout` | `default`, `supervised`, `download`, `backlog`, `nginx`, `rc11` | Use RC9 and the RC10 writer, or choose `rc11` for the original RC10 and RC11. RSS diagnostics need the default pair. |
+| `rollout` | `units`, `managed`, `queue` | [Managed C# origins](../origin/). Check two RC10 services, exercise the RC9 → RC10 writer → RC9 pair for 720 seconds, or interrupt rollback at full private queue depth. |
 | `verify`, `qualification`, `candidate`, `load` | `default` | Set `revision` for a candidate build. Verify accepts an optional revision. Load accepts an optional reviewed C# revision and requires clock bounds. Qualification tests Rattle compatibility only. |
+
+For resource comparisons, hold the workload and VM generation fixed.
+The `managed` trial offers 200 requests/s. Compare each generation’s
+CPU time, peak memory charge, descriptors, pressure events and recovery
+alongside the checked request counts. The separate `queue` trial tests
+all 64 active slots and 1,024 waiting connections. Neither replaces the
+separate-host service trials. Keep the raw records under `service/`
+even on failure. The two historical ZIP exceptions do not apply.
 
 These examples check inputs without leasing a VM.
 

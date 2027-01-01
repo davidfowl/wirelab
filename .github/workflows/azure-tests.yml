@@ -43,6 +43,9 @@ on:
           - mixed
           - rc11
           - supervised
+          - units
+          - managed
+          - queue
           - download
           - backlog
           - nginx
@@ -113,9 +116,9 @@ jobs:
         run: az bicep build --file scripts/azure/trial.bicep --stdout > /dev/null
       - name: Exercise lease, cleanup, transport and receipt handling without Azure
         run: |
-          for file in scripts/azure/*.sh; do bash -n "$file"; done
+          for file in scripts/azure/*.sh scripts/origin/guest.sh; do bash -n "$file"; done
           python3 -B -m unittest bench.soak.origin.observer.test_rollup
-          python3 -B -m unittest scripts/azure/test_*.py
+          python3 -B -m unittest scripts/azure/test_*.py scripts/origin/test_*.py
       - name: Require explicit enablement and a fresh dispatch
         if: inputs.provision
         env:

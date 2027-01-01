@@ -50,7 +50,8 @@ def plan(env):
         "benchmark": ("compare", "sendfile", "profile", "nightly-csharp", "nightly-blood",
                       "soak-csharp", "soak-aot", "soak-blood", "soak-rattle", "soak-kestrel", "soak-go"),
         "recovery": ("half", "mixed", "waiter", "recovery"),
-        "rollout": ("default", "rc11", "supervised", "download", "backlog", "nginx"),
+        "rollout": ("default", "rc11", "supervised", "download", "backlog", "nginx",
+                    "units", "managed", "queue"),
     }
     require(workload in choices.get(mode, ("default",)), "Choose a workload for this mode")
     if workload != "default":

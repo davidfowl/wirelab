@@ -5,7 +5,9 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 SCRIPT = Path(__file__).with_name("rollout.sh").read_text()
+SERVICES = ("units", "managed", "queue")
 STUB = """
+export ROLLOUT_PID=$BASHPID
 cat() { echo 0-3; }
 prlimit() {
     echo "$DOTNET_PROCESSOR_COUNT $DOTNET_GCHeapHardLimit $*" >> "$RESULTS/commands"
@@ -19,6 +21,11 @@ python3() {
         return "$REPLAY"
     fi
 }
+"""
+SERVICE_GUEST = """
+[[ $BASHPID == "$ROLLOUT_PID" && $# == 1 ]] || exit 99
+echo "$0 $1 $RC9_ZIP $RC10_ZIP $NGINX" >> "$RESULTS/commands"
+exit "$LIVE"
 """
 
 
@@ -36,10 +43,20 @@ class RolloutTests(TestCase):
             env.update(RC9_ZIP="rc9", RC10_ZIP="writer")
         script = STUB + SCRIPT.replace("/sys/fs/cgroup", "$RESULTS")
         env.update(changes)
-        result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+        # Even an unexpected dispatch can only find the stub in this checkout.
+        guest = root / "scripts/origin/guest.sh"
+        guest.parent.mkdir(parents=True)
+        guest.write_text(SERVICE_GUEST)
+        result = subprocess.run(["bash", "-c", script], cwd=root, env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, expected, result.stderr)
-        if expected == 2 and not (root / "commands").exists():
+        if workload in SERVICES or expected == 2:
+            self.assertFalse((root / "cgroup.subtree_control").exists())
+            self.assertFalse(list(root.glob("wirelab-*")))
+        if expected == 2:
+            self.assertFalse((root / "commands").exists())
             return ""
+        if workload in SERVICES:
+            return (root / "commands").read_text()
         self.assertEqual((root / "exit.txt").read_text().strip(), env["LIVE"])
         commands = (root / "commands").read_text()
         nofile = 2048 if workload == "backlog" else 512
@@ -65,9 +82,16 @@ class RolloutTests(TestCase):
         self.assertNotIn("\n-B - ", self.guest("rc11", LIVE="1", expected=1))
 
     def test_reject_conflicts_before_setup(self):
-        for workload in ("rc11", "supervised", "nginx", "download", "backlog"):
+        for workload in ("rc11", "supervised", "nginx", "download", "backlog", *SERVICES):
             self.assertEqual(self.guest(workload, RSS_ROLLUP="1", expected=2), "")
         self.assertEqual(self.guest("unknown", expected=2), "")
+
+    def test_service_guest_owns_the_run_and_exit_status(self):
+        for workload in SERVICES:
+            for status in (0, 17):
+                with self.subTest(workload=workload, status=status):
+                    commands = self.guest(workload, LIVE=str(status), expected=status)
+                    self.assertEqual(commands, f"scripts/origin/guest.sh {workload} rc9 writer proxy\n")
 
     def test_handoff_replay(self):
         for workload in ("download", "backlog"):
