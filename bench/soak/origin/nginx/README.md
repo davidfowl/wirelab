@@ -159,7 +159,7 @@ python3 -B -m unittest bench.soak.origin.nginx.test_profile
 python3 -B -m bench.soak.origin.nginx.report
 ```
 
-The separate [GitHub-hosted control](../../../../.github/workflows/origin-rollout.yml)
+The separate [GitHub-hosted control](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/origin-rollout.yml)
 uses these commands for launch and offline replay.
 
 ```sh

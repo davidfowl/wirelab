@@ -7,17 +7,16 @@
 ## What changes after a run?
 
 The [recorder workflow](../../../.github/workflows/soak-dashboard.yml) follows a completed
-Nightly HTTP soak, Fast server and admission checks or Checks of the checks run
+Fast server and admission checks or Checks of the checks run
 on WireLab main,
 including a failure or cancellation. It also
 checks at 05:23 UTC daily. Use **Run workflow** on **Record soak results** on
 main to catch up or regenerate the report. None of these triggers starts a server.
 
 The recorder reads the triggering run and the latest 50 runs per workflow on main.
-It checks each attempt of completed fast pushes, scheduled soaks and manual runs.
+It checks attempts of completed fast pushes and control runs.
 A single writer pushes a normal fast-forward to the separate
-`soak-history` branch. The first publish creates that branch with
-no source history. Recording needs Actions read and repository contents
+`soak-history` branch. The dashboard needs the existing hosted soak archive on that branch. Recording needs Actions read and repository contents
 write permission. The reporting code comes from main. The input ZIP
 must match the GitHub digest and contain only a bounded CSV.
 Only expected metadata and numeric samples enter the ledger.
@@ -43,14 +42,10 @@ The latest recovery table sums checked replies from the recorded
 no total. A failed run can still have successful replies. The verdict
 includes the other limits and shutdown.
 
-Check the timestamp against the [soak runs](https://github.com/davidfowl/wirelab/actions/workflows/nightly-soak.yml).
-The combined dashboard requires at least one recorded soak. A recorder
-failure leaves the previous dashboard in place. Retry before
-the original artifacts expire in 14 days. The catch-up window is bounded.
-An attempt with missing samples stays incomplete even if a later retry
-passes. Inspect the linked jobs for the cause, including jobs omitted by a
-partial rerun. A green recorder means publication worked. Check the soak
-verdict itself.
+The soak panel preserves historical GitHub runs. Find new, individually
+dispatched [Azure trials](../../../scripts/azure/#choose-a-workload) in the
+Azure workflow. Each guest produces its own receipt. This keeps measurements
+from different machines and schedules separate.
 
 ## How to read fast checks
 

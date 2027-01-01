@@ -2,7 +2,7 @@
 param prefix string
 param storageName string
 param containerName string
-param mode 'verify' | 'rollout' | 'load'
+param mode 'verify' | 'rollout' | 'load' | 'candidate' | 'qualification' | 'benchmark' | 'recovery'
 param generation 'v5' | 'v7' = 'v5'
 param publicKey string
 param adminUser string = 'wirelab'

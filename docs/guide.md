@@ -126,53 +126,32 @@ covers the one-time GitHub setup, spending controls and teardown checks.
 
 ## The whole verification in CI
 
-[The whole verification](https://github.com/davidfowl/wirelab/actions/workflows/full-verify.yml)
-is started by hand on `main` with a full commit ID. It uses three empty machines, because
-everything together takes longer than the six hours that GitHub gives a job. Each runs
-[the setup script](#toolchains) and then `verify.sh` for the native Rattle compiler, with the C proofs. The
-scripts under `evidence/` that stand alone take most of the time, and [each of them runs on one machine](../scripts/ci/verify_part.py),
-shared out by how long they took in an earlier run.
-Everything else runs on all three. [A test](../scripts/ci/test_verify_part.py) checks that no command is left out.
-
-A machine stops at its first failure, as `verify.sh` does. Choose `keep_going` to list every failure instead.
-Only a run without it, on one commit and with all three parts green, counts as a pass. The logs have a time for each
-command and are kept for 90 days. A commit from before the split has no list to divide and cannot run this way.
+Choose `verify` in the [Azure workflow](../scripts/azure/). One VM runs
+`./verify.sh native` uninterrupted. An optional full commit ID selects an
+ancestor of the reviewed main commit. Inspect the receipt and native log.
+A split diagnostic or a preflight cannot qualify a release.
 
 ## A release candidate in CI
 
-[Build a release candidate](https://github.com/davidfowl/wirelab/actions/workflows/release-build.yml)
-is started by hand on `main` with a full commit ID. For each language it
-[builds two fresh trees](../evidence/server_build/), compares them, runs the server suite on both
-and keeps [both sets of outputs and reports](../evidence/server_build/#what-should-a-reviewer-download)
-for 30 days after successful checks. Where the commit has a record, a
-difference from it fails the job even if the archive is available.
+Choose `candidate` and supply a full commit ID. The Azure guest
+[builds two fresh trees per language](../evidence/server_build/), compares
+the files and any existing record, runs both suites and checks the archived
+pairs. Follow the [archive instructions](../scripts/azure/#choose-a-workload)
+before using the applications for resource trials.
 
 ## Benchmarks in CI
 
-[Benchmark](https://github.com/davidfowl/wirelab/actions/workflows/benchmark.yml)
-is started by hand on `main` and asks for one of four runs.
+Select `benchmark` and [choose an Azure workload](../scripts/azure/#choose-a-workload).
+Each dispatch measures one machine. For a repeat of the old comparison use
+three independent machines for `compare` or six for `sendfile`. Keep the
+same main SHA and VM generation. Save each result in its own directory and
+run `python3 -B -m bench.scale.summary machine-*`. Compare each server
+with nginx in the same round on the same machine. Check the native Rattle
+verdict and binary digest across machines before combining results.
 
-- **compare** measures [every server](../bench/scale/) on three hosted machines,
-  five warm rounds and three just after launch on each. The run page then
-  gives [the medians and the leads](../bench/scale/summary.py).
-- **sendfile** measures only 64 KiB and 1 MiB on six machines, with nginx once more
-  with `sendfile` off, to see what avoiding that copy is worth on each processor.
-  It also measures C#, Blood and Rattle [replying from a file](../spec/CONNECTIONS.md#can-a-handler-reply-with-a-file).
-- **profile** [compares native Rattle with a rustc build](../bench/scale/profile.py)
-  using 3-byte and 1 MiB replies on the same machine.
-- **soak** runs [mixed traffic](../bench/soak/hour.py) against one process for one,
-  four or five hours, and prints the highest quiet memory in each quarter. Choose one of our servers, all three, or also [Kestrel and Go](../bench/soak/peers/). C# runs as we recommend publishing it, with Native AOT.
-
-Hosted machines are shared and differ from each other. Do not compare their
-requests per second with another run. Compare each server with nginx in the
-same round on the same machine. The summary calls a server ahead only when
-every round on every machine shows it. Each machine also records its processor
-and how much CPU time its host took away.
-
-`compare`, `sendfile` and `soak` use native Rattle. One job installs the
-[published compiler](#reuse-the-rattle-compiler), checks the proofs, compares each
-program with its verdict and hands the same files to every machine. Earlier runs
-used rustc, and their results say so.
+`profile` compares native Rattle and the rustc build on one VM.
+Long soaks use one VM per server. Choose C# JIT or Native AOT explicitly.
+Keep the separate-host service test in `load` distinct from these comparisons.
 
 ## Run the C17 server
 

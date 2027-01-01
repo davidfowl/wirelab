@@ -12929,3 +12929,21 @@ The load runs exposed our own check as well. It [counted a socket](https://githu
 that the server was about to close, and failed a server that had recovered.
 A release load says whether the limits hold. It does not say what a change costs
 at any other load.
+
+## 949 · Where to run a release test
+
+A [four-hour soak](../bench/soak/#does-quiet-memory-level-off) can show memory
+growth that an hour missed. The machines matter too. When a load generator
+shares four CPUs with the server, its own delays can look like a service
+failure.
+
+[Use Azure for measurements and release checks](../scripts/azure/#choose-a-workload).
+One dispatch leases a fresh VM for a comparison or a soak. The sustained
+service trial gets a second machine for the driver. A short soak still
+checks recovery on one machine. The historical GitHub series ends with
+its last hosted attempt.
+
+GitHub keeps fast CI and coordinates the Azure jobs. The guest checks
+the candidate and returns a receipt even when a check fails. Offline
+checks of that handoff give no release credit. The former nightly schedule
+cannot start a paid VM.

@@ -9,7 +9,11 @@ their digests and runs the offline tests. It needs no Azure account.
 |---|---|---|---|
 | `verify` | One uninterrupted `./verify.sh native` at the dispatch commit or a full ancestor SHA | 1 × D8s v5 | 13 h |
 | `rollout` | C# RC9 → RC10 writer → fresh RC9 under traffic, with receipt replay | 1 × D4s v5 | 2 h |
-| `load` | One 10-minute RC10 writer trial behind nginx and independent replay | 2 × D4s v5 | 2 h |
+| `load` | One 10-minute C# trial behind nginx and independent replay | 2 × D4s v5 | 2 h |
+| `benchmark` | One comparison, profile or soak on the dispatch commit | 1 × D4s v5 | 8 h |
+| `candidate` | Build two copies per language at a full ancestor SHA, compare and exercise them | 1 × D4s v5 | 8 h |
+| `qualification` | Busy clients and shared upload limits on the dispatch commit | 1 × D4s v5 | 2 h |
+| `recovery` | One C# resource check against a reviewed application archive | 1 × D4s v5 | 2 h |
 
 Only a fresh manual dispatch by `davidfowl` on `main` can provision. A push
 or a PR cannot start a trial through these workflows. The preflight compiles
@@ -23,6 +27,50 @@ The table shows the default VM generation. Set the optional repository
 variable `WIRELAB_VM_GENERATION` to `v7` to select D4s v7 and D8s v7 instead.
 Check regional availability, quota and cost first. Keep measurements from
 different generations separate.
+
+## Choose a workload
+
+The [workflow](../../.github/workflows/azure-tests.yml) runs fast offline checks,
+provisions a VM, collects results and tears down the group. The guest runs the
+workload. A preflight alone supplies no test results. If Azure is unavailable,
+leave the trial pending. The service uses a single lease, so run each machine
+or server in a fresh dispatch. Wait for cleanup between launches.
+
+| Mode | `workload` | Input and output |
+|---|---|---|
+| `benchmark` | `compare`, `sendfile`, `profile` | One machine each. Compare the same servers within each round. Profile keeps native Rattle and rustc separate. |
+| `benchmark` | `nightly-csharp`, `nightly-blood` | The short mixed workload, 20 periods of 30 seconds. C# uses JIT. These are manual to avoid scheduling Azure spending. |
+| `benchmark` | `soak-<server>-<duration>` | Choose `csharp` (JIT), `aot`, `blood`, `rattle` (native), `kestrel` or `go` and `1h`, `4h` or `5h`. One process writes `periods.csv`. |
+| `recovery` | `half`, `mixed`, `waiter`, `recovery` | Set `revision` to the full recorded C# commit. Half and mixed offer 100/s and 200/s with a local driver. Exit 3 from that observer means complete local evidence only. |
+| `rollout` | `default`, `supervised`, `download`, `backlog`, `nginx`, `rc11` | Use RC9 and the RC10 writer, or choose `rc11` for the original RC10 and RC11. RSS diagnostics need the default pair. |
+| `verify`, `qualification`, `candidate`, `load` | `default` | Set `revision` for a candidate build. Verify accepts an optional revision. Load accepts an optional reviewed C# revision and requires clock bounds. Qualification tests Rattle compatibility only. |
+
+These examples check inputs without leasing a VM.
+
+```bash
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=benchmark -f workload=soak-aot-4h
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=qualification
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=recovery -f workload=half -f revision="${candidate:?}"
+```
+
+The candidate guest checks both builds, upload limits, load applications,
+cross-language pairs and the compiled writer. It returns six ZIPs and their
+digests under `archives/` in the result. Keep the outer Actions artifact
+and the guest receipt. Review the complete candidate before accepting any
+measurement. Rebuilds on independent machines need independent dispatches.
+
+For recovery or load from a new Azure candidate, retain the reviewed kit
+`dotnet.json`, the inner `load-dotnet.zip` manifest `soak.json` as
+`load/dotnet.json`, and the independently reviewed nginx entry under
+`interop/SHA256SUMS` in the usual candidate directory. Record the outer
+GitHub run and artifact IDs, the **inner** ZIP length and SHA-256, and
+the **outer** Actions ZIP SHA-256 in the `archives.csv` columns
+`name,run,artifact,bytes,sha256,container_sha256`. The row name is
+`load-dotnet.zip`. Existing direct ZIP records omit the last column.
+The preflight checks both digests and the candidate receipt before spending.
+The guest verifies the application and proxy again. Recovery uses reviewed
+archives and the default pool settings. Ad hoc probe builds and pool
+overrides from the old workflow are outside this release profile.
 
 ## Access and cost controls
 
@@ -134,16 +182,11 @@ use. It does not select the candidate or authorize a paid run.
 
 For [RC10 strict verification](../../bench/soak/origin/observer/trials.md#strict-verification-on-one-host)
 set `revision` to the frozen library commit. Compare the three script hashes
-in the preflight with the reviewed plan. The hosted runner and guest build
-the candidate’s quiet socket and threaded IPv6 admission tests with Clang
-19 in release mode and under ASan, UBSan and TSan. The second test runs
-in a fresh network namespace with the candidate’s own loopback helper.
-Of the two tests, only IPv6 uses sudo on the hosted runner. Its package
-step uses the signed Ubuntu archive directly after a [runner mirror
-timeout](https://github.com/davidfowl/wirelab/actions/runs/53183364587).
-Keep the compiler and runtime digests from each host.
-The guest saves `c17.log` before building Rattle. Any failure stops setup.
-A hosted pass cannot establish that TSan starts on the Azure kernel.
+in the preflight with the reviewed plan. The Azure guest runs the candidate’s
+C17 quiet socket and threaded IPv6 admission tests with Clang 19 in release
+mode and under ASan, UBSan and TSan. It saves `c17.log` before building
+Rattle. Any failure stops setup. For RC10, a successful strict build is
+compared with the measured writer on that VM.
 
 The guest checks that the verification user can read the locked Blood
 commit before running the full native suite with `CC=/usr/bin/clang-19`.
@@ -152,8 +195,8 @@ directory. A late failure can leave both files. Check the receipt, native
 exit and full log as well. A successful native exit without the library
 fails collection on the guest.
 
-Load and rollout require the [RC10](../../evidence/server_build/b9923a21/resources/archives.csv)
-writer archive. Rollout also needs [RC9](../../evidence/server_build/5fcf11ef/archives.csv).
+By default, load and rollout require the [RC10](../../evidence/server_build/b9923a21/resources/archives.csv)
+writer archive. The default rollout also needs [RC9](../../evidence/server_build/5fcf11ef/archives.csv).
 Both GitHub artifacts expire on 30 January 2027. If unavailable, restore
 reviewed inputs and update the manifests before running. A missing archive
 or digest mismatch stops provisioning. The guest also checks nginx.
@@ -166,7 +209,8 @@ qualifies a service tier. Keep three fresh trials per tier for review.
 The rollback rehearsal uses RC9 as a stand-in. It does not qualify a
 production deployment system. Each release gate still needs review.
 
-Download `azure-<mode>-<run ID>` from the run within 14 days. Inspect
+Download `azure-<mode>-<run ID>` within 30 days for candidate, benchmark,
+recovery and rollout, or within 14 days for the other modes. Inspect
 `results.tgz` for the receipt, machine details, logs and workload records.
 Treat all Actions artifacts and logs as public. Use only public test inputs.
 A failed guest can still return diagnostics. No receipt means no result.

@@ -99,7 +99,7 @@ run for them on RC11.
 | [Seven stores](interop/SHA256SUMS) | 595 cases. The 139 lines match the recorded output except for Node's version. |
 
 nginx 1.31.12 is the same file as RC10's, built again with the
-[recipe in CI](../../../.github/workflows/origin-recovery.yml). We built
+[recipe in CI](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/origin-recovery.yml). We built
 Go and Kestrel as [documented](../819e2e5d/interop/BUILD.md), and their
 hashes differ from RC10's. Node is 24.24.0, where RC10 used 24.22.3. A
 first round with an nginx built on Ubuntu gave the same results. Nobody

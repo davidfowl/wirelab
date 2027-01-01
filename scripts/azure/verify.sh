@@ -87,5 +87,10 @@ elif (( status == 0 )); then
   echo "Missing strict C# library" >&2
   exit 1
 fi
+# Compare the actual strict build in the guest using the harness's reader.
+if (( status == 0 )) && [[ ${REVISION:-} == b9923a213f3c5b19a75e137ca252a088fd195573 ]]; then
+  cd /srv/wirelab/repo
+  python3 -B -m evidence.server_build.b9923a21.review.guest "${RC10_ZIP:?}" "$RESULTS/Http11.dll"
+fi
 tail -20 "$RESULTS/verify.log"
 exit "$status"

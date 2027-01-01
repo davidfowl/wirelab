@@ -60,6 +60,15 @@ failure visible. Count gates closed and name the candidate in updates.
 
 Work down the [burn-down list in #1](https://github.com/davidfowl/wirelab/issues/1). Merge to `main` without pull requests.
 
+## Where to run tests
+
+Run load, soak, benchmark and release qualification workloads on disposable
+[Azure VMs](scripts/azure/). Use GitHub Actions for fast CI, offline checks,
+orchestration and reporting. Keep new workload code in the Azure guest.
+If a VM or reviewed input is unavailable, report the blocker. Never fall
+back to a hosted runner or treat preflight as a measurement. Keep explicit
+approval for billable launches and check teardown.
+
 ## Working here
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing anything. Skip issues labelled `claimed` unless the `Expires` time in the holder's latest comment has passed. Label yours `claimed` before you start and comment with your branch name and a new `Expires`.

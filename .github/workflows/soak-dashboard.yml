@@ -2,7 +2,7 @@ name: Record soak results
 
 on:
   workflow_run:
-    workflows: ['Nightly HTTP soak', 'Fast server and admission checks', 'Checks of the checks']
+    workflows: ['Fast server and admission checks', 'Checks of the checks']
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -35,7 +35,6 @@ jobs:
 
       - name: Import completed attempts and render the dashboard
         env:
-          SOAK_RUN_ID: ${{ github.event.workflow_run.name == 'Nightly HTTP soak' && github.event.workflow_run.id || '' }}
           FAST_RUN_ID: ${{ github.event.workflow_run.name == 'Fast server and admission checks' && github.event.workflow_run.id || '' }}
           CONTROLS_RUN_ID: ${{ github.event.workflow_run.name == 'Checks of the checks' && github.event.workflow_run.id || '' }}
           GH_TOKEN: ${{ github.token }}
@@ -44,7 +43,8 @@ jobs:
           if git show-ref --verify --quiet refs/remotes/origin/soak-history; then
             git worktree add --detach "$history" origin/soak-history
           else
-            git worktree add --orphan -b soak-history "$history"
+            echo "Restore the archived soak-history branch before updating the dashboard." >&2
+            exit 1
           fi
           python3 -B -m bench.soak.dashboard "$history" --collect >> "$GITHUB_STEP_SUMMARY"
 

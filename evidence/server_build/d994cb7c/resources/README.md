@@ -8,7 +8,7 @@ RC10 missed the same limit by 3.8%. David accepted that for RC10, and
 [that exception](../../b9923a21/resources/#resource-decision-for-the-private-origin)
 does not cover later candidates.
 
-We ran the [workflow](../../../../.github/workflows/origin-recovery.yml) four
+We ran the [workflow](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/origin-recovery.yml) four
 times on 1 January 2027, each on a fresh GitHub machine, with the limits,
 the scorer and the default array pool as for RC10. The origin had four CPUs,
 512 MiB, no swap and a 96 MiB managed heap to itself.

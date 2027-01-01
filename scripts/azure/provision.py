@@ -11,7 +11,8 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
-from .lifecycle import az, GROUP, group, lease, OWNER, require, reserve, storage
+from . import recovery
+from .lifecycle import LIFETIME, az, GROUP, group, lease, OWNER, require, reserve, storage
 
 BASE = Path("evidence/server_build")
 ARCHIVES = {
@@ -24,13 +25,36 @@ RESULT = "results.tgz"
 
 def plan(env):
     mode = env["MODE"]
-    require(mode in ("load", "verify", "rollout"), "Invalid test")
+    require(mode in LIFETIME, "Invalid test")
     harness = env["GITHUB_SHA"]
     revision = env.get("REVISION") or harness
     for value in (harness, revision):
         require(re.fullmatch("[0-9a-f]{40}", value), "Expected a full Git commit")
-    require(mode == "verify" or revision == harness, "Load and rollout use the frozen C# archives")
+    if mode in ("recovery", "candidate"):
+        require(env.get("REVISION"), "Choose a recorded revision or candidate commit")
+    elif mode == "load" and env.get("REVISION"):
+        # Explicit selection always requires a reviewed archive. A missing
+        # revision retains the original RC10 writer trial.
+        require(revision != harness, "Select a candidate with prior archive records")
+        recovery.inputs(revision)
+    elif mode != "verify":
+        require(revision == harness, "This mode uses the harness revision")
     args = dict(MODE=mode, REVISION=revision, HARNESS=harness)
+    workload = env.get("WORKLOAD") or "default"
+    if workload.startswith("soak-"):
+        workload, _, hours = workload.rpartition("-")
+        require(mode == "benchmark" and workload.startswith("soak-") and hours in ("1h", "4h", "5h"),
+                "Choose a benchmark soak and duration")
+        args["HOURS"] = hours[0]
+    choices = {
+        "benchmark": ("compare", "sendfile", "profile", "nightly-csharp", "nightly-blood",
+                      "soak-csharp", "soak-aot", "soak-blood", "soak-rattle", "soak-kestrel", "soak-go"),
+        "recovery": ("half", "mixed", "waiter", "recovery"),
+        "rollout": ("default", "rc11", "supervised", "download", "backlog", "nginx"),
+    }
+    require(workload in choices.get(mode, ("default",)), "Choose a workload for this mode")
+    if workload != "default":
+        args["WORKLOAD"] = workload
     if env.get("REVIEWED_SHA"):
         require(env["REVIEWED_SHA"] == harness, "Dispatch changed from the reviewed main SHA")
         require(env.get("WIRELAB_VM_GENERATION") == "v7", "Reviewed batch requires Dsv7")
@@ -40,7 +64,7 @@ def plan(env):
         require(env.get("WIRELAB_VM_GENERATION") == "v7", "Timing diagnostics require D4s v7")
         args["LOAD_WITNESS"] = "1"
     if env.get("ROLLOUT_RSS_SHA"):
-        require(mode == "rollout" and env["ROLLOUT_RSS_SHA"] == harness,
+        require(mode == "rollout" and workload == "default" and env["ROLLOUT_RSS_SHA"] == harness,
                 "RSS diagnostics require the reviewed main SHA and rollout mode")
         require(env.get("WIRELAB_VM_GENERATION") == "v7", "RSS diagnostics require D4s v7")
         args["RSS_ROLLUP"] = "1"
@@ -52,11 +76,21 @@ def plan(env):
     return args
 
 
-def inputs(mode):
-    if mode == "verify":
+def inputs(mode, revision=None, workload=None):
+    if mode == "recovery" or (mode == "load" and revision is not None):
+        return recovery.inputs(revision)
+    if mode == "verify" and revision == recovery.RC10:
+        return {"RC10_ZIP": recovery.inputs(revision)["LOAD_ZIP"]}
+    if mode not in ("load", "rollout"):
         return {}
+    archives = ARCHIVES
+    if mode == "rollout" and workload == "rc11":
+        archives = {
+            "RC10_ZIP": (BASE / "b9923a21/archives.csv", "load-dotnet.zip"),
+            "RC11_ZIP": (BASE / "d994cb7c/archives.csv", "load-dotnet.zip"),
+        }
     assets = {}
-    for key, (index, name) in ARCHIVES.items():
+    for key, (index, name) in archives.items():
         if key == "RC9_ZIP" and mode != "rollout":
             continue
         with index.open() as file:
@@ -66,6 +100,13 @@ def inputs(mode):
     return assets
 
 
+def archives(settings):
+    revision = settings["REVISION"]
+    if settings["MODE"] == "load" and revision == settings["HARNESS"]:
+        revision = None
+    return inputs(settings["MODE"], revision, settings.get("WORKLOAD"))
+
+
 def prepare(settings, folder):
     subprocess.run(["git", "merge-base", "--is-ancestor", settings["REVISION"], settings["HARNESS"]], check=True)
     if settings["MODE"] == "verify":
@@ -73,11 +114,13 @@ def prepare(settings, folder):
         print("Native script SHA-256", sha256(script).hexdigest())
         print("Guest script SHA-256", sha256(Path("scripts/azure/verify.sh").read_bytes()).hexdigest())
         print("C17 check SHA-256", sha256(Path("scripts/azure/c17.sh").read_bytes()).hexdigest())
-    for key, row in inputs(settings["MODE"]).items():
+    for key, row in archives(settings).items():
         path = folder / key
         with path.open("xb") as file:
             subprocess.run(["gh", "api", f'repos/{OWNER}/actions/artifacts/{row["artifact"]}/zip'],
                            stdout=file, stderr=subprocess.DEVNULL, check=True)
+        if key == "LOAD_ZIP" and row.get("container_sha256"):
+            recovery.unpack(path, row, settings["REVISION"])
         require(path.stat().st_size == int(row["bytes"]) and sha256(path.read_bytes()).hexdigest() == row["sha256"],
                 "Archive differs from reviewed evidence")
 
@@ -188,7 +231,7 @@ def launch(settings, folder):
             if attempt == 11:
                 raise
             time.sleep(10)
-    for key, row in inputs(mode).items():
+    for key, row in archives(settings).items():
         path = folder / key
         require(sha256(path.read_bytes()).hexdigest() == row["sha256"], "Changed input")
         az("storage", "blob", "upload", *auth, "--container-name", CONTAINER, "--name", key,
@@ -200,7 +243,7 @@ def launch(settings, folder):
     require(lease(group()) == (owner, expiry) and expiry - time.time() > 1800, "Lease changed or too short")
     # No identity or Azure account credentials on either VM. Delegate individual blobs.
     lines = ["umask 077", "cd /srv/wirelab/repo"]
-    for key, row in inputs(mode).items():
+    for key, row in archives(settings).items():
         url = blob_url(account, key, "r", time.time() + 900)
         path = "/srv/wirelab/" + key + ".zip"
         lines.append(f"curl --fail --silent --retry 3 {shlex.quote(url)} -o {path}")
@@ -220,7 +263,7 @@ if __name__ == "__main__":
     folder = Path(os.environ["RUNNER_TEMP"])
     if sys.argv[1:] == ["prepare"]:
         prepare(settings, folder)
-        print("Validated", settings, "and", len(inputs(settings["MODE"])), "archived inputs")
+        print("Validated", settings, "and", len(archives(settings)), "archived inputs")
     elif sys.argv[1:] == ["launch"]:
         launch(settings, folder)
     else:
