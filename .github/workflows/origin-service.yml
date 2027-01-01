@@ -31,7 +31,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/writer.zip"
           echo "$sha  $RUNNER_TEMP/writer.zip" | sha256sum --check
       - run: scripts/setup-dotnet.sh
-      - name: Exercise the unit pair on private loopback
+      - name: Exercise both units with the host cgroup mount on private loopback
         run: bash scripts/origin/hosted.sh
       - name: Preserve available measurements
         if: always()

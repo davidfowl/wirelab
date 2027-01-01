@@ -75,7 +75,20 @@ StandardError=append:/run/wirelab-test/%i.err
 UNIT
 sudo systemctl daemon-reload
 sudo systemd-analyze verify "/run/systemd/system/$unit"
-sudo ip netns exec wirelab-test python3 -B -m scripts.origin.managed "$out"
+# ip netns exec remounts sysfs. Check what each entry method sees on
+# this kernel, before starting a unit. Only change the network namespace
+# of the observer so the original cgroup v2 mount remains visible.
+controllers=/sys/fs/cgroup/cgroup.controllers
+if sudo ip netns exec wirelab-test test -f "$controllers"; then
+  echo 'ip-netns cgroup-v2 visible' >> "$out/machine.txt"
+else
+  echo 'ip-netns cgroup-v2 unavailable' >> "$out/machine.txt"
+fi
+enter=(sudo nsenter --net=/run/netns/wirelab-test --)
+"${enter[@]}" test -f "$controllers"
+[[ $(stat -Lc '%d:%i' "$controllers") == $("${enter[@]}" stat -Lc '%d:%i' "$controllers") ]]
+echo 'nsenter cgroup-v2 matched' >> "$out/machine.txt"
+"${enter[@]}" python3 -B -m scripts.origin.managed "$out"
 for port in 8100 8101; do
   (cd "$base/origins/$port" && sha256sum --quiet -c "$out/files.sha256")
 done
