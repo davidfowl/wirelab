@@ -1,8 +1,9 @@
 # Which server passed the suite?
 
 [**Server RC11 at d994cb7c**](d994cb7c/) is built. Both clean runs made the
-same 78 file copies, and all 12 builds passed the server suite. It has no
-release decisions yet, and RC10's do not carry over.
+same 78 file copies, and all 12 builds passed the server suite. The C#
+private origin has **2 of 7** decisions: HTTP behavior and interoperability.
+RC10's decisions do not carry over.
 
 [**Server RC10 at b9923a21**](b9923a21/) is on hold. The private
 C# origin behind nginx has **4 of 7** [decisions](../../docs/READINESS.md#production-exit-criteria).

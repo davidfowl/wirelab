@@ -1,0 +1,289 @@
+{
+  "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
+  "archives": {
+    "dotnet": "225e3bff4ec226a5147ec1ccd6d6c97e316f8af762bf84c12f7e4b222ec62f14",
+    "blood": "d53e47ae82e13322226ec8deadf1920a9021b5811ce6f1a7baaba3a75fb4293f",
+    "rattle": "12a7c4e89f500ceb0e242c52b9ee3b66c167c3dc5a542ee089e5a34396af88eb"
+  },
+  "nginx": {
+    "binary": "0f2e736f539294214dc1367884342b6f6557f1a7ef6824fe1b43425cff8c3134",
+    "template": "9927b71c1dcd340d9385fae242002145222f62ac8dbddefa5e4d90fe072f13f1"
+  },
+  "harness": "61656ca9a0ce19400a2a92abe4aa599cf3bb40b1",
+  "results": [
+    {
+      "server": "csharp",
+      "client": "csharp",
+      "profile": "stream",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "Four streamed uploads and downloads of 262171 bytes plus successor passed"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18096 200 200\n2 2 POST /echo 127.0.0.1:18096 200 200\n2 3 POST /echo 127.0.0.1:18096 200 200\n2 4 POST /echo 127.0.0.1:18096 200 200\n2 5 GET / 127.0.0.1:18096 200 200\n"
+    },
+    {
+      "server": "csharp",
+      "client": "blood",
+      "profile": "stream",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "Four streamed uploads and downloads of 262171 bytes plus successor passed"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18096 200 200\n2 2 POST /echo 127.0.0.1:18096 200 200\n2 3 POST /echo 127.0.0.1:18096 200 200\n2 4 POST /echo 127.0.0.1:18096 200 200\n2 5 GET / 127.0.0.1:18096 200 200\n"
+    },
+    {
+      "server": "csharp",
+      "client": "rattle",
+      "profile": "stream",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "Four streamed uploads and downloads of 262171 bytes plus successor passed"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18096 200 200\n2 2 POST /echo 127.0.0.1:18096 200 200\n2 3 POST /echo 127.0.0.1:18096 200 200\n2 4 POST /echo 127.0.0.1:18096 200 200\n2 5 GET / 127.0.0.1:18096 200 200\n"
+    },
+    {
+      "server": "csharp",
+      "client": "observer",
+      "profile": "buffered",
+      "route": "direct",
+      "status": "passed",
+      "steps": [
+        "get",
+        "head",
+        "echo",
+        "reused",
+        "missing",
+        "eof"
+      ]
+    },
+    {
+      "server": "csharp",
+      "client": "observer",
+      "profile": "buffered",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "get",
+        "head",
+        "echo",
+        "reused",
+        "missing",
+        "eof"
+      ],
+      "log": "2 1 GET / 127.0.0.1:18096 200 200\n2 2 HEAD / 127.0.0.1:18096 200 200\n2 3 POST /echo 127.0.0.1:18096 200 200\n2 4 GET / 127.0.0.1:18096 200 200\n2 5 GET /missing 127.0.0.1:18096 404 404\n"
+    },
+    {
+      "server": "csharp",
+      "client": "observer",
+      "profile": "continue",
+      "route": "direct",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "echo",
+        "reused",
+        "eof"
+      ]
+    },
+    {
+      "server": "csharp",
+      "client": "observer",
+      "profile": "continue",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "echo",
+        "reused",
+        "eof"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18096 200 200\n2 2 GET / 127.0.0.1:18096 200 200\n"
+    },
+    {
+      "server": "blood",
+      "client": "csharp",
+      "profile": "stream",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "Four streamed uploads and downloads of 262171 bytes plus successor passed"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18097 200 200\n2 2 POST /echo 127.0.0.1:18097 200 200\n2 3 POST /echo 127.0.0.1:18097 200 200\n2 4 POST /echo 127.0.0.1:18097 200 200\n2 5 GET / 127.0.0.1:18097 200 200\n"
+    },
+    {
+      "server": "blood",
+      "client": "blood",
+      "profile": "stream",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "Four streamed uploads and downloads of 262171 bytes plus successor passed"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18097 200 200\n2 2 POST /echo 127.0.0.1:18097 200 200\n2 3 POST /echo 127.0.0.1:18097 200 200\n2 4 POST /echo 127.0.0.1:18097 200 200\n2 5 GET / 127.0.0.1:18097 200 200\n"
+    },
+    {
+      "server": "blood",
+      "client": "rattle",
+      "profile": "stream",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "Four streamed uploads and downloads of 262171 bytes plus successor passed"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18097 200 200\n2 2 POST /echo 127.0.0.1:18097 200 200\n2 3 POST /echo 127.0.0.1:18097 200 200\n2 4 POST /echo 127.0.0.1:18097 200 200\n2 5 GET / 127.0.0.1:18097 200 200\n"
+    },
+    {
+      "server": "blood",
+      "client": "observer",
+      "profile": "buffered",
+      "route": "direct",
+      "status": "passed",
+      "steps": [
+        "get",
+        "head",
+        "echo",
+        "reused",
+        "missing",
+        "eof"
+      ]
+    },
+    {
+      "server": "blood",
+      "client": "observer",
+      "profile": "buffered",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "get",
+        "head",
+        "echo",
+        "reused",
+        "missing",
+        "eof"
+      ],
+      "log": "2 1 GET / 127.0.0.1:18097 200 200\n2 2 HEAD / 127.0.0.1:18097 200 200\n2 3 POST /echo 127.0.0.1:18097 200 200\n2 4 GET / 127.0.0.1:18097 200 200\n2 5 GET /missing 127.0.0.1:18097 404 404\n"
+    },
+    {
+      "server": "blood",
+      "client": "observer",
+      "profile": "continue",
+      "route": "direct",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "echo",
+        "reused",
+        "eof"
+      ]
+    },
+    {
+      "server": "blood",
+      "client": "observer",
+      "profile": "continue",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "echo",
+        "reused",
+        "eof"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18097 200 200\n2 2 GET / 127.0.0.1:18097 200 200\n"
+    },
+    {
+      "server": "rattle",
+      "client": "csharp",
+      "profile": "stream",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "Four streamed uploads and downloads of 262171 bytes plus successor passed"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18098 200 200\n2 2 POST /echo 127.0.0.1:18098 200 200\n2 3 POST /echo 127.0.0.1:18098 200 200\n2 4 POST /echo 127.0.0.1:18098 200 200\n2 5 GET / 127.0.0.1:18098 200 200\n"
+    },
+    {
+      "server": "rattle",
+      "client": "blood",
+      "profile": "stream",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "Four streamed uploads and downloads of 262171 bytes plus successor passed"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18098 200 200\n2 2 POST /echo 127.0.0.1:18098 200 200\n2 3 POST /echo 127.0.0.1:18098 200 200\n2 4 POST /echo 127.0.0.1:18098 200 200\n2 5 GET / 127.0.0.1:18098 200 200\n"
+    },
+    {
+      "server": "rattle",
+      "client": "rattle",
+      "profile": "stream",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "Four streamed uploads and downloads of 262171 bytes plus successor passed"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18098 200 200\n2 2 POST /echo 127.0.0.1:18098 200 200\n2 3 POST /echo 127.0.0.1:18098 200 200\n2 4 POST /echo 127.0.0.1:18098 200 200\n2 5 GET / 127.0.0.1:18098 200 200\n"
+    },
+    {
+      "server": "rattle",
+      "client": "observer",
+      "profile": "buffered",
+      "route": "direct",
+      "status": "passed",
+      "steps": [
+        "get",
+        "head",
+        "echo",
+        "reused",
+        "missing",
+        "eof"
+      ]
+    },
+    {
+      "server": "rattle",
+      "client": "observer",
+      "profile": "buffered",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "get",
+        "head",
+        "echo",
+        "reused",
+        "missing",
+        "eof"
+      ],
+      "log": "2 1 GET / 127.0.0.1:18098 200 200\n2 2 HEAD / 127.0.0.1:18098 200 200\n2 3 POST /echo 127.0.0.1:18098 200 200\n2 4 GET / 127.0.0.1:18098 200 200\n2 5 GET /missing 127.0.0.1:18098 404 404\n"
+    },
+    {
+      "server": "rattle",
+      "client": "observer",
+      "profile": "continue",
+      "route": "direct",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "echo",
+        "reused",
+        "eof"
+      ]
+    },
+    {
+      "server": "rattle",
+      "client": "observer",
+      "profile": "continue",
+      "route": "nginx",
+      "status": "passed",
+      "steps": [
+        "continue",
+        "echo",
+        "reused",
+        "eof"
+      ],
+      "log": "2 1 POST /echo 127.0.0.1:18098 200 200\n2 2 GET / 127.0.0.1:18098 200 200\n"
+    }
+  ],
+  "filesCheckedAfter": true
+}

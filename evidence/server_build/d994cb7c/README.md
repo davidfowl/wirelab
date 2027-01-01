@@ -2,10 +2,11 @@
 
 # Server RC11
 
-**Built twice, with identical files. No release decision has been made on it.**
+**C# private origin: 2 of 7 decisions pass.** They are HTTP behavior and
+interoperability. Two clean runs built identical files.
 The commit is [d994cb7ca370ceeabe4c288828105b030e11af51](https://github.com/davidfowl/wirelab/tree/d994cb7ca370ceeabe4c288828105b030e11af51).
 RC10 stands at 4 of 7 decisions. None of them carries over, because the
-C# library changed.
+C# library changed. We ran two of the checks again.
 
 [First build](https://github.com/davidfowl/wirelab/actions/runs/53165743018) · [Second build](https://github.com/davidfowl/wirelab/actions/runs/53165744871) · [Whole verification, listing every failure](https://github.com/davidfowl/wirelab/actions/runs/53134554587)
 
@@ -49,13 +50,47 @@ The reports differ only in timings and memory samples.
   parts on three machines. That run goes on after a failure and lists them
   all, so it does not count as the strict run.
 
+## Does the C# origin behave correctly behind nginx?
+
+**Yes, on every check RC10 passed.** We ran RC8's drivers unchanged on the
+downloaded files, on private loopback on 1 January 2027.
+
+| Check | Result |
+|---|---|
+| [RFC, switch and duplex checks](contracts/dotnet.json) | 113 requests, 13 switch requests and 30 duplex lines on each copy. The output is the same as RC10's, line for line. |
+| Requests through nginx | 21/21 on each copy ([first](profile/dotnet-left.json), [second](profile/dotnet-longer-right.json)) |
+| Waiting behind 64 full slots | Answered 272 ms and 277 ms after dialing, including the 250 ms hold |
+| [Who sent the 503?](outcomes/refusals-dotnet.json) | nginx when it was full, with no overload counted at the origin. The origin when its upload credit ran out, with one. |
+
+The [RFC audit](../../RFC9112.md) carries over, because the conformance files
+are the same as RC10's. These checks ran on one machine. They say nothing
+about the slowest replies under load.
+
+## Can other clients and servers use it?
+
+**Yes, with required data in the body.** Each result below equals RC10's.
+
+| Check | Result |
+|---|---|
+| [Go and Node, direct](interop/direct.json) | 12/12 |
+| [Go and Node through nginx](interop/nginx.json) | 6/12. nginx dropped the request trailer in all six chunked uploads. The [private route](../../../bench/soak/origin/#private-origin-contract) excludes applications that need one. |
+| [Echo through nginx](interop/echo.json) | 9/9 pairs and 12/12 independent reads |
+| [Seven stores](interop/SHA256SUMS) | 595 cases. The 139 lines match the recorded output except for Node's version. |
+
+The comparison programs were built on this machine as [documented](../819e2e5d/interop/BUILD.md),
+so the nginx, Go and Kestrel files have other hashes than RC10's. nginx is
+still 1.31.12. Node is 24.24.0, where RC10 used 24.22.3. Nobody has
+repeated these checks yet. Use the [archive procedure](../97696b55/results.md#reproduce-the-archive-checks)
+and the [comparison procedure](../1b9c934e/interop/#repeat-the-comparison)
+with these [archives](archives.csv) and [inputs](interop/SHA256SUMS).
+
 ## What is still needed?
 
-All seven [decisions](../../../docs/READINESS.md#production-exit-criteria),
-on these files:
+Five [decisions](../../../docs/READINESS.md#production-exit-criteria) on
+these files, and a strict run:
 
 - a strict run, with all three parts passing in one attempt
-- the HTTP, proof and interoperability checks that RC10 passed
+- proof coverage, connected to this C# library
 - resources, including the allocation RC10 needed an exception for
 - load from a separate host ([#9](https://github.com/davidfowl/wirelab/issues/9))
 - promotion and rollback with an approved fallback ([#10](https://github.com/davidfowl/wirelab/issues/10))
