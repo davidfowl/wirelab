@@ -80,7 +80,7 @@ class Standby(driver.Proxy):
         await driver.until(lambda: self.channel.poll())
         step.update(self.channel.recv())
 
-    async def lose_controller(self, now, step):
+    def confirm_loss(self, now, step):
         self.stop_controller()
         require(self.controller.exitcode == -signal.SIGKILL, "primary did not die at the barrier")
         step.update(lost=now(), controller_exit=self.controller.exitcode)
@@ -90,7 +90,10 @@ class Standby(driver.Proxy):
         # the dead primary's count to authorize retirement.
         workers, events = self.state()
         step["at_loss"] = dict(workers=workers, events=events)
-        require(len(retired(workers, events, 0, 2)) == 1, "expected an outstanding upload")
+        require(len(retired(workers, events, 0, 2)) == 1, "expected one old worker still serving")
+
+    async def lose_controller(self, now, step):
+        self.confirm_loss(now, step)
         step["held_after_loss"] = int(await run.ask(self.origins[0], b"/free"))
         step["credit_queries"] += 1
         require(step["held_after_loss"] == run.BUDGET - 2, "upload no longer held")
@@ -101,7 +104,7 @@ def target():
     return edge.select_probe(BASE, RC10, PROBE)
 
 
-def check_control(row, template):
+def check_handoff(row, template):
     require(row["runtime"] == "11.0.1" and row["processors"] == 4 and row["heap"] == run.HEAP_LIMIT
             and list(row["nofile"]) == [512, 512], "different local process limits")
     require(row["template"] == sha256(template.encode()).hexdigest(), "different route")
@@ -113,8 +116,6 @@ def check_control(row, template):
             "wrong takeover order")
     require(step["controller_exit"] == -signal.SIGKILL and step["writers"] == step["retained"]
             and len(step["writers"]) == len(set(step["writers"])) == 2, "missing controller or writers")
-    require(step["held_after_loss"] == run.BUDGET - 2 and step["free"] == row["free"] == run.BUDGET,
-            "wrong upload credit")
     workers = row["workers"]
     require(workers == step["at_loss"]["workers"], "different workers after takeover")
     first, = retired(workers, step["at_loss"]["events"], 0, 2)
@@ -123,7 +124,15 @@ def check_control(row, template):
     require(retired(workers, row["events"], 0, 2) == set(workers[:2]), "incomplete retirement")
     old, new = row["ports"]
     require(old != new, "same origin")
-    require(step["credit_queries"] >= 3 and row["exits"] == [0, 0], "missing check or failed drain")
+    require(row["exits"] == [0, 0], "failed drain")
+
+
+def check_control(row, template):
+    check_handoff(row, template)
+    step = row["step"]
+    require(step["held_after_loss"] == run.BUDGET - 2 and step["free"] == row["free"] == run.BUDGET,
+            "wrong upload credit")
+    require(step["credit_queries"] >= 3, "missing credit check")
 
 
 def check_probes(row, get, post):
@@ -141,9 +150,9 @@ def check_counts(row, old, new):
         require(totals["Completed"] == count == sum(totals.values()), "wrong completion count")
 
 
-def trace(label):
-    return (f'trace "{label}"\n  from scenario 1 seed 0\n  observes ' + ", ".join(MARKS)
-            + "\n  expect holds\n" + "".join(f"  {m} {i}\n" for i, m in enumerate(MARKS)))
+def trace(label, marks=MARKS):
+    return (f'trace "{label}"\n  from scenario 1 seed 0\n  observes ' + ", ".join(marks)
+            + "\n  expect holds\n" + "".join(f"  {m} {i}\n" for i, m in enumerate(marks)))
 
 
 def validate(row):
