@@ -123,7 +123,9 @@ def cleanup(*, expired_only, now=None):
             continue
         rows = inventory()
         if not rows and empty:
-            az("group", "update", "-n", GROUP, "--remove", f"tags.{LEASE}", output="none")
+            # Delete only this exact tag pair, preserving a replacement lease.
+            az("tag", "update", "--resource-id", info["id"], "--operation", "Delete",
+               "--tags", f"{LEASE}={owner}-{expiry}", output="none")
             require(lease(group())[0] is None and not inventory(), "Cleanup not confirmed")
             print("Verified empty resource group after", owner)
             return
@@ -140,7 +142,10 @@ def cleanup(*, expired_only, now=None):
                 require(row["id"].lower() == expected, "Unexpected resource ID")
                 print("Removing", name, flush=True)
                 try:
-                    az("resource", "delete", "--ids", row["id"], output="none")
+                    # The CLI can select a Compute API ahead of a region's rollout.
+                    # Match the VM API used by trial.bicep.
+                    version = ("--api-version", "2024-11-01") if kind == "microsoft.compute/virtualmachines" else ()
+                    az("resource", "delete", "--ids", row["id"], *version, output="none")
                 except RuntimeError:
                     print("Will recheck", name)
         if attempt < 11:

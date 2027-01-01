@@ -33,15 +33,16 @@ class Lifecycle(TestCase):
             if verb == "show":
                 return dict(name="wirelab-testing", id=self.group, tags=self.tags.copy())
             if verb == "update":
-                if "--set" in args:
-                    key, value = args[args.index("--set") + 1].split("=", 1)
-                    self.assertEqual(key, "tags.wirelabLease")
-                    self.tags["wirelabLease"] = value
-                else:
-                    self.assertEqual(args[args.index("--remove") + 1], "tags.wirelabLease")
-                    self.assertFalse(self.resources, "lease released with resources still present")
-                    del self.tags["wirelabLease"]
+                key, value = args[args.index("--set") + 1].split("=", 1)
+                self.assertEqual(key, "tags.wirelabLease")
+                self.tags["wirelabLease"] = value
                 return
+        if (area, verb) == ("tag", "update"):
+            self.assertEqual(args, ("--resource-id", self.group, "--operation", "Delete",
+                                    "--tags", "wirelabLease=" + self.tags["wirelabLease"]))
+            self.assertFalse(self.resources, "lease released with resources still present")
+            del self.tags["wirelabLease"]
+            return
         if (area, verb) == ("deployment", "group"):
             self.assertEqual(args[0], "list")
             self.assertIn("wl-123-2", args[-1])
@@ -54,6 +55,10 @@ class Lifecycle(TestCase):
             return list(self.resources.values())
         if (area, verb) == ("resource", "delete"):
             resource = args[args.index("--ids") + 1]
+            if self.resources[resource]["type"].lower() == "microsoft.compute/virtualmachines":
+                self.assertEqual(args[args.index("--api-version") + 1], "2024-11-01")
+            else:
+                self.assertNotIn("--api-version", args)
             if resource in self.busy:
                 raise RuntimeError("still attached")
             del self.resources[resource]
