@@ -47,10 +47,11 @@ def check_outcomes(report):
 
 class Monitor:
     switches = SWITCHES
+    targets = staticmethod(lambda: targets(RC9))
     check_outcomes = staticmethod(check_outcomes)
 
     def __init__(self, args, report):
-        self.targets = targets(RC9)
+        self.targets = self.targets()
         for target in self.targets:
             require(target.record.get("outcome_args") == [*target.record["route_args"], "--outcomes"],
                     "both applications must support outcome reporting")
@@ -115,14 +116,14 @@ def schedule(report):
         require(step["free"] == run.BUDGET and step["steady_replies"] > 0, "incomplete retirement")
 
 
-def capture(args):
+def capture(args, monitor=Monitor):
     report = dict(seconds=SECONDS, rate=demand.TARGET, switches=[], windows=[],
                   outcomes=[{}, {}, {}], issues=[], samples=[])
     with (args.output / "report.json").open("x") as output:
         try:
-            monitor = Monitor(args, report)
+            observer = monitor(args, report)
             with (args.output / "switches.trace").open("x") as trace, redirect_stdout(trace):
-                driver.capture(args, report, monitor=monitor)
+                driver.capture(args, report, monitor=observer)
             schedule(report)
             measurements(report)
         except BaseException as exc:
@@ -132,7 +133,7 @@ def capture(args):
             print(json.dumps(report, indent=2), file=output)
 
 
-if __name__ == "__main__":
+def main(monitor=Monitor):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("nginx", type=Path)
     parser.add_argument("archives", type=Path, nargs=2)
@@ -140,4 +141,8 @@ if __name__ == "__main__":
     parser.add_argument("--groups", type=Path, nargs=3, required=True)
     parser.add_argument("--rss-rollup", action="store_true", help="also time and record smaps_rollup RSS")
     parser.set_defaults(driver_cpu=None)
-    capture(parser.parse_args())
+    capture(parser.parse_args(), monitor)
+
+
+if __name__ == "__main__":
+    main()

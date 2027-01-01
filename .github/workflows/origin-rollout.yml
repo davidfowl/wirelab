@@ -1,6 +1,7 @@
 name: C# origin promotion and rollback
 
-# Count outcomes on RC9, RC10 and a fresh RC9 during 12 minutes of traffic.
+# Count outcomes on RC9, RC10 and a fresh RC9 during 12 minutes of traffic,
+# or on RC10, RC11 and a fresh RC10.
 # All processes share one runner. This cannot qualify separate-host demand.
 on:
   workflow_dispatch:
@@ -11,6 +12,10 @@ on:
         default: false
       nginx_compare:
         description: Check the private nginx route and compare both configurations on RC10
+        type: boolean
+        default: false
+      rc11:
+        description: Change from RC10 to RC11 and back instead of RC9 and RC10
         type: boolean
         default: false
 
@@ -29,14 +34,16 @@ jobs:
       NGINX_COMPARE: ${{ inputs.nginx_compare }}
       RC9: evidence/server_build/5fcf11ef
       RC10: evidence/server_build/b9923a21
+      RC11: evidence/server_build/d994cb7c
+      NEXT: ${{ inputs.rc11 }}
     if: github.repository == 'davidfowl/wirelab' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Reject conflicting diagnostics
-        if: inputs.backlog_only && inputs.nginx_compare
+        if: (inputs.backlog_only && inputs.nginx_compare) || (inputs.rc11 && (inputs.backlog_only || inputs.nginx_compare))
         run: |
-          echo "Choose only one of backlog_only and nginx_compare." >&2
+          echo "Choose only one of backlog_only, nginx_compare and rc11." >&2
           exit 2
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -57,8 +64,13 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$destination"
             echo "$digest  $destination" | sha256sum --check --status
           }
-          fetch_archive "$RC9/archives.csv" load-dotnet.zip "$RUNNER_TEMP/rc9.zip"
-          fetch_archive "$RC10/resources/archives.csv" writer-half-load.zip "$RUNNER_TEMP/rc10.zip"
+          if [[ $NEXT == true ]]; then
+            fetch_archive "$RC10/archives.csv" load-dotnet.zip "$RUNNER_TEMP/rc10.zip"
+            fetch_archive "$RC11/archives.csv" load-dotnet.zip "$RUNNER_TEMP/rc11.zip"
+          else
+            fetch_archive "$RC9/archives.csv" load-dotnet.zip "$RUNNER_TEMP/rc9.zip"
+            fetch_archive "$RC10/resources/archives.csv" writer-half-load.zip "$RUNNER_TEMP/rc10.zip"
+          fi
 
       - name: Install the pinned runtime and SDK
         run: scripts/setup-dotnet.sh
@@ -75,7 +87,7 @@ jobs:
               bash /src/comparison/boundary/build-nginx.sh /src/comparison/sources/nginx /out/nginx
             '
           nginx="$RUNNER_TEMP/build/nginx/objs/nginx"
-          for records in "$RC9" "$RC10"; do
+          for records in "$RC9" "$RC10" "$RC11"; do
             digest=$(awk '$2=="peers/nginx/objs/nginx" {print $1}' "$records/interop/SHA256SUMS")
             echo "$digest  $nginx" | sha256sum --check --status
           done
@@ -89,6 +101,7 @@ jobs:
           python3 -B -m unittest evidence.server_build.test_edge \
             evidence.server_build.97696b55.rollout.test_run \
             evidence.server_build.b9923a21.rollout.test_run \
+            evidence.server_build.d994cb7c.rollout.test_run \
             evidence.server_build.b9923a21.rollout.test_samples \
             evidence.server_build.b9923a21.rollout.test_takeover \
             evidence.server_build.b9923a21.rollout.test_pressure \
@@ -105,6 +118,12 @@ jobs:
           elif [[ $NGINX_COMPARE == true ]]; then
             leaves=("$prefix"-{a1,b1,b2,a2})
             label=nginx-compare
+          elif [[ $NEXT == true ]]; then
+            label=rollout-rc11
+          fi
+          before=rc9 candidate=rc10
+          if [[ $NEXT == true ]]; then
+            before=rc10 candidate=rc11
           fi
           for group in "${leaves[@]}"; do
             sudo mkdir "$group"
@@ -117,8 +136,12 @@ jobs:
             echo "$label"
             echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT"
             echo "$GITHUB_WORKFLOW_SHA $RUNNER_OS $RUNNER_ARCH"
-            jq -r .revision "$RC9/load/dotnet.json"
-            jq -r '.revision, .probe_revision, .harness' "$RC10/resources/writer/measured.json"
+            if [[ $NEXT == true ]]; then
+              jq -r .revision "$RC10/load/dotnet.json" "$RC11/load/dotnet.json"
+            else
+              jq -r .revision "$RC9/load/dotnet.json"
+              jq -r '.revision, .probe_revision, .harness' "$RC10/resources/writer/measured.json"
+            fi
             uname -r
             dpkg-query -W libc6 libcrypt1 libpcre2-8-0 cgroup-tools
             docker image inspect --format '{{index .RepoDigests 0}}' debian:trixie-slim
@@ -127,7 +150,7 @@ jobs:
             python3 --version
             dotnet --version
             dotnet --list-runtimes | cut -d' ' -f1,2
-            sha256sum "$NGINX" "$RUNNER_TEMP/rc9.zip" "$RUNNER_TEMP/rc10.zip" | cut -d' ' -f1
+            sha256sum "$NGINX" "$RUNNER_TEMP/$before.zip" "$RUNNER_TEMP/$candidate.zip" | cut -d' ' -f1
           } > "$RUNNER_TEMP/results/machine.txt"
 
       - name: Check controller loss with the configured number of pending GETs
@@ -171,18 +194,22 @@ jobs:
           run_nginx_trial compare --group-prefix "$GROUP_PREFIX"
           python3 -B -m bench.soak.origin.nginx.report --hosted "$results/compare" > "$results/score.jsonl"
 
-      - name: Promote RC10 and roll back to a fresh RC9 on private loopback
+      - name: Promote the candidate and roll back to a fresh fallback on private loopback
         if: ${{ !inputs.backlog_only && !inputs.nginx_compare }}
         run: |
           source env.sh
           results="$RUNNER_TEMP/results"
+          records=b9923a21 before=rc9 candidate=rc10
+          if [[ $NEXT == true ]]; then
+            records=d994cb7c before=rc10 candidate=rc11
+          fi
           status=0
           sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" DOTNET_PROCESSOR_COUNT=4 \
             DOTNET_GCHeapHardLimit=0x6000000 DOTNET_CLI_TELEMETRY_OPTOUT=1 \
             GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" \
             prlimit --nofile=512:512 python3 -B tools/netns.py \
-            python3 -B -m evidence.server_build.b9923a21.rollout.run \
-            "$NGINX" "$RUNNER_TEMP/rc9.zip" "$RUNNER_TEMP/rc10.zip" "$results" \
+            python3 -B -m "evidence.server_build.$records.rollout.run" \
+            "$NGINX" "$RUNNER_TEMP/$before.zip" "$RUNNER_TEMP/$candidate.zip" "$results" \
             --groups "$GROUP_PREFIX-before" "$GROUP_PREFIX-candidate" "$GROUP_PREFIX-after" || status=$?
           echo "$status" > "$results/exit.txt"
           exit "$status"
