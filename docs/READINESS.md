@@ -252,7 +252,9 @@ and independent rebuild checks remain blockers even if load tests pass.
 decisions for the C# private origin.** [HTTP behavior](../evidence/server_build/d994cb7c/#does-the-c-origin-behave-correctly-behind-nginx)
 and [interoperability](../evidence/server_build/d994cb7c/#can-other-clients-and-servers-use-it)
 pass. [Resources](../evidence/server_build/d994cb7c/resources/) miss one limit:
-5.1% too much allocation at 100/s, which waits for the owner. Two clean runs
+5.1% too much allocation at 100/s, which waits for the owner. A [12-minute
+change](../evidence/server_build/d994cb7c/rollout/) from RC10 to RC11 and back
+lost none of 144,000 requests. Operations still needs an approved fallback. Two clean runs
 made the same files. It has the C# fixes that landed
 after RC10. RC10's decisions below
 do not carry over to it.

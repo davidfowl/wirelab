@@ -103,9 +103,11 @@ nginx switched to the new one and the old one was told to stop.
 Vigil accepts the order of events in [both](forward/dotnet.trace)
 [changes](rollback/dotnet.trace) and in the [restart](restart/origin_restart.trace).
 Moving the refill ahead of the drain breaks its rule in both directions.
-These runs are short and all on one machine. The
-[12-minute rehearsal](../b9923a21/rollout/) has not run for RC11, and the
-operations decision stays open.
+
+**It also holds under steady traffic.** In a [12-minute run](rollout/) at
+200 requests a second from RC10 to RC11 and back, all 144,000 requests
+completed. All of this ran on one machine at a time, and the operations
+decision stays open.
 
 ## Do the reader proofs hold for this library?
 
@@ -137,8 +139,8 @@ these files, and a strict run:
 - resources: [every limit holds but one](resources/). At 100/s it allocates
   5.1% too much per reply, and the owner decides whether to accept that
 - load from a separate host ([#9](https://github.com/davidfowl/wirelab/issues/9))
-- operations: [short changes pass](#can-a-running-server-be-replaced). It needs
-  sustained traffic, an approved fallback and the real deployment tools ([#10](https://github.com/davidfowl/wirelab/issues/10))
+- operations: [changes to RC11 and back pass](#can-a-running-server-be-replaced). It
+  needs an approved fallback and the real deployment tools ([#10](https://github.com/davidfowl/wirelab/issues/10))
 - an uninterrupted clean run and an independent review ([#11](https://github.com/davidfowl/wirelab/issues/11))
 
 GitHub keeps the archives for 30 days, until 31 January 2027.
