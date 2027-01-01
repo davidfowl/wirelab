@@ -22,6 +22,9 @@ on:
       error_ns:
         description: Load only, measured clock error bound in ns
         type: string
+      reviewed_sha:
+        description: Optional full main SHA for a reviewed Dsv7 batch
+        type: string
       rollout_rss_sha:
         description: Optional full main SHA for a D4s v7 rollout with page-table RSS measurements
         type: string
@@ -40,6 +43,7 @@ concurrency:
 
 env:
   MODE: ${{ inputs.mode }}
+  REVIEWED_SHA: ${{ inputs.reviewed_sha }}
   ROLLOUT_RSS_SHA: ${{ inputs.rollout_rss_sha }}
   REVISION: ${{ inputs.revision }}
   RATE: ${{ inputs.rate }}
@@ -69,7 +73,7 @@ jobs:
         run: |
           for file in scripts/azure/*.sh; do bash -n "$file"; done
           python3 -B -m unittest bench.soak.origin.observer.test_rollup
-          python3 -B -m unittest scripts.azure.test_lifecycle scripts.azure.test_pair scripts.azure.test_pipeline
+          python3 -B -m unittest scripts.azure.test_lifecycle scripts.azure.test_pair scripts.azure.test_pipeline scripts.azure.test_verify
       - name: Require explicit enablement and a fresh dispatch
         if: inputs.provision
         env:

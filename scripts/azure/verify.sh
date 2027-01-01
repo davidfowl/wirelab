@@ -34,9 +34,6 @@ runuser -u verifier -- bash -euc '
   rustup toolchain install 1.100.1 --profile minimal
   rustup default 1.100.1
   scripts/setup-toolchains.sh --rattle
-  source env.sh
-  cd comparison/blood-http
-  blood pkg fetch
 '
 
 # Run as root for the network namespaces, strace and thread limits. A Bazel
@@ -46,6 +43,19 @@ git config --system --add safe.directory "$(realpath ../.tools/rattle)"
 chmod o+x "$HOME"
 unshare -U cat "$(realpath ../.tools/rattle)/rattle/bazel/hash_library.sh" > /dev/null
 source env.sh
+# scripts/blood-tests.sh opens the bare mirror as root near the end of
+# verification. Fetch as that same user and check the locked commit now.
+(
+  cd comparison/blood-http
+  blood pkg fetch
+  commit=$(awk -F'"' '/commit:/ {print $2; exit}' package.lock)
+  for repo in "$XDG_CACHE_HOME"/blood/pkgs/git/*.git; do
+    [[ -d $repo ]] || continue
+    if git -C "$repo" cat-file -e "$commit^{commit}"; then exit 0; fi
+  done
+  echo "Cannot read locked Blood commit $commit from the package cache" >&2
+  exit 1
+)
 {
   git rev-parse HEAD
   sha256sum verify.sh ../.tools/rattle/rattle/build/rattle
@@ -63,5 +73,15 @@ source env.sh
 status=0
 ./verify.sh native > "$RESULTS/verify.log" 2>&1 || status=$?
 echo "$status" > "$RESULTS/exit.txt"
+# Keep the exact strict adapter's library for offline comparison, including
+# when a later test fails. An early failure might precede the first build.
+library=tests/library/csharp/bin/Release/net11.0/Http11.dll
+if [[ -f $library ]]; then
+  cp "$library" "$RESULTS/Http11.dll"
+  (cd "$RESULTS" && sha256sum Http11.dll > strict.sha256)
+elif (( status == 0 )); then
+  echo "Missing strict C# library" >&2
+  exit 1
+fi
 tail -20 "$RESULTS/verify.log"
 exit "$status"

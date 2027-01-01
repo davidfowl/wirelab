@@ -52,15 +52,17 @@ rc=b9923a213f3c5b19a75e137ca252a088fd195573
 git merge-base --is-ancestor "$rc" HEAD
 git show "$rc:verify.sh" | sha256sum
 sha256sum scripts/azure/verify.sh
-gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=verify -f revision="$rc" -f provision=false
+test "$(git rev-parse HEAD)" = "${reviewed_sha:?set the reviewed full main SHA}"
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=verify \
+  -f reviewed_sha="$reviewed_sha" -f revision="$rc" -f provision=false
 ```
 
 Expected native script `373f404a65079c393436391969795825c3af74f65d30e74c4850c3f8eb7d463c`
 and [guest script](../../../../scripts/azure/verify.sh)
-`69815e1f05f82ea611ad5d22200996e561326c5d39fedd4a8cc5257877cbf279`.
+`ab857d9663c88e10ee704d0496ff2d83555bf9f1e3c0d51a15e1d27b55c3e0ea`.
 The guest checks out the candidate separately, installs the pinned tools,
 then runs `./verify.sh native` once without resuming, splitting or skipping.
-Keep the machine record, tool and rebuilt library hashes, full log, exit
+Keep the machine record, tool hashes, `Http11.dll`, `strict.sha256`, full log, exit
 status and result receipt. Compare the rebuilt library to the distributed
 bits and account for any path-dependent differences. Recheck the exact
 writer archive separately. An independent reviewer decides whether the

@@ -27,6 +27,20 @@ class PipelineTests(TestCase):
         for mode, count in (("verify", 0), ("rollout", 2), ("load", 1)):
             self.assertEqual(len(provision.inputs(mode)), count)
 
+    def test_reviewed_harness_and_generation(self):
+        for mode in ("verify", "rollout", "load"):
+            settings = dict(GITHUB_SHA=SHA, MODE=mode, REVIEWED_SHA=SHA, WIRELAB_VM_GENERATION="v7",
+                            RATE="100", DRIFT_PPB="10", ERROR_NS="1")
+            if mode == "verify":
+                settings["REVISION"] = "b" * 40
+            plan = provision.plan(settings)
+            self.assertEqual(plan["HARNESS"], SHA)
+            self.assertEqual(plan["REVISION"], settings.get("REVISION", SHA))
+            for change in (dict(GITHUB_SHA="c" * 40), dict(REVIEWED_SHA="main"),
+                           dict(WIRELAB_VM_GENERATION="v5"), dict(WIRELAB_VM_GENERATION="")):
+                with self.subTest(mode=mode, change=change), self.assertRaises(ValueError):
+                    provision.plan(settings | change)
+
     def test_rollup_pinned_before_deployment(self):
         settings = dict(GITHUB_SHA=SHA, MODE="rollout", WIRELAB_VM_GENERATION="v7")
         self.assertNotIn("RSS_ROLLUP", provision.plan(settings))

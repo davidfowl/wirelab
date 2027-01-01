@@ -126,6 +126,21 @@ gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=rollout
 gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=rollout -f provision=true
 ```
 
+For an owner-approved Dsv7 batch, supply `reviewed_sha` on **both** the
+preflight and the live dispatch. Set it to the full main commit the reviewer
+checked. Preflight and launch each reject a different dispatch SHA or
+generation before reserving a lease. This input is optional for general
+use. It does not select the candidate or authorize a paid run.
+
+For [RC10 strict verification](../../bench/soak/origin/observer/trials.md#strict-verification-on-one-host)
+set `revision` to the frozen library commit. Compare both script hashes in
+the preflight with the reviewed plan. The guest checks that the verification
+user can read the locked Blood commit before starting the native suite.
+Check `strict.sha256` against the attached `Http11.dll` in the result
+directory. A late failure can leave both files. Check the receipt, native
+exit and full log as well. A successful native exit without the library
+fails collection on the guest.
+
 Load and rollout require the [RC10](../../evidence/server_build/b9923a21/resources/archives.csv)
 writer archive. Rollout also needs [RC9](../../evidence/server_build/5fcf11ef/archives.csv).
 Both GitHub artifacts expire on 30 January 2027. If unavailable, restore

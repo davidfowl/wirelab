@@ -31,6 +31,9 @@ def plan(env):
         require(re.fullmatch("[0-9a-f]{40}", value), "Expected a full Git commit")
     require(mode == "verify" or revision == harness, "Load and rollout use the frozen C# archives")
     args = dict(MODE=mode, REVISION=revision, HARNESS=harness)
+    if env.get("REVIEWED_SHA"):
+        require(env["REVIEWED_SHA"] == harness, "Dispatch changed from the reviewed main SHA")
+        require(env.get("WIRELAB_VM_GENERATION") == "v7", "Reviewed batch requires Dsv7")
     if env.get("ROLLOUT_RSS_SHA"):
         require(mode == "rollout" and env["ROLLOUT_RSS_SHA"] == harness,
                 "RSS diagnostics require the reviewed main SHA and rollout mode")
@@ -60,6 +63,10 @@ def inputs(mode):
 
 def prepare(settings, folder):
     subprocess.run(["git", "merge-base", "--is-ancestor", settings["REVISION"], settings["HARNESS"]], check=True)
+    if settings["MODE"] == "verify":
+        script = subprocess.check_output(["git", "show", settings["REVISION"] + ":verify.sh"])
+        print("Native script SHA-256", sha256(script).hexdigest())
+        print("Guest script SHA-256", sha256(Path("scripts/azure/verify.sh").read_bytes()).hexdigest())
     for key, row in inputs(settings["MODE"]).items():
         path = folder / key
         with path.open("xb") as file:
