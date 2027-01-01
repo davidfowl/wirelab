@@ -63,10 +63,12 @@ and [guest script](../../../../scripts/azure/verify.sh)
 The guest checks out the candidate separately, installs the pinned tools,
 then runs `./verify.sh native` once without resuming, splitting or skipping.
 Keep the machine record, tool hashes, `Http11.dll`, `strict.sha256`, full log, exit
-status and result receipt. Compare the rebuilt library to the distributed
-bits and account for any path-dependent differences. Recheck the exact
-writer archive separately. An independent reviewer decides whether the
-combination suffices. The previous strict failure stays on record.
+status and result receipt. [Repeat the identity check](../../../../evidence/server_build/b9923a21/review/#which-file-should-we-expect-on-azure)
+on the collected DLL with the same measured writer archive. The preflight
+predicts `72228ae8` for the guest path and requires an exact match to
+the full digest. Keep the hosted `948bacd3` and distributed `f0590cb2`
+results separate. An independent reviewer decides whether the combination
+suffices. The previous strict failure stays on record.
 
 ## Separate-host service trials
 

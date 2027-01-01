@@ -6,8 +6,10 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 
-if (args.Length != 2)
-    throw new ArgumentException("Expected kit and strict Http11.dll paths");
+bool azure = args is [_, _, "--azure"];
+if (args.Length != 2 && !azure)
+    throw new ArgumentException("Expected kit and strict Http11.dll paths, optionally followed by --azure");
+int shift = azure ? 8 : 24;
 
 using var kitFile = File.OpenRead(args[0]);
 using var jobFile = File.OpenRead(args[1]);
@@ -15,6 +17,13 @@ using var kit = new PEReader(kitFile);
 using var job = new PEReader(jobFile);
 var left = kit.GetMetadataReader();
 var right = job.GetMetadataReader();
+
+if (azure)
+{
+    var entry = job.ReadDebugDirectory().Single(e => e.Type == DebugDirectoryEntryType.CodeView);
+    var symbols = job.ReadCodeViewDebugDirectoryData(entry);
+    Console.WriteLine($"Module {right.GetGuid(right.GetModuleDefinition().Mvid)}, PDB {symbols.Guid}, path length {symbols.Path.Length}");
+}
 
 int count = 0;
 foreach (var handle in left.MethodDefinitions)
@@ -54,7 +63,7 @@ var locations = left.FieldDefinitions
     .Select(h => (Kit: left.GetFieldDefinition(h).GetRelativeVirtualAddress(),
                   Job: right.GetFieldDefinition(h).GetRelativeVirtualAddress()))
     .Where(f => f.Kit != 0 || f.Job != 0).ToArray();
-Require(locations.Length == rows && locations.All(f => f.Kit > 0 && f.Job - f.Kit == 24),
+Require(locations.Length == rows && locations.All(f => f.Kit > 0 && f.Job - f.Kit == shift),
     "field offsets");
 var data = kit.GetSectionData(locations.Min(f => f.Kit)).GetContent();
 Require(data.AsSpan().SequenceEqual(job.GetSectionData(locations.Min(f => f.Job)).GetContent().AsSpan()),
@@ -67,8 +76,10 @@ for (int i = 0; i < rows; i++)
 }
 Require(kitMetadata.AsSpan().SequenceEqual(jobMetadata), "remaining CLI metadata");
 CheckFile(kitFile, "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e");
-CheckFile(jobFile, "948bacd3e8910d037bc3b7a45d1edc5b8e603aaf2b6919a95cdcf191ceb4efc4");
-Console.WriteLine($"{count} method bodies, {rows} field addresses shifted by 24, {data.Length} static bytes");
+CheckFile(jobFile, azure
+    ? "72228ae8479d7a52a918cd1347f6725b97b4d38172249e11d8bd317c92a42dab"
+    : "948bacd3e8910d037bc3b7a45d1edc5b8e603aaf2b6919a95cdcf191ceb4efc4");
+Console.WriteLine($"{count} method bodies, {rows} field addresses shifted by {shift}, {data.Length} static bytes");
 
 static void CheckFile(FileStream file, string expected)
 {

@@ -71,6 +71,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WIRELAB_VM_GENERATION: ${{ vars.WIRELAB_VM_GENERATION }}
         run: python3 -B -m scripts.azure.provision prepare
+      - name: Fetch the measured RC10 writer for the separate identity check
+        if: inputs.mode == 'verify' && inputs.revision == 'b9923a213f3c5b19a75e137ca252a088fd195573'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18345561612/zip" > "$RUNNER_TEMP/writer.zip"
+          echo "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736  $RUNNER_TEMP/writer.zip" | sha256sum --check
+      - name: Compare the RC10 guest-path build with the measured writer
+        if: inputs.mode == 'verify' && inputs.revision == 'b9923a213f3c5b19a75e137ca252a088fd195573'
+        run: |
+          scripts/setup-dotnet.sh
+          bash evidence/server_build/b9923a21/review/preflight.sh "$RUNNER_TEMP/writer.zip"
       - name: Compile the trial infrastructure without deploying
         run: az bicep build --file scripts/azure/trial.bicep --stdout > /dev/null
       - name: Exercise lease, cleanup, transport and receipt handling without Azure

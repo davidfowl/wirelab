@@ -11,7 +11,7 @@ test credited to the exact file it ran on.
 |---|---|---|
 | Kit and origin `Http11.dll` | `f0590cb2` | [Reader](../reader/), [writer](../writer.json), [public checks](../reader/public.json) and [cancellation](../rollout/cancellation.json) |
 | Revised `Probe.dll` | `639105fd` | [Measured app](../resources/writer/measured.json) at 65a22762, including [rollout](../rollout/) |
-| Strict `Http11.dll` | `948bacd3` | [Part 1 failed](../#why-did-strict-part-1-stop). [Part 2](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279181) and [part 3 passed](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039278827). |
+| Hosted strict `Http11.dll` | `948bacd3` | [Part 1 failed](../#why-did-strict-part-1-stop). [Part 2](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039279181) and [part 3 passed](https://github.com/davidfowl/wirelab/actions/runs/52970586029/job/164039278827). |
 
 ## Independent release decision
 
@@ -67,6 +67,49 @@ Five separate one-byte changes failed at the method, static data,
 metadata, field offset and whole-file checks respectively. The last
 check pins both SHA-256 digests. This comparison leaves reflection,
 JIT behavior, runtime scheduling and the application outside its scope.
+
+## Which file should we expect on Azure?
+
+The [guest](../../../../scripts/azure/verify.sh) checks out RC10 in
+`/srv/wirelab-check/repo`. With SDK 11.0.101 this gives a 72-byte
+embedded debug path. The predicted SHA-256 values are
+
+| Guest-path output | SHA-256 |
+|---|---|
+| Http11.dll | `72228ae8479d7a52a918cd1347f6725b97b4d38172249e11d8bd317c92a42dab` |
+| Http11.pdb | `83b2d503c7a196c436226a4048202acd66804f750bf856fac4d1ff98ae9dd872` |
+
+Codex `root` and `rc10_strict_review` independently mapped the checkout
+to this path. Against the measured library, 89 metadata bytes changed.
+The same 72 addresses advanced **eight** bytes. The module ID changed.
+All method bodies and static bytes still matched. One sparse checkout
+omitted `.gitignore` and produced `c802cdeb`. Restoring that file changed
+the generated source embedded in the PDB and reproduced both hashes.
+The whole-file check caught that difference even when the code matched.
+
+The [preflight](preflight.sh) builds the original adapter and app at
+the actual guest path on a clean GitHub runner. It compares their
+library copies and checks [both archived writer builds](guest.py)
+against the frozen manifest. It never runs the archived app. It omits
+source regeneration and native tests. A paid run must still preserve
+its own library and result, including on a late test failure.
+
+From the controller checkout, set `results` to the collected guest results
+directory and `writer` to the original ZIP for artifact 18345561612.
+After checking the result receipt, repeat the comparison on the file
+from that run.
+
+```sh
+source env.sh
+(cd "$results" && sha256sum --check strict.sha256)
+python3 -B -m evidence.server_build.b9923a21.review.guest "$writer" "$results/Http11.dll"
+```
+
+The [comparison](Compare.cs) requires `--azure` for this exact pair.
+Both cross-checks rejected the other build at the field offsets. Single
+byte changes to the method and PE header failed the method and file
+checks respectively. Stop on any new identity. Preserve the file and
+investigate the build before crediting the run.
 
 ## Repeat the comparison
 
