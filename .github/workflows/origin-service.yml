@@ -1,6 +1,11 @@
 name: RC10 origin service
 on:
   workflow_dispatch:
+    inputs:
+      rollout:
+        description: Run 12 minutes of traffic through nginx, including an interrupted rollback
+        type: boolean
+        default: false
   push:
     branches: [wirelab-origin-service]
     paths: [.github/workflows/origin-service.yml]
@@ -13,14 +18,16 @@ jobs:
   service:
     if: github.repository == 'davidfowl/wirelab' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/wirelab-origin-service')
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 25
+    env:
+      ROLLOUT: ${{ github.event_name == 'push' || inputs.rollout }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Check service and resource controls
-        run: python3 -B -m unittest scripts.origin.test_service scripts.origin.test_receipt bench.soak.origin.test_limits bench.soak.origin.test_resources
+        run: python3 -B -m unittest scripts.origin.test_service scripts.origin.test_receipt scripts.origin.test_switch bench.soak.origin.test_limits bench.soak.origin.test_resources
       - name: Fetch the reviewed writer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -30,9 +37,37 @@ jobs:
           [[ $id =~ ^[0-9]+$ && $sha =~ ^[0-9a-f]{64}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/writer.zip"
           echo "$sha  $RUNNER_TEMP/writer.zip" | sha256sum --check
+          if [[ $ROLLOUT == true ]]; then
+            manifest=evidence/server_build/5fcf11ef/archives.csv
+            read -r id sha < <(awk -F, '$1=="load-dotnet.zip" {print $3,$5}' "$manifest")
+            [[ $id =~ ^[0-9]+$ && $sha =~ ^[0-9a-f]{64}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/fallback.zip"
+            echo "$sha  $RUNNER_TEMP/fallback.zip" | sha256sum --check
+          fi
       - run: scripts/setup-dotnet.sh
+      - name: Build nginx and match both retained executable digests
+        if: env.ROLLOUT == 'true'
+        run: |
+          git submodule update --init --depth 1 -- comparison/sources/nginx
+          mkdir "$RUNNER_TEMP/build"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/build:/out" \
+            debian:trixie-slim bash -euc '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends gcc make git libc6-dev libcrypt-dev libpcre2-dev
+              git config --global --add safe.directory /src/comparison/sources/nginx
+              bash /src/comparison/boundary/build-nginx.sh /src/comparison/sources/nginx /out/nginx
+            '
+          nginx="$RUNNER_TEMP/build/nginx/objs/nginx"
+          sha=$(awk '$2=="peers/nginx/objs/nginx" {print $1}' evidence/server_build/b9923a21/interop/SHA256SUMS)
+          echo "$sha  $nginx" | sha256sum --check
+          echo "NGINX=$nginx" >> "$GITHUB_ENV"
       - name: Exercise both units with the host cgroup mount on private loopback
-        run: bash scripts/origin/hosted.sh
+        run: |
+          if [[ $ROLLOUT == true ]]; then
+            bash scripts/origin/hosted.sh --rollout
+          else
+            bash scripts/origin/hosted.sh
+          fi
       - name: Preserve available measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -402,6 +402,38 @@ def origin_service():
         assert not ok and {"conformance", rule} <= set(failures), text
 
 
+def service_reload():
+    """With or without a helper acknowledgement, wait for both old workers."""
+    model = HERE / "service_reload.vigil"
+    # Synthetic order controls. The same eight marks cannot distinguish
+    # acknowledgements. The driver must check helper status and reply separately.
+    marks = "held reload helper_exit first fresh released exited stopped".split()
+
+    def check(order):
+        traces = "".join(f'trace "reload control {scenario}"\n  from scenario {scenario} seed 0\n  observes '
+                         + ", ".join(marks) + "\n  expect holds\n"
+                         + "".join(f"  {name} {i}\n" for i, name in enumerate(order))
+                         for scenario in (1, 2))
+        return judge_text(model, traces, "ms")
+
+    ok, text = check(marks)
+    assert ok and count(text, "every property holds") == count(text, "exactly these 8 marks") == 2, text
+
+    def reject(order, rule):
+        ok, text = check(order)
+        assert not ok and count(text, "violates") == 2, text
+        for line in text.splitlines():
+            if "violates" in line:
+                failures = line.partition("violates ")[2].split(" (")[0].split(", ")
+                assert {"conformance", rule} <= set(failures), text
+
+    reject(marks[:3] + ["reload"] + marks[3:], "single")
+    for i, rule in enumerate(("single", "handoff", "handoff", "service", "service", "barrier", "barrier")):
+        swapped = marks.copy()
+        swapped[i], swapped[i + 1] = swapped[i + 1], swapped[i]
+        reject(swapped, rule)
+
+
 def early_takeover():
     """Both switches lose the primary before discovering the first clean worker exit."""
     model = HERE / "early_takeover.vigil"
@@ -1060,7 +1092,7 @@ def connection_budget():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
-                  native_listeners, origin_restart, supervisor_takeover, origin_service, early_takeover, download_takeover, proxy_queue, generation_credit, upload_idle,
+                  native_listeners, origin_restart, supervisor_takeover, origin_service, service_reload, early_takeover, download_takeover, proxy_queue, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
                   connection_budget, request_budget, shared_refund, read_cancel, edge_reload]:
         check()

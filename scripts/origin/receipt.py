@@ -1,4 +1,4 @@
-"""Read the two delegated systemd units at readiness and replay their limits."""
+"""Read delegated systemd units at readiness and replay their limits."""
 from pathlib import Path
 import subprocess
 
@@ -6,6 +6,7 @@ from bench.soak.origin import limits
 from bench.soak.origin.replay import integer
 
 PORTS = (8100, 8101)
+GENERATIONS = (*PORTS, 8102)
 EVENTS = ("high", "max", "oom", "oom_kill")
 
 
@@ -34,24 +35,40 @@ def _validate(row, port, pids, groups):
             seen.add(value)
 
 
-def check(samples):
+def _check(samples, ports):
     pids, groups = set(), set()
     try:
-        for row, port in zip(samples, PORTS, strict=True):
+        for row, port in zip(samples, ports, strict=True):
             _validate(row, port, pids, groups)
     except (KeyError, TypeError) as error:
         raise ValueError("malformed unit snapshot") from error
 
 
-def snapshot(port, *, mount=Path("/sys/fs/cgroup"), proc=Path("/proc")):
-    if integer(port) not in PORTS:
-        raise ValueError("unexpected origin port")
-    name = f"wirelab-origin@{port}.service"
-    path = Path(subprocess.check_output(
-        ["systemctl", "show", "--property=ControlGroup", "--value", name], text=True, timeout=5).strip())
-    if not path.is_absolute() or ".." in path.parts or path.name != name:
+def check(samples):
+    _check(samples, PORTS)
+
+
+def check_generations(samples):
+    _check(samples, GENERATIONS)
+
+
+def unit_path(port, control, mount):
+    path = Path(control)
+    if not path.is_absolute() or ".." in path.parts or path.name != f"wirelab-origin@{port}.service":
         raise ValueError("unexpected control group")
-    unit = mount / path.relative_to("/")
+    return mount / path.relative_to("/")
+
+
+def snapshot(port, *, group=None, mount=Path("/sys/fs/cgroup"), proc=Path("/proc")):
+    if integer(port) not in GENERATIONS:
+        raise ValueError("unexpected origin port")
+    if group is None:
+        path = subprocess.check_output(
+            ["systemctl", "show", "--property=ControlGroup", "--value", f"wirelab-origin@{port}.service"],
+            text=True, timeout=5).strip()
+    else:
+        path = Path("/") / Path(group).relative_to(mount)
+    unit = unit_path(port, path, mount)
     leaf, wrapper = unit / "origin", unit / "wrapper"
 
     def sole(group):

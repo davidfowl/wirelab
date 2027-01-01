@@ -1,0 +1,73 @@
+"""Exercise the staged switch without signalling a host process."""
+import os
+from pathlib import Path
+import signal
+import subprocess
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from . import switch
+
+
+class SwitchTests(TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.config = self.root / "nginx.conf"
+        self.original = switch.route(8080, 8100)
+        self.config.write_text(self.original)
+        (self.root / "nginx.pid").write_text(str(os.getpid()))
+        self.args = self.root, os.getpid(), 8080, 8100, 8101
+        pins = switch.driver.BASE / switch.RC10[:8] / "interop/SHA256SUMS"
+        digest, = [line.split()[0] for line in pins.read_text().splitlines()
+                   if line.endswith("  peers/nginx/objs/nginx")]
+        self.enterContext(patch.object(switch.edge, "fingerprint", return_value=digest))
+        self.send = self.enterContext(patch.object(signal, "pidfd_send_signal"))
+        self.validate = self.enterContext(patch.object(subprocess, "run"))
+        self.reply = self.enterContext(patch("builtins.print"))
+
+    def test_validate_before_commit_and_no_replay(self):
+        def validate(args, **kwargs):
+            self.assertIn("-t", args)
+            self.assertTrue(kwargs["check"])
+            staged = Path(args[args.index("-c") + 1])
+            self.assertEqual(staged.parent, self.root)
+            self.assertEqual(staged.read_text(), switch.route(8080, 8101))
+            self.assertEqual(self.config.read_text(), self.original)
+            self.send.assert_not_called()
+
+        self.validate.side_effect = validate
+        switch.switch(*self.args)
+        self.validate.assert_called_once()
+        self.assertEqual(self.config.read_text(), switch.route(8080, 8101))
+        with self.assertRaisesRegex(ValueError, "current route"):
+            switch.switch(*self.args)
+        self.send.assert_called_once()
+        self.assertEqual(self.send.call_args.args[1], signal.SIGHUP)
+        self.reply.assert_called_once_with("signalled", flush=True)
+
+    def test_invalid_stage_keeps_original(self):
+        self.validate.side_effect = subprocess.CalledProcessError(1, "nginx")
+        with self.assertRaises(subprocess.CalledProcessError):
+            switch.switch(*self.args)
+        self.assertEqual(self.config.read_text(), self.original)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["nginx.conf", "nginx.pid"])
+        self.send.assert_not_called()
+        self.reply.assert_not_called()
+
+    def test_failed_signal_never_retries_or_acknowledges(self):
+        self.send.side_effect = ProcessLookupError
+        with self.assertRaises(ProcessLookupError):
+            switch.switch(*self.args)
+        self.send.assert_called_once()
+        self.reply.assert_not_called()
+
+    def test_loss_after_signal(self):
+        def kill(pid, sig):
+            self.send.assert_called_once()
+            self.assertEqual((pid, sig), (os.getpid(), signal.SIGKILL))
+            raise SystemExit
+
+        with patch.object(os, "kill", side_effect=kill), self.assertRaises(SystemExit):
+            switch.switch(*self.args, lose_reply=True)
+        self.reply.assert_not_called()

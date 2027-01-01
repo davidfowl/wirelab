@@ -70,7 +70,7 @@ def start(hosts, command, service_cpus, totals=None, group=None):
             "C#", WORKERS, run.BUDGET, connections=CONNECTIONS, totals=totals, group=group))
 
 
-async def swap(proxy, index, old, now, step, observe=None, *, change=None):
+async def swap(proxy, index, old, now, step, observe=None, *, change=None, shutdown=None):
     """Hold one POST until the first old worker exits and the replacement serves a GET."""
     upload, fresh = proxied.Peer(proxy.port), proxied.Peer(proxy.port)
     port = proxy.origins[index]
@@ -116,9 +116,12 @@ async def swap(proxy, index, old, now, step, observe=None, *, change=None):
         step["free"] = int(await run.ask(port, b"/free"))
         step["credit_queries"] += 1
         require(step["free"] == run.BUDGET, "credit still held")
-        old.stdin.close()
-        old.stdin = None
-        await until(lambda: old.poll() is not None)
+        if shutdown is not None:
+            await shutdown(old)
+        else:
+            old.stdin.close()
+            old.stdin = None
+            await until(lambda: old.poll() is not None)
         require(old.returncode == 0, "outgoing application failed")
         step["stopped"] = now()
     finally:
@@ -204,8 +207,12 @@ async def exercise(hosts, proxy, current, commands, report, *, monitor=None):
                 totals = report["outcomes"][i + 1]
             else:
                 totals = report["outcomes"] if i == 0 else None
-            port, replacement = await asyncio.to_thread(
-                start, hosts, commands[1 - i], report["service_cpus"], totals, monitor.groups[i + 1] if monitor else None)
+            if hasattr(monitor, "start_service"):
+                port, replacement = await asyncio.to_thread(monitor.start_service, i + 1, totals)
+            else:
+                port, replacement = await asyncio.to_thread(
+                    start, hosts, commands[1 - i], report["service_cpus"], totals,
+                    monitor.groups[i + 1] if monitor else None)
             require(port not in proxy.origins, "reused origin port")
             proxy.origins.append(port)
             step["ready"] = now()
@@ -218,7 +225,8 @@ async def exercise(hosts, proxy, current, commands, report, *, monitor=None):
             if hasattr(monitor, "reload_controller"):
                 change = monitor.reload_controller(proxy, current, replacement)
             async with asyncio.timeout(paced.EXCHANGE_TIMEOUT):
-                await swap(proxy, i, current, now, step, observe if monitor else None, change=change)
+                await swap(proxy, i, current, now, step, observe if monitor else None, change=change,
+                           shutdown=getattr(monitor, "shutdown", None))
             current = replacement
 
     sample(report, now)
@@ -232,6 +240,8 @@ async def exercise(hosts, proxy, current, commands, report, *, monitor=None):
     require(report["final_free"] == run.BUDGET, "rollback credit still held")
     log = (proxy.root / "attempts.log").read_text()
     report["attempts"] = account(log, proxy.origins, proxy.state()[0], offers, report["switches"])
+    if hasattr(monitor, "shutdown"):
+        await monitor.shutdown(current)
 
 
 def score(offers, report):
@@ -279,9 +289,12 @@ def capture(args, report, *, monitor=None):
                 require(args.driver_cpu in cpus and len(cpus) > 1, "invalid driver CPU")
             report.update(service_cpus=sorted(cpus - {args.driver_cpu}), driver_cpu=args.driver_cpu,
                           ticks_per_second=os.sysconf("SC_CLK_TCK"), cpu_samples=[])
-            port, current = start(services, commands[0], report["service_cpus"],
-                                  totals=report["outcomes"][0] if monitor else None,
-                                  group=monitor.groups[0] if monitor else None)
+            if hasattr(monitor, "start_service"):
+                port, current = monitor.start_service(0, report["outcomes"][0])
+            else:
+                port, current = start(services, commands[0], report["service_cpus"],
+                                      totals=report["outcomes"][0] if monitor else None,
+                                      group=monitor.groups[0] if monitor else None)
             if monitor:
                 monitor.record(lambda: 0, "baseline", 0, current)
             proxy = Proxy(root, [free_port(), port], 2)

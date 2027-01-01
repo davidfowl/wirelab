@@ -1,0 +1,174 @@
+-- #533. Both systemd services own their stdin writers independently
+-- of the short-lived reload helper. Ticks order observations only.
+-- Reload marks the request. scripts/origin/switch.py separately checks
+-- the signal sender, helper exit status and acknowledgement bytes.
+-- First and exited are observations of clean exits. Released resumes
+-- the POST. The driver checks its reply before confirming both exits.
+tick 1ms
+use "../../vigil/std/crash.vigil"
+policy ordinal = 1ms
+policy workers = 2
+policy writers = 1
+policy kill_helper = false
+pool old_pipe = writers
+pool new_pipe = writers
+var acknowledged = false
+var replacements = 0
+var idle = 0
+var last = 0
+var delivered = false
+
+mutant invent "infer a positive acknowledgement from the signal alone"
+mutant retry "send another SIGHUP when the helper dies without a reply"
+mutant await_ack "wait for the killed helper to acknowledge SIGHUP"
+mutant assume "treat helper exit as proof that a worker retired"
+mutant drop "close the old service's pipe when the helper exits"
+mutant early "stop the old service as soon as the new one answers"
+mutant duplicate "count the idle worker's exit twice"
+mutant truncate "accept an incomplete upload response"
+
+proc Helper(id)
+  sleep ordinal
+  mark reload
+  if kill_helper
+    spawn Crash("Helper", id, ordinal)
+    sleep 2 * ordinal "the helper dies before it can acknowledge the signal"
+  else
+    sleep ordinal
+  acknowledged = true
+
+proc Master()
+  wait signal
+    owner helper
+    holds nothing
+    on when seen(reload)
+    forever "one SIGHUP starts the replacement workers"
+  choose lag in {0, 1, 2}
+  sleep lag * ordinal
+  replacements = workers
+  choose uploader in {1, 2}
+  idle = if uploader == 1 then 2 else 1
+  wait body
+    owner uploader
+    holds nothing
+    on when seen(released)
+    forever "the other worker still owns the unfinished POST"
+  sleep ordinal
+  delivered = not broken truncate
+  last = if broken duplicate then idle else uploader
+  mark exited
+
+proc Services()
+  wait old_writer
+    owner systemd
+    holds nothing
+    on take old_pipe
+    forever "the retiring service owns the original origin"
+  wait new_writer
+    owner systemd
+    holds old_pipe
+    on take new_pipe
+    forever "the replacement service owns the new origin"
+  mark held
+  spawn Master()
+  spawn Helper(1)
+  wait helper_exit_seen
+    owner observer
+    holds old_pipe, new_pipe
+    on when not alive(Helper, 1)
+    forever "observe helper exit separately from the worker notices"
+  if broken invent
+    acknowledged = true
+  mark helper_exit
+  if broken drop
+    give old_pipe
+  if not acknowledged and broken retry
+    mark reload
+  if broken await_ack
+    wait reply
+      owner helper
+      holds old_pipe, new_pipe
+      on when acknowledged
+      forever "a killed helper cannot acknowledge its signal"
+  wait notices
+    owner master
+    holds old_pipe * mine(old_pipe), new_pipe
+    on when broken assume or (replacements == workers and idle != 0)
+    forever "observe the replacement workers and one clean old worker exit"
+  sleep ordinal
+  mark first
+  sleep ordinal
+  mark fresh
+  if broken early
+    give old_pipe
+    mark stopped
+  sleep ordinal
+  mark released
+  wait retirement
+    owner master
+    holds old_pipe * mine(old_pipe), new_pipe
+    on when seen(exited)
+    forever "stop the old service only after both old workers have been reaped"
+  sleep ordinal
+  if not broken early
+    if mine(old_pipe) == 1
+      give old_pipe
+    mark stopped
+  give new_pipe
+
+always single: count(reload) <= count(held) and count(held) <= 1
+always reply: not seen(helper_exit) or acknowledged != kill_helper
+always handoff: count(helper_exit) <= count(reload) and count(first) <= count(helper_exit)
+always observed: not seen(first) or (replacements == workers and idle != 0)
+always ownership: not seen(held) or seen(exited) or (held(old_pipe) == writers and held(new_pipe) == writers)
+always service: count(fresh) <= count(first) and count(released) <= count(fresh)
+always delivery: not seen(exited) or delivered
+always distinct: not seen(exited) or (last != 0 and last != idle)
+always barrier: count(stopped) <= count(exited) and count(exited) <= count(released)
+finally continuity: count(stopped) == 1 and count(fresh) == 1
+
+scenario "the helper acknowledges a single reload and exits"
+  spawn Services()
+  expect holds
+
+scenario "the helper dies after signalling and before acknowledging"
+  let kill_helper = true
+  spawn Services()
+  expect holds
+
+scenario "killing the helper cannot produce a positive reply" with invent
+  let kill_helper = true
+  spawn Services()
+  expect violates reply
+
+scenario "a missing reply cannot authorize a second SIGHUP" with retry
+  let kill_helper = true
+  spawn Services()
+  expect violates single
+
+scenario "waiting for a dead helper prevents progress" with await_ack
+  let kill_helper = true
+  spawn Services()
+  expect violates stuck, continuity
+
+scenario "helper exit can precede the worker notices" with assume
+  spawn Services()
+  expect violates observed
+
+scenario "helper death cannot close the origin's pipe" with drop
+  let kill_helper = true
+  spawn Services()
+  expect violates ownership
+
+scenario "a fresh GET cannot retire the original service" with early
+  spawn Services()
+  expect violates ownership, barrier
+
+scenario "both exits must belong to different old workers" with duplicate
+  spawn Services()
+  expect violates distinct
+
+scenario "retirement requires a complete upload response" with truncate
+  let kill_helper = true
+  spawn Services()
+  expect violates delivery

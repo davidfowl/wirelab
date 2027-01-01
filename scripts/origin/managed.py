@@ -1,14 +1,16 @@
-"""Exercise the installed RC10 service pair on private loopback under systemd."""
+"""Run installed origin units on private loopback and validate systemd drains."""
 import asyncio
 from contextlib import asynccontextmanager
 import json
+import os
 from pathlib import Path
+import select
 import socket
 import subprocess
 import sys
-from types import SimpleNamespace
+from time import monotonic, sleep
 
-from bench.rollout.receipts.reload.run import until
+from bench.rollout.receipts.edge.account import TIMEOUT
 from bench.rollout.receipts.replay import require
 from bench.soak.origin import outcomes
 from . import live, receipt
@@ -27,24 +29,90 @@ def request(action, unit):
     subprocess.run(["systemctl", "--no-block", action, unit], check=True, timeout=3)
 
 
+def wait_for(check, reason):
+    deadline = monotonic() + TIMEOUT
+    while not check():
+        if monotonic() >= deadline:
+            raise TimeoutError(reason)
+        sleep(.005)
+
+
+class Instance:
+    def __init__(self, port, totals):
+        self.port = port
+        self.unit = f"wirelab-origin@{port}.service"
+        log = Path("/run/wirelab-test") / str(port)
+        self.out, self.err = log.with_suffix(".out"), log.with_suffix(".err")
+        self.returncode = None
+        self.totals = totals
+
+    def poll(self):
+        # A pidfd indicates termination, not the exit code of a non-child.
+        # Only systemd and the wrapper can confirm a successful drain.
+        if self.returncode is not None:
+            return self.returncode
+        return 1 if self.handle.closed or self.poller.poll(0) else None
+
+    def close(self):
+        self.handle.close()
+
+    def stop(self):
+        require(self.poll() is None, "origin exited before drain")
+        request("stop", self.unit)
+        wait_for(lambda: self.err.read_bytes().startswith(CLOSED), "missing service stop")
+
+    def collect(self):
+        wait_for(lambda: not self.group.parent.exists() and state(self.unit)["ActiveState"] == "inactive",
+                 "unit did not retire")
+        final = state(self.unit)
+        require(final["ActiveState"] == "inactive" and final["SubState"] == "dead"
+                and final["Result"] == "success" and final["MainPID"] == "0"
+                and final["ExecMainStatus"] == final["NRestarts"] == "0" and self.poller.poll(0),
+                f"{self.unit} did not stop cleanly")
+        require(self.err.read_bytes() == CLOSED + b"service: child exited 0\n", "failed child drain")
+        self.totals.update(outcomes.parse("C#", self.out.read_bytes()))
+        self.returncode = int(final["ExecMainStatus"])
+
+    async def shutdown(self):
+        try:
+            await asyncio.to_thread(self.stop)
+            await asyncio.to_thread(self.collect)
+        finally:
+            self.close()
+
+
+def launch(port, totals):
+    """Wait for LISTEN without adding any HTTP traffic to the trial."""
+    require(type(port) is int and port in receipt.GENERATIONS and not totals, "unexpected origin")
+    instance = Instance(port, totals)
+    unit = instance.unit
+    require(state(unit)["ActiveState"] == "inactive" and not instance.out.read_bytes()
+            and not instance.err.read_bytes(), f"expected fresh {unit}")
+    request("start", unit)
+    wait_for(lambda: live.connections(port) == [1, 0], f"{unit} did not listen")
+    current = state(unit)
+    require(current["ActiveState"] == "active" and current["SubState"] == "running",
+            f"expected active {unit}")
+    parent = receipt.unit_path(port, current["ControlGroup"], Path("/sys/fs/cgroup"))
+    instance.group = parent / "origin"
+    instance.sample = receipt.snapshot(port, group=parent)
+    require(instance.sample["wrapper_pid"] == int(current["MainPID"]), "unexpected main process")
+    instance.pid = instance.sample["origin"]["identity"]["pid"]
+    instance.handle = os.fdopen(os.pidfd_open(instance.pid), "rb", buffering=0)
+    instance.poller = select.poll()
+    instance.poller.register(instance.handle, select.POLLIN)
+    return instance
+
+
 async def stop(instance, marks):
-    request("stop", instance.unit)
-    marks.append("stop")
-    await until(lambda: instance.err.read_bytes().startswith(CLOSED))
-    marks.append("closed")
+    await asyncio.to_thread(instance.stop)
+    marks.extend(("stop", "closed"))
 
 
 async def drained(instance, marks):
-    await until(lambda: not instance.group.exists() and state(instance.unit)["ActiveState"] == "inactive")
-    final = state(instance.unit)
-    require(final["ActiveState"] == "inactive" and final["SubState"] == "dead"
-            and final["Result"] == "success" and final["MainPID"] == "0"
-            and final["ExecMainStatus"] == final["NRestarts"] == "0",
-            f"{instance.unit} did not stop cleanly")
-    require(instance.err.read_bytes() == CLOSED + b"service: child exited 0\n", "failed child drain")
+    await asyncio.to_thread(instance.collect)
     marks.extend(("exited", "stopped"))
-    instance.returncode = int(final["ExecMainStatus"])
-    totals = outcomes.parse("C#", instance.out.read_bytes())
+    totals = instance.totals
     require(totals["Completed"] == sum(totals.values()) == 4, "unexpected exchange counts")
     return totals
 
@@ -55,26 +123,13 @@ async def capture():
 
     @asynccontextmanager
     async def start(marks):
-        port = next(ports)
-        unit = f"wirelab-origin@{port}.service"
-        log = Path("/run/wirelab-test") / str(port)
-        instance = SimpleNamespace(unit=unit, out=log.with_suffix(".out"), err=log.with_suffix(".err"),
-                                   returncode=None)
-        require(state(unit)["ActiveState"] == "inactive" and not instance.out.read_bytes()
-                and not instance.err.read_bytes(), f"expected fresh {unit}")
-        request("start", unit)
-        await until(lambda: live.connections(port) == [1, 0])
-        current = state(unit)
-        group = Path(current["ControlGroup"])
-        require(current["ActiveState"] == "active" and current["SubState"] == "running"
-                and group.is_absolute() and group.name == unit, f"expected active {unit}")
-        instance.group = Path("/sys/fs/cgroup") / group.relative_to("/")
-        require(instance.group.is_dir(), "missing unit cgroup")
-        sample = receipt.snapshot(port)
-        require(sample["wrapper_pid"] == int(current["MainPID"]), "unexpected main process")
-        samples.append(sample)
-        marks.append("ready")
-        yield port, instance
+        instance = await asyncio.to_thread(launch, next(ports), {})
+        try:
+            samples.append(instance.sample)
+            marks.append("ready")
+            yield instance.port, instance
+        finally:
+            instance.close()
 
     report = await live.exercise(start, stop, drained)
     receipt.check(samples)

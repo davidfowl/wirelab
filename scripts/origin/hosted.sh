@@ -9,7 +9,13 @@ archive=$RUNNER_TEMP/writer.zip
 base=/opt/wirelab
 logs=/run/wirelab-test
 unit=wirelab-origin@.service
-units=(wirelab-origin@8100.service wirelab-origin@8101.service)
+ports=(8100 8101)
+if [[ ${1:-} == --rollout ]]; then
+  ports+=(8102)
+  fallback=$RUNNER_TEMP/fallback.zip
+fi
+units=()
+for port in "${ports[@]}"; do units+=("wirelab-origin@$port.service"); done
 test ! -e /run/systemd/system/$unit
 test ! -e /etc/systemd/system/$unit
 sudo mkdir "$base" "$logs"
@@ -24,21 +30,28 @@ sudo cp -r "$DOTNET_ROOT"/{dotnet,host,shared} "$base/dotnet/"
   sha256sum "$archive" "$base/service.py" "scripts/origin/$unit" | cut -d' ' -f1
 } > "$out/machine.txt"
 stage=$RUNNER_TEMP/verified
-python3 -B - "$archive" "$stage" <<'PY'
+python3 -B - "$archive" "$stage" "${fallback:-}" <<'PY'
 import sys
 from pathlib import Path
 from evidence.server_build import edge, reader
-from evidence.server_build.b9923a21.rollout.takeover import target
+from evidence.server_build.b9923a21.rollout import run
 if reader._runtime() != "11.0.1":
     raise ValueError("different runtime")
-command, verify = edge.stage(Path(sys.argv[2]), Path(sys.argv[1]), target())
+fallback, writer = run.targets(run.RC9)
+root = Path(sys.argv[2])
+_, verify = edge.stage(root / "writer", Path(sys.argv[1]), writer)
 verify()
+if sys.argv[3]:
+    _, verify = edge.stage(root / "fallback", Path(sys.argv[3]), fallback)
+    verify()
 PY
-files="$stage/bench/soak/csharp/bin/Release/net11.0"
-(cd "$files" && sha256sum ./*) > "$out/files.sha256"
 sudo install -m 644 "scripts/origin/$unit" /run/systemd/system/
 sudo mkdir "/run/systemd/system/$unit.d"
-for port in 8100 8101; do
+for port in "${ports[@]}"; do
+  profile=writer
+  if [[ -n ${fallback:-} && $port != 8101 ]]; then profile=fallback; fi
+  files="$stage/$profile/bench/soak/csharp/bin/Release/net11.0"
+  (cd "$files" && sha256sum ./*) > "$out/$port.sha256"
   sudo mkdir -p "$base/origins/$port"
   sudo install -m 644 "$files"/* "$base/origins/$port/"
   sudo touch "$logs/$port.out" "$logs/$port.err"
@@ -88,7 +101,17 @@ enter=(sudo nsenter --net=/run/netns/wirelab-test --)
 "${enter[@]}" test -f "$controllers"
 [[ $(stat -Lc '%d:%i' "$controllers") == $("${enter[@]}" stat -Lc '%d:%i' "$controllers") ]]
 echo 'nsenter cgroup-v2 matched' >> "$out/machine.txt"
-"${enter[@]}" python3 -B -m scripts.origin.managed "$out"
-for port in 8100 8101; do
-  (cd "$base/origins/$port" && sha256sum --quiet -c "$out/files.sha256")
+if [[ -n ${fallback:-} ]]; then
+  sha256sum "$fallback" "$NGINX" | cut -d' ' -f1 >> "$out/machine.txt"
+  status=0
+  "${enter[@]}" env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" \
+    python3 -B -m scripts.origin.rollout "$NGINX" "$fallback" "$archive" "$out" || status=$?
+  echo "$status" > "$out/capture.txt"
+  (( status == 0 )) || exit "$status"
+  python3 -B -m scripts.origin.rollout --replay "$out" > "$out/service.trace"
+else
+  "${enter[@]}" python3 -B -m scripts.origin.managed "$out"
+fi
+for port in "${ports[@]}"; do
+  (cd "$base/origins/$port" && sha256sum --quiet -c "$out/$port.sha256")
 done
