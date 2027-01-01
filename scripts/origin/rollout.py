@@ -45,6 +45,10 @@ def handoff(report):
     for index, step in enumerate(steps):
         require(step["helper_status"] == (0 if index == 0 else -signal.SIGKILL)
                 and step["acknowledged"] is (index == 0), "different helper outcome")
+        # Two workers per generation. An out-of-range slot would always
+        # differ from the worker that finished the held upload.
+        slot = step["first_worker"]
+        require(type(slot) is int and slot in (0, 1), "invalid retiring worker")
         require(step["held_after_switch"] == BUDGET - 2 and step["credit_queries"] >= 3,
                 "missing reservation after switch")
         times = [step[mark] for mark in MARKS]

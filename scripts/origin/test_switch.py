@@ -71,3 +71,23 @@ class SwitchTests(TestCase):
         with patch.object(os, "kill", side_effect=kill), self.assertRaises(SystemExit):
             switch.switch(*self.args, lose_reply=True)
         self.reply.assert_not_called()
+
+
+class HandoffTests(TestCase):
+    def test_worker_and_reservation(self):
+        from . import rollout
+
+        times = {mark: i for i, mark in enumerate(rollout.MARKS, 1)}
+        steps = [
+            dict(times, helper_status=status, acknowledged=(status == 0),
+                 helper_pid=pid, first_worker=index, held_after_switch=rollout.BUDGET - 2,
+                 credit_queries=3)
+            for index, (pid, status) in enumerate(((101, 0), (102, -signal.SIGKILL)))
+        ]
+        report = dict(switches=steps, senders=[101, 102])
+        rollout.handoff(report)
+        for key, value in (("first_worker", 2), ("first_worker", -1), ("first_worker", True),
+                           ("held_after_switch", rollout.BUDGET - 1), ("credit_queries", 2)):
+            with self.subTest(key=key, value=value), patch.dict(steps[1], {key: value}):
+                with self.assertRaises(ValueError):
+                    rollout.handoff(report)
