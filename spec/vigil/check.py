@@ -380,6 +380,29 @@ def supervisor_takeover():
         assert not ok and {"conformance", rule} <= set(failures), text
 
 
+def early_takeover():
+    """Both switches lose the primary before discovering the first clean worker exit."""
+    model = HERE / "early_takeover.vigil"
+    trace = HERE.parents[1] / "evidence/server_build/b9923a21/rollout/early.trace"
+    recorded = trace.read_text()
+    ok, text = judge_text(model, recorded, "ms")
+    assert ok and count(text, "every property holds") == count(text, "exactly these 9 marks") == 2, text
+    for direction in ("promotion", "rollback"):
+        assert recorded.count(f'trace "{direction} without acknowledgement"') == 1, direction
+    for before, after, rule in [
+        ("lost 2\n  first 3", "first 2\n  lost 3", "loss"),
+        ("first 3\n  takeover 4", "takeover 3\n  first 4", "handoff"),
+        ("exited 7\n  stopped 8", "stopped 7\n  exited 8", "barrier"),
+    ]:
+        assert recorded.count(before) == 2, before
+        ok, text = judge_text(model, recorded.replace(before, after), "ms")
+        assert not ok and count(text, "violates") == 2, text
+        for line in text.splitlines():
+            if "violates" in line:
+                failures = line.partition("violates ")[2].split(" (")[0].split(", ")
+                assert {"conformance", rule} <= set(failures), text
+
+
 def download_takeover():
     """Both switches keep the same download pending through takeover and check EOF before stop."""
     model = HERE / "download_takeover.vigil"
@@ -1015,7 +1038,7 @@ def connection_budget():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
-                  native_listeners, origin_restart, supervisor_takeover, download_takeover, proxy_queue, generation_credit, upload_idle,
+                  native_listeners, origin_restart, supervisor_takeover, early_takeover, download_takeover, proxy_queue, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
                   connection_budget, request_budget, shared_refund, read_cancel, edge_reload]:
         check()
