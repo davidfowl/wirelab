@@ -1738,6 +1738,72 @@ taskset -c 1-3 python tools/netns.py python -m bench.scale.c17_trial \
     --run "$job/before" "$job/after" "$WIRELAB_NGINX" > "$job/run.csv"
 ```
 
+### All servers at d2e3bd47, with the reset in every Blood program
+
+A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 31 December 2026 ([trials](ci-d2e3bd47/)), on three machines with four CPUs each: an Intel Xeon 6975P-C, an AMD EPYC 7763 and an AMD EPYC 9V74. Since [the last one](#all-servers-at-603fbe4d-after-the-tenth-candidate) one thing changed in the servers: every Blood program now [says how to end a reply that its client stopped reading](https://github.com/davidfowl/wirelab/commit/bec336e1), and the one here resets it. Our benchmark had not covered that before.
+
+**The machines differ more than the servers.** The medians below mix a fast processor with a slow one, so compare them with other runs only for the same processor.
+
+- **The reset costs Blood nothing that we can see.** Median CPU per request over five rounds, in the last runs on each processor, and now:
+
+| µs, Blood | 6975P-C | 7763 | 9V74 |
+|---|---:|---:|---:|
+| 3 B | 6.8, 6.9, now 6.9 | 21.3, 21.4, now 21.3 | 13.3, 13.6, now 13.5 |
+| browser | 9.2, 9.4, now 9.3 | 27.9, 27.7, now 27.7 | 16.7, 16.6, now 16.8 |
+| 1,000 open | 7.0, 7.4, now 7.1 | 20.3, 20.8, now 20.8 | 12.8, 12.7, now 13.1 |
+
+- **Up to 1,000 open connections and with a browser's headers** Rattle, Blood and C# beat one nginx process on throughput and on CPU in every round on all three machines, as before.
+- **At 64 KiB** Rattle, Blood and C17 served more than nginx in every round. C# served more on both AMD machines and 1% to 4% less on the Intel one. For CPU all of ours but C17 beat nginx on the EPYC 7763. On the other two C# needed from 15% less to 6% more, Rattle from 1% less to 9% more and Blood 10% to 24% more.
+- **At 1 MiB from memory** the processor decides. On the EPYC 9V74 all of ours served 1.36 to 1.83 times as much as nginx. On the Intel one they served 1% to 30% less, for 1.7 to 2.5 times the CPU. On the EPYC 7763 Blood, C# and C17 served 1.48 to 2.25 times as much, and native Rattle about the same for 2.2 to 2.7 times the CPU, for [a reason we know](#why-is-native-rattle-slow-on-one-processor).
+- **C17 needs more CPU than nginx** for small replies on two of the machines, 1.07 to 1.51 times, and 0.84 to 1.07 times on the EPYC 7763.
+- **Over all fourteen runs** on 42 machines all of ours served more 3-byte replies than one nginx process in all 210 rounds.
+
+For the figures just after launch, run `python3 -B -m bench.scale.summary bench/scale/ci-d2e3bd47/machine-*`.
+
+#### Warmed up: Requests per second, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 99,915 | 74,131 | 91,205 | 90,559 | 77,796 | 51,321 | 54,607 | 50,408 | 51,245 | 48,116 | 42,240 |
+| 64 KiB | 58,526 | 54,728 | 43,532 | 40,735 | 48,191 | 37,328 | 42,161 | 24,112 | 29,116 | 19,855 | 18,616 |
+| 1 MiB | 8,742 | 8,772 | 7,025 | 6,972 | 8,512 | 5,039 | 8,632 | 4,768 | 4,661 | 2,558 | 2,583 |
+| 100 open | 79,044 | 74,089 | 89,675 | 88,045 | 79,672 | 53,464 | 49,622 | 48,929 | 48,517 | 44,110 | 40,478 |
+| 1000 open | 82,543 | 76,503 | 88,147 | 85,783 | 82,495 | 54,173 | 49,098 | 46,869 | 42,707 | 39,800 | 35,682 |
+| browser | 83,921 | 59,850 | 87,697 | 72,282 | 70,575 | 46,036 | 53,071 | 45,277 | 39,309 | 46,571 | 40,076 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 1.71 to 2.20, ahead | 1.24 to 1.80, ahead | 1.33 to 2.38, ahead | 1.53 to 2.60, ahead | 1.21 to 1.95, ahead |
+| 64 KiB | 1.50 to 1.94, ahead | 1.32 to 1.80, ahead | 0.96 to 1.46, 10 of 15 | 0.96 to 1.51, 9 of 15 | 1.11 to 1.56, ahead |
+| 1 MiB | 0.85 to 1.77, 9 of 15 | 0.81 to 2.24, 10 of 15 | 0.70 to 1.84, 10 of 15 | 0.68 to 1.81, 10 of 15 | 0.80 to 2.25, 10 of 15 |
+| 100 open | 1.12 to 1.82, ahead | 1.21 to 1.77, ahead | 1.21 to 2.41, ahead | 1.19 to 2.45, ahead | 1.17 to 2.02, ahead |
+| 1000 open | 1.23 to 2.07, ahead | 1.24 to 1.95, ahead | 1.25 to 2.39, ahead | 1.23 to 2.46, ahead | 1.28 to 2.09, ahead |
+| browser | 1.69 to 2.09, ahead | 1.15 to 1.46, ahead | 1.56 to 2.58, ahead | 1.35 to 1.73, ahead | 1.24 to 1.88, ahead |
+
+#### Warmed up: CPU µs per request, median
+
+| | Rattle | Blood | C# | C# AOT | C17 | nginx | nginx x4 | Go | Node | Kestrel | Kestrel AOT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 B | 14.9 | 13.5 | 10.9 | 11.1 | 21.6 | 19.4 | 27.0 | 36.6 | 19.6 | 41.6 | 48.4 |
+| 64 KiB | 27.3 | 30.3 | 23.3 | 24.9 | 34.6 | 26.7 | 35.5 | 87.2 | 34.4 | 113.6 | 121.2 |
+| 1 MiB | 213.0 | 206.7 | 228.6 | 231.5 | 200.4 | 198.4 | 187.4 | 487.7 | 214.8 | 1,165.7 | 1,169.2 |
+| 100 open | 13.8 | 13.6 | 11.2 | 11.4 | 21.9 | 18.7 | 29.5 | 38.5 | 20.6 | 43.9 | 49.6 |
+| 1000 open | 12.2 | 13.1 | 11.3 | 11.8 | 21.5 | 18.4 | 29.7 | 39.9 | 23.6 | 49.0 | 55.3 |
+| browser | 17.9 | 16.8 | 11.6 | 14.0 | 25.4 | 21.7 | 29.4 | 42.8 | 25.5 | 43.0 | 51.9 |
+
+Against one nginx process in the same round. Lowest to highest ratio, and in how many rounds ours was better:
+
+| | Rattle | Blood | C# | C# AOT | C17 |
+|---|---|---|---|---|---|
+| 3 B | 0.66 to 0.89, ahead | 0.56 to 0.81, ahead | 0.41 to 0.70, ahead | 0.39 to 0.66, ahead | 0.86 to 1.41, 5 of 15 |
+| 64 KiB | 0.84 to 1.09, 6 of 15 | 0.92 to 1.24, 5 of 15 | 0.69 to 1.06, 10 of 15 | 0.67 to 1.06, 8 of 15 | 1.05 to 1.40, behind |
+| 1 MiB | 1.06 to 2.68, behind | 0.83 to 2.29, 5 of 15 | 0.90 to 2.53, 3 of 15 | 0.91 to 2.41, 3 of 15 | 0.77 to 2.12, 6 of 15 |
+| 100 open | 0.60 to 0.95, ahead | 0.57 to 0.82, ahead | 0.41 to 0.78, ahead | 0.41 to 0.79, ahead | 0.86 to 1.51, 5 of 15 |
+| 1000 open | 0.49 to 0.81, ahead | 0.52 to 0.80, ahead | 0.42 to 0.76, ahead | 0.41 to 0.76, ahead | 0.84 to 1.41, 4 of 15 |
+| browser | 0.73 to 0.94, ahead | 0.69 to 0.88, ahead | 0.39 to 0.65, ahead | 0.59 to 0.76, ahead | 0.95 to 1.50, 4 of 15 |
+
 ### All servers at 603fbe4d, after the tenth candidate
 
 A [run in CI](../../docs/guide.md#benchmarks-in-ci) on 31 December 2026 ([trials](ci-603fbe4d/)), on two machines with an AMD EPYC 9V74 and one with an Intel Xeon Platinum 8573C, with four CPUs each. Since [the last one](#all-servers-at-1b9c934e-the-sixth-release-candidate) one thing changed in the servers: Blood can [reset a reply that its client stopped reading](https://github.com/davidfowl/wirelab/commit/fcf922e4), when the program around it asks for that. No program here does. The servers are those of the tenth release candidate, b9923a21.

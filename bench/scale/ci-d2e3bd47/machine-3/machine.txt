@@ -1,0 +1,9 @@
+Model name:                              AMD EPYC 9V74 80-Core Processor
+4
+MemTotal:       16367500 kB
+Linux 7.0.0-1020-azure
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+rustc 1.100.1 (20ddd0171 2026-11-25)
+d2e3bd479b2e1344299f381f9c27458e9420444f
+steal, total ticks before: 0 47649
+steal, total ticks after: 0 1428344
