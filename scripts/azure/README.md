@@ -171,6 +171,12 @@ Download `azure-<mode>-<run ID>` from the run within 14 days. Inspect
 Treat all Actions artifacts and logs as public. Use only public test inputs.
 A failed guest can still return diagnostics. No receipt means no result.
 
+For load, the controller checks both VM sizes against the selected generation
+after deployment. The guest records the matched sizes in `load-hosts.json`.
+Use the [transport report](../../bench/soak/origin/split/#what-did-the-tunnel-cost)
+with the original `results.tgz` and collection digest. Keep forwarding CPU
+separate from application and driver CPU.
+
 ## Check teardown
 
 After success, failure or cancellation check the teardown job and the group.

@@ -137,6 +137,17 @@ test "$(git rev-parse HEAD)" = {sha}
 """
 
 
+def load_hosts(prefix, generation):
+    # Record Azure's observed sizes separately for each role before guest setup.
+    hosts = {}
+    for role in ("origin", "driver"):
+        size = az("vm", "show", "-g", GROUP, "--name", prefix + "-" + role,
+                  "--query", "hardwareProfile.vmSize", private=True)
+        require(size == "Standard_D4s_" + generation, f"Unexpected load {role} VM size")
+        hosts[role.upper() + "_SIZE"] = size
+    return hosts
+
+
 def pair(origin, driver, sha):
     key = public_key(invoke(origin, """
 install -d -m 700 /root/.ssh
@@ -166,6 +177,8 @@ def launch(settings, folder):
     prefix, account = "wl-" + owner, storage(owner)
     deploy(owner, expiry, mode, generation, bootstrap)
     require(lease(group()) == (owner, expiry), "Lease changed during deployment")
+    if mode == "load":
+        settings.update(load_hosts(prefix, generation))
     auth = ["--account-name", account, "--auth-mode", "login"]
     for attempt in range(12):
         try:

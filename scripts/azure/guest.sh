@@ -11,6 +11,12 @@ case ${MODE:?} in
   rollout|load) [[ $(nproc) == 4 ]] || { echo "The origin needs four CPUs" >&2; exit 1; } ;;
   *) echo "Expected verify, rollout or load" >&2; exit 2 ;;
 esac
+if [[ $MODE == load ]]; then
+  [[ $HARNESS == "$REVISION" && $ORIGIN_SIZE =~ ^Standard_D4s_v[57]$ && $DRIVER_SIZE == "$ORIGIN_SIZE" ]] ||
+    { echo "Unexpected load hosts or revision" >&2; exit 2; }
+  printf '{"harness":"%s","origin":"%s","driver":"%s"}\n' \
+    "$HARNESS" "$ORIGIN_SIZE" "$DRIVER_SIZE" > "$RESULTS/load-hosts.json"
+fi
 {
   echo "azure-$MODE"
   git rev-parse HEAD
