@@ -133,9 +133,15 @@ generation before reserving a lease. This input is optional for general
 use. It does not select the candidate or authorize a paid run.
 
 For [RC10 strict verification](../../bench/soak/origin/observer/trials.md#strict-verification-on-one-host)
-set `revision` to the frozen library commit. Compare both script hashes in
-the preflight with the reviewed plan. The guest checks that the verification
-user can read the locked Blood commit before starting the native suite.
+set `revision` to the frozen library commit. Compare the three script hashes
+in the preflight with the reviewed plan. The hosted runner and guest build
+the candidate’s quiet socket test with Clang 19 in release mode and under
+ASan, UBSan and TSan. Keep the compiler and runtime digests from each host.
+The guest saves `c17.log` before building Rattle. Any failure stops setup.
+A hosted pass cannot establish that TSan starts on the Azure kernel.
+
+The guest checks that the verification user can read the locked Blood
+commit before running the full native suite with `CC=/usr/bin/clang-19`.
 Check `strict.sha256` against the attached `Http11.dll` in the result
 directory. A late failure can leave both files. Check the receipt, native
 exit and full log as well. A successful native exit without the library

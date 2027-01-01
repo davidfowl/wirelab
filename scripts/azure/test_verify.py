@@ -1,4 +1,4 @@
-"""Exercise the root user's package setup with a local bare Git mirror."""
+"""Check compiler selection, package setup and collection without a VM."""
 import os
 from pathlib import Path
 import subprocess
@@ -7,6 +7,20 @@ from unittest import TestCase
 
 
 class VerifyTests(TestCase):
+    def test_guest_stops_on_c17_failure(self):
+        script = Path(__file__).with_name("verify.sh").read_text()
+        header = script[:script.index("git merge-base")]
+        setup = header + script[script.index("compiler="):script.index("# Freeze")]
+        self.assertLess(script.index("# Freeze"), script.index("scripts/setup-toolchains.sh"))
+        with TemporaryDirectory() as tmp:
+            probe = Path(tmp, "scripts/azure/c17.sh")
+            probe.parent.mkdir(parents=True)
+            probe.write_text('echo "$CC" >&2; exit 19\n')
+            run = subprocess.run(["bash", "-c", setup + "exit 0"],
+                                 cwd=tmp, env=dict(PATH=os.defpath, RESULTS=tmp), capture_output=True)
+            self.assertEqual(run.returncode, 19, run.stderr)
+            self.assertEqual(Path(tmp, "c17.log").read_text(), "/usr/bin/clang-19\n")
+
     def test_blood_mirror(self):
         script = Path(__file__).with_name("verify.sh").read_text()
         # Only the root block after runuser, before the machine report.
@@ -41,14 +55,16 @@ class VerifyTests(TestCase):
 
     def test_save_strict_library(self):
         script = Path(__file__).with_name("verify.sh").read_text()
-        finish = script[script.index("\nstatus=0\n"):]
+        compiler = script[script.index("compiler="):script.index('CC="$compiler"')]
+        finish = compiler + script[script.index("\nstatus=0\n"):]
         for status, built in ((0, True), (0, False), (17, True), (17, False)):
             with self.subTest(status=status, built=built), TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 results = root / "results"
                 results.mkdir()
                 native = root / "verify.sh"
-                native.write_text(f'#!/bin/sh\ntest "$1" = native || exit 40\nexit {status}\n')
+                native.write_text('#!/bin/sh\ntest "$1" = native && test "$CC" = /usr/bin/clang-19 || exit 40\n'
+                                  f'exit {status}\n')
                 native.chmod(0o700)
                 if built:
                     dll = root / "tests/library/csharp/bin/Release/net11.0/Http11.dll"

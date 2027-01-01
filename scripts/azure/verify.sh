@@ -13,7 +13,11 @@ PY
 apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends \
   build-essential cmake pkg-config git curl wget xz-utils openssl rustup golang-go \
   default-jre-headless python-is-python3 python3-yaml libssl-dev zlib1g-dev \
-  cbmc frama-c-base strace clang-19 lld-19 llvm-19 lld
+  cbmc frama-c-base strace clang-19 libclang-rt-19-dev lld-19 llvm-19 lld
+
+# Use the same compiler for the early socket check and the full native suite.
+compiler=/usr/bin/clang-19
+CC="$compiler" bash scripts/azure/c17.sh 2>&1 | tee "$RESULTS/c17.log"
 
 # Freeze the test revision separately. Keep this script and the orchestration
 # checkout on the dispatched commit even if testing an older candidate.
@@ -71,7 +75,7 @@ source env.sh
   df -h .
 } >> "$RESULTS/machine.txt"
 status=0
-./verify.sh native > "$RESULTS/verify.log" 2>&1 || status=$?
+CC="$compiler" ./verify.sh native > "$RESULTS/verify.log" 2>&1 || status=$?
 echo "$status" > "$RESULTS/exit.txt"
 # Keep the exact strict adapter's library for offline comparison, including
 # when a later test fails. An early failure might precede the first build.

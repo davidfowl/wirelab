@@ -72,6 +72,7 @@ def prepare(settings, folder):
         script = subprocess.check_output(["git", "show", settings["REVISION"] + ":verify.sh"])
         print("Native script SHA-256", sha256(script).hexdigest())
         print("Guest script SHA-256", sha256(Path("scripts/azure/verify.sh").read_bytes()).hexdigest())
+        print("C17 check SHA-256", sha256(Path("scripts/azure/c17.sh").read_bytes()).hexdigest())
     for key, row in inputs(settings["MODE"]).items():
         path = folder / key
         with path.open("xb") as file:

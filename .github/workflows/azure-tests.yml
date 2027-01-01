@@ -71,6 +71,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WIRELAB_VM_GENERATION: ${{ vars.WIRELAB_VM_GENERATION }}
         run: python3 -B -m scripts.azure.provision prepare
+      - name: Check the candidate's C17 sockets with the guest compiler
+        if: inputs.mode == 'verify'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 libclang-rt-19-dev
+          CC=/usr/bin/clang-19 bash scripts/azure/c17.sh
       - name: Fetch the measured RC10 writer for the separate identity check
         if: inputs.mode == 'verify' && inputs.revision == 'b9923a213f3c5b19a75e137ca252a088fd195573'
         env:

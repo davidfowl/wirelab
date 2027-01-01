@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Check the candidate's own epoll and socket code before the Rattle bootstrap.
+# This also runs on the hosted runner. Neither check replaces verify.sh native.
+set -euo pipefail
+revision=${REVISION:-HEAD}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git rev-parse --verify "$revision^{commit}"
+git archive "$revision" src/c | tar -x -C "$work"
+cd "$work/src/c"
+uname -r
+"${CC:?}" --version
+runtime=$("$CC" --print-runtime-dir)/libclang_rt.tsan-x86_64.a
+sha256sum "$CC" "$runtime"
+. ./core/release.sh
+export TSAN_OPTIONS=halt_on_error=1
+for mode in release address undefined thread; do
+    echo "Checking C17 quiet sockets ($mode)"
+    if [[ $mode == release ]]; then
+        flags=($common_cflags $release_cflags)
+        link=($release_ldflags)
+    else
+        flags=($common_cflags -O1 -g -fno-omit-frame-pointer "-fsanitize=$mode" -fno-sanitize-recover=all)
+        link=()
+    fi
+    core/archive.sh "$work/libwirelab.a" "${flags[@]}"
+    "$CC" "${flags[@]}" -Icore -Ihandlers tests/test_quiet.c handlers/echo.c \
+        "$work/libwirelab.a" "${link[@]}" -o "$work/quiet"
+    "$work/quiet"
+    echo "PASS $mode"
+done

@@ -51,17 +51,23 @@ non-provisioning rehearsal. A future live run requires separate batch approval.
 rc=b9923a213f3c5b19a75e137ca252a088fd195573
 git merge-base --is-ancestor "$rc" HEAD
 git show "$rc:verify.sh" | sha256sum
-sha256sum scripts/azure/verify.sh
+sha256sum scripts/azure/verify.sh scripts/azure/c17.sh
 test "$(git rev-parse HEAD)" = "${reviewed_sha:?set the reviewed full main SHA}"
 gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=verify \
   -f reviewed_sha="$reviewed_sha" -f revision="$rc" -f provision=false
 ```
 
 Expected native script `373f404a65079c393436391969795825c3af74f65d30e74c4850c3f8eb7d463c`
-and [guest script](../../../../scripts/azure/verify.sh)
-`ab857d9663c88e10ee704d0496ff2d83555bf9f1e3c0d51a15e1d27b55c3e0ea`.
-The guest checks out the candidate separately, installs the pinned tools,
-then runs `./verify.sh native` once without resuming, splitting or skipping.
+with [guest script](../../../../scripts/azure/verify.sh)
+`3a89c925c9139b896d7264cbc7c6d4f28063115c53ba92904a6ebde8921be2ce`
+and [C17 check](../../../../scripts/azure/c17.sh)
+`fa1eeb12b4e2ed08d7447027480912cbe1d87791e9d55a89e4552e51f347fe07`.
+
+[Run 53174723635](https://github.com/davidfowl/wirelab/actions/runs/53174723635)
+stopped at ThreadSanitizer startup with the default compiler. Keep the new
+Clang 19 socket check from the runner and the guest's `c17.log` separately.
+The guest checks out the candidate, installs the pinned tools, then runs
+`CC=/usr/bin/clang-19 ./verify.sh native` once without resuming, splitting or skipping.
 Keep the machine record, tool hashes, `Http11.dll`, `strict.sha256`, full log, exit
 status and result receipt. [Repeat the identity check](../../../../evidence/server_build/b9923a21/review/#which-file-should-we-expect-on-azure)
 on the collected DLL with the same measured writer archive. The preflight
