@@ -1,0 +1,248 @@
+{
+  "observer": "f3c1bffee79d3d523e9a25acd1a0895e19dee444",
+  "kernel": "6.18.64",
+  "arch": "x86_64",
+  "runtime": "11.0.1",
+  "archives": [
+    "e9156a8b7b58dbf283080b8f78bba94b632deb5767b23646350259e86d640442",
+    "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736"
+  ],
+  "before": {
+    "5fcf11ef": {
+      "Activation.dll": "2643816927ec145435bdcbb1e17c7e0174e8a1249f1d0c0aba407fb93425c1f8",
+      "Activation.deps.json": "60b88a357131ee60b51d7c218c3cc14acd5a5c19556b1efb3ef69bb5003ff90d",
+      "Activation.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9",
+      "Http11.dll": "4692509727c3c7092ef3f8015b56a534b3834f5af621690d5f915a6bd7dd9a78"
+    },
+    "b9923a21": {
+      "Activation.dll": "2643816927ec145435bdcbb1e17c7e0174e8a1249f1d0c0aba407fb93425c1f8",
+      "Activation.deps.json": "60b88a357131ee60b51d7c218c3cc14acd5a5c19556b1efb3ef69bb5003ff90d",
+      "Activation.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9",
+      "Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e"
+    }
+  },
+  "trials": [
+    {
+      "round": 1,
+      "old": "5fcf11ef",
+      "new": "b9923a21",
+      "server": "csharp",
+      "retain": true,
+      "full": {
+        "depth": 2,
+        "limit": 1,
+        "state": 2,
+        "wait_ns": 100288200
+      },
+      "primary": 73,
+      "post": "Aabc",
+      "same": true,
+      "pending": 2,
+      "queued": [
+        "B",
+        "B"
+      ],
+      "fresh": "B",
+      "stop_to_exit_ns": 7601844,
+      "drain_ns": 37653429,
+      "replace_ns": 85315776,
+      "serve_ns": 60719047
+    },
+    {
+      "round": 1,
+      "old": "5fcf11ef",
+      "new": "b9923a21",
+      "server": "csharp",
+      "retain": false,
+      "full": {
+        "depth": 2,
+        "limit": 1,
+        "state": 2,
+        "wait_ns": 100437499
+      },
+      "primary": 73,
+      "post": "Aabc",
+      "same": false,
+      "pending": 0,
+      "queued": [
+        "reset",
+        "reset"
+      ],
+      "fresh": "B",
+      "stop_to_exit_ns": 8134964,
+      "drain_ns": 32182986,
+      "replace_ns": 109423963,
+      "serve_ns": 64572973
+    },
+    {
+      "round": 1,
+      "old": "b9923a21",
+      "new": "5fcf11ef",
+      "server": "csharp",
+      "retain": true,
+      "full": {
+        "depth": 2,
+        "limit": 1,
+        "state": 2,
+        "wait_ns": 102614975
+      },
+      "primary": 73,
+      "post": "Aabc",
+      "same": true,
+      "pending": 2,
+      "queued": [
+        "B",
+        "B"
+      ],
+      "fresh": "B",
+      "stop_to_exit_ns": 8546773,
+      "drain_ns": 58257721,
+      "replace_ns": 95490612,
+      "serve_ns": 85243356
+    },
+    {
+      "round": 1,
+      "old": "b9923a21",
+      "new": "5fcf11ef",
+      "server": "csharp",
+      "retain": false,
+      "full": {
+        "depth": 2,
+        "limit": 1,
+        "state": 2,
+        "wait_ns": 112487965
+      },
+      "primary": 73,
+      "post": "Aabc",
+      "same": false,
+      "pending": 0,
+      "queued": [
+        "reset",
+        "reset"
+      ],
+      "fresh": "B",
+      "stop_to_exit_ns": 226460112,
+      "drain_ns": 137582916,
+      "replace_ns": 164408201,
+      "serve_ns": 103926406
+    },
+    {
+      "round": 2,
+      "old": "5fcf11ef",
+      "new": "b9923a21",
+      "server": "csharp",
+      "retain": false,
+      "full": {
+        "depth": 2,
+        "limit": 1,
+        "state": 2,
+        "wait_ns": 100309060
+      },
+      "primary": 73,
+      "post": "Aabc",
+      "same": false,
+      "pending": 0,
+      "queued": [
+        "reset",
+        "reset"
+      ],
+      "fresh": "B",
+      "stop_to_exit_ns": 12075773,
+      "drain_ns": 84931703,
+      "replace_ns": 117660406,
+      "serve_ns": 91322027
+    },
+    {
+      "round": 2,
+      "old": "5fcf11ef",
+      "new": "b9923a21",
+      "server": "csharp",
+      "retain": true,
+      "full": {
+        "depth": 2,
+        "limit": 1,
+        "state": 2,
+        "wait_ns": 100200484
+      },
+      "primary": 73,
+      "post": "Aabc",
+      "same": true,
+      "pending": 2,
+      "queued": [
+        "B",
+        "B"
+      ],
+      "fresh": "B",
+      "stop_to_exit_ns": 8462358,
+      "drain_ns": 25990276,
+      "replace_ns": 72234526,
+      "serve_ns": 51708959
+    },
+    {
+      "round": 2,
+      "old": "b9923a21",
+      "new": "5fcf11ef",
+      "server": "csharp",
+      "retain": false,
+      "full": {
+        "depth": 2,
+        "limit": 1,
+        "state": 2,
+        "wait_ns": 107031810
+      },
+      "primary": 73,
+      "post": "Aabc",
+      "same": false,
+      "pending": 0,
+      "queued": [
+        "reset",
+        "reset"
+      ],
+      "fresh": "B",
+      "stop_to_exit_ns": 243922988,
+      "drain_ns": 250818723,
+      "replace_ns": 165105594,
+      "serve_ns": 69477488
+    },
+    {
+      "round": 2,
+      "old": "b9923a21",
+      "new": "5fcf11ef",
+      "server": "csharp",
+      "retain": true,
+      "full": {
+        "depth": 2,
+        "limit": 1,
+        "state": 2,
+        "wait_ns": 100224365
+      },
+      "primary": 73,
+      "post": "Aabc",
+      "same": true,
+      "pending": 2,
+      "queued": [
+        "B",
+        "B"
+      ],
+      "fresh": "B",
+      "stop_to_exit_ns": 9829525,
+      "drain_ns": 28889094,
+      "replace_ns": 61295915,
+      "serve_ns": 54604613
+    }
+  ],
+  "after": {
+    "5fcf11ef": {
+      "Activation.dll": "2643816927ec145435bdcbb1e17c7e0174e8a1249f1d0c0aba407fb93425c1f8",
+      "Activation.deps.json": "60b88a357131ee60b51d7c218c3cc14acd5a5c19556b1efb3ef69bb5003ff90d",
+      "Activation.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9",
+      "Http11.dll": "4692509727c3c7092ef3f8015b56a534b3834f5af621690d5f915a6bd7dd9a78"
+    },
+    "b9923a21": {
+      "Activation.dll": "2643816927ec145435bdcbb1e17c7e0174e8a1249f1d0c0aba407fb93425c1f8",
+      "Activation.deps.json": "60b88a357131ee60b51d7c218c3cc14acd5a5c19556b1efb3ef69bb5003ff90d",
+      "Activation.runtimeconfig.json": "61967546b0e36f19315f729893499d38533ccbdacf275af75252ba63c8a7d4e9",
+      "Http11.dll": "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e"
+    }
+  }
+}

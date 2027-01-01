@@ -16,6 +16,7 @@ class PressureReplay(TestCase):
         self.attempts = self.rollback["attempts"]
 
     def test_both_directions(self):
+        self.assertEqual([row["observer"] for row in self.rows], ["a44bcd93be13060b2ddfc24675552d7ccd24a370"] * 2)
         text = pressure.validate(self.rows)
         self.assertEqual(text, (HERE / "pressure.trace").read_text())
         self.assertEqual(text.count("from scenario 1 seed 0"), 2)
@@ -68,3 +69,26 @@ class PressureReplay(TestCase):
         fill.insert(0, fill[-1] + 2)
         with self.assertRaisesRegex(ValueError, "completion"):
             pressure.validate(self.rows)
+
+
+class ActivationReplay(TestCase):
+    def test_controls(self):
+        from . import activation
+
+        record = json.loads((HERE / "activation.json").read_bytes())
+        self.assertEqual(record["observer"], "f3c1bffee79d3d523e9a25acd1a0895e19dee444")
+        self.assertEqual(record["before"][activation.PAIR[0]]["Activation.dll"],
+                         "2643816927ec145435bdcbb1e17c7e0174e8a1249f1d0c0aba407fb93425c1f8")
+        activation.validate(record)
+        retained, rebound = record["trials"][:2]
+        for item, change in (
+            (record, {"trials": record["trials"][:-1]}),
+            (retained["full"], {"depth": 1}),
+            (retained, {"queued": ["B", "reset"]}),
+            (rebound, {"queued": ["B", "B"]}),
+            (rebound, {"same": True}),
+            (record["before"][activation.PAIR[0]], {"Http11.dll": "0" * 64}),
+            (record["after"][activation.PAIR[1]], {"Activation.dll": "0" * 64}),
+        ):
+            with self.subTest(change=change), patch.dict(item, change), self.assertRaises(ValueError):
+                activation.validate(record)

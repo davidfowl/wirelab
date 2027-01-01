@@ -140,6 +140,59 @@ different fallback build. The local processes used four logical
 processors, 96 MiB managed heap limits and 512 descriptors. These
 observations do not qualify resource use or sustained traffic.
 
+## What survived controller loss at capacity?
+
+Two different queues need separate checks. The [trial plan](../../../../bench/soak/origin/observer/trials.md)
+pins the archived RC9 and RC10 applications, libraries and nginx. Both
+tests ran on private Linux loopback on 1 January 2027 with .NET 11.0.1.
+These are individual observations, with no cgroup or sustained-load verdict.
+
+### nginx at the 56-request limit
+
+The [driver](pressure.py) at `a44bcd93` held one POST on the old worker
+and 55 on the replacement workers. nginx rejected the next GET locally
+with 503 both before and after the primary controller died. After one
+replacement POST finished, a new GET reached the new origin. Only then
+did the client finish the old POST. All 112 uploads across the two runs
+returned the expected checksums. Each origin returned all 32 MiB of
+credit and exited cleanly.
+
+| Direction | Loss to fresh GET reply | Loss to old origin exit | Local refusals |
+|---|---:|---:|---:|
+| RC9 → RC10 writer | 17.83 ms | 55.10 ms | 2 |
+| RC10 writer → RC9 | 10.01 ms | 36.51 ms | 2 |
+
+The [receipt](pressure.json) includes every upstream attempt, process
+outcome counts and monotonic observations. The only change to the earlier
+nginx route was the log level for expected limit refusals. Vigil matched
+the same nine [takeover marks](pressure.trace) in each direction. The
+[replay tests](test_pressure.py) separately check routing, overload,
+identity and accounting. Neither test models the production supervisor.
+
+### Linux with a full accept queue
+
+A fresh health check passed after **all eight** handovers. It missed the
+loss of every queued request when the supervisor closed and rebound the
+listener.
+
+The [library check](activation.py) at `f3c1bffe` uses the existing
+[handover test](../../../../tests/library/activation/failover/pressure.py).
+It builds one single-slot test adapter against the archived RC9 library
+and runs the same adapter with each of the two archived libraries. The
+adapter bypasses nginx and the measured writer. Linux reported two queued
+connections at backlog one. A further connection remained in SYN_SENT
+for at least 100 ms. The primary exited after drain acknowledgement.
+
+| Standby action | Admitted POST completed | Original queued GETs served | Fresh GET served |
+|---|---:|---:|---:|
+| Keep the listener | 4/4 | 8/8 | 4/4 |
+| Close and rebind | 4/4 | 0/8, all reset | 4/4 |
+
+The [receipt](activation.json) records both directions twice with the
+control order reversed, including the adapter and library hashes before
+and after. The small queue exercises the library contract. It does not
+establish what happens to nginx's own listen queues in deployment.
+
 ## Who owns an upload after cancellation?
 
 On both [archived C# test adapters](cancellation.json), eight handlers
@@ -227,3 +280,31 @@ prlimit --nofile=512:512 python3 -B tools/netns.py python3 -B -m evidence.server
   "$archives/writer-half-load.zip" "$nginx" "$out/takeover.json" > "$out/takeover.trace"
 vigil/bin/vigil judge spec/vigil/supervisor_takeover.vigil "$out/takeover.trace" --unit ms
 ```
+
+For the two capacity checks set `rc9` to RC9's load-dotnet.zip and
+`writer` to RC10's writer-half-load.zip. Use the same nginx and environment
+as above, a new output directory and an absolute path for each archive.
+
+```sh
+module=evidence.server_build.b9923a21.rollout
+prlimit --nofile=512:512 python3 -B tools/netns.py python3 -B -m "$module.pressure" \
+  "$rc9" "$writer" "$nginx" "$out/pressure.json" > "$out/pressure.trace"
+python3 -B tools/netns.py python3 -B -m "$module.activation" \
+  "$rc9" "$writer" "$out/activation.json"
+```
+
+To replay the committed observations offline, start at the repository root.
+
+```sh
+module=evidence.server_build.b9923a21.rollout
+d=evidence/server_build/b9923a21/rollout
+python3 -B -m "$module.pressure" --replay "$d/pressure.json" | cmp - "$d/pressure.trace"
+vigil/bin/vigil judge spec/vigil/supervisor_takeover.vigil "$d/pressure.trace" --unit ms
+python3 -B -m "$module.activation" --replay "$d/activation.json"
+python3 -B -m unittest "$module.test_pressure" "$module.test_takeover"
+```
+
+Codex reviewer `clock_bounds` independently replayed both receipts,
+checked the build identities and reconciled all 118 nginx entries.
+The review covered the recordings and the two Vigil traces. It did
+not launch another pair of origins.
