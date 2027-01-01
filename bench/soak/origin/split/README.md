@@ -333,3 +333,27 @@ bounds [required before launch](../observer/trials.md). Keep the original
 plan, CPU and recovery checks. A covered interval never supplies a
 service pass. See the [local observer cost](witness_control/) before
 selecting a deployment.
+
+## What did each host report?
+
+Before the first probe and after the last, the [collector](host_clock.py)
+reads each Linux guest's clock source, monotonic resolution in ns and
+`timedatectl` synchronization flag. Between two monotonic timestamps it
+reads `CLOCK_MONOTONIC_RAW` and the Hyper-V hardware clock via
+[`/dev/ptp_hyperv`](https://learn.microsoft.com/azure/virtual-machines/linux/time-sync).
+The timestamps bracket the **reads**. The three clocks have different
+epochs. Never subtract one clock's absolute reading from another to
+measure elapsed time.
+
+The final `witness.jsonl` line carries both pairs in `clocks`, covered by
+the stream digest. Replay checks each role against its own first and last
+probe. A reversed bracket or a clock that went backwards invalidates the
+record. A missing reading is `null`. A changed source or resolution,
+missing input or unsynchronized guest appears in `clock_gaps`, even if
+every probe interval was covered. The [Azure diagnostic](../../../../scripts/azure/#replay-the-second-timing-stream)
+requires both checks. Leave guest permissions unchanged.
+
+These two observations can contradict an assumed configuration. They
+cannot rule out an intervening step or a shared pause. Hyper-V time can
+share a source with the guest. A synchronization flag and a 1 ns tick
+do not establish accuracy or independent rate bounds.

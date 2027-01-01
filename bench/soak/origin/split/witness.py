@@ -10,7 +10,7 @@ import sys
 import time
 
 from .. import demand, resources, trial
-from . import channel, receipt
+from . import channel, host_clock, receipt
 
 # Spend at most 200 round trips per second. Never catch up after a stall.
 INTERVAL_NS = 5_000_000
@@ -62,13 +62,28 @@ def envelope(plan, rows):
 
 
 def respond(reader, writer):
+    if reader.readline(32) != b"before\n":
+        raise ValueError("expected opening clock request")
+    channel.send(writer, **host_clock.snapshot("driver", "before"))
     index = 0
     while line := reader.readline(32):
+        if line == b"after\n" and index >= 2:
+            channel.send(writer, **host_clock.snapshot("driver", "after"))
+            return
         stamp = time.monotonic_ns()
         if line != b"%d\n" % index:
             raise ValueError("unexpected timing request")
         channel.send(writer, seq=index, stamp_ns=stamp)
         index += 1
+    raise ValueError("missing final clock request")
+
+
+def observe(clocks, phase, reader, writer):
+    # Keep filesystem and time service calls outside the timed probe intervals.
+    clocks["origin"].append(host_clock.snapshot("origin", phase))
+    writer.write(phase.encode() + b"\n")
+    writer.flush()
+    clocks["driver"].append(channel.read(reader))
 
 
 def probe(reader, writer, log, index):
@@ -87,13 +102,17 @@ def probe(reader, writer, log, index):
 def capture(results, revision, reader, writer, command):
     """Start the pair only after a reply. Send the final probe after both exit."""
     def expired(*_):
-        raise TimeoutError("timing stream stalled")
+        # Metadata collection treats OS errors (including TimeoutError) as
+        # unavailable readings. The stream deadline must always propagate.
+        raise ValueError("timing stream stalled")
 
     cpu = time.process_time_ns()
     previous = signal.signal(signal.SIGALRM, expired)
     try:
         with (results / "witness.jsonl").open("x") as log:
             signal.alarm(30)
+            clocks = dict(origin=[], driver=[])
+            observe(clocks, "before", reader, writer)
             probe(reader, writer, log, 0)
             signal.alarm(0)
             before = time.monotonic_ns()
@@ -115,14 +134,17 @@ def capture(results, revision, reader, writer, command):
             after = time.monotonic_ns()
             signal.alarm(5)
             probe(reader, writer, log, index)
+            signal.alarm(5)
+            observe(clocks, "after", reader, writer)
             signal.alarm(0)
             # A failure before planning keeps every probe and the original exit.
             try:
                 _, digest = trial.read_plan(results / "trial/plan.json")
             except FileNotFoundError as exc:
                 raise ValueError(f"pair exited {pair.returncode} without a plan") from exc
-            print(json.dumps(dict(harness=revision, plan_sha256=digest, pair_start_ns=before,
-                                  pair_end_ns=after, pair_exit=pair.returncode, count=index + 1,
+            print(json.dumps(dict(harness=revision, plan_sha256=digest, clocks=clocks,
+                                  pair_start_ns=before, pair_end_ns=after,
+                                  pair_exit=pair.returncode, count=index + 1,
                                   observer_cpu_ns=time.process_time_ns() - cpu)), file=log)
             return pair.returncode
     finally:
@@ -130,7 +152,7 @@ def capture(results, revision, reader, writer, command):
         signal.signal(signal.SIGALRM, previous)
 
 
-def audit(results, revision):
+def audit(results, revision, *, require_clocks=False):
     root = results / "trial"
     plan, digest = trial.read_plan(root / "plan.json")
     if not plan.get("split_driver") or not plan.get("candidate") or "local_resources" in plan:
@@ -163,7 +185,13 @@ def audit(results, revision):
             or tail < plan["driver_start_ns"] + demand.PERIODS * resources.WINDOW
             or tail >= rows[-1][2]):
         raise ValueError("probes do not bracket the same trial and recovery")
-    return dict(record, **report)
+    if "clocks" in record:
+        gaps = host_clock.check(record["clocks"], rows)
+    elif require_clocks:
+        raise ValueError("missing clock observations")
+    else:
+        gaps = ["not recorded"]
+    return dict(record, clock_gaps=gaps, **report)
 
 
 if __name__ == "__main__":
@@ -171,11 +199,12 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--respond", action="store_true")
     mode.add_argument("--audit", nargs=2, metavar=("RESULTS", "HARNESS"))
+    parser.add_argument("--require-clocks", action="store_true")
     args = parser.parse_args()
     if args.respond:
         respond(sys.stdin.buffer, sys.stdout.buffer)
     else:
-        report = audit(Path(args.audit[0]), args.audit[1])
+        report = audit(Path(args.audit[0]), args.audit[1], require_clocks=args.require_clocks)
         print(json.dumps(report, indent=2))
-        if not report["covered"]:
+        if not report["covered"] or (args.require_clocks and report["clock_gaps"]):
             raise SystemExit("Timing coverage inconclusive")

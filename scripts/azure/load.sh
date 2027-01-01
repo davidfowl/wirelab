@@ -63,7 +63,7 @@ python3 -B -m evidence.server_build.trial "${candidate[@]}" --plan "$out/plan.js
   --replay "$out/traffic.jsonl" "$out/samples.jsonl" > "$RESULTS/replay.json" || replay=$?
 python3 -B -m bench.soak.origin.split.application "$out" > "$RESULTS/application.json" || app=$?
 if [[ ${LOAD_WITNESS:-0} == 1 ]]; then
-  python3 -B -m bench.soak.origin.split.witness --audit "$RESULTS" "$harness" \
+  python3 -B -m bench.soak.origin.split.witness --require-clocks --audit "$RESULTS" "$harness" \
     > "$RESULTS/timing.json" || timing=$?
 fi
 echo "live=$live replay=$replay application=$app timing=$timing"

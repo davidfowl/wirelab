@@ -171,6 +171,8 @@ print('clean EOF', file=sys.stderr)
         def launch(command, **kwargs):
             if command[0] == "/usr/bin/time":
                 return popen([sys.executable, "-B", "-m", witness.__name__, "--respond"], **kwargs)
+            if Path(command[0]).name == "timedatectl":
+                return popen(command, **kwargs)
             self.assertEqual(command[3:5], ["scripts.azure.pair", str(self.results)])
             return popen([sys.executable, "-c", "raise SystemExit(1)"], **kwargs)
 
@@ -184,6 +186,16 @@ print('clean EOF', file=sys.stderr)
         self.assertEqual(receipt["count"], len(rows))
         self.assertLessEqual(rows[0][3], receipt["pair_start_ns"])
         self.assertLessEqual(receipt["pair_end_ns"], rows[-1][1])
+        self.assertEqual(set(receipt["clocks"]), {"origin", "driver"})
+        for role, first, last in (("origin", rows[0][1], rows[-1][3]),
+                                  ("driver", rows[0][2], rows[-1][2])):
+            before, after = receipt["clocks"][role]
+            for phase, sample in (("before", before), ("after", after)):
+                self.assertEqual((sample["role"], sample["phase"]), (role, phase))
+                self.assertGreater(sample["resolution_ns"], 0)
+                self.assertLessEqual(sample["monotonic_before_ns"], sample["monotonic_after_ns"])
+            self.assertLessEqual(before["monotonic_after_ns"], first)
+            self.assertLessEqual(last, after["monotonic_before_ns"])
 
     def test_bad_revision_never_launches(self):
         self.revision = "short"

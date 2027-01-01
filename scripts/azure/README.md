@@ -237,8 +237,15 @@ the exact run SHA. The audit binds the timing stream to the responder
 exit, workload transport, plan and recovery observations.
 
 ```sh
-python3 -B -m bench.soak.origin.split.witness --audit "$results" "$reviewed_sha"
+python3 -B -m bench.soak.origin.split.witness --require-clocks --audit "$results" "$reviewed_sha"
 ```
+
+Check both `covered` and `clock_gaps`. New diagnostics require coverage
+and an empty list of gaps. A guest without readable Hyper-V time or a
+reported synchronization state leaves this diagnostic inconclusive.
+Keep the [clock observations](../../bench/soak/origin/split/#what-did-each-host-report)
+with the result. To inspect an older archive, omit `--require-clocks`.
+Its missing records appear as `["not recorded"]`.
 
 Retain `witness.jsonl`, `witness-exit.json` and `timing.json` even on
 failure. A missing receipt or insufficient clock coverage leaves the
