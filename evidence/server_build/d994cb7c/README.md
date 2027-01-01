@@ -86,6 +86,27 @@ else has repeated these checks yet. Use the [archive procedure](../97696b55/resu
 and the [comparison procedure](../1b9c934e/interop/#repeat-the-comparison)
 with these [archives](archives.csv) and [inputs](interop/SHA256SUMS).
 
+## Can a running server be replaced?
+
+**Yes, between RC10 and RC11 in both directions.** On 1 January 2027 we ran
+the [version change procedure](../#how-do-we-check-a-change-of-release) once
+each way on private loopback. 55 uploads were held on the old server while
+nginx switched to the new one and the old one was told to stop.
+
+| Check | Result |
+|---|---|
+| [RC10 to RC11](forward/dotnet.json) | The old server finished its 55 uploads and stopped. The new one then held 56, which is the limit, and refused one more. All 112 checked replies were right. |
+| [RC11 to RC10](rollback/dotnet.json) | The same |
+| [A second server on the same port, then a killed one](restart/dotnet.json) | The second failed to start and the first kept its port. After the kill, the client got a 502, nginx did not send the POST again, and the replacement served the next one. |
+| [One server at nginx's limit](interop/edge/dotnet.json) | 56 requests held, the next refused, and a replacement served once a slot was free |
+
+Vigil accepts the order of events in [both](forward/dotnet.trace)
+[changes](rollback/dotnet.trace) and in the [restart](restart/origin_restart.trace).
+Moving the refill ahead of the drain breaks its rule in both directions.
+These runs are short and all on one machine. The
+[12-minute rehearsal](../b9923a21/rollout/) has not run for RC11, and the
+operations decision stays open.
+
 ## Do the reader proofs hold for this library?
 
 **Yes, and the decision waits for an independent reviewer.** We ran
@@ -116,7 +137,8 @@ these files, and a strict run:
 - resources: [every limit holds but one](resources/). At 100/s it allocates
   5.1% too much per reply, and the owner decides whether to accept that
 - load from a separate host ([#9](https://github.com/davidfowl/wirelab/issues/9))
-- promotion and rollback with an approved fallback ([#10](https://github.com/davidfowl/wirelab/issues/10))
+- operations: [short changes pass](#can-a-running-server-be-replaced). It needs
+  sustained traffic, an approved fallback and the real deployment tools ([#10](https://github.com/davidfowl/wirelab/issues/10))
 - an uninterrupted clean run and an independent review ([#11](https://github.com/davidfowl/wirelab/issues/11))
 
 GitHub keeps the archives for 30 days, until 31 January 2027.
