@@ -104,31 +104,31 @@ def target():
     return edge.select_probe(BASE, RC10, PROBE)
 
 
-def check_handoff(row, template):
+def check_handoff(row, template, *, marks=MARKS, snapshot="at_loss"):
     require(row["runtime"] == "11.0.1" and row["processors"] == 4 and row["heap"] == run.HEAP_LIMIT
             and list(row["nofile"]) == [512, 512], "different local process limits")
     require(row["template"] == sha256(template.encode()).hexdigest(), "different route")
     require(f'{row["nginx"]}  peers/nginx/objs/nginx' in (BASE / "interop/SHA256SUMS").read_text().splitlines(),
             "different nginx")
     step = row["step"]
-    times = [step[m] for m in MARKS]
+    times = [step[m] for m in marks]
     require(all(type(t) is int and t >= 0 for t in times) and all(a < b for a, b in zip(times, times[1:])),
             "wrong takeover order")
     require(step["controller_exit"] == -signal.SIGKILL and step["writers"] == step["retained"]
             and len(step["writers"]) == len(set(step["writers"])) == 2, "missing controller or writers")
     workers = row["workers"]
-    require(workers == step["at_loss"]["workers"], "different workers after takeover")
-    first, = retired(workers, step["at_loss"]["events"], 0, 2)
+    require(workers == step[snapshot]["workers"], "different workers after takeover")
+    first, = retired(workers, step[snapshot]["events"], 0, 2)
     require(workers.index(first) == step["first_worker"], "wrong first exit")
-    require(all(step["at_loss"]["events"][w] for w in workers[:2]), "no graceful notice before takeover")
+    require(all(step[snapshot]["events"][w] for w in workers[:2]), "no graceful notice before takeover")
     require(retired(workers, row["events"], 0, 2) == set(workers[:2]), "incomplete retirement")
     old, new = row["ports"]
     require(old != new, "same origin")
     require(row["exits"] == [0, 0], "failed drain")
 
 
-def check_control(row, template):
-    check_handoff(row, template)
+def check_control(row, template, *, marks=MARKS, snapshot="at_loss"):
+    check_handoff(row, template, marks=marks, snapshot=snapshot)
     step = row["step"]
     require(step["held_after_loss"] == run.BUDGET - 2 and step["free"] == row["free"] == run.BUDGET,
             "wrong upload credit")

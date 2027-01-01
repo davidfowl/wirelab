@@ -89,6 +89,10 @@ def progress(offers, step, routed):
 
 
 def validate(rows):
+    return check_windows(rows, takeover.check_control, takeover.MARKS, "during steady traffic")
+
+
+def check_windows(rows, check_control, marks, label):
     pair = targets(RC9)
     observer = None
     traces = []
@@ -100,7 +104,7 @@ def validate(rows):
         require(isinstance(revision, str) and re.fullmatch("[a-f0-9]{40}", revision)
                 and observer in (None, revision), "missing or changed observer")
         observer = revision
-        takeover.check_control(row, pressure.template())
+        check_control(row, pressure.template())
         offers, step = row["offers"], row["step"]
         require((offers["period"], offers["seconds"], offers["rate"]) == (0, demand.SECONDS, demand.TARGET),
                 "different schedule")
@@ -112,7 +116,7 @@ def validate(rows):
         # One extra probe per generation, plus the supervisor's direct credit reads.
         new = sum(routed.values())
         takeover.check_counts(row, len(routed) - new + 1 + demand.count(step, "credit_queries"), new + 2)
-        traces.append(takeover.trace(f"{direction} during steady traffic"))
+        traces.append(takeover.trace(f"{direction} {label}", marks))
     return "\n".join(traces)
 
 
