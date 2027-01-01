@@ -231,6 +231,29 @@ checked event order over 48 states and caught five mutants. Its
 `vacancy` mark records the start of releasing uploads. Actual admission
 is established by the replies.
 
+### Could a second kernel confirm the listen limit?
+
+**Yes.** On [GitHub-hosted Ubuntu](https://github.com/davidfowl/wirelab/actions/runs/53122453152)
+the limit and the observed depth both reached 1,024 on both switches.
+All 2,048 original GETs passed. Listen drops and overflows stayed at
+zero. Capture and replay exited 0 with the same event order as the
+local run. This was a separate observation, with no change to the local
+exit 3. The test never tried to enqueue an extra connection beyond 1,024.
+
+| From confirmed loss | All queued replies checked | Fresh GET via nginx | Retiring origin stopped |
+|---|---:|---:|---:|
+| RC9 → RC10 writer | 164.653 ms | 191.118 ms | 208.291 ms |
+| RC10 writer → RC9 | 174.872 ms | 205.950 ms | 223.149 ms |
+
+The [12 readings](hosted-backlog/backlog.json) cover readiness, queued
+clients and drain in four distinct 512 MiB groups with no swap. The four
+CPUs were shared. The largest group peak was 15,908,864 bytes. The largest
+reported process high water was 45,628 KiB. Each replacement had 115
+descriptors while queued. [Machine and inputs](hosted-backlog/machine.txt)
+record observer `7df10e0b` and the three input hashes. The 12,129-byte
+[archive](https://github.com/davidfowl/wirelab/actions/runs/53122453152/artifacts/18394611904)
+has SHA-256 `30140f033cbf2d6c0c5a3c6a20bb62c18d48ab3f5d0e941955ca05b414650a28`.
+
 ## Who owns an upload after cancellation?
 
 On both [archived C# test adapters](cancellation.json), eight handlers
@@ -368,14 +391,14 @@ vigil/bin/vigil judge spec/vigil/backlog_takeover.vigil "$d/backlog.trace" --uni
 python3 -B -m unittest "$module.test_backlog"
 ```
 
-The optional [GitHub-hosted check](../../../../.github/workflows/origin-rollout.yml)
-has yet to run. Once on main, the command below selects just the handoff
-on Ubuntu 24.04. It uses a fresh four-CPU, 512 MiB, swap-disabled cgroup
-per origin and records resource use at readiness, with the queue occupied
-and after drain. Inspect `backlog-handoff-1`, including `exit.txt`, even on
-failure. Use `--hosted --replay` to require those observations. The default
-workflow still runs the paced rehearsal.
+The [hosted check](../../../../.github/workflows/origin-rollout.yml)
+selects just the handoff on Ubuntu 24.04. Inspect `backlog-handoff-1`,
+including `exit.txt`, even on failure. Each process has a fresh cgroup.
+The default workflow still runs the paced rehearsal. The last two
+commands below replay the hosted result offline.
 
 ```sh
 gh workflow run origin-rollout.yml -R davidfowl/wirelab --ref main -f backlog_only=true
+python3 -B -m "$module.backlog" --hosted --replay "$d/hosted-backlog/backlog.json" > "$out/hosted.trace"
+cmp "$out/hosted.trace" "$d/backlog.trace"
 ```

@@ -32,6 +32,18 @@ class Backlog(TestCase):
         with self.assertRaisesRegex(ValueError, "backlog replay"):
             pressure.validate(self.rows)
 
+    def test_hosted_capture_and_trace(self):
+        path = HERE / "hosted-backlog"
+        rows = json.loads((path / "backlog.json").read_bytes())
+        machine = (path / "machine.txt").read_text().splitlines()
+        self.assertEqual(machine[1], "7df10e0b67127f11eebfe78ca11e98c751d053bb 53122453152 1")
+        for row in rows:
+            self.assertEqual(row["observer"], machine[1].split()[0])
+            self.assertTrue(backlog.check_queue(row))
+        self.assertEqual(machine[-3:], [rows[0]["nginx"], *(b["archive"] for b in rows[0]["builds"])])
+        with redirect_stderr(StringIO()):
+            self.assertEqual(backlog.validate(rows, hosted=True), (HERE / "backlog.trace").read_text())
+
     def test_measured_limit_required_separately(self):
         self.assertFalse(backlog.check_queue(self.row))
         for sample in self.data["readings"]:
