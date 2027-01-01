@@ -1,0 +1,26 @@
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:02.76
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:02.38
+baseline Http11.dll 89490507f7648d44961ebec6e9ee658b86b92bd200eb4f8e0892e483c8afa2ff
+Session literals [23, 23, 22] waits [True, True, False] line await inside the EOF region
+Http11.dll passed EOFIL, HeadEOF and WriterIL
+{
+  "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
+  "harness": "4188bc5dbf0efff4996a3157d10f55dbd962f87f",
+  "archive": "225e3bff4ec226a5147ec1ccd6d6c97e316f8af762bf84c12f7e4b222ec62f14",
+  "library": "89490507f7648d44961ebec6e9ee658b86b92bd200eb4f8e0892e483c8afa2ff",
+  "passed": [
+    "EOFIL",
+    "HeadEOF",
+    "WriterIL"
+  ]
+}

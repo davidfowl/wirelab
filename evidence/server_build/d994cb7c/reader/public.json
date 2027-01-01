@@ -1,0 +1,46 @@
+{
+  "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
+  "harness": "4188bc5dbf0efff4996a3157d10f55dbd962f87f",
+  "python": "3.13.18",
+  "dotnet": "11.0.1",
+  "archive": "225e3bff4ec226a5147ec1ccd6d6c97e316f8af762bf84c12f7e4b222ec62f14",
+  "inputs": {
+    "tests/library/cve_public.py": "d75d32b3893cd164beab6c8eb3cc20a15f337268c4494f1f31470fce3b063ba7",
+    "tests/library/consumers.py": "78d135ec4c8cb404f4023a758ffcc8aaf27c9011e575c66746f911513da26d6e",
+    "tests/interop.py": "7a7ba2541a30e324a5f6d855e39b33b8247d8ad6d94dd069dfdbff556a4958b4",
+    "tests/library/deadlines.py": "d5fb540effaf2069214039bead6efa60124540ca782f4c5ecc47354cfc440c38",
+    "tests/library/chunk_metadata.py": "f688d818f8e1cac0737b58e4ad4497048868032f6371b1e9b62dd4e46f2f082b",
+    "tests/library/boundaries.py": "8b8bd8f50e2c5adfe93e0c61125f9cee1d12ed8a1f6171ccc7c12b1b2ffa2646",
+    "tests/server/metadata_checks.py": "c421162e8d92b8fe7d1df2358b70c05fd8a93e51a7d978c256bd9dbb85993d76",
+    "conformance/request_body.py": "c37b6259c3401bcd1f367bb00c26836d16fd7e85bdfa96f31365feeecd692efb",
+    "conformance/run.py": "657abe55203569dfe4b99a1ddc5b26279fb6593505e57fb4463bc3dba9186c39"
+  },
+  "library": "89490507f7648d44961ebec6e9ee658b86b92bd200eb4f8e0892e483c8afa2ff",
+  "example": "90bdd11e7dd69f1991b001436b95969de1478507e81f5d7df64d0ab9caa6ab91",
+  "checks": "ec3e6493363718557b95902664f28b0f4fc743e90547925e82f5664a05d09d92",
+  "cases": {
+    "CVE-2022-22720": 10,
+    "CVE-2022-32213": 17,
+    "CVE-2022-32215": 7,
+    "CVE-2022-35256": 10,
+    "CVE-2023-30589": 21,
+    "CVE-2023-46589": 15,
+    "CVE-2024-1135": 9,
+    "CVE-2025-22871": 8,
+    "CVE-2025-43859": 10,
+    "CVE-2025-55315": 20,
+    "CVE-2026-88092": 3
+  },
+  "roots": {
+    "left": {
+      "cases": "csharp 130 requests for 11 records: 109 refused with one empty reply and a close, 21 served with the successor, 4 Range fields ignored, then served a GET. 0 recorded differences",
+      "metadata": "csharp passed buffered and streaming chunk metadata at limit - 1, limit and limit + 1",
+      "deadlines": "csharp idle after a reply 10.0 s, second head 10.0 s, chunk through incomplete trailers 30.0 s, one byte a second cut off after 30.03 s, 80 KiB a second served after 34.8 s, fresh connection served"
+    },
+    "longer-right": {
+      "cases": "csharp 130 requests for 11 records: 109 refused with one empty reply and a close, 21 served with the successor, 4 Range fields ignored, then served a GET. 0 recorded differences",
+      "metadata": "csharp passed buffered and streaming chunk metadata at limit - 1, limit and limit + 1",
+      "deadlines": "csharp idle after a reply 10.0 s, second head 10.0 s, chunk through incomplete trailers 30.0 s, one byte a second cut off after 30.03 s, 80 KiB a second served after 34.8 s, fresh connection served"
+    }
+  }
+}

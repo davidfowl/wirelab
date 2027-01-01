@@ -1,0 +1,25 @@
+{
+  "revision": "d994cb7ca370ceeabe4c288828105b030e11af51",
+  "harness": "4188bc5dbf0efff4996a3157d10f55dbd962f87f",
+  "archive": "225e3bff4ec226a5147ec1ccd6d6c97e316f8af762bf84c12f7e4b222ec62f14",
+  "library": "89490507f7648d44961ebec6e9ee658b86b92bd200eb4f8e0892e483c8afa2ff",
+  "axioms": [
+    "'HeadPaths.checked' does not depend on any axioms",
+    "'HeadPaths.handled' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "'HeadPaths.noBareLineEnd' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "'HeadPaths.reached' depends on axioms: [propext, Quot.sound]",
+    "'Observed.selectorCorrect' does not depend on any axioms",
+    "'FramingBridge.meaning' depends on axioms: [propext]",
+    "'FramingBridge.agreement' depends on axioms: [propext]",
+    "'FramingBridge.noRequestEof' depends on axioms: [propext]",
+    "'FramingBridge.conflictingFields' depends on axioms: [propext]",
+    "'FramingBridge.handoff' depends on axioms: [propext]",
+    "'RequestSizes.digits' depends on axioms: [propext, Quot.sound]",
+    "'RequestSizes.counters' does not depend on any axioms",
+    "'RequestSizes.increment' depends on axioms: [propext, Quot.sound]",
+    "'RequestSizes.requestLine' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "'RequestFields.names' depends on axioms: [propext, Quot.sound]",
+    "'RequestFields.presence' depends on axioms: [propext]",
+    "'RequestFields.conflict' depends on axioms: [propext, Quot.sound]"
+  ]
+}

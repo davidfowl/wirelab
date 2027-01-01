@@ -84,13 +84,33 @@ repeated these checks yet. Use the [archive procedure](../97696b55/results.md#re
 and the [comparison procedure](../1b9c934e/interop/#repeat-the-comparison)
 with these [archives](archives.csv) and [inputs](interop/SHA256SUMS).
 
+## Do the reader proofs hold for this library?
+
+**Yes, and the decision waits for an independent reviewer.** We ran
+RC10's [replay](../b9923a21/reader/#repeat-on-the-kit) on the archived
+`Http11.dll`, which the load app shares.
+
+- **The proofs.** Lean checked [17 theorems](reader/proof.json) on the
+  instructions read from this library. They rest on the same axioms as on
+  RC10. They cover the complete head before a handler runs, the choice of
+  body framing, Content-Length together with Transfer-Encoding, and every
+  byte of a chunk size.
+- **The public cases.** The [CVE, deadline and limit checks](reader/public.json)
+  gave RC10's results on both copies.
+- **What the proofs assume.** The [same list](../b9923a21/reader/#what-remains-trusted)
+  as for RC10. Since then only `Application.cs`, `HttpResponseBody.cs` and
+  `IdleSlots.cs` changed in the C# server, and the request reader is in
+  none of them.
+
+The [writer checks](writer.json) passed on the same library.
+
 ## What is still needed?
 
 Five [decisions](../../../docs/READINESS.md#production-exit-criteria) on
 these files, and a strict run:
 
 - a strict run, with all three parts passing in one attempt
-- proof coverage, connected to this C# library
+- an independent review of the proof coverage above
 - resources, including the allocation RC10 needed an exception for
 - load from a separate host ([#9](https://github.com/davidfowl/wirelab/issues/9))
 - promotion and rollback with an approved fallback ([#10](https://github.com/davidfowl/wirelab/issues/10))
