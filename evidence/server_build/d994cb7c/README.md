@@ -113,7 +113,8 @@ these files, and a strict run:
 
 - a strict run, with all three parts passing in one attempt
 - an independent review of the proof coverage above
-- resources, including the allocation RC10 needed an exception for
+- resources: [every limit holds but one](resources/). At 100/s it allocates
+  5.1% too much per reply, and the owner decides whether to accept that
 - load from a separate host ([#9](https://github.com/davidfowl/wirelab/issues/9))
 - promotion and rollback with an approved fallback ([#10](https://github.com/davidfowl/wirelab/issues/10))
 - an uninterrupted clean run and an independent review ([#11](https://github.com/davidfowl/wirelab/issues/11))
