@@ -4,7 +4,7 @@ In [our first upload run](../../UPLOADS.md) the C# listener reserved 48 MiB of r
 
 ## First, count the arrays
 
-The [diagnostic listener](../PoolProbe.cs) holds a weak reference to each array delivered to the echo handler. It also observes the shared byte pool through .NET events. The [driver](../../upload_storage.py) checks each echo, a pipelined GET, EOF and socket recovery before requesting a sample. After the last wave it asks for a full collection with `GC.GetTotalMemory(true)`. No production path triggers a collection.
+The [diagnostic listener](../PoolProbe.cs) holds a weak reference to each array delivered to the echo handler. It also observed the shared byte pool through .NET events. Since the server [keeps its own blocks](#does-the-next-burst-find-its-blocks), it reads the server's count of bytes lent and returned instead. The [driver](../../upload_storage.py) checks each echo, a pipelined GET, EOF and socket recovery before requesting a sample. After the last wave it asks for a full collection with `GC.GetTotalMemory(true)`. No production path triggers a collection.
 
 | One instrumented process per variant, eight waves | [Original](before.csv) | [64 KiB blocks](64k.csv) | [128 KiB blocks](after.csv) |
 | --- | ---: | ---: | ---: |
@@ -37,6 +37,35 @@ The 64 KiB cap left less live memory after collection, but incurred repeated dro
 | Median server CPU across 32 waves | 347.9 ms | 294.5 ms |
 
 Final RSS and per-process median CPU fell in all four pairs. Individual CPU samples varied widely. The last wave of the first pair cost 430 ms before and 1,365 ms after. General speed, tail latency, steady-state memory and [short GET performance](https://github.com/davidfowl/wirelab/issues/5) require separate measurements. This experiment gives no process memory ceiling.
+
+## Does the next burst find its blocks?
+
+**With our own stock it does, and the server allocates 44% less beyond the burst uploads.** RC11 [missed its allocation limit](../../../evidence/server_build/d994cb7c/resources/#where-do-the-bytes-come-from) at 100 requests a second by 5%. Most of the excess was blocks that receive uploads. The shared pool had let go of them between bursts.
+
+[BodyBlocks](../../../src/csharp/BodyBlocks.cs) now keeps them. We ran the [release traffic](../../soak/origin/) behind nginx at 100 requests a second, three minutes per run, with four CPUs and a 96 MiB managed heap on one shared machine.
+
+| Build | Allocated beyond the 4 MiB uploads, MB | Peak RSS, MiB |
+| --- | --- | --- |
+| Shared pool | 1,402 · 1,351 · 1,348 · 1,356 · 1,353 · 1,337 · 1,380 · 1,371 | 153 to 157 |
+| Shared pool, no clients that reset | 513 | 156 |
+| Shared pool, no bursts | 1,265 | 79 |
+| At most 32 blocks of each size | 1,847 · 1,813 | 154 · 155 |
+| At most 128 of each size, one lock | 745 · 748 · 785 · 758 | 153 to 157 |
+| The same, one shelf per CPU | 753 · 761 | 155 · 156 |
+| **The same, and new blocks start cleared** | **776 · 755** | **154 · 155** |
+
+The figure is all managed allocation less 4 MiB for each checked burst upload. It is not the release measure, which a [release run](../../soak/origin/#release-limits) has to take. Too small a stock is worse than the shared pool, because a burst takes more blocks than it holds.
+
+One lock for everything passed every test and this traffic. It failed only when we timed the buffer alone, filling and dropping it in a loop:
+
+| Body, threads | Shared pool | One lock | One shelf per CPU |
+| --- | ---: | ---: | ---: |
+| 8 KiB, one | 0.14 to 0.18 µs | 0.14 to 0.18 | 0.16 to 0.18 |
+| 8 KiB, four | 0.2 | 3.8 to 4.3 | 0.3 to 0.4 |
+| 64 KiB, four | 2.7 to 3.5 | 21 to 24 | 4.1 to 4.5 |
+| 512 KiB, four | 23 to 26 | 73 | 23 to 30 |
+
+So with four busy threads a small upload pays about 0.15 µs for its place in the stock, and one of 64 KiB about 1 µs. An exchange over a socket costs more than ten.
 
 ## What catches a mistake?
 

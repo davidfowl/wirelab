@@ -135,7 +135,7 @@ are correctness checks at the configured limits. They cannot rank speed.
 The [mixed workload](../../bench/soak/origin/) needs a fourth executable.
 The example, store and library checks do not serve those routes.
 Starting with [#477](https://github.com/davidfowl/wirelab/issues/477),
-the [release job](../../.github/workflows/release-build.yml) builds
+the [release job](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/release-build.yml) builds
 the load app in both trees after checking the original kit. The
 `candidate-*` ZIPs keep their existing layout. A separate
 `load-<language>` ZIP holds the two apps under `apps/` and
@@ -427,7 +427,7 @@ python -B -m unittest evidence.server_build.test_check \
 
 ## Can each client reuse a connection to each server?
 
-After all three builds succeed, the [release workflow](../../.github/workflows/release-build.yml)
+After all three builds succeed, the [release workflow](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/release-build.yml)
 downloads the three candidate ZIPs from the same run. The [pair checker](pairs.py)
 checks both roots against the requested revision and stages the first
 builds together. It compares their files before and after the exchanges.
@@ -492,7 +492,7 @@ See [what the load host can report](1b9c934e/outcomes/).
 
 ## Which library did Lean check?
 
-The [release workflow](../../.github/workflows/release-build.yml) uses
+The [release workflow](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/release-build.yml) uses
 the same `dotnet.zip` and GitHub digest as the pairs. The [writer check](writer.py)
 validates both builds and their reports against the requested revision
 before giving [the reader](../check-error-writer.py) the first build's
@@ -522,7 +522,7 @@ assumptions. It cannot establish delivery or replace full verification.
 
 ## What should a reviewer download?
 
-For builds using [the updated workflow](../../.github/workflows/release-build.yml),
+For builds using [the updated workflow](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/release-build.yml),
 download each `candidate-<language>` archive into a separate directory.
 The first build keeps its original paths. The second starts at
 `longer-right/`. Each has its own `server-report.json` with the case

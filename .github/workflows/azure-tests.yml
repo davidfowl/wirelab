@@ -1,5 +1,5 @@
 name: Azure end-to-end tests
-run-name: Azure ${{ inputs.mode }} · ${{ inputs.provision && 'live' || 'preflight' }}
+run-name: Azure ${{ inputs.mode }} ${{ inputs.workload }} · ${{ inputs.provision && 'live' || 'preflight' }}
 
 on:
   workflow_dispatch:
@@ -8,9 +8,46 @@ on:
         description: Test
         required: true
         type: choice
-        options: [verify, rollout, load]
+        options: [verify, candidate, qualification, rollout, recovery, load, benchmark]
+      workload:
+        description: Choose one workload for benchmark or recovery, optional variant for rollout
+        type: choice
+        options:
+          - default
+          - compare
+          - sendfile
+          - profile
+          - nightly-csharp
+          - nightly-blood
+          - soak-csharp-1h
+          - soak-csharp-4h
+          - soak-csharp-5h
+          - soak-aot-1h
+          - soak-aot-4h
+          - soak-aot-5h
+          - soak-blood-1h
+          - soak-blood-4h
+          - soak-blood-5h
+          - soak-rattle-1h
+          - soak-rattle-4h
+          - soak-rattle-5h
+          - soak-kestrel-1h
+          - soak-kestrel-4h
+          - soak-kestrel-5h
+          - soak-go-1h
+          - soak-go-4h
+          - soak-go-5h
+          - recovery
+          - waiter
+          - half
+          - mixed
+          - rc11
+          - supervised
+          - download
+          - backlog
+          - nginx
       revision:
-        description: Full ancestor SHA for verify only (blank uses this main commit)
+        description: Full ancestor SHA for candidate or recovery, optional for verify or load
         type: string
       rate:
         description: Load only, requests/s (400 is stress only)
@@ -46,6 +83,7 @@ concurrency:
 
 env:
   MODE: ${{ inputs.mode }}
+  WORKLOAD: ${{ inputs.workload }}
   REVIEWED_SHA: ${{ inputs.reviewed_sha }}
   LOAD_WITNESS_SHA: ${{ inputs.load_witness_sha }}
   ROLLOUT_RSS_SHA: ${{ inputs.rollout_rss_sha }}
@@ -71,43 +109,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WIRELAB_VM_GENERATION: ${{ vars.WIRELAB_VM_GENERATION }}
         run: python3 -B -m scripts.azure.provision prepare
-      - name: Install the guest compiler from the Ubuntu archive
-        if: inputs.mode == 'verify'
-        run: |
-          # The runner mirror timed out before the first compile in 53183364587.
-          # Scope the source list to these two commands. Keep Ubuntu signature checks.
-          sources=$(mktemp --suffix=.list)
-          for suite in noble noble-updates noble-security; do
-            echo "deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu $suite main universe"
-          done > "$sources"
-          chmod 644 "$sources"
-          apt_options=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-
-                       -o Acquire::https::Timeout=20 -o Acquire::Retries=1)
-          sudo apt-get "${apt_options[@]}" --error-on=any --no-list-cleanup update
-          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends clang-19 libclang-rt-19-dev
-      - name: Check the candidate's C17 sockets with the guest compiler
-        if: inputs.mode == 'verify'
-        run: |
-          CC=/usr/bin/clang-19 bash scripts/azure/c17.sh sudo -n --preserve-env=TSAN_OPTIONS
-      - name: Fetch the measured RC10 writer for the separate identity check
-        if: inputs.mode == 'verify' && inputs.revision == 'b9923a213f3c5b19a75e137ca252a088fd195573'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18345561612/zip" > "$RUNNER_TEMP/writer.zip"
-          echo "8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736  $RUNNER_TEMP/writer.zip" | sha256sum --check
-      - name: Compare the RC10 guest-path build with the measured writer
-        if: inputs.mode == 'verify' && inputs.revision == 'b9923a213f3c5b19a75e137ca252a088fd195573'
-        run: |
-          scripts/setup-dotnet.sh
-          bash evidence/server_build/b9923a21/review/preflight.sh "$RUNNER_TEMP/writer.zip"
       - name: Compile the trial infrastructure without deploying
         run: az bicep build --file scripts/azure/trial.bicep --stdout > /dev/null
       - name: Exercise lease, cleanup, transport and receipt handling without Azure
         run: |
           for file in scripts/azure/*.sh; do bash -n "$file"; done
           python3 -B -m unittest bench.soak.origin.observer.test_rollup
-          python3 -B -m unittest scripts.azure.test_lifecycle scripts.azure.test_pair scripts.azure.test_pipeline scripts.azure.test_verify
+          python3 -B -m unittest scripts/azure/test_*.py
       - name: Require explicit enablement and a fresh dispatch
         if: inputs.provision
         env:
@@ -167,7 +175,7 @@ jobs:
       mode: ${{ inputs.mode }}
       revision: ${{ inputs.revision }}
       rate: ${{ inputs.rate }}
-      final: ${{ inputs.mode != 'verify' }}
+      final: ${{ inputs.mode != 'verify' && inputs.mode != 'candidate' && inputs.mode != 'benchmark' }}
 
   watch2:
     needs: watch1

@@ -166,14 +166,14 @@ def build(folder):
               for key in LANES}
     header = [
         "# WireLab · HTTP/1.1 server health", "",
-        f'[Latest soak]({link(latest)}) · {latest["started"]} · {latest["event"]} · '
+        f'[Last hosted soak]({link(latest)}) · {latest["started"]} · {latest["event"]} · '
         f'[`{latest["sha"][:8]}`]({BASE}/commit/{latest["sha"]}) · attempt {latest["attempt"]} · '
         f'workflow **{latest["conclusion"]}**', "",
         f"[Dashboard]({HOME}) · [Soak history]({BASE}/blob/soak-history/history.csv) · "
-        f"[Soak runs]({BASE}/actions/workflows/nightly-soak.yml) · "
+        f"[Azure workloads]({BASE}/tree/main/scripts/azure) · "
         f"[Recording status]({BASE}/actions/workflows/soak-dashboard.yml) · "
         f"[Limits and method]({BASE}/tree/main/bench/soak)", "",
-        "## Latest recovery check", "",
+        "## Historical hosted recovery check", "",
         "| Server | Soak | Periods | Checked replies | Errors | Worst p99 | Slowest GET | Peak / limit | Quiet RSS growth |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]

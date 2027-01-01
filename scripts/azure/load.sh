@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One disposable origin, one independent driver, one 600-second RC10 writer trial.
+# One disposable origin, one independent driver, one 600-second C# writer trial.
 set -euo pipefail
 [[ $EUID == 0 && $RESULTS == /* && -d $RESULTS ]] || exit 2
 exec >"$RESULTS/load.log" 2>&1
@@ -15,7 +15,7 @@ finish() {
 trap finish EXIT
 
 source env.sh
-[[ $(nproc) == 4 && -x $NGINX && -f $RC10_ZIP ]] || { echo "Wrong host or missing inputs"; exit 2; }
+[[ $(nproc) == 4 && -x $NGINX && -f ${LOAD_ZIP:-$RC10_ZIP} ]] || { echo "Wrong host or missing inputs"; exit 2; }
 [[ $DRIFT_PPB =~ ^[1-9][0-9]*$ && $ERROR_NS =~ ^[1-9][0-9]*$ ]] || { echo "Invalid clock bounds"; exit 2; }
 case "$RATE" in
   100|200) tier=(--rate "$RATE") ;;
@@ -23,12 +23,17 @@ case "$RATE" in
   *) echo "Invalid load tier"; exit 2 ;;
 esac
 
-candidate=(
-  --records evidence/server_build/b9923a21
-  --revision b9923a213f3c5b19a75e137ca252a088fd195573
-  --probe-revision 65a2276205b3ba8774af704f70c7cc923979a944
-  --language dotnet --root left --archive "$RC10_ZIP"
-)
+if [[ -n ${LOAD_ZIP:-} ]]; then
+  candidate=(--records "$RESULTS/records" --revision "$REVISION" --archive "$LOAD_ZIP")
+else
+  candidate=(
+    --records evidence/server_build/b9923a21
+    --revision b9923a213f3c5b19a75e137ca252a088fd195573
+    --probe-revision 65a2276205b3ba8774af704f70c7cc923979a944
+    --archive "$RC10_ZIP"
+  )
+fi
+candidate+=(--language dotnet --root left)
 harness=$(git rev-parse HEAD)
 {
   echo "rate=$RATE drift_ppb=$DRIFT_PPB error_ns=$ERROR_NS"

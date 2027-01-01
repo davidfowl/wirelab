@@ -34,8 +34,8 @@ class Summary(unittest.TestCase):
         self.assertEqual(verdict([.8, .9], 1), "behind")
         self.assertEqual(verdict([1, 1], 1), "0 of 2")
 
-    def test_reads_the_file_names_the_workflow_writes(self):
-        text = Path(".github/workflows/benchmark.yml").read_text()
+    def test_reads_the_file_names_the_guest_writes(self):
+        text = Path("scripts/azure/benchmark.sh").read_text()
         names = re.findall(r"^ +run ((?:warm|cold)\S*) ", text, re.M)
         self.assertEqual(names, ["warm-medium", "warm-large", "warm-small", "warm-large", "cold"])
         for name in names:

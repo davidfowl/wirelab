@@ -8,11 +8,11 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 LC_ALL=C.UTF-8
 case ${MODE:?} in
   verify) ;;
-  rollout|load) [[ $(nproc) == 4 ]] || { echo "The origin needs four CPUs" >&2; exit 1; } ;;
-  *) echo "Expected verify, rollout or load" >&2; exit 2 ;;
+  rollout|load|recovery|candidate|qualification|benchmark) [[ $(nproc) == 4 ]] || { echo "The origin needs four CPUs" >&2; exit 1; } ;;
+  *) echo "Unsupported Azure mode" >&2; exit 2 ;;
 esac
 if [[ $MODE == load ]]; then
-  [[ $HARNESS == "$REVISION" && $ORIGIN_SIZE =~ ^Standard_D4s_v[57]$ && $DRIVER_SIZE == "$ORIGIN_SIZE" ]] ||
+  [[ ( $HARNESS == "$REVISION" || -n ${LOAD_ZIP:-} ) && $ORIGIN_SIZE =~ ^Standard_D4s_v[57]$ && $DRIVER_SIZE == "$ORIGIN_SIZE" ]] ||
     { echo "Unexpected load hosts or revision" >&2; exit 2; }
   printf '{"harness":"%s","origin":"%s","driver":"%s"}\n' \
     "$HARNESS" "$ORIGIN_SIZE" "$DRIVER_SIZE" > "$RESULTS/load-hosts.json"
@@ -27,23 +27,29 @@ fi
 apt-get -o DPkg::Lock::Timeout=300 update -qq
 apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends \
   ca-certificates python3 jq unzip zstd libicu74 libssl3t64 iproute2 openssh-client time util-linux
-if [[ $MODE == verify ]]; then
-  exec bash scripts/azure/verify.sh
-fi
+case $MODE in
+  verify|candidate|qualification|benchmark) exec bash "scripts/azure/$MODE.sh" ;;
+esac
 
-# Use the same measured binaries and nginx as origin-rollout.yml. Refuse a
+# Use the frozen application binaries and nginx from the release records. Refuse a
 # different artifact even if the download outside this VM succeeded.
 rc9=evidence/server_build/5fcf11ef
 rc10=evidence/server_build/b9923a21
+rc11=evidence/server_build/d994cb7c
 check_archive() {
   local digest
   digest=$(awk -F, -v name="$2" '$1==name {print $5}' "$1")
   [[ $digest =~ ^[0-9a-f]{64}$ ]]
   echo "$digest  $3" | sha256sum --check --quiet
 }
-check_archive "$rc10/resources/archives.csv" writer-half-load.zip "${RC10_ZIP:?}"
-if [[ $MODE == rollout ]]; then
-  check_archive "$rc9/archives.csv" load-dotnet.zip "${RC9_ZIP:?}"
+if [[ $MODE == rollout && ${WORKLOAD:-} == rc11 ]]; then
+  check_archive "$rc10/archives.csv" load-dotnet.zip "${RC10_ZIP:?}"
+  check_archive "$rc11/archives.csv" load-dotnet.zip "${RC11_ZIP:?}"
+elif [[ $MODE != recovery && -z ${LOAD_ZIP:-} ]]; then
+  check_archive "$rc10/resources/archives.csv" writer-half-load.zip "${RC10_ZIP:?}"
+  if [[ $MODE == rollout ]]; then
+    check_archive "$rc9/archives.csv" load-dotnet.zip "${RC9_ZIP:?}"
+  fi
 fi
 
 apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends \
@@ -60,20 +66,40 @@ docker run --rm -v "$PWD:/src:ro" -v "$build:/out" debian:trixie-slim bash -euc 
   bash /src/comparison/boundary/build-nginx.sh /src/comparison/sources/nginx /out/nginx
 '
 export NGINX="$build/nginx/objs/nginx"
-for records in "$rc9" "$rc10"; do
-  digest=$(awk '$2=="peers/nginx/objs/nginx" {print $1}' "$records/interop/SHA256SUMS")
-  echo "$digest  $NGINX" | sha256sum --check --quiet
-done
 {
-  if [[ $MODE == rollout ]]; then jq -r .revision "$rc9/load/dotnet.json"; fi
-  jq -r '.revision, .probe_revision, .harness' "$rc10/resources/writer/measured.json"
   dpkg-query -W libc6 libcrypt1 libpcre2-8-0 cgroup-tools
   docker image inspect --format '{{index .RepoDigests 0}}' debian:trixie-slim
   python3 --version
   dotnet --version
   dotnet --list-runtimes | cut -d' ' -f1,2
-  sha256sum "$NGINX"
-  if [[ $MODE == rollout ]]; then sha256sum "$RC9_ZIP"; fi
-  sha256sum "$RC10_ZIP"
+} >> "$RESULTS/machine.txt"
+if [[ $MODE == recovery ]]; then
+  exec bash scripts/azure/recovery.sh
+fi
+if [[ $MODE == load && -n ${LOAD_ZIP:-} ]]; then
+  git merge-base --is-ancestor "$REVISION" "$HARNESS"
+  python3 -B -m scripts.azure.recovery
+  echo "$REVISION" >> "$RESULTS/machine.txt"
+  sha256sum "$NGINX" "$LOAD_ZIP" >> "$RESULTS/machine.txt"
+  exec bash scripts/azure/load.sh
+fi
+records=("$rc9" "$rc10")
+if [[ ${WORKLOAD:-} == rc11 ]]; then records=("$rc10" "$rc11"); fi
+for record in "${records[@]}"; do
+  digest=$(awk '$2=="peers/nginx/objs/nginx" {print $1}' "$record/interop/SHA256SUMS")
+  echo "$digest  $NGINX" | sha256sum --check --quiet
+done
+{
+  if [[ ${WORKLOAD:-} == rc11 ]]; then
+    jq -r .revision "$rc10/load/dotnet.json" "$rc11/load/dotnet.json"
+    sha256sum "$RC11_ZIP"
+  else
+    if [[ $MODE == rollout ]]; then
+      jq -r .revision "$rc9/load/dotnet.json"
+      sha256sum "$RC9_ZIP"
+    fi
+    jq -r '.revision, .probe_revision, .harness' "$rc10/resources/writer/measured.json"
+  fi
+  sha256sum "$NGINX" "$RC10_ZIP"
 } >> "$RESULTS/machine.txt"
 exec bash "scripts/azure/$MODE.sh"

@@ -498,7 +498,7 @@ vigil/bin/vigil judge spec/vigil/early_takeover.vigil "$out/smoke.trace" --unit 
 ```
 
 For the full GitHub-hosted run, select only `supervised` in the
-[rollout workflow](../../../../.github/workflows/origin-rollout.yml).
+[rollout workflow](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/origin-rollout.yml).
 Keep the run SHA, attempt and original artifact even on failure. Match
 `machine.txt` to the reviewed commit and run ID before using the
 downloaded directory as `results`. Replay requires the first attempt.
@@ -589,7 +589,7 @@ The [machine record](machine.txt) pins the observer, nginx and both ZIPs.
 The [second archive](https://github.com/davidfowl/wirelab/actions/runs/53021348450/artifacts/18353397050)
 has 2,678,240 bytes and SHA-256
 `110baa3d4c89b890922b08ae631f57e643d84647e4ae41004a815b9b9850f3ae`.
-The [current workflow](../../../../.github/workflows/origin-rollout.yml)
+The [current workflow](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/origin-rollout.yml)
 uses [RC9](../../5fcf11ef/archives.csv) and
 [writer-half-load.zip](../resources/archives.csv). The offline command
 checks both runs against their respective inputs.
@@ -603,7 +603,7 @@ vigil/bin/vigil judge spec/vigil/worker_retirement.vigil "$d/counted/switches.tr
 vigil/bin/vigil judge spec/vigil/origin_restart.vigil "$d/restart.trace" --unit ms
 ```
 
-The [workflow](../../../../.github/workflows/origin-rollout.yml) verifies
+The [workflow](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/origin-rollout.yml) verifies
 both archives before starting. The [offline replay](replay.py) checks
 the saved identities, turns, timing, worker routing, retirement order,
 resource samples and counts. It relies on the live checks for actual
@@ -677,7 +677,7 @@ vigil/bin/vigil judge spec/vigil/backlog_takeover.vigil "$d/backlog.trace" --uni
 python3 -B -m unittest "$module.test_backlog"
 ```
 
-The [hosted check](../../../../.github/workflows/origin-rollout.yml)
+The [hosted check](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/origin-rollout.yml)
 selects just the handoff on Ubuntu 24.04. Inspect `backlog-handoff-1`,
 including `exit.txt`, even on failure. Each process has a fresh cgroup.
 The default workflow still runs the paced rehearsal. The last two

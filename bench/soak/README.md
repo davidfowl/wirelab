@@ -12,8 +12,8 @@ forced collections and records the client scheduling delay.
 
 The [fixed arrival driver](arrivals/) counts steady requests that never
 started. Every client made progress in three short trials, yet the
-driver missed 111 of 1,800 scheduled starts. Nightly CI keeps its
-existing workload.
+driver missed 111 of 1,800 scheduled starts. The short Azure soak keeps the same
+workload.
 
 ## Overnight CI
 
@@ -22,35 +22,19 @@ existing workload.
 · [Soak attempts (CSV)](https://github.com/davidfowl/wirelab/blob/soak-history/history.csv)
 · [Recorder status](https://github.com/davidfowl/wirelab/actions/workflows/soak-dashboard.yml)
 
-The [recorder](dashboard/) keeps validated numeric periods beyond artifact
-expiry. It shows failures, missing evidence and changes since the last
-passing attempt. The release checklist still requires a specific build
-and deployment for every criterion.
+The [recorder](dashboard/) preserves the historical GitHub-hosted series.
+Run new soaks on [Azure](../../scripts/azure/#choose-a-workload) using
+`benchmark` and `nightly-csharp` or `nightly-blood`. Both use 20 periods
+of 30 seconds. Each server needs a separate manual launch. The old nightly
+schedule has ended. A push cannot start a billable soak.
 
-[The nightly workflow](../../.github/workflows/nightly-soak.yml) requests
-a run at 03:17 UTC daily on `main`. It also accepts manual dispatch on
-`main`. It does not run on pushes or pull requests. Keep sustained
-workloads out of interactive agent turns. For a quick check use
-`python3 -B -m unittest bench.soak.test_nightly`. That replays CSV
-rows with a mock driver and opens no listeners.
+For longer runs choose, for example, `soak-aot-4h` or `soak-rattle-1h`.
+Keep the receipt, guest log, machine record and `periods.csv` together.
+A failed, incomplete or missing run cannot pass. Test reporting offline
+with `python3 -B -m unittest bench.soak.test_nightly`.
 
-C# and Blood each have an independent Linux job with the pinned compiler or SDK.
-Both call the existing [soak function](run.py) with 20 periods of 30
-seconds and the same recovery checks. A failure in either lane fails
-the workflow and leaves the other lane running. No retry replaces a
-failure. The traffic step has a 20-minute timeout within a 35-minute job.
-
-Inspect the run status and the CSV artifact for each server. Artifact
-names include the commit and attempt number. For 14 days the CSV retains
-the completed periods, including those before a failure if the upload
-step could run. The job status also covers checks after the final period,
-such as clean shutdown. Missing or partial results cannot pass. No raw
-request or response data is uploaded.
-
-This is a loopback regression check on shared CI. The [native Rattle
-adapter](rattle/) runs separately on explicit request. Neither the local
-rehearsal nor these jobs establish relative speed or qualify production. [#9](https://github.com/davidfowl/wirelab/issues/9) still
-needs a dedicated load generator, deployment budgets and sustained
+These loopback tests check recovery. [#9](https://github.com/davidfowl/wirelab/issues/9)
+still requires a dedicated load generator, deployment budgets and sustained
 per-connection progress evidence.
 
 ## Does quiet memory level off?
@@ -58,7 +42,7 @@ per-connection progress evidence.
 Ten minutes cannot tell a leak from a process that is still settling.
 [`hour.py`](hour.py) runs the same traffic for 120 periods and prints the
 highest quiet memory in each quarter. A leak keeps rising to the last.
-[Start it in CI](../../docs/guide.md#benchmarks-in-ci) with `soak`.
+[Start it in CI](../../docs/guide.md#benchmarks-in-ci) with a workload such as `soak-blood-1h`.
 It also runs [Kestrel and Go](peers/) for comparison.
 
 The first hour, at ef9522b3 on 28 December 2026 ([periods](hours/)). Every reply was right.

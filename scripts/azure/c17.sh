@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check the candidate's own epoll and socket code before the Rattle bootstrap.
-# This also runs on the hosted runner. Neither check replaces verify.sh native.
+# Run on Azure before verify.sh native.
 set -euo pipefail
 revision=${REVISION:-HEAD}
 work=$(mktemp -d)
@@ -30,7 +30,7 @@ for mode in release address undefined thread; do
             "$work/libwirelab.a" "${link[@]}" -o "$work/$name"
     done
     "$work/quiet"
-    # Only the hosted runner supplies a sudo prefix. Match the candidate's
+    # Allow an optional privilege wrapper. Match the candidate's
     # private loopback path, including pthread startup under ThreadSanitizer.
     "$@" python3 ../../tools/netns.py "$work/address"
     echo "PASS $mode"

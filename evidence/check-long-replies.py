@@ -1,4 +1,4 @@
-"""Check that LongReplyChecks, ClientUploadChecks and WaitingClientChecks reject a C# client with one rule broken."""
+"""Check that LongReplyChecks, ClientUploadChecks, WaitingClientChecks and BodyBlocksChecks reject C# code with one rule broken."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
@@ -8,6 +8,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 WIRE, BUFFER = "src/csharp/ClientWire.cs", "src/csharp/BodyBuffer.cs"
 READER, WRITER, CONNECTION, LATE = "src/csharp/Wire.cs", "src/csharp/ResponseBuffer.cs", "src/csharp/ClientConnection.cs", "src/csharp/LateBuffer.cs"
+BLOCKS = "src/csharp/BodyBlocks.cs"
 HELD, DIRTY = "waiting requests hold", "still hold a message"
 # What the client does wrong, the change, and what the checks must say.
 CHANGES = [
@@ -27,12 +28,23 @@ CHANGES = [
     ("return a request uncleared", WRITER, "if (storage != null) ArrayPool<byte>.Shared.Return(storage, clearArray: true)", "if (storage != null) ArrayPool<byte>.Shared.Return(storage)", DIRTY),
     ("leave the old deadline running", CONNECTION, "timeout!.TryReset())", "timeout != null)", "An old deadline ended a new request"),
     ("listen to an old caller", CONNECTION, "using var caller = ", "var caller = ", "An old caller cancelled a new request"),
+    ("keep the bytes of an upload", BLOCKS, "block.AsSpan().Clear();", "", "A block still holds an earlier upload"),
+    ("start with uncleared memory", BLOCKS, "return new byte[size];", "var fresh = GC.AllocateUninitializedArray<byte>(size);\n        return fresh;", "A block still holds an earlier upload"),
+    ("clear a block after giving it away", BLOCKS, "stock.Push(block);", "stock.Push(block);\n                ThreadPool.UnsafeQueueUserWorkItem(static b => b.AsSpan().Clear(), block, false);", "Two uploads hold one block|A block still holds"),
+    ("keep every block", BLOCKS, "if (stock.Count == most) continue;\n                stock", "stock", "blocks, at most 4"),
+    ("take every block at each visit", BLOCKS, "int n = shelf.Spare[i];", "int n = stock.Count;", "A visit took blocks that every burst needs"),
+    ("never take a block back", BLOCKS, "shelf.Spare[i] = stock.Count;", "", "blocks stay after bursts of one"),
+    ("stop the visits at once", BLOCKS, "if (empty) timer", "if (empty || rest > TimeSpan.Zero) timer", "Nobody took the idle blocks|The visits stopped while blocks were left"),
+    ("never visit", BLOCKS, "timer.Change(rest, rest);", "", "Nobody took the idle blocks"),
+    ("end the visits after the look", BLOCKS, ("visiting = false;\n            bool empty", "if (empty) timer"), ("bool empty", "if (empty) visiting = false;\n            if (empty) timer"), "A late block would be kept with nobody to visit"),
+    ("forget the other CPUs", BLOCKS, "if (i > 0 && stock.Count == 0) continue;", "if (i > 0) break;", "Another CPU's blocks were not used"),
+    ("share a shelf without a lock", BLOCKS, "lock (shelf.Gate)\n            {\n                if (i == 0) shelf.Rented", "{\n                if (i == 0) shelf.Rented", "Two uploads hold one block|A block still holds|xception"),
 ]
 
 
 def run(change):
     name, file, old, new, expected = change
-    check = "waiting-client" if CHANGES.index(change) > 6 else "client"
+    check = "body-blocks" if file == BLOCKS else "waiting-client" if CHANGES.index(change) > 6 else "client"
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         for part in ("global.json", "Directory.Build.props"):
@@ -40,9 +52,11 @@ def run(change):
         for part in ("src/csharp", "tests/library/csharp"):
             shutil.copytree(ROOT / part, work / part, ignore=shutil.ignore_patterns("bin", "obj"))
         text = (work / file).read_text()
-        if text.count(old) != 1:
-            raise SystemExit(f"{name}: expected the original text once")
-        (work / file).write_text(text.replace(old, new))
+        for before, after in [(old, new)] if isinstance(old, str) else zip(old, new, strict=True):
+            if text.count(before) != 1:
+                raise SystemExit(f"{name}: expected the original text once")
+            text = text.replace(before, after)
+        (work / file).write_text(text)
         subprocess.run(["dotnet", "build", "-c", "Release", "-v", "q", "--disable-build-servers"],
                        cwd=work / "tests/library/csharp", check=True, stdout=subprocess.DEVNULL)
         try:

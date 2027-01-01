@@ -32,8 +32,10 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #436: the Blood host opts into aborting partial replies. Traffic, schema and limits are unchanged.
 # #4: C# reuses its download writer. Same bytes, 16 KiB segments, limits and CSV.
 # #436: the reset moved into listen_gracefully. The Blood host calls that name with the same arguments.
-REVIEWED = "86a395ae95ee59c5430a92af505babea667cbfc2accfafa5919ae13e92e0046e"
-PROFILE_FILES = (".github/workflows/" + WORKFLOW, "bench/library.py", "bench/soak/run.py",
+# #536: Hosted import retired. Continue checking the active short soak inputs in fast CI.
+REVIEWED = "a7c6fb1e7aacd686e8c62280dcb7a5d327ad914c313c65867b8149d33df77ae2"
+PROFILE_FILES = (".github/workflows/azure-tests.yml", "scripts/azure/benchmark.sh",
+                 "scripts/azure/guest.sh", "scripts/azure/tools.sh", "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
                  "scripts/setup-dotnet.sh", "bench/soak/origin/__init__.py")
 

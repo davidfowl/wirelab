@@ -8,7 +8,7 @@ RC10 missed the same limit by 3.8%. David accepted that for RC10, and
 [that exception](../../b9923a21/resources/#resource-decision-for-the-private-origin)
 does not cover later candidates.
 
-We ran the [workflow](../../../../.github/workflows/origin-recovery.yml) four
+We ran the [workflow](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/origin-recovery.yml) four
 times on 1 January 2027, each on a fresh GitHub machine, with the limits,
 the scorer and the default array pool as for RC10. The origin had four CPUs,
 512 MiB, no swap and a 96 MiB managed heap to itself.
@@ -64,7 +64,8 @@ The server must take blocks for them, and no counted reply pays for it.
 **What would a fix cost?** The miss is 5% of the overhead and the blocks are
 about 60% of it, so the server would have to reuse roughly one more block
 in ten. That changes how it owns upload memory, so it needs a new candidate
-and every check again. [A larger shared pool](../../b9923a21/resources/#should-we-keep-more-arrays-in-the-shared-pool)
+and every check again. We have since [made that change on main](../../../../bench/csharp/uploads/#does-the-next-burst-find-its-blocks),
+after RC11. [A larger shared pool](../../b9923a21/resources/#should-we-keep-more-arrays-in-the-shared-pool)
 did not help RC10.
 
 The sampler opened a socket of its own, so the run failed the check that

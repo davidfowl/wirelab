@@ -11,7 +11,10 @@ import time
 OWNER = "davidfowl/wirelab"
 GROUP = "wirelab-testing"
 LEASE = "wirelabLease"
-LIFETIME = {"verify": 13 * 3600, "load": 2 * 3600, "rollout": 2 * 3600}
+LIFETIME = {mode: hours * 3600 for mode, hours in {
+    "verify": 13, "candidate": 8, "benchmark": 8, "qualification": 2,
+    "load": 2, "rollout": 2, "recovery": 2,
+}.items()}
 
 
 def require(condition, message):

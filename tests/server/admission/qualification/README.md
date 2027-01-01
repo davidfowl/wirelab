@@ -31,16 +31,15 @@ qualify an unspecified deployment.
 
 ## Reproduction
 
-Dispatch [Busy clients and shared limits](https://github.com/davidfowl/wirelab/actions/workflows/server-qualification.yml)
-on main. One standard Linux job has a five-minute ceiling. It reuses the
-fast checks' compiler archives. No push trigger, nightly work or native
-Rattle compiler bootstrap. Each server runs by itself on the runner.
+Select `qualification` in the [Azure workflow](../../../../scripts/azure/#choose-a-workload).
+Each server runs in turn on one fresh VM. This mode measures C# and Blood
+and checks the shared limits on Rattle's rustc compatibility build.
 A failed launch stays red and the remaining measurements still run.
-Download the run's qualification artifact within 14 days. Each JSON
+Download the Azure qualification artifact within 14 days. Each JSON
 file is a budget verdict with nine samples on success. Each JSONL file
 starts with the revision, selected CPUs and binary hashes, then one row
 per launch. A missing file, missing launch, or incomplete observation
-cannot establish a pass. Raw logs stay on the runner.
+cannot establish a pass. See the guest log in the result archive.
 
 Run just the offline controls from the root with
 `python -B -m unittest discover -s tests/server/admission/qualification -t .`.

@@ -224,7 +224,7 @@ exact bytes from the original ZIP.
 
 ## How to repeat
 
-On 31 December 2026 we used the [manual workflow](../../../../.github/workflows/origin-recovery.yml)
+On 31 December 2026 we used the [manual workflow](https://github.com/davidfowl/wirelab/blob/d51511ae8699eb29d245fb567d4023be4c765568/.github/workflows/origin-recovery.yml)
 on GitHub's Ubuntu 24.04 runners. It checks the archived load ZIP,
 rebuilds nginx from the pinned source and checks its executable digest.
 Every job creates a fresh network namespace with loopback only.
