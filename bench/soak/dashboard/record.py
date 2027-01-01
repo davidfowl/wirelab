@@ -33,7 +33,8 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #4: C# reuses its download writer. Same bytes, 16 KiB segments, limits and CSV.
 # #436: the reset moved into listen_gracefully. The Blood host calls that name with the same arguments.
 # #536: Hosted import retired. Continue checking the active short soak inputs in fast CI.
-REVIEWED = "a7c6fb1e7aacd686e8c62280dcb7a5d327ad914c313c65867b8149d33df77ae2"
+# #537: Additional rollout choices and preflight tests. Same nightly workload and limits.
+REVIEWED = "53e9efaa5dfcca657e98a7415d03524b2c2414ee204908764ca01a74863d30fd"
 PROFILE_FILES = (".github/workflows/azure-tests.yml", "scripts/azure/benchmark.sh",
                  "scripts/azure/guest.sh", "scripts/azure/tools.sh", "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
