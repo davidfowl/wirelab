@@ -105,13 +105,60 @@ manifests. Exit zero means both outcomes reproduced, including the rejection.
 | 18390774970 later rollout | `5f5ffb1039256ddfb3ce6a34ae7d42d3cef97fd3ec9cfa7362fbaac29366e200` | 2027-01-15 08:37 |
 | 18321566346 RC9 | `e9156a8b7b58dbf283080b8f78bba94b632deb5767b23646350259e86d640442` | 2027-01-30 10:01 |
 | 18345561612 RC10 writer | `8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736` | 2027-01-30 16:49 |
+| 18392689831 [RSS diagnostic](https://github.com/davidfowl/wirelab/actions/runs/53116992928) | `ead72c2338df0599a601d123db2788300095a207bab954853fb039d708981da2` | 2027-01-15 09:23 |
+| 18416831969 [failed strict run](https://github.com/davidfowl/wirelab/actions/runs/53174723635) | `414bd9ac362e2a815fad3e15d652c7db600f468a5321d931dd86c64c22cceafe` | 2027-01-15 17:58 |
 
-Keep all four together. Before January 15 have a reviewer verify these
-digests and approve durable storage of the original bytes, including the
-failed run. Restore to an empty directory and repeat the check. A local
-scratch copy is temporary. If a GitHub input expires, review any change
-to retrieval and pin the replacement explicitly. A rebuild must earn
-new evidence. Do not publish raw guest output without review.
+## Restore the six files privately
+
+**The first result expires on January 15 at 08:06 UTC.** Before then
+have a reviewer approve a private destination for all six original ZIPs,
+including the failures. The local restore below tests the copy procedure.
+It does not extend GitHub retention. Keep guest output and the archive
+out of Git, public storage, Actions logs and issue attachments.
+
+Add the two later ZIPs to the four above using the same download method.
+Use an empty private directory outside the checkout for `$private`.
+Run in Bash with GNU tar. The fixed order, permissions and timestamps
+make the wrapper reproducible without modifying the ZIPs.
+
+```bash
+set -euo pipefail
+umask 077
+files=(18321566346.zip 18345561612.zip 18388774816.zip 18390774970.zip 18392689831.zip 18416831969.zip)
+python3 -B -m bench.soak.origin.observer.review --restore "${BUNDLE:?}"
+archive="${private:?}/rc10-evidence.tar"
+test ! -e "$archive"
+tar --format=ustar --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=0600 \
+  -cf "$archive" -C "$BUNDLE" "${files[@]}"
+```
+
+After copying to the approved destination, retrieve the file into a
+fresh directory. Set `archive` to that copy. Check the digest **before**
+unpacking. Replay from a checkout with both candidate histories.
+
+```bash
+set -euo pipefail
+umask 077
+digest=ba464af1a43b78ff992e4a7692d1d15d15e63aa422f2f5d6e420d5d1c074736d
+echo "$digest  ${archive:?}" | sha256sum --check
+restored=$(mktemp -d)
+tar -xf "$archive" -C "$restored"
+python3 -B -m bench.soak.origin.observer.review --restore "$restored"
+python3 -B -m unittest bench.soak.origin.observer.test_review
+```
+
+On January 1 the **8,755,200-byte** local archive restored six identical
+ZIPs into an empty directory. Codex reviewer `clock_review` matched all
+six original digests to Actions and checked the four receipts. Both
+application manifests matched. The first rollout still failed the lifetime
+counter guard. Both later rollouts replayed and the three diagnostic
+summaries matched. The strict receipt recorded exit 1 at ThreadSanitizer
+startup with no library. This checks the archived failure without rerunning
+the native suite. See [#523](https://github.com/davidfowl/wirelab/issues/523).
+
+An offline copy cannot replace an expired Actions ID in a live workflow.
+Review and pin the retrieval change separately. A new build must earn
+new evidence.
 
 [Candidate, strict verification and separate-host plan](trials.md)
 

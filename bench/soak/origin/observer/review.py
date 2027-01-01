@@ -1,4 +1,4 @@
-"""Reproduce two specific rollout outcomes offline. Never edits an input or awards a pass."""
+"""Check retained RC10 inputs and results offline. Never edit inputs or award a pass."""
 import argparse
 import gzip
 from hashlib import sha256
@@ -10,6 +10,7 @@ import tarfile
 from zipfile import ZipFile
 
 from evidence.server_build import trial
+from . import rollup
 
 replay = import_module("evidence.server_build.b9923a21.rollout.replay")
 run = replay.run
@@ -22,6 +23,12 @@ CASES = [
      "5f5ffb1039256ddfb3ce6a34ae7d42d3cef97fd3ec9cfa7362fbaac29366e200",
      "dc4ce9b67e3a14934405cfced7933f6cbe429233f190a8b9a6f90b2d52d35c33"),
 ]
+DIAGNOSTIC = (18392689831, "01de26cfd7ebd188fbbddced146eb191502fe39a", 0,
+              "ead72c2338df0599a601d123db2788300095a207bab954853fb039d708981da2",
+              "a5ba4d386264d69789b5cfe7e531a318a2c7cdf4785604da785e251083261938")
+STRICT = (18416831969, "e9b138a582bce39a46d8647707138f38f320744f", 1,
+          "414bd9ac362e2a815fad3e15d652c7db600f468a5321d931dd86c64c22cceafe",
+          "02829795780abf315f4a9cb305acb375c3676af04d7894156297d5a30eba26f2")
 
 
 def verify(data, digest):
@@ -29,22 +36,49 @@ def verify(data, digest):
         raise ValueError("archive digest mismatch")
 
 
-def inspect(folder, artifact, commit, status, outer, inner):
+def bundle_bytes(folder, artifact, outer, inner):
     data = (folder / f"{artifact}.zip").read_bytes()
     verify(data, outer)
     with ZipFile(BytesIO(data)) as archive:
         bundle = archive.read("results.tgz")
     verify(bundle, inner)
+    return bundle
+
+
+def receipt(tar, mode, harness, revision, status):
+    recorded = tar.extractfile("./receipt").read().decode().split()
+    if (recorded != [mode, harness, revision, str(status)]
+            or int(tar.extractfile("./exit.txt").read()) != status):
+        raise ValueError("unexpected receipt or guest exit")
+
+
+def strict_failure(folder):
+    artifact, commit, status, outer, inner = STRICT
+    bundle = bundle_bytes(folder, artifact, outer, inner)
+    with tarfile.open(fileobj=BytesIO(bundle)) as tar:
+        receipt(tar, "verify", commit, run.RC10, status)
+        # Keep the original failure private. Check its stage without printing logs.
+        log = tar.extractfile("./verify.log").read()
+        if (b"ThreadSanitizer: unexpected memory mapping" not in log or b"FAIL thread" not in log
+                or {"./Http11.dll", "./strict.sha256"}.intersection(tar.getnames())):
+            raise ValueError("different strict failure")
+    print(f"Artifact {artifact}, recorded exit {status}: TSan startup failed before the strict DLL")
+
+
+def inspect(folder, artifact, commit, status, outer, inner):
+    bundle = bundle_bytes(folder, artifact, outer, inner)
     with tarfile.open(fileobj=BytesIO(bundle)) as tar:
         def read(name):
             return tar.extractfile("./" + name).read()
 
-        if (read("receipt").decode().split() != ["rollout", commit, commit, str(status)]
-                or int(read("exit.txt")) != status):
-            raise ValueError("unexpected receipt")
+        receipt(tar, "rollout", commit, commit, status)
         report = json.loads(read("report.json"))
         traffic = gzip.decompress(read("traffic.json.gz"))
         trace = read("switches.trace").decode()
+        if artifact == DIAGNOSTIC[0]:
+            if rollup.summarize(report) != json.loads(read("rollup.json")):
+                raise ValueError("different page-table summary")
+            print("All three page-table summaries matched")
 
     verify(traffic, report["traffic_sha256"])
     generations = [[], [], []]
@@ -80,14 +114,19 @@ def inspect(folder, artifact, commit, status, outer, inner):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, help="four original Actions ZIPs named <artifact ID>.zip")
-    folder = parser.parse_args().folder
+    parser.add_argument("folder", type=Path, help="original Actions ZIPs named <artifact ID>.zip")
+    parser.add_argument("--restore", action="store_true", help="also require the RSS diagnostic and failed strict run")
+    args = parser.parse_args()
+    folder = args.folder
     for artifact, revision, probe in [(18321566346, run.RC9, None), (18345561612, run.RC10, run.PROBE)]:
         target = trial.selected(run.driver.BASE / revision[:8], folder / f"{artifact}.zip",
                                 revision, "dotnet", "left", probe_revision=probe)
         print(artifact, target["candidate"]["archive_sha256"], target["app"])
     for case in CASES:
         inspect(folder, *case)
+    if args.restore:
+        inspect(folder, *DIAGNOSTIC)
+        strict_failure(folder)
 
 
 if __name__ == "__main__":
