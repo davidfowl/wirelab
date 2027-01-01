@@ -38,7 +38,7 @@ def diagnostics(command, port):
 
 
 def check_abort(assembly, port, framing, cancel):
-    # Wait for a pool event from the incomplete request before triggering
+    # Wait until the incomplete request holds blocks before triggering
     # cancellation. A completed send does not imply a completed read.
     with diagnostics(["dotnet", str(assembly), "--uploads", str(port)], port) as proc:
         header = read(proc).split(",")
@@ -93,7 +93,7 @@ def measure(assembly, trials):
             while sockets(proc.pid) != idle:
                 assert time.monotonic() < deadline, "unreleased connections"
                 time.sleep(0.01)
-            _, delivered, _, rented, returned, *_ = sample(i)
+            _, delivered, _, rented, returned = sample(i)
             assert delivered == 4 * i and rented == returned and rented > 0
         sample("collected", "collect")
 

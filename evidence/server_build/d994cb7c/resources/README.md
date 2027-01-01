@@ -64,7 +64,8 @@ The server must take blocks for them, and no counted reply pays for it.
 **What would a fix cost?** The miss is 5% of the overhead and the blocks are
 about 60% of it, so the server would have to reuse roughly one more block
 in ten. That changes how it owns upload memory, so it needs a new candidate
-and every check again. [A larger shared pool](../../b9923a21/resources/#should-we-keep-more-arrays-in-the-shared-pool)
+and every check again. We have since [made that change on main](../../../../bench/csharp/uploads/#does-the-next-burst-find-its-blocks),
+after RC11. [A larger shared pool](../../b9923a21/resources/#should-we-keep-more-arrays-in-the-shared-pool)
 did not help RC10.
 
 The sampler opened a socket of its own, so the run failed the check that

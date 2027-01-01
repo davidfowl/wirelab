@@ -366,6 +366,7 @@ if [[ ${1:-native} == native ]]; then
   python -B -m tests.server.shutdown.quiet.run
   src/rattle/bazel-bin/handler_checks --server-write-budget
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-lifetime
+  dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll body-blocks
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll response-writer
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll async-response
   dotnet tests/library/csharp/bin/Release/net11.0/Checks.dll metrics

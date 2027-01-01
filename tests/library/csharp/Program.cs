@@ -482,6 +482,12 @@ if (args is ["write-lifetime"])
     return;
 }
 
+if (args is ["body-blocks"])
+{
+    await BodyBlocksChecks.Check();
+    return;
+}
+
 if (args is ["body-lifetime"])
 {
     BodyLifetime.Check();

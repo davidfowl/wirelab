@@ -1,0 +1,138 @@
+-- How long does the C# server keep the memory of uploads that have ended?
+--
+-- A burst of uploads gives its blocks back together. Allocating them again for
+-- the next burst took the origin over its allocation limit (#4), and keeping
+-- them for good would hold the largest burst forever. A timer visits while
+-- blocks are kept. It takes the ones that no upload needed since its last
+-- visit, and stops when none are left (src/csharp/BodyBlocks.cs).
+
+tick 100ms
+
+policy rest = 1s                -- 10 s in the server
+policy most = 4                 -- blocks of one size, 128 or more in the server
+
+chan begun
+var kept = 0
+var spare = 0                   -- the fewest blocks on hand since the last visit
+var visiting = false
+var fresh = 0                   -- blocks allocated after the first burst
+var bursts = 0
+var ended = 0                   -- when the last burst gave its blocks back
+
+mutant takes_all     "each visit takes every block"
+mutant looks_first   "a visit ends the visits after its look at the blocks"
+mutant takes_none    "a visit takes nothing"
+mutant stops_early   "the visits stop after the first"
+mutant never_starts  "a returned block starts no visits"
+mutant keeps_all     "the stock has no limit"
+
+proc Burst(start, need, time)
+  sleep start
+  reused = min(kept, need)
+  if bursts > 0
+    fresh = fresh + need - reused
+  bursts = bursts + 1
+  kept = kept - reused
+  spare = min(spare, kept)
+  sleep time
+  if broken keeps_all
+    kept = kept + need
+  else
+    kept = min(most, kept + need)
+  ended = now
+  if not visiting and not broken never_starts
+    visiting = true
+    send begun <- 1
+
+proc Timer() daemon
+  loop
+    if visiting
+      sleep rest
+      if broken takes_all
+        kept = 0
+      else
+        if not broken takes_none
+          kept = kept - spare
+      spare = kept
+      empty = kept == 0
+      -- A block can come back while the timer still looks.
+      if not broken looks_first
+        visiting = false
+      yield
+      if empty or broken stops_early
+        if broken looks_first
+          visiting = false
+      else
+        visiting = true
+    else
+      wait a_returned_block
+        owner timer
+        holds nothing
+        on recv begun as _
+        forever "no blocks are kept"
+
+always  bounded:       kept <= most
+always  idle_is_empty: kept == 0 or now <= ended + 2 * rest + 100ms
+finally reused:        fresh == 0
+
+scenario "one burst, then nothing"
+  spawn Timer()
+  spawn Burst(0ms, 4, 300ms)
+  spawn Burst(5s, 0, 0ms)
+  expect holds
+
+scenario "a burst in every interval finds its blocks"
+  spawn Timer()
+  spawn Burst(0ms, 4, 300ms)
+  spawn Burst(900ms, 4, 300ms)
+  spawn Burst(1800ms, 4, 300ms)
+  spawn Burst(2700ms, 4, 300ms)
+  expect holds
+
+scenario "a burst larger than the stock"
+  spawn Timer()
+  spawn Burst(0ms, 6, 300ms)
+  expect holds
+
+scenario "each visit takes every block" with takes_all
+  spawn Timer()
+  spawn Burst(0ms, 4, 300ms)
+  spawn Burst(900ms, 4, 300ms)
+  spawn Burst(1800ms, 4, 300ms)
+  expect violates reused
+
+scenario "a block comes back during the last visit"
+  spawn Timer()
+  spawn Burst(0ms, 4, 300ms)
+  spawn Burst(2s, 1, 300ms)
+  spawn Burst(8s, 0, 0ms)
+  expect holds
+
+scenario "the visit looks before it ends the visits" with looks_first
+  spawn Timer()
+  spawn Burst(0ms, 4, 300ms)
+  spawn Burst(2s, 1, 300ms)
+  spawn Burst(8s, 0, 0ms)
+  expect violates idle_is_empty
+
+scenario "a visit takes nothing" with takes_none
+  spawn Timer()
+  spawn Burst(0ms, 4, 300ms)
+  expect violates idle_is_empty
+
+scenario "the visits stop after the first" with stops_early
+  spawn Timer()
+  spawn Burst(0ms, 4, 300ms)
+  spawn Burst(5s, 0, 0ms)
+  expect violates idle_is_empty
+
+scenario "a returned block starts no visits" with never_starts
+  spawn Timer()
+  spawn Burst(0ms, 4, 300ms)
+  spawn Burst(5s, 0, 0ms)
+  expect violates idle_is_empty
+
+scenario "the stock has no limit" with keeps_all
+  spawn Timer()
+  spawn Burst(0ms, 6, 300ms)
+  expect violates bounded

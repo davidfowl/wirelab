@@ -12906,3 +12906,26 @@ Rattle made the same mistake in all 11 kinds of reply that we tried. The C
 server did not have the rule at all. We had left that as a note on an issue that
 was already closed. It follows both sides now.
 A rule with two sides needs a test on each side of the line.
+
+## 948 · The lock that only a loop could see
+
+RC11's C# origin allocated 5% too much at 100 requests a second. We had
+[blamed the clients that reset](../evidence/server_build/d994cb7c/resources/#where-do-the-bytes-come-from)
+from a list of sizes. Taking those clients away confirmed it: the overhead
+fell from 1,350 to 513 MB in three minutes.
+
+The obvious fix, a stock of blocks for the next upload, first made it worse.
+32 blocks of a size are fewer than one burst takes. With 128 it fell to 760,
+and the gate, the proofs and the release traffic all passed. Then we timed the
+buffer alone. Four threads took 4 µs where the old pool took 0.2, because they
+all waited for one lock. At 100 requests a second nobody waits. Now [each CPU
+has its own shelf](../bench/csharp/uploads/#does-the-next-burst-find-its-blocks).
+
+The last run before landing failed once. A new block held bytes of an earlier
+upload, because we had asked .NET for memory it need not clear. No reader could
+reach them, but the rule says every block is clean. Now new ones are too.
+
+The load runs exposed our own check as well. It [counted a socket](https://github.com/davidfowl/wirelab/issues/531)
+that the server was about to close, and failed a server that had recovered.
+A release load says whether the limits hold. It does not say what a change costs
+at any other load.

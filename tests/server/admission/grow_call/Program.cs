@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Buffers.Binary;
 using System.Reflection;
 
@@ -7,6 +6,7 @@ using System.Reflection;
 const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
 const BindingFlags Static = BindingFlags.Static | BindingFlags.NonPublic;
 var buffer = Assembly.LoadFile(Path.GetFullPath(args[0])).GetType("BodyBuffer", true)!;
+var blocks = buffer.Assembly.GetType("BodyBlocks", true)!;
 var grow = Method("Grow", Instance, typeof(void), typeof(int));
 var body = grow.GetMethodBody()!;
 var types = body.LocalVariables.Select(v => v.LocalType);
@@ -22,8 +22,8 @@ var members = new Dictionary<MemberInfo, int>
     [Method("CanMaterialize", Static, typeof(bool), typeof(int), typeof(int))] = 5,
     [Method("Materialize", Instance, typeof(void), typeof(int))] = 6,
     [typeof(Math).GetMethod("Clamp", [typeof(int), typeof(int), typeof(int)])!] = 7,
-    [typeof(ArrayPool<byte>).GetProperty("Shared")!.GetMethod!] = 8,
-    [typeof(ArrayPool<byte>).GetMethod("Rent", [typeof(int)])!] = 9,
+    [blocks.GetProperty("Shared", Static)!.GetMethod!] = 8,
+    [blocks.GetMethod("Rent", [typeof(int)])!] = 9,
     [Field("full", typeof(List<byte[]>))] = 10,
     [typeof(List<byte[]>).GetConstructor(Type.EmptyTypes)!] = 11,
     [Field("tail", typeof(byte[]))] = 12,

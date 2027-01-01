@@ -54,7 +54,7 @@ These are observations after appending byte 8,193.
 
 Retain must preserve the exact prefix, reuse an existing private array
 and replace pooled staging storage. The test checks the actual 8,192-byte
-rentals on this runtime. ArrayPool generally permits larger blocks.
+blocks from [BodyBlocks](../../../../src/csharp/BodyBlocks.cs).
 
 Reviewer replay151 found a different escape at f9f2d2a. Changing Append
 to call `Grow(Math.Min(fixedLength, MaxBlockBytes))` left the two proved

@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using Http11;
@@ -58,7 +57,7 @@ internal sealed class BodyBuffer : IDisposable
         if (CanMaterialize(received, declared)) Materialize(declared);
         else
         {
-            tail = ArrayPool<byte>.Shared.Rent(FirstWindowBytes);
+            tail = BodyBlocks.Shared.Rent(FirstWindowBytes);
             pooled = true;
         }
     }
@@ -91,7 +90,7 @@ internal sealed class BodyBuffer : IDisposable
             return;
         }
         int size = Math.Clamp(count, Limits.ReadBufferBytes, MaxBlockBytes);
-        var next = ArrayPool<byte>.Shared.Rent(size);
+        var next = BodyBlocks.Shared.Rent(size);
         if (count != 0) (full ??= []).Add(tail);
         tail = next;
         used = 0;
@@ -120,10 +119,10 @@ internal sealed class BodyBuffer : IDisposable
     {
         if (full != null)
         {
-            foreach (var block in full) ArrayPool<byte>.Shared.Return(block, clearArray: true);
+            foreach (var block in full) BodyBlocks.Shared.Return(block);
             full = null;
         }
-        if (pooled) ArrayPool<byte>.Shared.Return(tail, clearArray: true);
+        if (pooled) BodyBlocks.Shared.Return(tail);
         pooled = false;
     }
 

@@ -1,41 +1,19 @@
-using System.Buffers;
-using System.Diagnostics.Tracing;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using Http11;
 
-// Diagnostic companion to bench.uploads. The observer itself allocates,
-// so use separate, uninstrumented example processes for CPU comparisons.
-sealed class PoolProbe : EventListener
+// Diagnostic companion to bench.uploads. It reads the server's own count of
+// the upload blocks it lent and got back (src/csharp/BodyBlocks.cs).
+sealed class PoolProbe
 {
-    const int Threshold = 64 * 1024;
+    const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+    static readonly Type Blocks = typeof(HttpServer).Assembly.GetType("BodyBlocks", true)!;
+    static readonly object Stock = Blocks.GetProperty("Shared", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
     readonly List<WeakReference<byte[]>> delivered = [];
-    static readonly int BytePool = ArrayPool<byte>.Shared.GetHashCode();
-    long rented, returned, allocated, discarded;
-    int largest;
 
-    protected override void OnEventSourceCreated(EventSource source)
-    {
-        if (source.Name == "System.Buffers.ArrayPoolEventSource")
-            EnableEvents(source, EventLevel.Verbose);
-    }
+    static readonly object[] Shelves = (object[])Blocks.GetField("shelves", Hidden)!.GetValue(Stock)!;
 
-    protected override void OnEventWritten(EventWrittenEventArgs e)
-    {
-        if (e.Payload is not { Count: >= 3 } fields || fields[2] is not int pool || pool != BytePool ||
-            fields[1] is not int size || size < Threshold) return;
-
-        lock (this)
-        {
-            switch (e.EventName)
-            {
-                case "BufferRented": rented += size; largest = Math.Max(largest, size); break;
-                case "BufferReturned": returned += size; break;
-                case "BufferAllocated": allocated += size; break;
-                case "BufferTrimmed":
-                case "BufferDropped": discarded += size; break;
-            }
-        }
-    }
+    static long Read(string name) => Shelves.Sum(shelf => (long)shelf.GetType().GetField(name)!.GetValue(shelf)!);
 
     ValueTask<HttpResponse> Echo(HttpRequest request, CancellationToken token)
     {
@@ -57,17 +35,16 @@ sealed class PoolProbe : EventListener
             count = delivered.Count;
             live = delivered.Count(reference => reference.TryGetTarget(out _));
         }
-        long[] snapshot;
-        lock (this) snapshot = [heap, count, live, rented, returned, allocated, discarded, largest];
+        long[] snapshot = [heap, count, live, Read("Rented"), Read("Returned")];
         Console.WriteLine(string.Join(",", snapshot));
     }
 
     public static async Task Run(int port)
     {
-        using var probe = new PoolProbe();
+        var probe = new PoolProbe();
         using var stop = new CancellationTokenSource();
         var listener = HttpServer.ListenAsync(new ServerOptions { Port = port }, probe.Echo, stop.Token);
-        Console.WriteLine("heap_bytes,delivered,alive,rented_bytes,returned_bytes,allocated_bytes,discarded_bytes,largest_rental");
+        Console.WriteLine("heap_bytes,delivered,alive,rented_bytes,returned_bytes");
         string? line;
         while ((line = Console.ReadLine()) is not (null or "stop"))
         {
