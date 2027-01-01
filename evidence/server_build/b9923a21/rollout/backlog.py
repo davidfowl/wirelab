@@ -3,6 +3,7 @@ import asyncio
 from contextlib import ExitStack
 from functools import partial
 import multiprocessing
+from pathlib import Path
 import resource
 import socket
 import sys
@@ -11,7 +12,7 @@ from bench.rollout.receipts.replay import require
 from bench.soak import run
 from bench.soak.origin import CONNECTIONS, admission, sockets
 from bench.soak.origin.split import queueing
-from . import pressure
+from . import pressure, samples
 
 DEPTH = queueing.BACKLOG
 DIRECT = CONNECTIONS - pressure.NEW
@@ -51,6 +52,11 @@ class Backlog(pressure.Pressure):
         super().__init__(*args)
         self.clients = channel
 
+    def observe(self):
+        if self.groups[0] is not None:
+            for group, host, records in zip(self.groups, self.hosts, self.records, strict=True):
+                records.append(samples.sample(group, host.pid))
+
     async def lose_controller(self, now, step):
         origin = self.origins[1]
         proof = step["backlog"] = dict(grants=[], finals=[], readings=[], base_ns=self.base_ns)
@@ -73,10 +79,13 @@ class Backlog(pressure.Pressure):
             require(sample() == 0, "origin queue not initially empty")
             proof["sent"] = exchange(origin)
             require(sample() == DEPTH, "configured queue depth not observed")
+            self.observe()
             proof["queued"] = now()
             await super().lose_controller(now, step)
             require(sample() == DEPTH, "queue changed before releasing slots")
             proof["retained"] = now()
+            # This marks the start of releasing the direct uploads. Only
+            # the later replies establish that slots actually became free.
             proof["vacancy"] = now()
             for peer in holders:
                 peer.writer.write(b"x")
@@ -84,10 +93,15 @@ class Backlog(pressure.Pressure):
             proof["replies"] = exchange("read")
             proof["answered"] = now()
             require(sample() == 0, "queue not drained")
+            self.observe()
             proof["empty"] = now()
 
     async def exercise(self, row, start):
         self.base_ns = start
+        if self.groups[0] is not None:
+            row["pids"] = [host.pid for host in self.hosts]
+            self.records = row["limits"] = [[], []]
+            self.observe()
         await super().exercise(row, start)
 
 
@@ -96,7 +110,8 @@ def check_queue(row):
     data = step["backlog"]
     require(data["grants"] == [100] * DIRECT and data["finals"] == [200] * DIRECT,
             "missing original reservation or final")
-    require(data["sent"] == DEPTH and data["replies"] == list(range(DEPTH)), "wrong queued clients")
+    require(data["sent"] == DEPTH and data["replies"] == list(range(DEPTH))
+            and all(type(n) is int for n in data["replies"]), "wrong queued clients")
     first, before, after, last = data["readings"]
     base = data["base_ns"]
     previous = step["before"]
@@ -117,6 +132,8 @@ def check_queue(row):
         previous = sample["ended_ns"] - base
         if event is not None:
             require(previous <= event, "mark before sample")
+    require(first["active"] == CONNECTIONS and before["active"] == after["active"] == CONNECTIONS + DEPTH,
+            "missing established clients")
     require(before["sockets"] == after["sockets"] == first["sockets"] and
             after["began_ns"] - base >= step["takeover"] and last["began_ns"] - base >= data["answered"],
             "wrong takeover bracket")
@@ -127,8 +144,34 @@ def check_queue(row):
     return first["backlog"] == DEPTH
 
 
-def validate(rows):
+def check_limits(rows):
+    identities = []
+    for row in rows:
+        step = row["step"]
+        data = step["backlog"]
+        base = data["base_ns"]
+        require("limits" in row, "missing hosted resource observations")
+        old, new = row["limits"]
+        for pid, readings in zip(row["pids"], (old, new), strict=True):
+            samples.validate(readings)
+            initial, full, empty = readings
+            require(pid == initial["identity"]["pid"], "wrong origin process")
+            require(base <= initial["began_ns"] <= initial["ended_ns"] <= base + step["held"]
+                    and data["readings"][1]["ended_ns"] <= full["began_ns"] <= full["ended_ns"] <= base + data["queued"]
+                    and data["readings"][3]["ended_ns"] <= empty["began_ns"] <= empty["ended_ns"] <= base + data["empty"],
+                    "wrong resource sampling interval")
+            identities.append(initial["identity"])
+        require(new[1]["sockets"] == data["readings"][1]["sockets"], "replacement socket count changed")
+        for left, right in zip(old, new, strict=True):
+            require(left["ended_ns"] <= right["began_ns"], "overlapping origin readings")
+    for key in ("pid", "group_inode"):
+        require(len({r[key] for r in identities}) == 4, "different process and cgroup per origin required")
+
+
+def validate(rows, *, hosted=False):
     pressure.check_pressure(rows, DIRECT + DEPTH)
+    if hosted or any("limits" in row for row in rows):
+        check_limits(rows)
     traces = []
     for row in rows:
         confirmed = check_queue(row)
@@ -140,7 +183,7 @@ def validate(rows):
     return "\n".join(traces)
 
 
-def capture(archives, nginx, rows):
+def capture(archives, nginx, rows, *, groups=None):
     require({n for _, n in socket.if_nameindex()} == {"lo"}, "use tools/netns.py")
     # Fork only the extra clients with a larger FD allowance. The controller,
     # both origins and nginx retain the original 512 soft and hard limits.
@@ -152,17 +195,25 @@ def capture(archives, nginx, rows):
     with parent:
         try:
             resource.setrlimit(resource.RLIMIT_NOFILE, (queueing.NOFILE, queueing.NOFILE))
-            pressure.exercise(archives, nginx, rows, partial(Backlog, channel=parent))
+            pressure.exercise(archives, nginx, rows, partial(Backlog, channel=parent), groups)
             worker.join(2)
             require(worker.exitcode == 0, "queue clients failed")
         finally:
             if worker.is_alive():
                 worker.kill()
             worker.join()
-    return validate(rows)
+    return validate(rows, hosted=groups is not None)
 
 
 if __name__ == "__main__":
-    observations = pressure.main(capture, validate)
+    hosted = sys.argv[1:2] == ["--hosted"]
+    groups = None
+    if hosted:
+        sys.argv.pop(1)
+        if sys.argv[1:2] != ["--replay"]:
+            prefix = sys.argv.pop(1)
+            groups = {direction: [Path(f"{prefix}-{direction}-{i}") for i in range(2)]
+                      for direction in pressure.DIRECTIONS}
+    observations = pressure.main(partial(capture, groups=groups), partial(validate, hosted=hosted))
     if not all(check_queue(row) for row in observations):
         raise SystemExit(3)

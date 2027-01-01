@@ -157,11 +157,12 @@ def capture(archives, nginx, rows):
     return validate(rows)
 
 
-def exercise(archives, nginx, rows, controller):
+def exercise(archives, nginx, rows, controller, groups=None):
     pair = targets(RC9)
     edge.distinct(pair[0].record, pair[0].digest, pair[1])
     for direction, order in zip(DIRECTIONS, ((0, 1), (1, 0)), strict=True):
         row = dict(direction=direction, builds=[pair[i].identity() for i in order])
+        leaves = groups[direction] if groups else (None, None)
         rows.append(row)
         takeover.environment(nginx, row, template())
         with TemporaryDirectory() as tmp:
@@ -170,9 +171,10 @@ def exercise(archives, nginx, rows, controller):
             for check in checks:
                 check()
             with ExitStack() as stack:
-                ports, hosts = zip(*(driver.start(stack, command, os.sched_getaffinity(0), totals)
-                                     for command, totals in zip(commands, row["outcomes"], strict=True)))
+                ports, hosts = zip(*(driver.start(stack, command, os.sched_getaffinity(0), totals, group)
+                                     for command, totals, group in zip(commands, row["outcomes"], leaves, strict=True)))
                 proxy = controller(root, [driver.free_port(), *ports], 2)
+                proxy.groups = leaves
                 proxy.start(nginx.resolve(), stack)
                 start = monotonic_ns()
                 proxy.supervise(stack, hosts, start)

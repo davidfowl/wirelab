@@ -143,7 +143,7 @@ observations do not qualify resource use or sustained traffic.
 ## What survived controller loss at capacity?
 
 Two different queues need separate checks. The [trial plan](../../../../bench/soak/origin/observer/trials.md)
-pins the archived RC9 and RC10 applications, libraries and nginx. Both
+pins the archived RC9 and RC10 applications, libraries and nginx. These
 tests ran on private Linux loopback on 1 January 2027 with .NET 11.0.1.
 These are individual observations, with no cgroup or sustained-load verdict.
 
@@ -192,6 +192,44 @@ The [receipt](activation.json) records both directions twice with the
 control order reversed, including the adapter and library hashes before
 and after. The small queue exercises the library contract. It does not
 establish what happens to nginx's own listen queues in deployment.
+
+### What happened to the 1,024 queued GETs?
+
+**All 2,048 clients received their own reply.** In each direction one
+POST stayed on the retiring origin and 55 filled the remaining nginx
+places. Nine direct uploads received 100 Continue, filling the replacement's
+64 slots. A helper then sent 1,024 uniquely tagged GETs directly to the
+replacement. The same listener descriptor and inode survived the loss of
+the primary reload controller. The standby already held both stdin writers.
+
+| From confirmed controller exit | All queued replies checked | Fresh GET via nginx | Retiring origin stopped |
+|---|---:|---:|---:|
+| RC9 → RC10 writer | 203.602 ms | 228.711 ms | 253.821 ms |
+| RC10 writer → RC9 | 229.746 ms | 264.278 ms | 297.345 ms |
+
+Both `/proc` and `ss` reported 0 → 1,024 → 1,024 → 0 pending
+connections. The middle readings bracketed controller loss. Listen drops
+and overflows stayed at zero. After releasing the nine direct uploads,
+the helper checked status, length, tag and EOF on every original socket
+without retry. nginx refused an extra GET locally on either side of
+the loss. Both processes drained and returned all upload credit.
+
+**Exit 3.** On this kernel `ss` reported zero for the listener's effective
+limit. The observed depth matched the configured backlog. Saturation
+remains unconfirmed. This check covers the application's queue on private
+loopback. nginx's listen queue and the deployment supervisor remain open.
+
+[Capture a9d21aab](https://github.com/davidfowl/wirelab/commit/a9d21aab61accfab465408911e7fe7886bdb5daf)
+used the [pinned inputs](../../../../bench/soak/origin/observer/trials.md).
+The helper alone kept 2,048 descriptors. nginx, controllers and origins
+ran with a 512 limit. The largest replacement reading was 115.
+The [receipt](backlog.json) has SHA-256
+`c06a5bf6f72d7ed905206d067c79aad0ab849d082ed0de8648da81166c6adccd`.
+Codex reviewer `rc10_strict_review` independently reproduced exit 3
+and both [traces](backlog.trace). [Vigil](../../../../spec/vigil/backlog_takeover.vigil)
+checked event order over 48 states and caught five mutants. Its
+`vacancy` mark records the start of releasing uploads. Actual admission
+is established by the replies.
 
 ## Who owns an upload after cancellation?
 
@@ -308,3 +346,36 @@ Codex reviewer `clock_bounds` independently replayed both receipts,
 checked the build identities and reconciled all 118 nginx entries.
 The review covered the recordings and the two Vigil traces. It did
 not launch another pair of origins.
+
+For the 1,024-client check use the same archive variables, heap and
+processor settings as above. Capture once in a fresh directory. The
+second block replays the stored observation without starting a server.
+
+```sh
+prlimit --nofile=2048:2048 python3 -B tools/netns.py taskset -c 0-3 \
+  python3 -B -m evidence.server_build.b9923a21.rollout.backlog \
+  "$rc9" "$writer" "$nginx" "$out/backlog.json" > "$out/backlog.trace"
+```
+
+```sh
+module=evidence.server_build.b9923a21.rollout
+d=evidence/server_build/b9923a21/rollout
+status=0
+python3 -B -m "$module.backlog" --replay "$d/backlog.json" > "$out/replay.trace" || status=$?
+test "$status" = 3
+cmp "$out/replay.trace" "$d/backlog.trace"
+vigil/bin/vigil judge spec/vigil/backlog_takeover.vigil "$d/backlog.trace" --unit ms
+python3 -B -m unittest "$module.test_backlog"
+```
+
+The optional [GitHub-hosted check](../../../../.github/workflows/origin-rollout.yml)
+has yet to run. Once on main, the command below selects just the handoff
+on Ubuntu 24.04. It uses a fresh four-CPU, 512 MiB, swap-disabled cgroup
+per origin and records resource use at readiness, with the queue occupied
+and after drain. Inspect `backlog-handoff-1`, including `exit.txt`, even on
+failure. Use `--hosted --replay` to require those observations. The default
+workflow still runs the paced rehearsal.
+
+```sh
+gh workflow run origin-rollout.yml -R davidfowl/wirelab --ref main -f backlog_only=true
+```
