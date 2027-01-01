@@ -1,0 +1,65 @@
+# Private HTTP/1.1 origin on loopback. Run as an unprivileged user.
+# Supply the two ports and a writable nginx prefix with a logs directory.
+worker_processes 2;
+daemon off;
+pid nginx.pid;
+error_log logs/error.log notice;
+
+events {
+    # Includes downstream and upstream connections, plus worker internals.
+    worker_connections 256;
+}
+
+http {
+    # Keep the same name, key and size across graceful reloads.
+    limit_conn_zone $server_name zone=origin:64k;
+    log_format origin '$pid $request_method $uri $limit_conn_status '
+                      '$upstream_addr $upstream_status $status $request_time $upstream_response_time';
+    access_log attempts.log origin;
+
+    upstream wirelab {
+        server 127.0.0.1:ORIGIN_PORT;
+        # Idle sockets occupy application slots. Two per worker leave four
+        # of 64 slots beyond 56 active requests in steady state.
+        keepalive 2;
+        keepalive_requests 100;
+        keepalive_timeout 250ms;
+    }
+
+    server {
+        listen 127.0.0.1:EDGE_PORT reuseport;
+        server_name wirelab.test;
+        client_max_body_size 4m;
+        client_header_timeout 2s;
+        client_body_timeout 5s;
+        send_timeout 5s;
+        keepalive_timeout 10s;
+        keepalive_requests 1000;
+
+        location ~ ^/(sum|echo|bytes/[0-9]+)$ {
+            limit_conn origin 56;
+            limit_conn_status 503;
+            limit_conn_log_level notice;
+            error_page 503 = @busy;
+
+            # Preserve streaming and the origin's own overload response.
+            # A failed exchange may already have committed a POST.
+            proxy_intercept_errors off;
+            proxy_next_upstream off;
+            proxy_request_buffering off;
+            proxy_buffering off;
+            proxy_connect_timeout 1s;
+            proxy_send_timeout 5s;
+            proxy_read_timeout 5s;
+            proxy_http_version 1.1;
+            proxy_set_header Host 127.0.0.1:ORIGIN_PORT;
+            proxy_set_header Connection "";
+            proxy_set_header Expect "";
+            proxy_set_header X-WireLab-Offer "";
+            proxy_pass http://wirelab;
+        }
+
+        location @busy { return 503 "busy\n"; }
+        location / { return 404; }
+    }
+}
