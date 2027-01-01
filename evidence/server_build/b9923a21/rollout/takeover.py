@@ -71,10 +71,16 @@ class Standby(driver.Proxy):
         self.controller.join(timeout=2)
 
     async def reload(self, index, now, step):
+        await self.request_reload(index, step)
+        await self.lose_controller(now, step)
+
+    async def request_reload(self, index, step):
         require(index == 0, "expected one reload")
         self.channel.send("reload")
         await driver.until(lambda: self.channel.poll())
         step.update(self.channel.recv())
+
+    async def lose_controller(self, now, step):
         self.stop_controller()
         require(self.controller.exitcode == -signal.SIGKILL, "primary did not die at the barrier")
         step.update(lost=now(), controller_exit=self.controller.exitcode)
@@ -95,11 +101,10 @@ def target():
     return edge.select_probe(BASE, RC10, PROBE)
 
 
-def validate(row):
-    require(row["build"] == target().identity(), "different build")
+def check_control(row, template):
     require(row["runtime"] == "11.0.1" and row["processors"] == 4 and row["heap"] == run.HEAP_LIMIT
             and list(row["nofile"]) == [512, 512], "different local process limits")
-    require(row["template"] == sha256(driver.template().encode()).hexdigest(), "different route")
+    require(row["template"] == sha256(template.encode()).hexdigest(), "different route")
     require(f'{row["nginx"]}  peers/nginx/objs/nginx' in (BASE / "interop/SHA256SUMS").read_text().splitlines(),
             "different nginx")
     step = row["step"]
@@ -118,29 +123,53 @@ def validate(row):
     require(retired(workers, row["events"], 0, 2) == set(workers[:2]), "incomplete retirement")
     old, new = row["ports"]
     require(old != new, "same origin")
-    get, post = row["attempts"]
+    require(step["credit_queries"] >= 3 and row["exits"] == [0, 0], "missing check or failed drain")
+
+
+def check_probes(row, get, post):
+    workers = row["workers"]
+    old, new = row["ports"]
     require(get.split()[0] in workers[2:] and
             get == f'{get.split()[0]} -2 GET /echo PASSED 127.0.0.1:{new} 200 200', "wrong fresh GET")
-    owner = workers[1 - step["first_worker"]]
+    owner = workers[1 - row["step"]["first_worker"]]
     require(post == f"{owner} -1 POST /sum PASSED 127.0.0.1:{old} 200 200", "wrong held POST")
-    require(step["credit_queries"] >= 3 and row["exits"] == [0, 0], "missing check or failed drain")
-    for record, count in zip(row["outcomes"], (step["credit_queries"] + 1, 2), strict=True):
+
+
+def check_counts(row, old, new):
+    for record, count in zip(row["outcomes"], (old, new), strict=True):
         totals = outcomes.validate("C#", record)
         require(totals["Completed"] == count == sum(totals.values()), "wrong completion count")
-    return ('trace "controller loss"\n  from scenario 1 seed 0\n  observes ' + ", ".join(MARKS)
+
+
+def trace(label):
+    return (f'trace "{label}"\n  from scenario 1 seed 0\n  observes ' + ", ".join(MARKS)
             + "\n  expect holds\n" + "".join(f"  {m} {i}\n" for i, m in enumerate(MARKS)))
 
 
-def capture(archive, nginx, row):
+def validate(row):
+    require(row["build"] == target().identity(), "different build")
+    check_control(row, driver.template())
+    get, post = row["attempts"]
+    check_probes(row, get, post)
+    check_counts(row, row["step"]["credit_queries"] + 1, 2)
+    return trace("controller loss")
+
+
+def environment(nginx, row, template):
     require({n for _, n in socket.if_nameindex()} == {"lo"}, "use tools/netns.py")
-    selected = target()
-    row.update(build=selected.identity(), nginx=edge.fingerprint(nginx), runtime=reader._runtime(),
+    row.update(nginx=edge.fingerprint(nginx), runtime=reader._runtime(),
                processors=int(os.environ["DOTNET_PROCESSOR_COUNT"]),
                heap=int(os.environ["DOTNET_GCHeapHardLimit"], 16), nofile=resource.getrlimit(resource.RLIMIT_NOFILE),
                observer=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-               template=sha256(driver.template().encode()).hexdigest(), step={}, outcomes=[{}, {}])
+               template=sha256(template.encode()).hexdigest(), step={}, outcomes=[{}, {}])
     require(f'{row["nginx"]}  peers/nginx/objs/nginx' in (BASE / "interop/SHA256SUMS").read_text().splitlines(),
             "wrong nginx")
+
+
+def capture(archive, nginx, row):
+    environment(nginx, row, driver.template())
+    selected = target()
+    row["build"] = selected.identity()
     with TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         command, verify = edge.stage(root, archive, selected)
