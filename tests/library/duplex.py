@@ -6,6 +6,7 @@ Run with python -m tests.library.duplex [csharp] [blood] [rattle].
 The expected differences between the libraries are in DIFFERENCES."""
 from contextlib import contextmanager
 from io import BytesIO
+import os
 import select
 import socket
 import subprocess
@@ -342,11 +343,15 @@ def trickle(port, library):
 def kernel(port, peer):
     """What the server's end holds: its state, the bytes unsent and the bytes unread."""
     ends = (f":{port:04X}", f":{peer:04X}")
-    with open("/proc/net/tcp") as table:
-        for line in table:
-            field = line.split()
-            if field[1].endswith(ends[0]) and field[2].endswith(ends[1]):
-                return field[3], *(int(count, 16) for count in field[4].split(":"))
+    # A socket open to both families is in the second table, also for an IPv4 client.
+    for name in ("/proc/net/tcp", "/proc/net/tcp6"):
+        if not os.path.exists(name):
+            continue
+        with open(name) as table:
+            for line in table:
+                field = line.split()
+                if field[1].endswith(ends[0]) and field[2].endswith(ends[1]):
+                    return field[3], *(int(count, 16) for count in field[4].split(":"))
     return None
 
 
