@@ -248,7 +248,8 @@ python3 -B -c 'from bench.soak.origin.split.test_driver import stress_report; ro
 An opening exchange can look right even if the clocks disagree later.
 The [independent timing stream](witness.py) checks the planned range
 from the first exchange through all 21 CPU boundaries and recovery.
-A separate SSH process runs one probe at a time without forwarding HTTP.
+In the [optional diagnostic](../../../../scripts/azure/#replay-the-second-timing-stream),
+a separate SSH process runs one probe at a time without forwarding HTTP.
 The workload starts only after the first reply. The final probe leaves
 after both workload processes have exited.
 
@@ -267,7 +268,10 @@ cutoff and check both halves. Only the recovery half receives the existing
 five-second drift allowance. Every interval must fit. The worst slack in
 `timing.json` is the smallest remaining margin on either side. Negative
 slack is inconclusive. Even perfectly aligned clocks can have probes
-too far apart to establish the requested precision.
+too far apart to establish the requested precision. At 5 ms spacing,
+even ideal zero-delay observations of aligned clocks need a 5 ms
+allowance for a whole interior interval. Never enlarge the allowance
+to fit the probes.
 
 This assumes nondecreasing clocks in the same time domains as the two
 workload processes. It uses no symmetry or average network delay. It

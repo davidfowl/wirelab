@@ -25,6 +25,9 @@ on:
       reviewed_sha:
         description: Optional full main SHA for a reviewed Dsv7 batch
         type: string
+      load_witness_sha:
+        description: Optional full main SHA for a separate D4s v7 load diagnostic with timing probes
+        type: string
       rollout_rss_sha:
         description: Optional full main SHA for a D4s v7 rollout with page-table RSS measurements
         type: string
@@ -44,6 +47,7 @@ concurrency:
 env:
   MODE: ${{ inputs.mode }}
   REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+  LOAD_WITNESS_SHA: ${{ inputs.load_witness_sha }}
   ROLLOUT_RSS_SHA: ${{ inputs.rollout_rss_sha }}
   REVISION: ${{ inputs.revision }}
   RATE: ${{ inputs.rate }}

@@ -51,18 +51,25 @@ cat "$leaf/cpuset.cpus.effective" >> "$RESULTS/machine.txt"
 
 out="$RESULTS/trial"
 live=0 replay=0 app=0 timing=0
-timeout --kill-after=30s 15m python3 -B -m scripts.azure.pair --witness "$RESULTS" "$harness" \
+pair=(scripts/azure/pair.py)
+if [[ ${LOAD_WITNESS:-0} == 1 ]]; then
+  pair=(-m scripts.azure.pair --witness)
+fi
+echo "load_witness=${LOAD_WITNESS:-0}" >> "$RESULTS/machine.txt"
+timeout --kill-after=30s 15m python3 -B "${pair[@]}" "$RESULTS" "$harness" \
   "${candidate[@]}" --nginx "$NGINX" --counter "$counter" --output "$out" \
   --origin-group "$leaf" --drift-ppb "$DRIFT_PPB" --error-ns "$ERROR_NS" "${tier[@]}" || live=$?
 python3 -B -m evidence.server_build.trial "${candidate[@]}" --plan "$out/plan.json" \
   --replay "$out/traffic.jsonl" "$out/samples.jsonl" > "$RESULTS/replay.json" || replay=$?
 python3 -B -m bench.soak.origin.split.application "$out" > "$RESULTS/application.json" || app=$?
-python3 -B -m bench.soak.origin.split.witness --audit "$RESULTS" "$harness" \
-  > "$RESULTS/timing.json" || timing=$?
+if [[ ${LOAD_WITNESS:-0} == 1 ]]; then
+  python3 -B -m bench.soak.origin.split.witness --audit "$RESULTS" "$harness" \
+    > "$RESULTS/timing.json" || timing=$?
+fi
 echo "live=$live replay=$replay application=$app timing=$timing"
 
 # Replay and live must agree. A clean stress observation is never a service pass.
-[[ $live == "$replay" && $timing == 0 ]] || exit 2
+[[ $live == "$replay" ]] || exit 2
 cmp "$out/score.json" "$RESULTS/replay.json"
 jq -e --arg rate "$RATE" '
   (.misses | type) == "array" and .stress == ($rate == "400") and .control == false
@@ -72,3 +79,9 @@ case "$RATE/$live/$app" in
   400/3/3) status=3 ;;
   100/[01]/[01]|200/[01]/[01]|400/[13]/[13]) status=1 ;;
 esac
+
+# Never promote a miss to inconclusive. An uncovered diagnostic cannot
+# support either a clean service result or a clean stress observation.
+if [[ $timing != 0 && $status != 1 ]]; then
+  status=2
+fi

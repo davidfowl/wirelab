@@ -34,6 +34,11 @@ def plan(env):
     if env.get("REVIEWED_SHA"):
         require(env["REVIEWED_SHA"] == harness, "Dispatch changed from the reviewed main SHA")
         require(env.get("WIRELAB_VM_GENERATION") == "v7", "Reviewed batch requires Dsv7")
+    if env.get("LOAD_WITNESS_SHA"):
+        require(mode == "load" and env["LOAD_WITNESS_SHA"] == harness,
+                "Timing diagnostics require the reviewed main SHA and load mode")
+        require(env.get("WIRELAB_VM_GENERATION") == "v7", "Timing diagnostics require D4s v7")
+        args["LOAD_WITNESS"] = "1"
     if env.get("ROLLOUT_RSS_SHA"):
         require(mode == "rollout" and env["ROLLOUT_RSS_SHA"] == harness,
                 "RSS diagnostics require the reviewed main SHA and rollout mode")

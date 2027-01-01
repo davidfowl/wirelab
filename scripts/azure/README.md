@@ -211,7 +211,14 @@ exact lifetime peak.
 
 ## Replay the second timing stream
 
-The load guest starts a [clock observer](../../bench/soak/origin/split/#did-the-clocks-stay-within-the-plan)
+The default load profile runs the original pair alone. To request the
+extra timing diagnostic, specify `-f load_witness_sha="$reviewed_sha"`
+on a reviewed D4s v7 load dispatch. The preflight checks the full main
+commit, mode, generation, and both independent clock bounds. An ordinary
+`reviewed_sha` alone leaves the observer off. Keep the two profiles
+separate. Even a clean diagnostic needs separate release review.
+
+In diagnostic mode the load guest starts a [clock observer](../../bench/soak/origin/split/#did-the-clocks-stay-within-the-plan)
 on a second SSH connection to the same driver. It checks the same harness
 commit. Only the original connection forwards HTTP. The observer adds
 traffic and CPU cost. Keep `ssh.time` and `driver.stderr` for the workload,
@@ -230,4 +237,9 @@ python3 -B -m bench.soak.origin.split.witness --audit "$results" "$reviewed_sha"
 Retain `witness.jsonl`, `witness-exit.json` and `timing.json` even on
 failure. A missing receipt or insufficient clock coverage leaves the
 run unqualified. Compare the original workload and application scores
-separately. Never derive drift or reading inputs from this check.
+separately. If the pair completes and scores agree, a workload miss
+remains a miss even when the audit cannot establish coverage. A clean
+workload with incomplete timing exits 2. A stalled or failed timing
+responder can interrupt the diagnostic or invalidate the transport
+even after traffic ends. In that case keep the original scores alongside
+exit 2. Never derive drift or reading inputs from this check.

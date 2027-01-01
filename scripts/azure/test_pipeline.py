@@ -41,6 +41,59 @@ class PipelineTests(TestCase):
                 with self.subTest(mode=mode, change=change), self.assertRaises(ValueError):
                     provision.plan(settings | change)
 
+    def test_load_outcomes_with_and_without_extra_stream(self):
+        # Run the guest's actual scoring path with no server, SSH or cgroups.
+        scoring = Path("scripts/azure/load.sh").read_text().split('out="$RESULTS/trial"', 1)[1]
+        stub = r"""
+set -euo pipefail
+status=2
+out="$RESULTS/trial"
+candidate=() tier=() harness=x NGINX=x counter=x leaf=x DRIFT_PPB=1 ERROR_NS=1
+mkdir "$out"
+timeout() {
+    echo "$*" > "$RESULTS/command"
+    echo '{}' > "$out/score.json"
+    return "$CODE"
+}
+python3() {
+    case "$3" in
+        evidence.server_build.trial) echo '{}'; return "$CODE" ;;
+        bench.soak.origin.split.application)
+            echo "{\"misses\": [], \"control\": false, \"stress\": $STRESS}"
+            return "$APP" ;;
+        bench.soak.origin.split.witness) return "$AUDIT" ;;
+        *) exit 99 ;;
+    esac
+}
+"""
+        for rate, code, app, audit, expected in (
+            (100, 0, 0, None, 0), (100, 0, 0, 0, 0), (200, 0, 0, 1, 2),
+            (100, 1, 0, 1, 1), (200, 0, 1, 1, 1), (400, 3, 3, 0, 3),
+            (400, 3, 3, 1, 2), (400, 3, 1, 1, 1),
+        ):
+            with self.subTest(rate=rate, code=code, app=app, audit=audit), TemporaryDirectory() as tmp:
+                env = dict(PATH=os.environ["PATH"], RESULTS=tmp, RATE=str(rate), CODE=str(code),
+                           APP=str(app), STRESS=str(rate == 400).lower(), AUDIT=str(audit))
+                if audit is not None:
+                    env["LOAD_WITNESS"] = "1"
+                result = subprocess.run(["bash", "-c", stub + scoring + '\nexit "$status"'], env=env,
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                command = (Path(tmp) / "command").read_text()
+                self.assertEqual("--witness" in command, audit is not None)
+                self.assertEqual((Path(tmp) / "timing.json").exists(), audit is not None)
+
+    def test_timing_diagnostic_requires_explicit_load_pin(self):
+        settings = dict(GITHUB_SHA=SHA, MODE="load", WIRELAB_VM_GENERATION="v7",
+                        RATE="100", DRIFT_PPB="10", ERROR_NS="1", REVIEWED_SHA=SHA)
+        self.assertNotIn("LOAD_WITNESS", provision.plan(settings))
+        settings["LOAD_WITNESS_SHA"] = SHA
+        self.assertEqual(provision.plan(settings)["LOAD_WITNESS"], "1")
+        for change in (dict(LOAD_WITNESS_SHA="b" * 40), dict(WIRELAB_VM_GENERATION="v5"),
+                       dict(MODE="verify"), dict(MODE="rollout"), dict(ERROR_NS=""), dict(DRIFT_PPB="0")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                provision.plan(settings | change)
+
     def test_rollup_pinned_before_deployment(self):
         settings = dict(GITHUB_SHA=SHA, MODE="rollout", WIRELAB_VM_GENERATION="v7")
         self.assertNotIn("RSS_ROLLUP", provision.plan(settings))
