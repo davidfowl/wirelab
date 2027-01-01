@@ -7,6 +7,10 @@ origin. The [release limits](#release-limits) apply from [RC8](../../../evidence
 They give the three implementations the same demand and headroom.
 No candidate has qualified. This page authorizes no deployment.
 
+[Why did the reported process peak fall?](observer/) Compare two Azure
+rollouts, reproduce the drop without a server and review the limits of
+the Linux measurements before using the results.
+
 ## Where do we measure?
 
 ```text

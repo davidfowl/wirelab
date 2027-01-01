@@ -1,0 +1,125 @@
+[Observer review and archive hashes](README.md) / [Azure guide](../../../../scripts/azure/)
+
+# RC10 trial plan
+
+**Hold for review.** No paid dispatch is authorized here. Use the C# .NET
+11.0.1 JIT private origin in [RC10](../../../../evidence/server_build/b9923a21/).
+The library and the measured writer have separate source revisions. An
+uninterrupted run of the library revision alone cannot cover that later
+writer. Keep the [existing review](../../../../evidence/server_build/b9923a21/review/)
+and the accepted allocation exception with the results.
+
+| Input | Revision | DLL SHA-256 |
+|---|---|---|
+| RC10 Http11.dll | `b9923a213f3c5b19a75e137ca252a088fd195573` | `f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e` |
+| Revised Probe.dll | `65a2276205b3ba8774af704f70c7cc923979a944` | `639105fd56b543ed5cbb01cbb28532acb68e989905667c264e3ce70f2769b336` |
+| RC9 Http11.dll | `5fcf11ef45df59f7a0766c916a72c66eeee419c3` | `4692509727c3c7092ef3f8015b56a534b3834f5af621690d5f915a6bd7dd9a78` |
+| RC9 Probe.dll | same RC9 revision | `a49a7ab8b713f84dd0a502c05d34b7589c640dd751ecdc4822fd3dbc7c205074` |
+
+The [writer manifest](../../../../evidence/server_build/b9923a21/resources/writer/measured.json)
+pins build harness `d674e3e19a5e7aadfd11cd2280f4ddbe9c3af086`.
+Both receipts report nginx SHA-256
+`a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140`.
+RC9 is the intended rehearsal fallback. [Operations #10](https://github.com/davidfowl/wirelab/issues/10)
+still needs an approved production pair and the intended supervisor during
+full-queue takeover and failure. A successful rehearsal cannot supply that.
+
+## What we ran
+
+At main `9896414db2b47db44d8e55ba693f270f177418b0`, GitHub recorded
+[53114740869](https://github.com/davidfowl/wirelab/actions/runs/53114740869)
+under the owner's actor ID. Archive validation, Bicep compilation and offline
+checks passed. Launch, collection and teardown were skipped.
+
+```bash
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=rollout -f provision=false
+gh run view 53114740869 -R davidfowl/wirelab --json headSha,conclusion,jobs
+```
+
+The [diagnostic commands](README.md#reproduce-without-azure) also passed
+46 tests. No benchmark or strict run was launched. The two existing
+rollouts have no remote driver. Their SSH overhead is inapplicable.
+
+## Strict verification on one host
+
+For [reproducibility #11](https://github.com/davidfowl/wirelab/issues/11),
+use one clean D8s v7, IPv6 loopback, full Git history and the 13-hour lease.
+Check the approved main commit and these hashes before launch. This is a
+non-provisioning rehearsal. A future live run requires separate batch approval.
+
+```bash
+rc=b9923a213f3c5b19a75e137ca252a088fd195573
+git merge-base --is-ancestor "$rc" HEAD
+git show "$rc:verify.sh" | sha256sum
+sha256sum scripts/azure/verify.sh
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=verify -f revision="$rc" -f provision=false
+```
+
+Expected native script `373f404a65079c393436391969795825c3af74f65d30e74c4850c3f8eb7d463c`
+and [guest script](../../../../scripts/azure/verify.sh)
+`69815e1f05f82ea611ad5d22200996e561326c5d39fedd4a8cc5257877cbf279`.
+The guest checks out the candidate separately, installs the pinned tools,
+then runs `./verify.sh native` once without resuming, splitting or skipping.
+Keep the machine record, tool and rebuilt library hashes, full log, exit
+status and result receipt. Compare the rebuilt library to the distributed
+bits and account for any path-dependent differences. Recheck the exact
+writer archive separately. An independent reviewer decides whether the
+combination suffices. The previous strict failure stays on record.
+
+## Separate-host service trials
+
+[Performance #9](https://github.com/davidfowl/wirelab/issues/9) needs a
+separate driver. Use two fresh D4s v7 machines per run. Keep the original
+four-vCPU, 512 MiB, no-swap origin leaf, 96 MiB managed heap, nginx limit
+56, 64 origin slots and 32 MiB upload credit. Plan the sequence
+**100, 200, 200, 100, 100, 200** requests/s, 20 continuous 30-second
+windows per run. This gives three fresh trials per tier. No retries.
+400/s is a separate stress observation and is excluded from this batch.
+
+**Missing prerequisite — clock calibration.** Neither rollout measured
+two simultaneous monotonic clocks. There is no defensible numeric input
+yet. Before any paid load trial, have the reviewer accept an independent
+timing source and bounds valid for this VM generation and clock configuration.
+
+1. For each host, bracket timestamp reads against an independent reference
+   with known uncertainty. Retain the raw pairs, clock source, resolution,
+   synchronization state and a justified maximum rate error over setup,
+   600 seconds of traffic and recovery. Check for pauses and clock steps.
+   A past maximum, nominal resolution or NTP offset alone cannot guarantee
+   a future rate bound. Require evidence that the chosen limits apply to
+   each fresh pair.
+2. For fractional rate bounds `a` (origin) and `b` (driver) versus the same
+   reference, with `b < 1`, a conservative relative rate in ppb is
+   `ceil(10^9 × (a+b)/(1−b))`. Sum worst-case timestamp errors in common
+   units, including reference uncertainty, quantization and bracketing,
+   then round outward to whole ns. Retain the calculation. Never tune
+   these inputs against a passing CPU score.
+3. The [exchange](../clock.py) bounds transit separately without assuming
+   symmetry. Reject missing calibration or overlapping windows. Replay
+   both the [trial and application checks](../split/) against the exact
+   archive. Include every missed turn and inconclusive CPU window.
+
+After review the **preflight only** command for each proposed rate is
+
+```bash
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=load -f provision=false \
+  -f rate="${rate:?}" -f drift_ppb="${drift_ppb:?}" -f error_ns="${error_ns:?}"
+```
+
+For each run keep the launch SKU and guest CPU/kernel, driver identity,
+`transport.json`, `ssh.time`, `driver.stderr`, nginx route, original plan,
+traffic, samples and both scores. [SSH timing](../../../../scripts/azure/pair.py)
+measures the forwarding client's user and system CPU. Report their sum
+and elapsed time separately from remote driver CPU. Elapsed time includes
+the trial. Remote sshd CPU and added tunnel latency remain unmeasured.
+Keep forwarding delay in the end-to-end result.
+
+## Stop conditions
+
+Agree with David on modes, attempts, UTC end and stops before any spending.
+Confirm the exact main SHA, owner session, generation, dedicated group and
+clean sweep. Run serially. Keep failed evidence. Stop on a changed SHA,
+missing receipt, unexplained failure or incomplete teardown. Resume watching
+the existing run ID after a disconnect. Require launch and collection,
+verified empty group and no lease. The budget alerts do not cap spending.
+Only the reviewer can approve a release.

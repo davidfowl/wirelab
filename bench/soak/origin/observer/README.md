@@ -1,0 +1,116 @@
+[Origin budgets](../) / [Review #512](https://github.com/davidfowl/wirelab/issues/512)
+
+# Can a reported process peak fall?
+
+**Yes. Keep the first rollout rejected.** In the RC10 generation of
+[run 53109134967](https://github.com/davidfowl/wirelab/actions/runs/53109134967),
+two consecutive samples had the same PID, start ticks and cgroup inode.
+The kernel reported these values on Linux 7.0.0-1027-azure.
+
+| RC10 reading | VmRSS (KiB) | VmHWM (KiB) | memory.peak (bytes) |
+|---|---:|---:|---:|
+| 21 | 74,996 | 74,996 | 45,056,000 |
+| 22 | 73,124 | 74,416 | 45,068,288 |
+| Change | −1,872 | **−580** | +12,288 |
+
+CPU usage increased by 1,894,025 µs. Neither throttling counter
+decreased. All four observed memory pressure counters were zero.
+The process and group readings stayed below their respective 176 MiB
+and 384 MiB ceilings. The unchanged replay stopped on
+`lifetime counter decreased`. That result cannot establish compliance.
+
+[Run 53112318994](https://github.com/davidfowl/wirelab/actions/runs/53112318994)
+passed replay with RC10 observed maxima of 75,100 KiB and 45,355,008 bytes.
+Both rehearsals used one Standard_D4s_v7, four CPUs, nginx and 720 seconds
+at 200 offers/s. The [intervening change](https://github.com/davidfowl/wirelab/compare/17dc623b...9896414d)
+only affected cleanup and its tests. The first teardown failed. The second
+reported an empty group after lease removal. These are existing observations,
+not two qualifying service trials.
+
+## What the observer sees
+
+1. [limits.inspect](../limits.py) checks start time, cgroup path and inode
+   before and after reading the counters. [Rollout sampling](../../../../evidence/server_build/b9923a21/rollout/samples.py)
+   checks the selected leaf and checks identity again after walking file
+   descriptors. These checks detect visible changes. They cannot exclude
+   a move away and back between reads.
+2. Linux documents [VmHWM and VmRSS as inaccurate](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html).
+   The [kernel describes asynchronous RSS accounting](https://docs.kernel.org/filesystems/proc.html).
+   A page-table walk with `smaps_rollup` gives a better RSS snapshot,
+   costs time and can miss the entire interval between observations.
+   No archived snapshot establishes the exact lifetime RSS peak.
+3. [memory.peak](https://docs.kernel.org/admin-guide/cgroup-v2.html)
+   records the cgroup's highest charge, including descendants. We read it
+   through a fresh descriptor in a dedicated leaf created for one generation.
+   Retain membership, limits, events, current charge and peak. Charged pages
+   and process mappings count shared pages differently. The group peak
+   cannot replace the process ceiling.
+4. [resources.validate](../resources.py) checks monotonicity before scoring.
+   A decreasing HWM invalidates that record. Preserve the raw values.
+   No running maximum, tolerance, resampling or revised threshold is applied.
+   Changing the process criterion requires an explicit decision on what
+   to bound, validation of a new observer and fresh evidence.
+
+## Reproduce without Azure
+
+On Linux 6.18.64 with Python 3.12.14 a child paused before touching a
+32 MiB private mapping, while resident and after unmapping it. A first
+exploratory check saw HWM fall 140 KiB. The version below reads both
+status fields together and checks the child's start time. Five fresh
+children all showed a drop. This isolates the behavior from HTTP, .NET
+and the rollout. It does not identify the precise cause on Azure.
+
+| Children | Rollup RSS, idle → resident → released (KiB) | VmHWM, resident → released (KiB) |
+|---|---|---|
+| 1–4 | 6,516 → 39,312 → 6,544 | 39,312 → 39,168 |
+| 5 | 6,512 → 39,308 → 6,540 | 39,308 → 39,168 |
+
+```bash
+for i in 1 2 3 4 5; do python3 -B -m bench.soak.origin.observer.snapshot || exit; done
+python3 -B -m unittest bench.soak.origin.test_limits bench.soak.origin.test_resources \
+  bench.soak.origin.test_memory_observer evidence.server_build.b9923a21.rollout.test_samples \
+  bench.soak.origin.split.test_calibration bench.soak.origin.split.test_driver bench.soak.origin.split.test_host
+```
+
+The [synthetic controls](../test_memory_observer.py) separate gauge drops
+from decreasing peaks, test both ceilings at and one unit above the limit
+before recovery, and replace process or group identity within and between
+reads. The live diagnostic has no required drop size or pass criterion.
+
+## Replay the original ZIPs
+
+Use a checkout containing the [review script](review.py) and the complete
+history of both candidates. The baseline for this investigation was
+`9896414db2b47db44d8e55ba693f270f177418b0`. The two rollout harnesses
+were that revision and `17dc623b2c3d27b1de9788cca6ca2543c72ca5c8`
+for the earlier rejection. The original validators are identical.
+
+```bash
+export BUNDLE=$(mktemp -d)
+for id in 18321566346 18345561612 18388774816 18390774970; do
+  gh api "repos/davidfowl/wirelab/actions/artifacts/$id/zip" > "$BUNDLE/$id.zip" 2>/dev/null || exit 1
+done
+python3 -B -m bench.soak.origin.observer.review "$BUNDLE"
+```
+
+Here the CLI's storage redirect was denied. The GitHub connector downloaded
+each original ZIP by ID. Check the four archive hashes before replay.
+The script also checks the inner result hashes against the collection
+logs, both receipts, uncompressed traffic hashes and both application
+manifests. Exit zero means both outcomes reproduced, including the rejection.
+
+| Actions ZIP | SHA-256 | Expiry UTC |
+|---|---|---|
+| 18388774816 failed rollout | `724c2923c3f25dcbfdb5368dad7247429929630a5017a61f53f5d409985899df` | 2027-01-15 08:06 |
+| 18390774970 later rollout | `5f5ffb1039256ddfb3ce6a34ae7d42d3cef97fd3ec9cfa7362fbaac29366e200` | 2027-01-15 08:37 |
+| 18321566346 RC9 | `e9156a8b7b58dbf283080b8f78bba94b632deb5767b23646350259e86d640442` | 2027-01-30 10:01 |
+| 18345561612 RC10 writer | `8def3630f027d09c3993e1ec4a4dd894ecd1081064c460335f6e4262fdc6f736` | 2027-01-30 16:49 |
+
+Keep all four together. Before January 15 have a reviewer verify these
+digests and approve durable storage of the original bytes, including the
+failed run. Restore to an empty directory and repeat the check. A local
+scratch copy is temporary. If a GitHub input expires, review any change
+to retrieval and pin the replacement explicitly. A rebuild must earn
+new evidence. Do not publish raw guest output without review.
+
+[Candidate, strict verification and separate-host plan](trials.md)
