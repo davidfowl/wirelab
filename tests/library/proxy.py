@@ -1166,10 +1166,13 @@ for upload in (False, True):
         assert held < 1 << 20, f"{held / 1024:.0f} KiB for each exchange"
 
 
-@case("a client that stops reading leaves nothing in the kernel", exchange=1500)
+@case("a client that stops reading leaves nothing in the kernel", exchange=5000)
 def unread(p):
     """An ordinary close would keep the rest of the reply for minutes (#436)."""
     client = p.client(get())
+    # A small window fills soon. Look in the kernel well before the exchange
+    # runs out of time, also on a loaded machine.
+    client.peer.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
     origin = p.origin()
     origin.head()
     origin.send(f"HTTP/1.1 200 OK\r\nContent-Length: {EACH}\r\n\r\n".encode())

@@ -85,8 +85,9 @@ def overlap(address, mode):
                     return
                 control(address, "rejected")
             if blocked or mode == "incomplete":
-                # A failed producer is no reply that we gave up on, so its connection ends normally.
-                prefix = cut(reader) if blocked else reader.read()
+                # Both clients stopped reading and are owed the rest. C# resets
+                # either one. Rattle closes the incomplete one normally.
+                prefix = cut(reader)
                 assert len(prefix) < size - 1 and prefix == b"x" * len(prefix), (
                     "expected only a partial chunk, no terminator or second status", len(prefix), prefix[-64:])
                 return

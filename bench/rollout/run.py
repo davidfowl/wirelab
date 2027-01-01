@@ -22,6 +22,8 @@ ROOT = HERE.parents[1]
 OLD = "4d43be2d2766796c89c485bdbdd07d8684040d64"
 ORIGINAL_PROBE = "c871c40b232d47391580b63f721e006607e28e33"
 ACTIVATION = "04abc43e911cbb4be1aa30ba20f9eed287dc17be"
+# The last probe before every Blood host had to name how an abandoned reply ends (#436).
+BEFORE_ABORT = "769de7eee35ed4431c20e9d18fc4611ddb4d4ccd"
 SOURCE = {"C#": "src/csharp", "Blood": "src/blood"}
 PROGRAM = {"C#": "csharp", "Blood": "blood"}
 CLIENTS, PAUSE = 24, 1.0
@@ -61,6 +63,10 @@ def build(name, folder, source, *, legacy=False):
         # The unmodified older library cannot compile the new overloads.
         file = "Program.cs" if name == "C#" else "main.blood"
         (here / file).write_bytes(pinned(ORIGINAL_PROBE, f"bench/rollout/{PROGRAM[name]}/{file}"))
+    elif name == "Blood" and not (source / "abort.blood").exists():
+        # An older library with the listener backported has no such choice to name.
+        for file in ("main.blood", "package.blood"):
+            (here / file).write_bytes(pinned(BEFORE_ABORT, f"bench/rollout/blood/{file}"))
     shutil.copy(ROOT / "global.json", folder)
     (folder / "workspace.blood").write_text('Workspace { members: ["src/blood", "bench/rollout/blood"] }\n')
     command = (["dotnet", "build", "-c", "Release", "--disable-build-servers", "--verbosity", "quiet"] if name == "C#"
