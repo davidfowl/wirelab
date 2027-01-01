@@ -2,10 +2,11 @@ name: RC10 origin service
 on:
   workflow_dispatch:
     inputs:
-      rollout:
-        description: Run 12 minutes of traffic through nginx, including an interrupted rollback
-        type: boolean
-        default: false
+      mode:
+        description: Check the units, run a 12-minute rollout or interrupt rollback with a full queue
+        type: choice
+        options: [units, rollout, queue]
+        default: units
   push:
     branches: [wirelab-origin-service]
     paths: [.github/workflows/origin-service.yml]
@@ -20,14 +21,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      ROLLOUT: ${{ github.event_name == 'push' || inputs.rollout }}
+      MODE: ${{ github.event_name == 'push' && 'queue' || inputs.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Check service and resource controls
-        run: python3 -B -m unittest scripts.origin.test_service scripts.origin.test_receipt scripts.origin.test_switch bench.soak.origin.test_limits bench.soak.origin.test_resources
+        run: python3 -B -m unittest scripts.origin.test_service scripts.origin.test_receipt scripts.origin.test_switch scripts.origin.test_queue scripts.origin.test_queued_switch bench.soak.origin.test_limits bench.soak.origin.test_resources
       - name: Fetch the reviewed writer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,7 +38,7 @@ jobs:
           [[ $id =~ ^[0-9]+$ && $sha =~ ^[0-9a-f]{64}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/writer.zip"
           echo "$sha  $RUNNER_TEMP/writer.zip" | sha256sum --check
-          if [[ $ROLLOUT == true ]]; then
+          if [[ $MODE != units ]]; then
             manifest=evidence/server_build/5fcf11ef/archives.csv
             read -r id sha < <(awk -F, '$1=="load-dotnet.zip" {print $3,$5}' "$manifest")
             [[ $id =~ ^[0-9]+$ && $sha =~ ^[0-9a-f]{64}$ ]]
@@ -46,7 +47,7 @@ jobs:
           fi
       - run: scripts/setup-dotnet.sh
       - name: Build nginx and match both retained executable digests
-        if: env.ROLLOUT == 'true'
+        if: env.MODE != 'units'
         run: |
           git submodule update --init --depth 1 -- comparison/sources/nginx
           mkdir "$RUNNER_TEMP/build"
@@ -62,12 +63,7 @@ jobs:
           echo "$sha  $nginx" | sha256sum --check
           echo "NGINX=$nginx" >> "$GITHUB_ENV"
       - name: Exercise both units with the host cgroup mount on private loopback
-        run: |
-          if [[ $ROLLOUT == true ]]; then
-            bash scripts/origin/hosted.sh --rollout
-          else
-            bash scripts/origin/hosted.sh
-          fi
+        run: bash scripts/origin/hosted.sh "--$MODE"
       - name: Preserve available measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

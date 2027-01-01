@@ -10,7 +10,9 @@ base=/opt/wirelab
 logs=/run/wirelab-test
 unit=wirelab-origin@.service
 ports=(8100 8101)
-if [[ ${1:-} == --rollout ]]; then
+mode=${1:---units}
+[[ $mode == --units || $mode == --rollout || $mode == --queue ]]
+if [[ $mode != --units ]]; then
   ports+=(8102)
   fallback=$RUNNER_TEMP/fallback.zip
 fi
@@ -104,11 +106,19 @@ echo 'nsenter cgroup-v2 matched' >> "$out/machine.txt"
 if [[ -n ${fallback:-} ]]; then
   sha256sum "$fallback" "$NGINX" | cut -d' ' -f1 >> "$out/machine.txt"
   status=0
-  "${enter[@]}" env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" \
-    python3 -B -m scripts.origin.rollout "$NGINX" "$fallback" "$archive" "$out" || status=$?
+  runner=("${enter[@]}" env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" python3 -B -m)
+  if [[ $mode == --queue ]]; then
+    "${runner[@]}" scripts.origin.queued_switch "$NGINX" "$out" || status=$?
+  else
+    "${runner[@]}" scripts.origin.rollout "$NGINX" "$fallback" "$archive" "$out" || status=$?
+  fi
   echo "$status" > "$out/capture.txt"
   (( status == 0 )) || exit "$status"
-  python3 -B -m scripts.origin.rollout --replay "$out" > "$out/service.trace"
+  if [[ $mode == --queue ]]; then
+    python3 -B -m scripts.origin.queued_switch --replay "$out/queue.json" > "$out/queue.trace"
+  else
+    python3 -B -m scripts.origin.rollout --replay "$out" > "$out/service.trace"
+  fi
 else
   "${enter[@]}" python3 -B -m scripts.origin.managed "$out"
 fi

@@ -402,36 +402,50 @@ def origin_service():
         assert not ok and {"conformance", rule} <= set(failures), text
 
 
-def service_reload():
-    """With or without a helper acknowledgement, wait for both old workers."""
-    model = HERE / "service_reload.vigil"
-    # Synthetic order controls. The same eight marks cannot distinguish
-    # acknowledgements. The driver must check helper status and reply separately.
-    marks = "held reload helper_exit first fresh released exited stopped".split()
-
+def _switch_orders(model, marks, scenarios, rules):
+    """Reject a replayed reload and every adjacent swap in each synthetic order."""
     def check(order):
         traces = "".join(f'trace "reload control {scenario}"\n  from scenario {scenario} seed 0\n  observes '
                          + ", ".join(marks) + "\n  expect holds\n"
                          + "".join(f"  {name} {i}\n" for i, name in enumerate(order))
-                         for scenario in (1, 2))
-        return judge_text(model, traces, "ms")
+                         for scenario in scenarios)
+        return judge_text(HERE / model, traces, "ms")
 
     ok, text = check(marks)
-    assert ok and count(text, "every property holds") == count(text, "exactly these 8 marks") == 2, text
+    assert ok and count(text, "every property holds") == len(scenarios), text
+    assert count(text, f"exactly these {len(marks)} marks") == len(scenarios), text
 
     def reject(order, rule):
         ok, text = check(order)
-        assert not ok and count(text, "violates") == 2, text
+        assert not ok and count(text, "violates") == len(scenarios), text
         for line in text.splitlines():
             if "violates" in line:
                 failures = line.partition("violates ")[2].split(" (")[0].split(", ")
                 assert {"conformance", rule} <= set(failures), text
 
-    reject(marks[:3] + ["reload"] + marks[3:], "single")
-    for i, rule in enumerate(("single", "handoff", "handoff", "service", "service", "barrier", "barrier")):
+    after_exit = marks.index("helper_exit") + 1
+    reject(marks[:after_exit] + ["reload"] + marks[after_exit:], "single")
+    assert len(rules) == len(marks) - 1
+    for i, rule in enumerate(rules):
         swapped = marks.copy()
         swapped[i], swapped[i + 1] = swapped[i + 1], swapped[i]
         reject(swapped, rule)
+
+
+def service_reload():
+    """With or without a helper acknowledgement, wait for both old workers."""
+    # The same eight marks cannot distinguish acknowledgements. The driver
+    # must check helper status and reply separately.
+    marks = "held reload helper_exit first fresh released exited stopped".split()
+    rules = "single handoff handoff service service barrier barrier".split()
+    _switch_orders("service_reload.vigil", marks, (1, 2), rules)
+
+
+def service_queue():
+    """The full rollback listener outlives the helper and serves all queued GETs."""
+    marks = "held full queued reload helper_exit first retained vacancy answered empty fresh released exited stopped".split()
+    rules = "fill fill fill handoff handoff preserve preserve drain drain drain service barrier barrier".split()
+    _switch_orders("service_queue.vigil", marks, (1,), rules)
 
 
 def early_takeover():
@@ -1092,7 +1106,7 @@ def connection_budget():
 
 if __name__ == "__main__":
     for check in [shutdown, reuse, replay, response_credit, idle_retry, idle_race, drain_window, park, body_credit, listener_outcomes,
-                  native_listeners, origin_restart, supervisor_takeover, origin_service, service_reload, early_takeover, download_takeover, proxy_queue, generation_credit, upload_idle,
+                  native_listeners, origin_restart, supervisor_takeover, origin_service, service_reload, service_queue, early_takeover, download_takeover, proxy_queue, generation_credit, upload_idle,
                   dial_release, continue_order, writer_pressure, producer_exit, mixed_replies, mixed_stop, stop_race, stop_cut, writer_reuse, occupancy_memory, queue_capacity, pacing, client_again, overload_listener,
                   connection_budget, request_budget, shared_refund, read_cancel, edge_reload]:
         check()

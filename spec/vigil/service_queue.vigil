@@ -1,0 +1,187 @@
+-- #534. The rollback target holds 64 direct uploads and a full listener.
+-- The old POST still goes through nginx. Reuse the killed helper, master,
+-- ownership, delivery and retirement rules from the managed switch.
+tick 1ms
+use "service_reload.vigil"
+policy active = 64
+policy backlog = 1024
+pool slots = active
+pool pending = backlog
+var replies = 0
+var unbacked = 0
+
+mutant refund "return an upload slot when the helper dies"
+mutant rebind "replace the listener and lose the waiting GETs"
+mutant bypass "serve a queued GET before any upload returns a slot"
+mutant short "declare completion with one upload still holding a slot"
+mutant forget "leave one queued GET unanswered"
+
+proc Direct()
+  sleep ordinal
+  wait uploads
+    owner replacement
+    holds nothing
+    on take slots active
+    forever "the direct uploads occupy all replacement slots"
+  mark full
+  sleep ordinal
+  wait queued_gets
+    owner listener
+    holds slots * active
+    on take pending backlog
+    forever "direct GETs queue without acquiring a slot"
+  mark queued
+  wait loss
+    owner observer
+    holds slots * active, pending * backlog
+    on when seen(helper_exit)
+    forever "the helper dies with the replacement full"
+  if broken refund
+    give slots
+  if broken rebind
+    give pending backlog
+  wait notices
+    owner master
+    holds slots * mine(slots), pending * mine(pending)
+    on when seen(first)
+    forever "the observer checks the listener after the idle worker exits"
+  sleep ordinal
+  mark retained
+  sleep ordinal
+  -- Vacancy marks the start of the writes that finish the uploads.
+  -- It does not prove that even one slot has been returned yet.
+  mark vacancy
+  -- Cover a GET reusing the first returned slot and the other extreme,
+  -- all uploads finishing before any queued GET. Aggregate the rest.
+  choose overlap in {0, 1}
+  if overlap == 1 and not broken bypass
+    give slots
+  if (overlap == 1 or broken bypass) and mine(pending) > 0
+    if free(slots) == 0
+      unbacked = unbacked + 1
+    give pending
+    replies = replies + 1
+  give slots (mine(slots) - (if broken short then 1 else 0))
+  sleep ordinal
+  remaining = if broken forget then 1 else 0
+  while mine(pending) > remaining
+    batch = min(free(slots), mine(pending) - remaining)
+    give pending batch
+    replies = replies + batch
+  mark answered
+  sleep ordinal
+  mark empty
+  sleep ordinal
+  give all
+
+proc Rollback()
+  wait old_writer
+    owner systemd
+    holds nothing
+    on take old_pipe
+    forever "the retiring service keeps the proxy upload alive"
+  wait new_writer
+    owner systemd
+    holds old_pipe
+    on take new_pipe
+    forever "the replacement service keeps its listener alive"
+  mark held
+  spawn Direct()
+  spawn Master()
+  wait pressure
+    owner listener
+    holds old_pipe, new_pipe
+    on when seen(queued)
+    forever "issue the switch only after filling the queue"
+  spawn Helper(1)
+  wait loss
+    owner observer
+    holds old_pipe, new_pipe
+    on when not alive(Helper, 1)
+    forever "observe death before any acknowledgement"
+  if broken invent
+    acknowledged = true
+  mark helper_exit
+  if broken drop
+    give old_pipe
+  if not acknowledged and broken retry
+    mark reload
+  if broken await_ack
+    wait reply
+      owner helper
+      holds old_pipe, new_pipe
+      on when acknowledged
+      forever "the dead helper cannot reply"
+  wait notices
+    owner master
+    holds old_pipe * mine(old_pipe), new_pipe
+    on when broken assume or (replacements == workers and idle != 0)
+    forever "one old worker exits while the other owns the POST"
+  sleep ordinal
+  mark first
+  wait drained
+    owner replacement
+    holds old_pipe * mine(old_pipe), new_pipe
+    on when seen(empty)
+    forever "the fresh proxied GET follows the direct requests"
+  sleep ordinal
+  mark fresh
+  if broken early
+    give old_pipe
+    mark stopped
+  sleep ordinal
+  mark released
+  wait retirement
+    owner master
+    holds old_pipe * mine(old_pipe), new_pipe
+    on when seen(exited)
+    forever "both old workers retire after the upload completes"
+  sleep ordinal
+  if not broken early
+    mark stopped
+  give all
+
+always fill: count(full) <= count(held) and count(queued) <= count(full) and count(reload) <= count(queued)
+always preserve: count(retained) <= count(first) and count(vacancy) <= count(retained)
+always drain: count(answered) <= count(vacancy) and count(empty) <= count(answered) and count(fresh) <= count(empty)
+always occupied: not seen(full) or seen(vacancy) or held(slots) == active
+always waiting: not seen(queued) or seen(vacancy) or held(pending) == backlog
+always reuse: unbacked == 0
+always returned: not seen(answered) or free(slots) == active
+always all_replies: not seen(answered) or replies == backlog
+always drained_queue: not seen(empty) or free(pending) == backlog
+
+scenario "the original listener serves all queued GETs after the rollback helper dies"
+  let kill_helper = true
+  spawn Rollback()
+  expect holds
+
+scenario "helper death cannot return an upload slot" with refund
+  let kill_helper = true
+  spawn Rollback()
+  expect violates occupied
+
+scenario "a new listener cannot inherit the queued requests" with rebind
+  let kill_helper = true
+  spawn Rollback()
+  expect violates waiting, all_replies
+
+scenario "the first write alone cannot admit a queued GET" with bypass
+  let kill_helper = true
+  spawn Rollback()
+  expect violates reuse
+
+scenario "all upload slots must be free by the final answers" with short
+  let kill_helper = true
+  spawn Rollback()
+  expect violates returned
+
+scenario "a partial set of replies cannot establish an empty queue" with forget
+  let kill_helper = true
+  spawn Rollback()
+  expect violates all_replies, drained_queue
+
+scenario "controller loss cannot justify a second reload" with retry
+  let kill_helper = true
+  spawn Rollback()
+  expect violates single, fill
