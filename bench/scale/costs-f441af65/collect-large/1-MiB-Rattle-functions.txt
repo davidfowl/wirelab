@@ -1,0 +1,15 @@
+    31.82%  [kernel.kallsyms]  [k] _copy_from_iter
+    24.43%  [kernel.kallsyms]  [k] _raw_spin_unlock_irqrestore
+    10.51%  [kernel.kallsyms]  [k] finish_task_switch.isra.0
+     2.84%  [kernel.kallsyms]  [k] tcp_sendmsg_locked
+     2.56%  [kernel.kallsyms]  [k] handle_softirqs
+     1.70%  [kernel.kallsyms]  [k] _raw_spin_trylock
+     1.42%  [kernel.kallsyms]  [k] skb_release_data
+     1.42%  store              [.] http11::impl-ServerProtocol::exchanges
+     1.14%  store              [.] http11::message::read_head_capturing
+     0.57%  [kernel.kallsyms]  [k] __dev_queue_xmit
+     0.57%  [kernel.kallsyms]  [k] __list_del_entry_valid_or_report
+     0.57%  [kernel.kallsyms]  [k] do_syscall_64
+     0.57%  [kernel.kallsyms]  [k] tcp_ack
+     0.57%  store              [.] core::lang::rust::slices::after
+     0.57%  store              [.] http11::phase::impl-Budget::remaining

@@ -1,0 +1,58 @@
+    19.31%  [kernel.kallsyms]             [k] _raw_spin_unlock_irqrestore
+     7.59%  [kernel.kallsyms]             [k] finish_task_switch.isra.0
+     3.04%  [kernel.kallsyms]             [k] __inet_lookup_established
+     2.17%  memfd:doublemapper (deleted)  [.] 0x0000000000174a7a
+     1.95%  [kernel.kallsyms]             [k] net_rx_action
+     1.52%  [kernel.kallsyms]             [k] tcp_sendmsg_locked
+     1.52%  ld-linux-x86-64.so.2          [.] __tls_get_addr
+     1.52%  libc.so.6                     [.] __GI___pthread_disable_asynccancel
+     1.30%  [kernel.kallsyms]             [k] __ip_queue_xmit
+     1.30%  [kernel.kallsyms]             [k] ep_send_events
+     1.08%  [kernel.kallsyms]             [k] skb_release_data
+     1.08%  [kernel.kallsyms]             [k] tcp_rcv_established
+     1.08%  [vdso]                        [.] __vdso_clock_gettime
+     0.87%  [kernel.kallsyms]             [k] __raw_callee_save___pv_queued_spin_unlock
+     0.87%  memfd:doublemapper (deleted)  [.] 0x0000000000174822
+     0.87%  memfd:doublemapper (deleted)  [.] 0x0000000000181ae8
+     0.65%  [kernel.kallsyms]             [k] __skb_datagram_iter.constprop.0
+     0.65%  [kernel.kallsyms]             [k] __sys_sendto
+     0.65%  [kernel.kallsyms]             [k] _copy_to_iter
+     0.65%  [kernel.kallsyms]             [k] _raw_spin_unlock_irq
+     0.65%  [kernel.kallsyms]             [k] bbr_main
+     0.65%  [kernel.kallsyms]             [k] fdget
+     0.65%  [kernel.kallsyms]             [k] ktime_get
+     0.65%  [kernel.kallsyms]             [k] read_tsc
+     0.65%  [kernel.kallsyms]             [k] skb_clone
+     0.65%  [kernel.kallsyms]             [k] sock_poll
+     0.65%  libc.so.6                     [.] __memset_avx512_unaligned_erms
+     0.65%  memfd:doublemapper (deleted)  [.] 0x000000000012f4a6
+     0.65%  memfd:doublemapper (deleted)  [.] 0x0000000000167aa7
+     0.43%  [kernel.kallsyms]             [k] __check_object_size
+     0.43%  [kernel.kallsyms]             [k] __dev_queue_xmit
+     0.43%  [kernel.kallsyms]             [k] __local_bh_enable_ip
+     0.43%  [kernel.kallsyms]             [k] __put_user_nocheck_4
+     0.43%  [kernel.kallsyms]             [k] __tcp_transmit_skb
+     0.43%  [kernel.kallsyms]             [k] _raw_spin_lock
+     0.43%  [kernel.kallsyms]             [k] bbr_min_tso_segs
+     0.43%  [kernel.kallsyms]             [k] do_syscall_64
+     0.43%  [kernel.kallsyms]             [k] dst_release
+     0.43%  [kernel.kallsyms]             [k] fput
+     0.43%  [kernel.kallsyms]             [k] ip_output
+     0.43%  [kernel.kallsyms]             [k] ip_rcv_finish_core
+     0.43%  [kernel.kallsyms]             [k] kfree_skbmem
+     0.43%  [kernel.kallsyms]             [k] sk_page_frag_refill
+     0.43%  [kernel.kallsyms]             [k] skb_attempt_defer_free
+     0.43%  [kernel.kallsyms]             [k] sock_def_readable
+     0.43%  [kernel.kallsyms]             [k] sock_rfree
+     0.43%  [kernel.kallsyms]             [k] tcp_recvmsg_locked
+     0.43%  libc.so.6                     [.] __libc_recv
+     0.43%  libcoreclr.so                 [.] __tls_get_addr@plt
+     0.43%  memfd:doublemapper (deleted)  [.] 0x000000000000005e
+     0.43%  memfd:doublemapper (deleted)  [.] 0x0000000000130210
+     0.43%  memfd:doublemapper (deleted)  [.] 0x0000000000181124
+     0.43%  memfd:doublemapper (deleted)  [.] 0x000000000018112e
+     0.43%  memfd:doublemapper (deleted)  [.] 0x000000000018123d
+     0.43%  memfd:doublemapper (deleted)  [.] 0x00000000005953f3
+     0.43%  memfd:doublemapper (deleted)  [.] 0x00000000005966bc
+     0.43%  memfd:doublemapper (deleted)  [.] 0x000000000059f3c2
+     0.43%  memfd:doublemapper (deleted)  [.] 0x00000000005a1ff4

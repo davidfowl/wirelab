@@ -1,0 +1,4 @@
+    85.04%  [kernel.kallsyms]
+    11.55%  listener
+     3.06%  libc.so.6
+     0.35%  [vdso]

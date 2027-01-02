@@ -1,0 +1,3 @@
+    76.99%  [kernel.kallsyms]
+    21.59%  store
+     1.42%  [vdso]

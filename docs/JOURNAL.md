@@ -12948,7 +12948,7 @@ the candidate and returns a receipt even when a check fails. Offline
 checks of that handoff give no release credit. The former nightly schedule
 cannot start a paid VM.
 
-## 949 · We kept the answer and threw away the reason
+## 950 · We kept the answer and threw away the reason
 
 Each benchmark run kept how fast a server was and how much CPU it used. Every
 time somebody asked why, we ran the servers again, on another machine, to split

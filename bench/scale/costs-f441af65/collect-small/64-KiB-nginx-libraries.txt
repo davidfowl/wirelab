@@ -1,0 +1,3 @@
+    80.00%  [kernel.kallsyms]
+    15.67%  nginx
+     4.33%  libc.so.6

@@ -1,0 +1,2 @@
+    92.05%  [kernel.kallsyms]
+     7.95%  store

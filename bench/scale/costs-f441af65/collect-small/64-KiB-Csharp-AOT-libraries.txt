@@ -1,0 +1,4 @@
+    71.56%  [kernel.kallsyms]
+    24.69%  Store
+     2.50%  libc.so.6
+     1.25%  [vdso]

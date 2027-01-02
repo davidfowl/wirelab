@@ -1,0 +1,8 @@
+    57.92%  libclrjit.so
+    22.62%  [kernel.kallsyms]
+    12.13%  memfd:doublemapper (deleted)
+     4.39%  libcoreclr.so
+     1.03%  ld-linux-x86-64.so.2
+     1.03%  libc.so.6
+     0.55%  [vdso]
+     0.34%  libSystem.Native.so

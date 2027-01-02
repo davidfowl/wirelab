@@ -371,6 +371,39 @@ Until January 2027 a run kept speed, CPU per request, two latencies and two memo
 - **Segments count both directions,** because both ends share the machine.
 - **A virtual machine often hides cycles and cache misses.** Then they are `null`.
 
+### Where does each server spend a request?
+
+**Mostly in the kernel, and how much depends on how often a thread goes to sleep.** At f441af65 we [recorded what each request costs](#what-does-each-run-record) ([data](costs-f441af65/)): five rounds for the speeds, then one counted run for the system calls. A 4-core Intel Xeon at 2.3 GHz, with the clients on the same machine. At 3 bytes nginx answered more requests here than ours, in most rounds. On every CI machine it was the other way round, so take the speeds from [the CI run](#all-servers-at-c4aa66c7-with-c17s-new-reply-ending).
+
+Replies of 3 bytes, four connections, per request:
+
+| | Rattle | Blood | C# AOT | C17 | nginx |
+|---|---:|---:|---:|---:|---:|
+| User CPU, µs | 3.2 | 3.5 | 3.3 | 2.7 | 1.8 |
+| Kernel CPU, µs | 7.3 | 5.7 | 4.0 | 20.0 | 6.4 |
+| Times a server thread slept | 0.96 | 0.12 | 0.11 | 1.52 | 0.04 |
+| System calls | 2.0 | 4.3 | 2.6 | 6.5 | 5.4 |
+
+- **The language hardly shows in our own code.** User time is within 0.8 µs for all four. With a browser's 12 more lines it grows by 2.0 µs in Rattle, 2.5 in Blood, 2.7 in C# AOT and 2.8 in C17, and by 4.0 in nginx.
+- **Fewer calls do not mean less kernel time.** Rattle makes two, the fewest, but each worker waits in its read. With 100 connections it sleeps 0.24 times per request and its kernel time falls to 5.8 µs, although it makes two more calls.
+- **C17 sleeps three times for every two requests.** Its workers all wait on one set that hands out one event at a time. Each connection has to be armed again after every request, and about half the requests meet another worker at a lock. It reads twice and sends head and body apart. [One send alone](#can-one-send-replace-two-for-fixed-c-replies) did not help.
+- **Blood looks for the next request before it waits.** That costs a second `recvfrom` and an `fcntl` on nearly every small request, and the read almost always finds nothing. We have not measured what leaving them out would save.
+- **nginx opens, sends and closes a file each time,** in the configuration we compare with, so it uses twice as many packets.
+
+Replies of 1 MiB:
+
+| | Rattle | Blood | C# AOT | C17 | nginx |
+|---|---:|---:|---:|---:|---:|
+| User CPU, µs | 9.9 | 15.1 | 39.5 | 5.0 | 9.9 |
+| Kernel CPU, µs | 164 | 156 | 172 | 135 | 296 |
+| `futex` calls | 0.00 | 0.04 | 1.36 | 0.07 | 0.00 |
+| `sched_yield` calls | 0.00 | 0.00 | 0.71 | 0.00 | 0.00 |
+
+- **C# hands these to its thread pool.** A reply that costs more than 50 µs [does not stay on the watching thread](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). Each one wakes a worker of the pool, and a worker that runs out of work spins before it sleeps. Spinning alone is 6% of the profile, the largest part outside the kernel.
+- **Copying the content is most of the rest,** and no language changes that.
+
+**What this cannot show.** The machine hides cycles and cache misses. Samples of the kernel gather where it allows interrupts again, so trust its total more than its functions. We warmed the JIT build of C# up with 300,000 requests, and 100,000 before the counts, where it needs [500,000](#when-has-net-finished-compiling): at 1,000 connections it was still compiling, 13.1 µs of user time against 4.2 for AOT, and the compiler fills most of its profiles.
+
 ### Why Blood spends more on 64 KiB than Rattle
 
 After a large reply a worker of either server first waits for that client's next request itself. In Blood that lasts [up to 5 ms](../../spec/CONNECTIONS.md#who-waits-for-a-quiet-connection). System calls for each 64 KiB reply on four connections:
