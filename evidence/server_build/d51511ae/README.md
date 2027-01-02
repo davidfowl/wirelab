@@ -2,8 +2,8 @@
 
 # Server RC12
 
-**2 of 7 release decisions for the C# private origin: HTTP behavior and
-interoperability.** The commit is [d51511ae8699eb29d245fb567d4023be4c765568](https://github.com/davidfowl/wirelab/tree/d51511ae8699eb29d245fb567d4023be4c765568).
+**Hold at 3 of 7 for the C# private origin behind nginx.** HTTP behavior,
+[proof coverage](reader/) and interoperability passed. The commit is [d51511ae8699eb29d245fb567d4023be4c765568](https://github.com/davidfowl/wirelab/tree/d51511ae8699eb29d245fb567d4023be4c765568).
 It exists to fix the one resource limit [RC11 missed](../d994cb7c/resources/),
 and the official run that checks this has not happened yet.
 
@@ -78,11 +78,11 @@ The 12-minute change under steady traffic has not run for RC12.
 
 ## Do the reader proofs hold?
 
-**Yes, and the decision waits for an independent reviewer.** Lean checked the
-same [17 theorems](reader/proof.json) on the archived library, and the
-[public cases](reader/public.json) gave RC11's results on both copies. The
-proofs cover how a request is read and framed. They do not cover where its
-blocks come from. That has [tests and a Vigil scenario](https://github.com/davidfowl/wirelab/commit/d51511ae).
+**Yes.** The [independent replay](reader/) reproduced all 17 reader theorem
+reports and three writer module checks on the exact library in the load
+application. Both archived builds passed the buffer pool tests. The
+proofs cover selected HTTP decisions. Buffer ownership and cleanup have
+separate tests and a bounded Vigil model.
 
 ## Will it meet the allocation limit?
 
@@ -106,11 +106,10 @@ against a limit of 176.
 
 ## What is still needed?
 
-Five [decisions](../../../docs/READINESS.md#production-exit-criteria) on
+Four [decisions](../../../docs/READINESS.md#production-exit-criteria) on
 these files, and a strict run:
 
 - a strict run, with all three parts passing in one attempt
-- an independent review of the proof coverage
 - resources: ten minutes at 100/s first, then the other
   [RC11 checks](../d994cb7c/resources/), on [Azure](../../../scripts/azure/README.md#choose-a-workload).
   If the first still misses, we record it and stop

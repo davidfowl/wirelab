@@ -248,8 +248,10 @@ and independent rebuild checks remain blockers even if load tests pass.
 
 [Release tracker #1](https://github.com/davidfowl/wirelab/issues/1) links each criterion to its open work and completed checks. Follow the individual issues for ownership, evidence and handovers.
 
-**[RC12 at d51511ae](../evidence/server_build/d51511ae/) has 2 of 7
-decisions for the C# private origin**: HTTP behavior and interoperability.
+**[RC12 at d51511ae](../evidence/server_build/d51511ae/) has 3 of 7
+decisions for the private C# origin behind nginx.** HTTP behavior,
+[proof coverage](../evidence/server_build/d51511ae/reader/) and
+interoperability passed.
 It changes how the C# server keeps upload blocks, to meet the allocation
 limit RC11 missed. The ten-minute run that decides this has not happened yet.
 Blood's and Rattle's files are the same as RC11's.

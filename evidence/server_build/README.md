@@ -1,8 +1,9 @@
 # Which server passed the suite?
 
-[**Server RC12 at d51511ae**](d51511ae/) is built, and a second C# build
-made the same files. It fixes the allocation RC11 missed on, and has RC11's
-HTTP and interoperability results. The official resource run comes next.
+[**Server RC12 at d51511ae**](d51511ae/) has **3 of 7** decisions for the
+private C# origin behind nginx. HTTP behavior, [proof coverage](d51511ae/reader/)
+and interoperability passed. The official resource run still needs to
+show whether reusing upload blocks fixes RC11's allocation overrun.
 
 [**Server RC11 at d994cb7c**](d994cb7c/) is built. Both clean runs made the
 same 78 file copies, and all 12 builds passed the server suite. The C#
