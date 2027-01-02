@@ -108,6 +108,46 @@ shows that the workflow launched or that Azure released its resources.
 The [original failure](README.md#restore-the-six-files-privately) still
 belongs in the record.
 
+## Review a separate RC12 verification
+
+Use this section only for [RC12](../../../../evidence/server_build/d51511ae/).
+The RC10 commands above, its writer and its fallback do not apply.
+The [previous Azure run](https://github.com/davidfowl/wirelab/actions/runs/53194928517)
+produced the expected RC10 library and still failed the quiet connection
+control. A matching library alone cannot clear verification.
+
+For a separately authorized uninterrupted run, retain the collection
+digest, original results, guest log and teardown receipt. Set
+`reviewed_sha` to the reviewed **controller** commit from dispatch and
+`load_zip` to the original [load archive 18424282607](https://github.com/davidfowl/wirelab/actions/runs/53197671485/artifacts/18424282607).
+Run this offline from the review checkout with .NET 11.0.101.
+
+```bash
+source env.sh
+python3 -B -m bench.soak.origin.observer.review "$bundle/results.tgz" \
+  --strict-rc12 "${result_sha256:?}" "${reviewed_sha:?}" "${load_zip:?}"
+```
+
+| RC12 input | Expected identity |
+|---|---|
+| Candidate | `d51511ae8699eb29d245fb567d4023be4c765568` |
+| Candidate `verify.sh` | `b055d864fec7acbe3a8f974e6a52cd687369d75cd0c6ccd0319d9bf16a14e4ce` |
+| Load ZIP | `c9e1e99f5d1e491fb73fd7af729dd64a90eabc03e5d1f37392ce401e260fc245` |
+| Archived library | `96fc480d2432004520f8e230972efe879f58d1cca35acbc344af55e514e9dc91` |
+| [Predicted guest library](https://github.com/davidfowl/wirelab/issues/11#issuecomment-8296256561) | `ede806929963be0dd44f4549725c963eb15309013426c03431c55c71a42045e2` |
+
+The reader checks all four C17 results and the native milestones. It
+also requires the upload pool check, both reply deadline messages,
+a positive Native AOT launch count, the live and store examples in each
+language and both quiet-worker controls. The Rattle quiet control uses rustc and carries no native
+verdict. The [managed comparison](../../../../evidence/server_build/b9923a21/review/Compare.cs)
+reads both libraries as data. A different digest stops the review.
+
+Check the full log and the controller's `scripts/azure/verify.sh` and
+`scripts/azure/c17.sh` against the reviewed commit. Confirm the run
+was uninterrupted and the lease was released independently. This
+command cannot grant release approval.
+
 ## Separate-host service trials
 
 [Performance #9](https://github.com/davidfowl/wirelab/issues/9) needs a

@@ -68,6 +68,11 @@ class Restore(TestCase):
 
 
 class StrictResult(TestCase):
+    revision = review.run.RC10
+    script = review.NATIVE_SHA
+    guest_pin = "GUEST_DLL"
+    added_checks = ""
+
     def setUp(self):
         folder = Path(self.enterContext(TemporaryDirectory()))
         self.path, self.writer = folder / "results.tgz", folder / "writer.zip"
@@ -77,8 +82,8 @@ class StrictResult(TestCase):
         self.harness = "e" * 40
         dll = b"synthetic strict library"
         digest = sha256(dll).hexdigest()
-        self.enterContext(patch.object(review, "GUEST_DLL", digest))
-        rc = review.run.RC10
+        self.enterContext(patch.object(review, self.guest_pin, digest))
+        rc = self.revision
         sdk = ("11.0.101\nMicrosoft.AspNetCore.App 11.0.1 [synthetic]\n"
                "Microsoft.NETCore.App 11.0.1 [synthetic]\n")
         clang = ("Ubuntu clang version 19.1.1 (1ubuntu1~24.04.2)\nTarget: x86_64-pc-linux-gnu\n"
@@ -98,7 +103,7 @@ class StrictResult(TestCase):
             "exit.txt": b"0\n",
             "guest.log": b"synthetic guest",
             "machine.txt": (f"azure-verify\n{self.harness}\n7.0.0-1000-azure\nCPU(s): 8\n{rc}\n"
-                            f"{review.NATIVE_SHA}  verify.sh\n{'c' * 64}  ../.tools/rattle/rattle/build/rattle\n"
+                            f"{self.script}  verify.sh\n{'c' * 64}  ../.tools/rattle/rattle/build/rattle\n"
                             f"Python 3.12.3\n{sdk}").encode(),
             "c17.log": (self.header + "".join(self.modes)).encode(),
             "verify.log": (sdk + clang + "PASS compiler\nPASS readelf\nPASS C17-epoll\n"
@@ -106,7 +111,7 @@ class StrictResult(TestCase):
                            f"{'c' * 64}  ../.tools/rattle/rattle/build/rattle\n"
                            f"{'d' * 64}  src/rattle/bazel-bin/wire\n"
                            "48 decisions from src/rattle/bazel-bin/wire agree with Lean\n"
-                           "Lean rejected treating a complete trailer section as a proper prefix\n"
+                           + self.added_checks + "Lean rejected treating a complete trailer section as a proper prefix\n"
                            + 3 * server + 6 * client + final).encode(),
             "Http11.dll": dll,
             "strict.sha256": f"{digest}  Http11.dll\n".encode(),
@@ -116,13 +121,13 @@ class StrictResult(TestCase):
         data = bundle(self.files, duplicate)
         self.path.write_bytes(data)
         with redirect_stdout(StringIO()):
-            review.strict_result(self.path, digest or sha256(data).hexdigest(), self.harness, self.writer)
+            review.strict_result(self.path, digest or sha256(data).hexdigest(), self.harness, self.writer, revision=self.revision)
 
     def test_complete_bundle_compares_the_saved_dll(self):
         with patch.object(review.guest, "compare") as compare:
-            compare.side_effect = lambda _, path: self.assertEqual(path.read_bytes(), self.files["Http11.dll"])
+            compare.side_effect = lambda _, path, revision: self.assertEqual(path.read_bytes(), self.files["Http11.dll"])
             self.check()
-            compare.assert_called_once_with(self.writer, ANY)
+            compare.assert_called_once_with(self.writer, ANY, revision=self.revision)
 
     def test_require_original_digest_and_unique_inputs(self):
         with self.assertRaises(ValueError):
@@ -166,9 +171,9 @@ class StrictResult(TestCase):
                        {"receipt": files["receipt"].replace(harness, b"d" * 40)},
                        {"machine.txt": files["machine.txt"].replace(harness, b"d" * 40)},
                        {"machine.txt": files["machine.txt"].replace(b"CPU(s): 8", b"CPU(s): 4")},
-                       {"machine.txt": files["machine.txt"].replace(review.NATIVE_SHA.encode(), b"0" * 64)},
+                       {"machine.txt": files["machine.txt"].replace(self.script.encode(), b"0" * 64)},
                        {"machine.txt": files["machine.txt"].replace(b"c" * 64, b"bad")},
-                       {"c17.log": files["c17.log"].replace(review.run.RC10.encode(), b"d" * 40)},
+                       {"c17.log": files["c17.log"].replace(self.revision.encode(), b"d" * 40)},
                        {"c17.log": files["c17.log"].replace(b"7.0.0", b"7.1.0")},
                        {"c17.log": files["c17.log"].replace(b"b" * 64, b"bad")},
                        {"verify.log": files["verify.log"].rsplit(b"\n", 2)[0] + b"\n"},
@@ -180,3 +185,47 @@ class StrictResult(TestCase):
                        {"guest.log": b""}):
             with self.subTest(change=change), patch.dict(files, change), self.assertRaises(ValueError):
                 self.check()
+
+
+class StrictRC12(StrictResult):
+    revision = "d51511ae8699eb29d245fb567d4023be4c765568"
+    script = "b055d864fec7acbe3a8f974e6a52cd687369d75cd0c6ccd0319d9bf16a14e4ce"
+    guest_pin = "RC12_DLL"
+    reply = "Reply end: a whole reply ends in order at its deadline, and a short one is reset.\n"
+    samples = ("csharp abandoned: 35 unsent bytes gone after 1.00 s\n"
+               "csharp finished: 300 bytes in full\n"
+               "blood abandoned: 35 unsent bytes gone after 1.00 s\n"
+               "blood finished: 300 bytes in full\n"
+               "rattle abandoned: 35 unsent bytes gone after 1.00 s\n"
+               "rattle finished: 300 bytes in full\n"
+               "csharp memory: 35 unsent bytes gone after 1.00 s\n"
+               "csharp file: 35 unsent bytes gone after 1.00 s\n"
+               "blood memory: 35 unsent bytes gone after 1.00 s\n"
+               "blood file: 35 unsent bytes gone after 1.00 s\n"
+               "rattle memory: 35 unsent bytes gone after 1.00 s\n"
+               "rattle file: 35 unsent bytes gone after 1.00 s\n")
+    added_checks = ("Upload blocks checked.\n" + reply + samples + reply +
+                    "native programs started 35 times\n"
+                    "blood: caught keep the worker: synthetic error\n"
+                    "rattle: caught keep the worker: synthetic error\n")
+
+    def test_require_candidate_checks_once_in_order(self):
+        raw = self.files["verify.log"]
+        marks = self.added_checks.encode()
+        lines = marks.splitlines(keepends=True)
+        missing = [b"".join(lines[:i] + lines[i + 1:]) for i in range(len(lines))]
+        for altered in (*missing, b"".join(reversed(lines)), marks * 2,
+                        marks.replace(b"started 35 times", b"started 0 times"),
+                        marks.replace(b"35 unsent", b"FAILED 35 unsent")):
+            with self.subTest(altered=altered), self.assertRaises(ValueError):
+                self.files["verify.log"] = raw.replace(marks, altered)
+                self.check()
+
+    def test_no_rc10_substitutions(self):
+        for name in ("receipt", "machine.txt", "c17.log"):
+            wrong = self.files[name].replace(self.revision.encode(), review.run.RC10.encode())
+            with self.subTest(name=name), patch.dict(self.files, {name: wrong}), self.assertRaises(ValueError):
+                self.check()
+        self.files["machine.txt"] = self.files["machine.txt"].replace(self.script.encode(), review.NATIVE_SHA.encode())
+        with self.assertRaises(ValueError):
+            self.check()

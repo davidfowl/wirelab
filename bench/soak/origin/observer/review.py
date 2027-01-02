@@ -1,4 +1,4 @@
-"""Check retained RC10 inputs and results offline. Never edit inputs or award a pass."""
+"""Check retained RC10 and RC12 results offline. Never edit inputs or award a pass."""
 import argparse
 import gzip
 from collections import deque
@@ -14,6 +14,7 @@ from zipfile import ZipFile
 
 from evidence.server_build import trial
 from evidence.server_build.b9923a21.review import guest
+from evidence.server_build.d51511ae.rollout.run import RC12
 from scripts.azure import watch
 from . import rollup
 
@@ -70,10 +71,12 @@ def strict_failure(folder):
     print(f"Artifact {artifact}, recorded exit {status}: TSan startup failed before the strict DLL")
 
 
-# These checks describe the frozen RC10 native script and the guest-path build.
+# Each frozen native script has its own predicted guest-path library.
 # A changed guest needs review. Never substitute the measured library for its DLL.
 NATIVE_SHA = "373f404a65079c393436391969795825c3af74f65d30e74c4850c3f8eb7d463c"
 GUEST_DLL = "72228ae8479d7a52a918cd1347f6725b97b4d38172249e11d8bd317c92a42dab"
+RC12_NATIVE_SHA = "b055d864fec7acbe3a8f974e6a52cd687369d75cd0c6ccd0319d9bf16a14e4ce"
+RC12_DLL = "ede806929963be0dd44f4549725c963eb15309013426c03431c55c71a42045e2"
 
 
 def dotnet_header(lines):
@@ -82,19 +85,20 @@ def dotnet_header(lines):
             and lines[2].startswith(b"Microsoft.NETCore.App 11.0.1 ["))
 
 
-def c17_results(machine, log, harness):
+def c17_results(machine, log, harness, revision):
+    script = RC12_NATIVE_SHA if revision == RC12 else NATIVE_SHA
     lines = machine.decode().splitlines()
     if (len(lines) < 10 or lines[:2] != ["azure-verify", harness]
             or sum(line.split() == ["CPU(s):", "8"] for line in lines) != 1
-            or lines.count(run.RC10) != 1):
+            or lines.count(revision) != 1):
         raise ValueError("different guest, controller or revision")
-    index = lines.index(run.RC10)
-    if (len(lines) <= index + 2 or lines[index + 1] != NATIVE_SHA + "  verify.sh"
+    index = lines.index(revision)
+    if (len(lines) <= index + 2 or lines[index + 1] != script + "  verify.sh"
             or not dotnet_header(machine.splitlines()[index + 4:])
             or not re.fullmatch(r"[0-9a-f]{64}  [.][.]/[.]tools/rattle/rattle/build/rattle", lines[index + 2])):
         raise ValueError("different native script or missing Rattle identity")
     c17 = log.decode().splitlines()
-    if (len(c17) < 8 or c17[:2] != [run.RC10, lines[2]] or not c17[2].startswith("Ubuntu clang version 19.")):
+    if (len(c17) < 8 or c17[:2] != [revision, lines[2]] or not c17[2].startswith("Ubuntu clang version 19.")):
         raise ValueError("different C17 source, kernel or compiler")
     hashes = []
     for suffix in ("/usr/bin/clang-19", "/libclang_rt.tsan-x86_64.a"):
@@ -113,7 +117,36 @@ def c17_results(machine, log, harness):
     return (c17[2].encode(), lines[index + 2].encode()), hashes
 
 
-def native_results(stream):
+# The RC12 suite checks the upload pool, reply deadlines (JIT and AOT)
+# and live and store samples before the quiet-worker controls. The latter
+# use rustc, not the native Rattle artifact checked by the wire milestone.
+UPLOAD = b"Upload blocks checked."
+REPLY = b"Reply end: a whole reply ends in order at its deadline, and a short one is reset."
+SAMPLES = [library + b" " + case for pair in ((b"abandoned", b"finished"), (b"memory", b"file"))
+           for library in (b"csharp", b"blood", b"rattle") for case in pair]
+AOT = b"native programs started"
+QUIET = [b"blood: caught keep the worker", b"rattle: caught keep the worker"]
+
+
+def rc12_mark(line):
+    if line in (UPLOAD, REPLY):
+        return line
+    if line.startswith(AOT):
+        if not re.fullmatch(rb"native programs started [1-9]\d* times", line):
+            raise ValueError("missing native launches")
+        return AOT
+    label, _, detail = line.partition(b": ")
+    if label in SAMPLES:
+        pattern = rb"\d+ bytes in full" if label.endswith(b" finished") else rb"\d+ unsent bytes gone after \d+\.\d{2} s"
+        if not re.fullmatch(pattern, detail):
+            raise ValueError("unexpected live or store outcome")
+        return label
+    for mark in QUIET:
+        if line.startswith(mark + b": ") and len(line) > len(mark) + 2:
+            return mark
+
+
+def native_results(stream, revision):
     # The last four lines of verify.sh native come from ResponseFieldScan.lean.
     # The Frama-C version sometimes has no trailing newline.
     if not dotnet_header([stream.readline().rstrip() for _ in range(3)]):
@@ -126,7 +159,8 @@ def native_results(stream):
     trailer = b"Lean rejected treating a complete trailer section as a proper prefix"
     server = b"two-write schedules on the Lean body preserved the following request"
     client = b"accepted Lean trailer fixture at three write widths with exact next response"
-    milestones = preflight + [b"rattle", native, trailer] + [server] * 3 + [client] * 6
+    extra = [UPLOAD, REPLY, *SAMPLES, REPLY, AOT, *QUIET] if revision == RC12 else []
+    milestones = preflight + [b"rattle", native, *extra, trailer] + [server] * 3 + [client] * 6
     compiler = None
     for line in stream:
         line = line.rstrip(b"\r\n")
@@ -143,6 +177,8 @@ def native_results(stream):
             if not re.fullmatch(rb"[0-9a-f]{64}  src/rattle/bazel-bin/wire", wire):
                 raise ValueError("missing native wire digest")
             observed.append(b"rattle")
+        if revision == RC12 and (mark := rc12_mark(line)):
+            observed.append(mark)
         if line in (native, trailer):
             observed.append(line)
         if line.endswith(server):
@@ -156,14 +192,17 @@ def native_results(stream):
     return observed[0], compiler
 
 
-def strict_result(path, digest, harness, writer):
+def strict_result(path, digest, harness, archive, *, revision=run.RC10):
     """Check a collected results.tgz without unpacking logs or executing guest code."""
+    if revision not in (run.RC10, RC12):
+        raise ValueError("unreviewed strict candidate")
+    expected = RC12_DLL if revision == RC12 else GUEST_DLL
     if not re.fullmatch("[0-9a-f]{40}", harness) or path.stat().st_size > watch.MAX_BYTES:
         raise ValueError("invalid controller or result size")
     with path.open("rb") as source:
         if file_digest(source, "sha256").hexdigest() != digest:
             raise ValueError("different result archive")
-    status = watch.receipt(path, "verify", harness, run.RC10)
+    status = watch.receipt(path, "verify", harness, revision)
     if status:
         raise ValueError(f"guest failed with exit {status}")
     required = {"machine.txt", "guest.log", "c17.log", "verify.log", "exit.txt", "strict.sha256", "Http11.dll"}
@@ -176,7 +215,7 @@ def strict_result(path, digest, harness, writer):
             if name in data or not member.isfile() or not member.size:
                 raise ValueError("duplicate or incomplete guest result")
             if name == "verify.log":
-                data[name] = native_results(tar.extractfile(member))
+                data[name] = native_results(tar.extractfile(member), revision)
             elif name == "guest.log":
                 data[name] = member.size
             elif member.size <= 1 << 20:
@@ -185,18 +224,19 @@ def strict_result(path, digest, harness, writer):
                 raise ValueError("unexpected guest record size")
     if data.keys() != required or data["exit.txt"].strip() != b"0":
         raise ValueError("missing guest records or failed native exit")
-    compilers, hashes = c17_results(data["machine.txt"], data["c17.log"], harness)
+    compilers, hashes = c17_results(data["machine.txt"], data["c17.log"], harness, revision)
     if data["verify.log"] != compilers:
         raise ValueError("different native compiler")
-    verify(data["Http11.dll"], GUEST_DLL)
-    if data["strict.sha256"].splitlines() != [f"{GUEST_DLL}  Http11.dll".encode()]:
+    verify(data["Http11.dll"], expected)
+    if data["strict.sha256"].splitlines() != [f"{expected}  Http11.dll".encode()]:
         raise ValueError("different guest library receipt")
     with TemporaryDirectory() as tmp:
         strict = Path(tmp) / "Http11.dll"
         strict.write_bytes(data["Http11.dll"])
-        guest.compare(writer, strict)
+        guest.compare(archive, strict, revision=revision)
     print("Guest clang and TSan runtime SHA-256", *hashes)
-    print("RC10 guest records agree. Review run continuity, logs and teardown separately.")
+    label = "RC12" if revision == RC12 else "RC10"
+    print(f"{label} guest records agree. Review run continuity, logs and teardown separately.")
 
 
 def inspect(folder, artifact, commit, status, outer, inner):
@@ -248,15 +288,17 @@ def inspect(folder, artifact, commit, status, outer, inner):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("path", type=Path, help="folder of original Actions ZIPs, or results.tgz with --strict")
+    parser.add_argument("path", type=Path, help="folder of original Actions ZIPs, or results.tgz for a strict review")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--strict", nargs=3, metavar=("RESULT_SHA256", "REVIEWED_SHA", "WRITER_ZIP"))
+    mode.add_argument("--strict-rc12", nargs=3, metavar=("RESULT_SHA256", "REVIEWED_SHA", "LOAD_ZIP"))
     mode.add_argument("--restore", action="store_true", help="also require the RSS diagnostic and failed strict run")
     args = parser.parse_args()
-    if args.strict:
-        digest, harness, writer = args.strict
+    if args.strict or args.strict_rc12:
+        revision = RC12 if args.strict_rc12 else run.RC10
+        digest, harness, archive = args.strict or args.strict_rc12
         try:
-            strict_result(args.path, digest, harness, Path(writer))
+            strict_result(args.path, digest, harness, Path(archive), revision=revision)
         except (OSError, ValueError, tarfile.TarError):
             parser.error("guest verification failed or evidence is inconsistent")
         return
