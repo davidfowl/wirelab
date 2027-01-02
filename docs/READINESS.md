@@ -107,6 +107,17 @@ the median rose from about 120 to 675 ms. Keep both wait times. This
 test lets clients reconnect after a warning. The busy-client check
 requires the original connection to survive.
 
+**What memory growth matters for release?** The origin must survive
+overload without runaway growth. It may keep memory for reuse if it
+stays inside the [absolute limits](../bench/soak/origin/#release-limits),
+sheds excess work, finishes admitted requests and restores capacity.
+Check those limits from startup. Track the resting level across repeated
+equal loads. A sustained rise deserves investigation even below the
+ceiling. A stable higher level alone does not establish a leak.
+[Compare the three RC12 stacks](../bench/soak/origin/retention/) for
+the distinction between returned upload credit, retained pages and
+Linux accounting. The local checks do not rescore prior releases.
+
 **Can a server keep serving requests and still fail recovery?** In
 [12 native Rattle periods](../bench/soak/rattle/worker_recovery/allocation/extra/),
 eight paused uploads held all 32 MiB of credit. Twenty other clients

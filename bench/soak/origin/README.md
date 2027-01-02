@@ -311,6 +311,12 @@ questions. Keep their results and decisions separate.
 | Memory | Peak group charge at most 384 MiB, leaving 128 MiB. No swap or memory pressure events. Also retain the [existing RSS limits](../run.py) of 176 MiB for C# and startup plus 64 MiB for Blood and native Rattle. Quiet growth at most 10%. |
 | Recovery | Within five seconds of the scheduled cutoff, observe an empty queue, all credit returned, sockets back at baseline and a verified fresh GET. Retain the existing thread recovery checks separately. |
 
+[Repeated overload and retention](retention/) checks whether identical
+waves leave increasing memory behind in C#, Blood and native Rattle.
+Use it to investigate a growth miss. It keeps cold-start measurements
+and separates later growth from a single high reading. It gives no
+release credit and leaves the limits above in place.
+
 At target, 6,000 offers split into 4,200 small GETs, 900 downloads and
 900 uploads. At least 5,940 must succeed and each lane needs 285 of 300.
 One lane's next offer is due after 100 ms. A fast p99 can hide an entire
