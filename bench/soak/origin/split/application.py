@@ -92,7 +92,7 @@ def score(plan, offers, summary):
         raise ValueError("missing or unexpected local resource reading")
     if "closing" in record:
         closing = record["closing"]
-        resources.validate(closing, None)
+        resources.validate(closing, None, sampled_rss=trial.sampled_rss(plan))
         if (closing["began_ns"] < after["ended_ns"] or closing["listener"] != observed["baseline"]["listener"]
                 or any(closing["identity"][k] != identity[k] for k in ("pid", "start_ticks", "group_inode"))):
             raise ValueError("early or mismatched closing resource reading")

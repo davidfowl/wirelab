@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
-from . import admission, resources as r
+from . import admission, resources as r, trial
 from .test_limits import PID, SyntheticOrigin
 
 START = 2 * r.SECOND
@@ -28,12 +28,14 @@ class Resources(SyntheticOrigin):
     def score(self, name="C#"):
         return r.score(self.rows, name, START, ERROR)
 
-    def observe_csharp(self, *, local=True):
+    def observe_csharp(self, *, local=True, sampled_rss=False):
         path = Path(self.enterContext(TemporaryDirectory())) / "samples.jsonl"
         identity = {k: self.base["identity"][k] for k in ("pid", "start_ticks", "group_inode")}
         plan = dict(server="C#", driver_start_ns=START, origin_start_ns=START, uncertainty_ns=ERROR)
         if local:
             plan["local_resources"] = True
+        if sampled_rss:
+            plan.update(rss_policy=trial.RC12_RSS, candidate=dict(revision=trial.RC12))
         pipe = MagicMock()
         readings = iter(deepcopy(self.rows))
         now = 1
@@ -75,6 +77,30 @@ class Resources(SyntheticOrigin):
                     report = r.replay(path, "C#", START, ERROR, plan_sha256="d" * 64)
                     self.assertEqual((opening, outcome), (report["opening"], {"complete": True}))
 
+    def test_rc12_reports_each_drop_without_replacing_raw_samples(self):
+        # A fall before admission, RC12's reading 11 and the last boundary.
+        peak = self.base["hwm_kib"]
+        for index, drop in ((1, 4), (10, 16), (-1, 8)):
+            self.rows[index]["hwm_kib"] -= drop
+        path, rows, messages = self.observe_csharp(sampled_rss=True)
+        self.assertEqual(len(rows), 43)
+        self.assertEqual([row["hwm_kib"] for row in rows], [row["hwm_kib"] for row in self.rows])
+        report = r.replay(path, "C#", START, ERROR, plan_sha256="d" * 64, sampled_rss=True)
+        self.assertEqual(messages, [report["opening"], {"complete": True}])
+        self.assertEqual(report["hwm_drops_kib"], [4, 16, 8])
+        self.assertEqual(report["hwm_kib"], peak - 8)
+        self.assertEqual(report["max_hwm_kib"], peak)
+        self.assertEqual(report["misses"], [])
+
+    def test_rc12_earlier_reported_peak_still_counts_after_a_drop(self):
+        for excess in (0, 1):
+            peak = (176 << 10) + excess
+            with self.subTest(excess=excess), patch.dict(self.rows[9], hwm_kib=peak):
+                path, _, _ = self.observe_csharp(sampled_rss=True)
+                report = r.replay(path, "C#", START, ERROR, plan_sha256="d" * 64, sampled_rss=True)
+                self.assertEqual(report["max_hwm_kib"], peak)
+                self.assertEqual(report["misses"], ["process RSS high water"] if excess else [])
+
     def test_hwm_diagnostic_never_extends_admission_or_nonlocal_capture(self):
         for local, index in ((True, 1), (False, 10)):
             with self.subTest(local=local), patch.dict(self.rows[index], hwm_kib=self.base["hwm_kib"] - 16):
@@ -92,11 +118,12 @@ class Resources(SyntheticOrigin):
                                             (row["identity"], dict(start_ticks=12346), "incomplete"),
                                             (row, dict(peak_bytes=row["peak_bytes"] - 1), "incomplete"),
                                             (row["cpu"], dict(usage_usec=1), "incomplete")):
-                with (self.subTest(index=index, change=change), patch.dict(target, change),
-                      patch.dict(self.rows[10], hwm_kib=self.base["hwm_kib"] - 16)):
-                    _, rows, messages = self.observe_csharp()
-                    self.assertEqual(len(rows), index + 1)
-                    self.assertIn(verdict, messages[-1])
+                for sampled in (False, True):
+                    with (self.subTest(index=index, change=change, sampled=sampled), patch.dict(target, change),
+                          patch.dict(self.rows[10], hwm_kib=self.base["hwm_kib"] - 16)):
+                        _, rows, messages = self.observe_csharp(sampled_rss=sampled)
+                        self.assertEqual(len(rows), index + 1)
+                        self.assertIn(verdict, messages[-1])
 
     def test_placement_preserves_the_origin_command(self):
         command = ["dotnet", "Probe.dll", "8000", "64", "33554432"]

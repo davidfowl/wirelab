@@ -68,6 +68,8 @@ def prepare(reader, writer, args, expected, path):
                 **calibration.schedule(exchange, SETUP_NS))
     if args.local_resources:
         plan["local_resources"] = True
+        if plan["candidate"]["revision"] == trial.RC12:
+            plan["rss_policy"] = trial.RC12_RSS
     if args.stress:
         plan["stress"] = True
     if args.counter:

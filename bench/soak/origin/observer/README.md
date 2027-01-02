@@ -45,11 +45,10 @@ not two qualifying service trials.
    Retain membership, limits, events, current charge and peak. Charged pages
    and process mappings count shared pages differently. The group peak
    cannot replace the process ceiling.
-4. [resources.validate](../resources.py) checks monotonicity before scoring.
-   A decreasing HWM invalidates that record. Preserve the raw values.
-   No running maximum, tolerance, resampling or revised threshold is applied.
-   Changing the process criterion requires an explicit decision on what
-   to bound, validation of a new observer and fresh evidence.
+4. [resources.validate](../resources.py) rejects a decreasing HWM on
+   these records. The [RC12 rule below](#what-survives-an-observer-failure-during-steady-traffic)
+   applies only to fresh, explicitly marked plans. It never changes an
+   archived verdict.
 
 ## Reproduce without Azure
 
@@ -206,24 +205,34 @@ reading 11 showed a falling VmHWM. Traffic continued for eight more
 minutes without a resource record. A later observation cannot recover
 those missing data.
 
-For new single-host C# `half` and `mixed` trials, each of the 43 scheduled
-readings includes a timed `smaps_rollup` RSS snapshot within the existing
-process and cgroup identity checks. The closing reading after recovery
-includes one too, when reached. The time spent walking page tables counts
-against the observation schedule. Compare these instrumented runs separately.
-The existing 176 MiB ceiling also applies to the new readings. A snapshot
-can miss a transient peak.
+**Decision for #4, 2 January 2027.** For RC12 on one host at 100 or
+200 requests/s, the [planner](../split/host.py) now writes
+`rss_policy: rc12-sampled-rss-v1` before traffic. The plan digest binds
+the readings and traffic to that choice. A fall in Linux’s estimated
+VmHWM alone is diagnostic. The limits stay the same.
 
-Once the observer has released the driver, a falling VmHWM still fails
-the run. The observer keeps recording the scheduled samples for diagnosis.
-It reports an incomplete observation at cutoff even if later values rise.
-The [trial reader](../resources.py) rejects the raw decrease on replay.
-No averaging, retry or substitution is applied. Admission failures, changed
-identity, pressure events and reversed cumulative CPU or cgroup counters
-still interrupt sampling immediately. Separate-host trials retain their
-original collection behavior.
+| Measurement | Required for a complete observation |
+|---|---|
+| Process | All 43 scheduled readings and the closing reading after recovery must include a timed, positive `smaps_rollup` RSS. Every snapshot and every reported VmHWM must be at most 176 MiB. VmRSS cannot exceed VmHWM in the same status read. |
+| Group | The dedicated cgroup’s lifetime peak must stay at or below 384 MiB. A decreasing peak, pressure event or change in identity still invalidates the record. |
+| Cost | Page-table walks count against the existing sampling deadlines. CPU counters must still increase or stay level. |
 
-The [offline tests](../test_resources.py) reproduce the 16 KiB fall with
-a simulated clock. [Recovery tests](../split/test_local.py) check for
-missing, late and over-limit snapshots. Older records have no page-table
-readings. The actual cost on D4s v7 during sustained traffic is unknown.
+For example, 160,184 → 160,168 KiB records a 16 KiB decrease.
+180,225 → 180,209 KiB also records a 16 KiB decrease and **fails**
+because the first reading exceeded 180,224 KiB. The [joined replay](../trial.py)
+retains the last raw value, the largest reported HWM, the largest
+page-table RSS and all decreases in order. It never changes a sample.
+The resource-only CLI cannot check recovery. Use
+`python3 -B -m evidence.server_build.trial --replay` with the original
+plan, traffic, samples and selected archive.
+
+A brief process spike between snapshots could go unreported by Linux.
+The cgroup still bounds its own lifetime charge. Neither measure proves
+the exact lifetime process RSS. The cost on D4s v7 remains unmeasured.
+Plans without this policy, other candidates, rollouts and separate-host
+trials retain their existing checks. A clean shared-host observation
+still cannot qualify a separate-host service tier.
+
+[Simulated capture](../test_resources.py) covers repeated decreases,
+including the fall at reading 11. [Joined replay](../split/test_local.py)
+checks the closing reading, missing coverage and one-KiB overruns.

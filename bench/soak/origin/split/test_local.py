@@ -1,6 +1,6 @@
 """Replay a synthetic shared-VM observation without starting any processes."""
 from contextlib import contextmanager, nullcontext, redirect_stderr
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -138,6 +138,67 @@ class Local(TestCase):
             with patch.dict(row), self.assertRaisesRegex(ValueError, "coverage"):
                 del row["rollup"]
                 fixture.score(expected)
+
+    def test_rc12_policy_bound_to_plan_and_recovery(self):
+        fixture, expected, closing = self.shared_trial()
+        expected["candidate"]["revision"] = trial.RC12
+        # Use the actual planner. Keep the fixture's two-window clock.
+        schedule = json.loads(fixture.plan.read_text())
+        fields = {k: schedule[k] for k in ("driver_start_ns", "origin_start_ns", "uncertainty_ns", "clock_exchange")}
+        args = SimpleNamespace(local_resources=True, control=False, stress=False, rate=200, counter=True,
+                               counter_digest=schedule["counter_sha256"], drift_ppb=500, error_ns=100)
+        replies = [dict(send_ns=1), dict(send_ns=1, stamp_ns=2, receive_ns=3)]
+        fixture.plan = fixture.plan.with_name("rc12.json")
+        with (patch.object(host, "receive", side_effect=replies), patch.object(host, "monotonic_ns", return_value=2),
+              patch.object(host.calibration, "schedule", return_value=fields)):
+            plan, digest = host.prepare(None, BytesIO(), args, expected, fixture.plan)
+        self.assertEqual(plan["rss_policy"], trial.RC12_RSS)
+        for record in (fixture.header, fixture.summary, fixture.batch):
+            record["plan_sha256"] = digest
+        for row in [*fixture.rows, closing]:
+            row["rollup"] = dict(rss_kib=12345, began_ns=row["began_ns"], ended_ns=row["ended_ns"])
+        fixture.summary["opening"]["sample"] = resources.opening(fixture.header, *fixture.rows[:2])
+        limit = 176 << 10
+        fixture.rows[-1]["hwm_kib"] = limit
+        closing["hwm_kib"] = limit - 16
+        closing["rollup"]["rss_kib"] = limit
+        result = fixture.score(expected)
+        self.assertEqual(trial.status(result), 3)
+        self.assertEqual(result["rss_policy"], trial.RC12_RSS)
+        self.assertEqual(result["hwm_drops_kib"], [16])
+        self.assertEqual(result["hwm_kib"], limit - 16)
+        self.assertEqual((result["max_hwm_kib"], result["max_rollup_kib"]), (limit, limit))
+        # The standalone reader has no closing record. It cannot score this plan.
+        args = ["resources", "C#", str(fixture.samples), "--plan", str(fixture.plan),
+                "--start-ns", str(plan["origin_start_ns"]), "--uncertainty-ns", str(plan["uncertainty_ns"])]
+        with patch("sys.argv", args), redirect_stderr(StringIO()) as stderr, self.assertRaises(SystemExit):
+            resources.main()
+        self.assertIn("recovery record", stderr.getvalue())
+        raw = fixture.plan.read_bytes()
+        fixture.plan.write_text(json.dumps({k: v for k, v in plan.items() if k != "rss_policy"}))
+        with self.assertRaisesRegex(ValueError, "traffic differs"):
+            fixture.score(expected)
+        fixture.plan.write_bytes(raw)
+        for row in (fixture.rows[3], closing):
+            for target in ("rollup", "hwm"):
+                with self.subTest(target=target), patch.dict(row), patch.dict(row["rollup"]):
+                    if target == "rollup":
+                        row["rollup"]["rss_kib"] = limit + 1
+                    else:
+                        row["hwm_kib"] = limit + 1
+                    self.assertEqual(trial.status(fixture.score(expected)), 1)
+        with patch.dict(closing), self.assertRaisesRegex(ValueError, "page-table"):
+            del closing["rollup"]
+            fixture.score(expected)
+        for row in [*fixture.rows, closing]:
+            del row["rollup"]
+        with self.assertRaisesRegex(ValueError, "page-table"):
+            fixture.score(expected)
+        for change in (dict(rss_policy="other"), dict(candidate=dict(revision="b" * 40)),
+                       dict(local_resources=False)):
+            fixture.plan.write_text(json.dumps(plan | change))
+            with self.assertRaisesRegex(ValueError, "RSS policy"):
+                trial.read_plan(fixture.plan)
 
     def test_two_clocks_cannot_claim_local_placement(self):
         fixture = test_trial.Trial()

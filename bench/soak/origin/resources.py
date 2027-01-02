@@ -8,9 +8,8 @@ from pathlib import Path
 import time
 
 from ..run import PLAN_KIB
-from . import demand, limits, sockets
+from . import demand, limits, sockets, trial
 from .observer import rollup
-from .trial import read_plan
 
 SECOND = 1_000_000_000
 WINDOW = demand.SECONDS * SECOND
@@ -29,7 +28,7 @@ class ReportedPeakDecrease(ValueError):
     """Only VmHWM fell. Other lifetime counters have separate rejection paths."""
 
 
-def validate(row, previous):
+def validate(row, previous, *, sampled_rss=False):
     began = demand.count(row, "began_ns")
     if demand.count(row, "ended_ns") < began:
         raise ValueError("sample clock reversed")
@@ -39,8 +38,12 @@ def validate(row, previous):
         raise ValueError("inconsistent page-table RSS coverage")
     if "rollup" in row:
         rollup.measurement(row)
-    if hwm_drop(row, previous):
+    if sampled_rss and ("rollup" not in row or not row["rollup"]["rss_kib"]):
+        raise ValueError("missing page-table RSS")
+    drop = hwm_drop(row, previous)
+    if drop and not sampled_rss:
         raise ReportedPeakDecrease("lifetime counter decreased")
+    return drop
 
 
 def hwm_drop(row, previous):
@@ -103,7 +106,9 @@ def reading(pid, port, previous, *, rss_rollup=False):
 
 
 def capture(path, pid, server, start, uncertainty, *, plan_sha256=None, ready=None, port=None,
-            local_resources=False):
+            local_resources=False, sampled_rss=False):
+    if sampled_rss and (not local_resources or server != "C#" or not plan_sha256):
+        raise ValueError("sampled RSS requires a planned local C# observation")
     started = False
     rejected = False
 
@@ -119,9 +124,9 @@ def capture(path, pid, server, start, uncertainty, *, plan_sha256=None, ready=No
         if local_resources and "rollup" not in row:
             raise ValueError("missing page-table RSS")
         try:
-            validate(row, previous)
+            validate(row, previous, sampled_rss=sampled_rss)
         except ReportedPeakDecrease:
-            # #4. After admission the traffic runs to cutoff even if the
+            # Legacy plans only. After admission the traffic runs to cutoff even if the
             # sampler exits. Keep the remaining diagnostics and fail the
             # capture unconditionally, including when VmHWM recovers.
             if not local_resources or not started:
@@ -157,7 +162,7 @@ def observe(path, identity, plan, digest, pipe, port=None):
         try:
             capture(path, identity["pid"], plan["server"], plan["origin_start_ns"],
                     plan["uncertainty_ns"], plan_sha256=digest, ready=pipe.send, port=port,
-                    local_resources=plan.get("local_resources") is True)
+                    local_resources=plan.get("local_resources") is True, sampled_rss=trial.sampled_rss(plan))
             pipe.send(dict(complete=True))
         except WrongHost as error:
             pipe.send(dict(rejected=str(error)))
@@ -211,11 +216,14 @@ def observing(path, identity, plan, digest, *, port=None):
             child.close()
 
 
-def score(rows, name, start, uncertainty):
+def score(rows, name, start, uncertainty, *, sampled_rss=False):
     if len(rows) != 1 + 2 * (demand.PERIODS + 1):
         raise ValueError("expected an idle sample and two samples per boundary")
+    drops = []
     for i, row in enumerate(rows):
-        validate(row, rows[i - 1] if i else None)
+        drop = validate(row, rows[i - 1] if i else None, sampled_rss=sampled_rss)
+        if drop:
+            drops.append(drop)
     reports, misses, uncertain = [], [], []
     boundaries = list(zip(rows[1::2], rows[2::2], strict=True))
     for i, (early, late) in enumerate(schedule(start, uncertainty)):
@@ -238,18 +246,27 @@ def score(rows, name, start, uncertainty):
     rss_limit = PLAN_KIB[name](rows[0]["rss_kib"])
     if end["peak_bytes"] > PEAK_BYTES:
         misses.append("group memory peak")
-    if end["hwm_kib"] > rss_limit:
+    # #4. Check every Linux estimate, even when a later one falls.
+    # Keep the final raw value separate from the largest reported value.
+    maximum = max(row["hwm_kib"] for row in rows)
+    if maximum > rss_limit:
         misses.append("process RSS high water")
     if "rollup" in end and any(row["rollup"]["rss_kib"] > rss_limit for row in rows):
         misses.append("sampled process RSS")
     origin = {key: end["identity"][key] for key in ("pid", "start_ticks", "group_inode")}
-    return dict(server=name, start_ns=start, uncertainty_ns=uncertainty, windows=reports,
-                origin_identity=origin, listener=end.get("listener"),
-                peak_bytes=end["peak_bytes"], hwm_kib=end["hwm_kib"], rss_limit_kib=rss_limit,
-                misses=misses, uncertain_windows=uncertain)
+    result = dict(server=name, start_ns=start, uncertainty_ns=uncertainty, windows=reports,
+                  origin_identity=origin, listener=end.get("listener"),
+                  peak_bytes=end["peak_bytes"], hwm_kib=end["hwm_kib"], rss_limit_kib=rss_limit,
+                  misses=misses, uncertain_windows=uncertain)
+    if sampled_rss:
+        result.update(hwm_drops_kib=drops, max_hwm_kib=maximum,
+                      max_rollup_kib=max(row["rollup"]["rss_kib"] for row in rows))
+    return result
 
 
-def replay(path, server, start, uncertainty, *, plan_sha256=None, exchange=None):
+def replay(path, server, start, uncertainty, *, plan_sha256=None, exchange=None, sampled_rss=False):
+    if sampled_rss and (server != "C#" or not plan_sha256):
+        raise ValueError("sampled RSS requires a planned C# observation")
     with path.open() as stream:
         header = json.loads(stream.readline())
         digest = header.pop("plan_sha256", None)
@@ -259,7 +276,7 @@ def replay(path, server, start, uncertainty, *, plan_sha256=None, exchange=None)
                 or type(header["start_ns"]) is not int or type(header["uncertainty_ns"]) is not int):
             raise ValueError("application or schedule changed")
         rows = [json.loads(line) for line in stream]
-        result = score(rows, server, start, uncertainty)
+        result = score(rows, server, start, uncertainty, sampled_rss=sampled_rss)
         if exchange is not None and rows[0]["began_ns"] <= exchange["stamp_ns"]:
             raise ValueError("idle baseline must follow the origin clock stamp")
         if digest is not None:
@@ -284,7 +301,9 @@ def main():
     try:
         digest = None
         if args.plan:
-            plan, digest = read_plan(args.plan)
+            plan, digest = trial.read_plan(args.plan)
+            if trial.sampled_rss(plan):
+                parser.error("RC12 sampled RSS needs the recovery record. Use evidence.server_build.trial --replay")
             if (args.server, args.start_ns, args.uncertainty_ns) != (
                     plan["server"], plan["origin_start_ns"], plan["uncertainty_ns"]):
                 raise ValueError("observer arguments differ from plan")

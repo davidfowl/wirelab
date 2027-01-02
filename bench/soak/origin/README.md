@@ -391,6 +391,13 @@ A matching snapshot checks the visible hierarchy and main thread's
 CPU affinity at that instant. Check hidden ancestors, other threads,
 competing workloads and machine separation on the host. A namespace
 can hide a tighter limit. Record changes in CPU time and throttling.
+
+For [fresh RC12 single-host resource trials](observer/#what-survives-an-observer-failure-during-steady-traffic)
+the 176 MiB process ceiling applies to every reported high water mark and
+every page-table RSS snapshot, including recovery. A drop in the Linux
+estimate is recorded separately. A brief spike between samples can escape
+both readings. The 384 MiB lifetime group ceiling still applies.
+
 Group peak includes charged memory beyond process RSS. Use a fresh
 group so peaks and pressure counters belong to one run.
 

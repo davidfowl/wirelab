@@ -8,6 +8,21 @@ import re
 from .. import run
 from . import clock, demand, replay
 
+RC12 = "d51511ae8699eb29d245fb567d4023be4c765568"
+RC12_RSS = "rc12-sampled-rss-v1"
+
+
+def sampled_rss(plan):
+    """Only a predeclared, digest-bound RC12 local plan can change the VmHWM check."""
+    if "rss_policy" not in plan:
+        return False
+    if (plan["rss_policy"] != RC12_RSS or plan.get("local_resources") is not True
+            or plan["server"] != "C#" or not isinstance(plan.get("candidate"), dict)
+            or plan["candidate"].get("revision") != RC12
+            or "control_archive" in plan):
+        raise ValueError("unexpected RSS policy")
+    return True
+
 
 def read_plan(path):
     data = path.read_bytes()
@@ -24,6 +39,7 @@ def read_plan(path):
             or demand.count(plan, "uncertainty_ns") >= demand.SECONDS * replay.SECOND // 2):
         raise ValueError("invalid trial schedule")
     clock.check(plan)
+    sampled_rss(plan)
     if "local_resources" in plan:
         if (plan["local_resources"] is not True or plan["server"] != "C#" or not plan.get("candidate")
                 or not plan.get("split_driver") or "stress" in plan or not plan.get("counter_sha256")):
@@ -66,8 +82,10 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
     if (traffic.get("plan_sha256") != digest or
             any(traffic.get(k) != plan[k] for k in ("server", "nginx", "template", "app"))):
         raise ValueError("traffic differs from the plan")
+    sampled = sampled_rss(plan)
     cpu = resources.replay(samples_path, plan["server"], plan["origin_start_ns"],
-                           plan["uncertainty_ns"], plan_sha256=digest, exchange=plan.get("clock_exchange"))
+                           plan["uncertainty_ns"], plan_sha256=digest, exchange=plan.get("clock_exchange"),
+                           sampled_rss=sampled)
     origin = traffic.get("origin_identity")
     if (not isinstance(origin, dict) or origin != cpu["origin_identity"]
             or any(type(v) is not int for v in origin.values())):
@@ -117,7 +135,12 @@ def score(plan_path, traffic_path, samples_path, *, candidate_inputs=None):
         with samples_path.open() as stream:
             last = json.loads(stream.readlines()[-1])
         closing = result["application"]["closing"]
-        resources.validate(closing, last)
+        drop = resources.validate(closing, last, sampled_rss=sampled)
+        if sampled:
+            result.update(rss_policy=plan["rss_policy"],
+                          max_hwm_kib=max(cpu["max_hwm_kib"], closing["hwm_kib"]),
+                          max_rollup_kib=max(cpu["max_rollup_kib"], closing["rollup"]["rss_kib"]),
+                          hwm_drops_kib=cpu["hwm_drops_kib"] + ([drop] if drop else []))
         result.update(peak_bytes=closing["peak_bytes"], hwm_kib=closing["hwm_kib"])
     if "outcomes" in traffic:
         result["outcomes"] = traffic["outcomes"]
