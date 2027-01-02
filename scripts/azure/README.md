@@ -8,7 +8,7 @@ their digests and runs the offline tests. It needs no Azure account.
 | Mode | What runs when enabled | Machines | Lease including setup |
 |---|---|---|---|
 | `verify` | One uninterrupted `./verify.sh native` at the dispatch commit or a full ancestor SHA | 1 × D8s v5 | 13 h |
-| `rollout` | C# RC9 → RC10 writer → fresh RC9 under traffic, with receipt replay | 1 × D4s v5 | 2 h |
+| `rollout` | Rehearse a C# version change and rollback under traffic, then replay the receipts | 1 × D4s v5 | 2 h |
 | `load` | One 10-minute C# trial behind nginx and independent replay | 2 × D4s v5 | 2 h |
 | `benchmark` | One comparison, profile or soak on the dispatch commit | 1 × D4s v5 | 8 h |
 | `candidate` | Build two copies per language at a full ancestor SHA, compare and exercise them | 1 × D4s v5 | 8 h |
@@ -44,6 +44,7 @@ or server in a fresh dispatch. Wait for cleanup between launches.
 | `benchmark` | `soak-<server>-<duration>` | Choose `csharp` (JIT), `aot`, `blood`, `rattle` (native), `kestrel` or `go` and `1h`, `4h` or `5h`. One process writes `periods.csv`. |
 | `recovery` | `half`, `mixed`, `waiter`, `recovery` | Set `revision` to the full recorded C# commit. Half and mixed offer 100/s and 200/s with a local driver. Exit 3 from that observer means complete local evidence only. |
 | `rollout` | `default`, `supervised`, `download`, `backlog`, `nginx`, `rc11` | Use RC9 and the RC10 writer, or choose `rc11` for the original RC10 and RC11. RSS diagnostics need the default pair. |
+| `rollout` | `rc12` | RC11 → RC12 → fresh RC11. Leave `revision` and `rollout_rss_sha` blank. [Review this rehearsal](#review-the-rc12-rehearsal). |
 | `rollout` | `units`, `managed`, `queue` | [Managed C# origins](../origin/). Check two RC10 services, exercise the RC9 → RC10 writer → RC9 pair for 720 seconds, or interrupt rollback at full private queue depth. |
 | `verify`, `qualification`, `candidate`, `load` | `default` | Set `revision` for a candidate build. Verify accepts an optional revision. Load accepts an optional reviewed C# revision and requires clock bounds. Qualification tests Rattle compatibility only. |
 
@@ -230,6 +231,37 @@ after deployment. The guest records the matched sizes in `load-hosts.json`.
 Use the [transport report](../../bench/soak/origin/split/#what-did-the-tunnel-cost)
 with the original `results.tgz` and collection digest. Keep forwarding CPU
 separate from application and driver CPU.
+
+## Review the RC12 rehearsal
+
+The [driver](../../evidence/server_build/d51511ae/rollout/run.py) offers
+200 requests per second for 720 seconds behind nginx. It switches to RC12
+after 30 seconds and back to a new RC11 process after 660 seconds.
+RC11 is a rehearsal partner. Choosing it here does not approve a production
+fallback. This exercises the switch under load on one VM. The managed
+service and separate-host performance decisions stay open.
+
+For a no-cost preflight, set `reviewed_sha` to the full main commit
+you reviewed. The workflow checks both [RC11](../../evidence/server_build/d994cb7c/archives.csv)
+and [RC12](../../evidence/server_build/d51511ae/archives.csv) load ZIPs.
+
+```bash
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main -f mode=rollout -f workload=rc12 -f reviewed_sha="${reviewed_sha:?}" -f provision=false
+```
+
+After a separately approved live run, verify the collected artifact and
+`results.tgz` digests. From the reviewed checkout, point `results` at the
+extracted guest directory. The outer receipt identifies the harness.
+The machine record binds the two revisions and both archive hashes to
+the workload. The checker recomputes the 24 windows, nginx attempts,
+per-process outcomes and retirement trace from the recorded observations.
+
+```bash
+python3 -B -m evidence.server_build.d51511ae.rollout.replay "${results:?}" "${reviewed_sha:?}"
+```
+
+Keep any failed bundle with its original status. A successful replay
+still requires independent review and a cleanup check.
 
 ## Check teardown
 

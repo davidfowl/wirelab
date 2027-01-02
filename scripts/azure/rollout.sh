@@ -16,7 +16,7 @@ case "$workload" in
     echo "workload=$workload" >> "$RESULTS/machine.txt"
     exec bash scripts/origin/guest.sh "$workload"
     ;;
-  default|supervised|rc11) ;;
+  default|supervised|rc11|rc12) ;;
   download|backlog)
     groups=("$prefix"-{promotion,rollback}-{0,1})
     # Only the backlog client keeps this limit. The origins and nginx use 512.
@@ -29,6 +29,7 @@ echo "workload=$workload" >> "$RESULTS/machine.txt"
 python3 -B -m unittest evidence.server_build.test_edge \
   evidence.server_build.97696b55.rollout.test_run \
   evidence.server_build.b9923a21.rollout.test_run \
+  evidence.server_build.d51511ae.rollout.test_run \
   evidence.server_build.d994cb7c.rollout.test_run \
   evidence.server_build.d994cb7c.rollout.test_loss \
   evidence.server_build.b9923a21.rollout.test_supervised \
@@ -71,6 +72,10 @@ case "$workload" in
     python3 -B -m bench.soak.origin.nginx.report --hosted "$RESULTS/compare" > "$RESULTS/score.jsonl"
     exit 0
     ;;
+  rc12)
+    module=evidence.server_build.d51511ae.rollout.run
+    archives=("$RC11_ZIP" "$RC12_ZIP")
+    ;;
   rc11)
     module=evidence.server_build.d994cb7c.rollout.run
     archives=("$RC10_ZIP" "$RC11_ZIP")
@@ -109,7 +114,10 @@ report = json.loads((folder / "report.json").read_bytes())
 traffic = gzip.decompress((folder / "traffic.json.gz").read_bytes())
 trace = (folder / "switches.trace").read_text()
 status = int((folder / "exit.txt").read_text())
-if workload == "rc11":
+if workload == "rc12":
+    from evidence.server_build.d51511ae.rollout import replay
+    replay.check(report, traffic, trace, status, folder, os.environ["HARNESS"])
+elif workload == "rc11":
     replay = import_module("evidence.server_build.d994cb7c.rollout.replay")
     replay.check(report, traffic, trace, status)
 else:

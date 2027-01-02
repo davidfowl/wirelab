@@ -35,7 +35,8 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #536: Hosted import retired. Continue checking the active short soak inputs in fast CI.
 # #537: Additional rollout choices and preflight tests. Same nightly workload and limits.
 # #538: collect and detailed comparisons leave the nightly route, CSV and budgets unchanged.
-REVIEWED = "9f1aed4624158e1cd067a2488e36aa00f05d0eeec042210276c49e92fa66110f"
+# #10: RC12 adds a rollout choice after the benchmark guest exits. Same nightly inputs.
+REVIEWED = "83a6dcf489bd53b2fe324135e3be53aede7e6c4da3753ace4c0f060f7a788991"
 PROFILE_FILES = (".github/workflows/azure-tests.yml", "scripts/azure/benchmark.sh",
                  "scripts/azure/guest.sh", "scripts/azure/tools.sh", "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",

@@ -43,6 +43,7 @@ on:
           - half
           - mixed
           - rc11
+          - rc12
           - supervised
           - units
           - managed

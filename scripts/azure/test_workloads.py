@@ -15,6 +15,7 @@ SHA = "a" * 40
 RC11 = "d994cb7ca370ceeabe4c288828105b030e11af51"
 WORKFLOWS = Path(".github/workflows")
 SERVICES = ("units", "managed", "queue")
+ROLLOUTS = (*SERVICES, "rc11", "rc12")
 
 
 class Workloads(TestCase):
@@ -24,7 +25,7 @@ class Workloads(TestCase):
         self.assertCountEqual(modes, lifecycle.LIFETIME)
         options = re.findall(r"^          - ([a-z0-9-]+)$", workflow, re.M)
         self.assertEqual(len(options), len(set(options)))
-        self.assertTrue(set(SERVICES) <= set(options))
+        self.assertTrue(set(ROLLOUTS) <= set(options))
         seen = set()
         for mode in modes:
             self.assertTrue(Path(f"scripts/azure/{mode}.sh").is_file())
@@ -39,7 +40,7 @@ class Workloads(TestCase):
                 except ValueError:
                     continue
                 seen.add(workload)
-                if workload in SERVICES:
+                if workload in ROLLOUTS:
                     self.assertEqual(mode, "rollout")
                 if workload.startswith("soak-"):
                     self.assertEqual(mode, "benchmark")
@@ -82,16 +83,21 @@ class Workloads(TestCase):
         self.assertEqual(set(provision.inputs("rollout", SHA, "rc11")), {"RC10_ZIP", "RC11_ZIP"})
         self.assertEqual(provision.inputs("rollout", SHA, "rc11")["RC10_ZIP"]["name"], "load-dotnet.zip")
 
-    def test_service_rollouts_keep_the_frozen_pair(self):
-        for workload in SERVICES:
+    def test_rollouts_keep_the_frozen_pair(self):
+        for workload in (*SERVICES, "rc12"):
             with self.subTest(workload=workload):
                 env = dict(MODE="rollout", WORKLOAD=workload, GITHUB_SHA=SHA,
                            REVIEWED_SHA=SHA, WIRELAB_VM_GENERATION="v7")
                 plan = provision.plan(env)
                 self.assertEqual(plan["WORKLOAD"], workload)
                 inputs = provision.archives(plan)
-                self.assertEqual({key: row["artifact"] for key, row in inputs.items()},
-                                 {"RC9_ZIP": "18321566346", "RC10_ZIP": "18345561612"})
+                if workload == "rc12":
+                    self.assertEqual([(key, row["name"], row["artifact"]) for key, row in inputs.items()],
+                                     [("RC11_ZIP", "load-dotnet.zip", "18412286547"),
+                                      ("RC12_ZIP", "load-dotnet.zip", "18424282607")])
+                else:
+                    self.assertEqual({key: row["artifact"] for key, row in inputs.items()},
+                                     {"RC9_ZIP": "18321566346", "RC10_ZIP": "18345561612"})
                 for change in (dict(ROLLOUT_RSS_SHA=SHA), dict(REVIEWED_SHA=RC11),
                                dict(WIRELAB_VM_GENERATION="v5")):
                     with self.assertRaises(ValueError):

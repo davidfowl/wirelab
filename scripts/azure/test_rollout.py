@@ -37,7 +37,9 @@ class RolloutTests(TestCase):
         env = dict(RESULTS=tmp.name, NGINX="proxy", LIVE="0", REPLAY="0", TRACE="trace")
         if workload:
             env["WORKLOAD"] = workload
-        if workload == "rc11":
+        if workload == "rc12":
+            env.update(RC11_ZIP="rc11", RC12_ZIP="rc12")
+        elif workload == "rc11":
             env.update(RC10_ZIP="rc10", RC11_ZIP="rc11")
         else:
             env.update(RC9_ZIP="rc9", RC10_ZIP="writer")
@@ -75,6 +77,10 @@ class RolloutTests(TestCase):
     def test_paced_pairs(self):
         self.assertIn("b9923a21.rollout.run proxy rc9 writer", self.guest())
         self.assertIn("--rss-rollup", self.guest(RSS_ROLLUP="1"))
+        rc12 = self.guest("rc12")
+        self.assertIn("d51511ae.rollout.run proxy rc11 rc12", rc12)
+        self.assertTrue(rc12.rstrip().endswith(" rc12"))
+        self.assertNotIn("\n-B - ", self.guest("rc12", LIVE="1", expected=1))
         rc11 = self.guest("rc11")
         self.assertIn("d994cb7c.rollout.run proxy rc10 rc11", rc11)
         self.assertTrue(rc11.rstrip().endswith(" rc11"))
@@ -82,7 +88,7 @@ class RolloutTests(TestCase):
         self.assertNotIn("\n-B - ", self.guest("rc11", LIVE="1", expected=1))
 
     def test_reject_conflicts_before_setup(self):
-        for workload in ("rc11", "supervised", "nginx", "download", "backlog", *SERVICES):
+        for workload in ("rc11", "rc12", "supervised", "nginx", "download", "backlog", *SERVICES):
             self.assertEqual(self.guest(workload, RSS_ROLLUP="1", expected=2), "")
         self.assertEqual(self.guest("unknown", expected=2), "")
 

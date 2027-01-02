@@ -39,9 +39,14 @@ def check_traffic(report, traffic, fallback):
 
 
 def check(report, traffic, trace, status, *, fallback=run.RC6):
+    check_pair(report, traffic, trace, status, run.targets(fallback))
+
+
+def check_pair(report, traffic, trace, status, pair):
+    """The caller selects two reviewed archives independently of the report."""
     run.schedule(report)
     run.measurements(report)
-    check_payload(report, traffic, trace, fallback)
+    _check_payload(report, traffic, trace, pair)
     if report["issues"]:
         require(status == 1 and report.get("failure") == "ValueError", "missing traffic failure")
     else:
@@ -50,11 +55,16 @@ def check(report, traffic, trace, status, *, fallback=run.RC6):
 
 def check_payload(report, traffic, trace, fallback):
     """Check the application, traffic and trace independently of the capture exit code."""
+    _check_payload(report, traffic, trace, run.targets(fallback))
+
+
+def _check_payload(report, traffic, trace, pair):
+    fallback, candidate = (target.record["revision"] for target in pair)
     require(report["drained"] is True and report["checked_after"] is True and
             report["final_free"] == BUDGET, "final drain or credit")
-    require(report["builds"] == [target.identity() for target in run.targets(fallback)], "wrong applications")
+    require(report["builds"] == [target.identity() for target in pair], "wrong applications")
     require(report["template"] == sha256(run.driver.template().encode()).hexdigest(), "wrong proxy template")
-    for version in (fallback, run.RC10):
+    for version in (fallback, candidate):
         inputs = (run.driver.BASE / version[:8] / "interop/SHA256SUMS").read_text().splitlines()
         require(f'{report["nginx"]}  peers/nginx/objs/nginx' in inputs, "wrong nginx")
     require(sha256(traffic).hexdigest() == report["traffic_sha256"], "changed offer record")

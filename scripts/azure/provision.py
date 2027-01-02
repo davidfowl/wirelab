@@ -50,7 +50,7 @@ def plan(env):
         "benchmark": ("compare", "sendfile", "profile", "collect", "nightly-csharp", "nightly-blood",
                       "soak-csharp", "soak-aot", "soak-blood", "soak-rattle", "soak-kestrel", "soak-go"),
         "recovery": ("half", "mixed", "waiter", "recovery"),
-        "rollout": ("default", "rc11", "supervised", "download", "backlog", "nginx",
+        "rollout": ("default", "rc11", "rc12", "supervised", "download", "backlog", "nginx",
                     "units", "managed", "queue"),
     }
     require(workload in choices.get(mode, ("default",)), "Choose a workload for this mode")
@@ -89,6 +89,11 @@ def inputs(mode, revision=None, workload=None):
         archives = {
             "RC10_ZIP": (BASE / "b9923a21/archives.csv", "load-dotnet.zip"),
             "RC11_ZIP": (BASE / "d994cb7c/archives.csv", "load-dotnet.zip"),
+        }
+    elif mode == "rollout" and workload == "rc12":
+        archives = {
+            "RC11_ZIP": (BASE / "d994cb7c/archives.csv", "load-dotnet.zip"),
+            "RC12_ZIP": (BASE / "d51511ae/archives.csv", "load-dotnet.zip"),
         }
     assets = {}
     for key, (index, name) in archives.items():

@@ -36,13 +36,17 @@ esac
 rc9=evidence/server_build/5fcf11ef
 rc10=evidence/server_build/b9923a21
 rc11=evidence/server_build/d994cb7c
+rc12=evidence/server_build/d51511ae
 check_archive() {
   local digest
   digest=$(awk -F, -v name="$2" '$1==name {print $5}' "$1")
   [[ $digest =~ ^[0-9a-f]{64}$ ]]
   echo "$digest  $3" | sha256sum --check --quiet
 }
-if [[ $MODE == rollout && ${WORKLOAD:-} == rc11 ]]; then
+if [[ $MODE == rollout && ${WORKLOAD:-} == rc12 ]]; then
+  check_archive "$rc11/archives.csv" load-dotnet.zip "${RC11_ZIP:?}"
+  check_archive "$rc12/archives.csv" load-dotnet.zip "${RC12_ZIP:?}"
+elif [[ $MODE == rollout && ${WORKLOAD:-} == rc11 ]]; then
   check_archive "$rc10/archives.csv" load-dotnet.zip "${RC10_ZIP:?}"
   check_archive "$rc11/archives.csv" load-dotnet.zip "${RC11_ZIP:?}"
 elif [[ $MODE != recovery && -z ${LOAD_ZIP:-} ]]; then
@@ -85,21 +89,25 @@ if [[ $MODE == load && -n ${LOAD_ZIP:-} ]]; then
 fi
 records=("$rc9" "$rc10")
 if [[ ${WORKLOAD:-} == rc11 ]]; then records=("$rc10" "$rc11"); fi
+if [[ $MODE == rollout && ${WORKLOAD:-} == rc12 ]]; then records=("$rc11" "$rc12"); fi
 for record in "${records[@]}"; do
   digest=$(awk '$2=="peers/nginx/objs/nginx" {print $1}' "$record/interop/SHA256SUMS")
   echo "$digest  $NGINX" | sha256sum --check --quiet
 done
 {
-  if [[ ${WORKLOAD:-} == rc11 ]]; then
+  if [[ $MODE == rollout && ${WORKLOAD:-} == rc12 ]]; then
+    jq -r .revision "$rc11/load/dotnet.json" "$rc12/load/dotnet.json"
+    sha256sum "$NGINX" "$RC11_ZIP" "$RC12_ZIP"
+  elif [[ ${WORKLOAD:-} == rc11 ]]; then
     jq -r .revision "$rc10/load/dotnet.json" "$rc11/load/dotnet.json"
-    sha256sum "$RC11_ZIP"
+    sha256sum "$RC11_ZIP" "$NGINX" "$RC10_ZIP"
   else
     if [[ $MODE == rollout ]]; then
       jq -r .revision "$rc9/load/dotnet.json"
       sha256sum "$RC9_ZIP"
     fi
     jq -r '.revision, .probe_revision, .harness' "$rc10/resources/writer/measured.json"
+    sha256sum "$NGINX" "$RC10_ZIP"
   fi
-  sha256sum "$NGINX" "$RC10_ZIP"
 } >> "$RESULTS/machine.txt"
 exec bash "scripts/azure/$MODE.sh"
