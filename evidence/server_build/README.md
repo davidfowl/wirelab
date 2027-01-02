@@ -2,8 +2,11 @@
 
 [**Server RC12 at d51511ae**](d51511ae/) has **3 of 7** decisions for the
 private C# origin behind nginx. HTTP behavior, [proof coverage](d51511ae/reader/)
-and interoperability passed. The official resource run still needs to
-show whether reusing upload blocks fixes RC11's allocation overrun.
+and interoperability passed. [Azure measurements](d51511ae/resources/azure/)
+meet both allocation limits. David accepted the observed resting
+memory behavior. [Peak accounting](d51511ae/resources/azure/#what-did-we-accept)
+still needs review. Further C# memory tuning belongs in
+[#296](https://github.com/davidfowl/wirelab/issues/296).
 
 [**Server RC11 at d994cb7c**](d994cb7c/) is built. Both clean runs made the
 same 78 file copies, and all 12 builds passed the server suite. The C#

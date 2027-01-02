@@ -118,6 +118,14 @@ ceiling. A stable higher level alone does not establish a leak.
 the distinction between returned upload credit, retained pages and
 Linux accounting. The local checks do not rescore prior releases.
 
+**Further C# memory reductions are performance work.** Track idle
+cost per connection, GC behavior and a lower resting footprint in
+[#296](https://github.com/davidfowl/wirelab/issues/296) under
+[#292](https://github.com/davidfowl/wirelab/issues/292). A release
+does not have to beat nginx's RSS. Keep leaks, budget breaches,
+overload crashes and failures to recover in
+[#4](https://github.com/davidfowl/wirelab/issues/4).
+
 **Can a server keep serving requests and still fail recovery?** In
 [12 native Rattle periods](../bench/soak/rattle/worker_recovery/allocation/extra/),
 eight paused uploads held all 32 MiB of credit. Twenty other clients
@@ -263,10 +271,14 @@ and independent rebuild checks remain blockers even if load tests pass.
 decisions for the private C# origin behind nginx.** HTTP behavior,
 [proof coverage](../evidence/server_build/d51511ae/reader/) and
 interoperability passed.
-It changes how the C# server keeps upload blocks, to meet the allocation
-limit RC11 missed. The [first 100/s trial](../evidence/server_build/d51511ae/resources/)
-completed ten minutes of traffic. A falling reported peak stopped the
-resource observer at 120 seconds, leaving allocation unmeasured.
+After the [incomplete first trial](../evidence/server_build/d51511ae/resources/),
+[Azure measured](../evidence/server_build/d51511ae/resources/azure/) 31.14 and
+18.11 KiB above payload per checked reply, within both limits. The waiter
+passed. The wave trial failed on a falling reported peak. Quiet RSS also
+grew 14.49% between the two ten-wave maxima against a 10% limit.
+David accepted the [observed resting memory behavior](../evidence/server_build/d51511ae/resources/azure/#what-did-we-accept).
+Further C# tuning is off the release checklist. The separate peak
+measurement failure still needs review.
 Blood's and Rattle's files are the same as RC11's.
 
 **[RC11 at d994cb7c](../evidence/server_build/d994cb7c/) has 2 of 7
