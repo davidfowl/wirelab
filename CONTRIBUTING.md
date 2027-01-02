@@ -177,6 +177,22 @@ To split a larger issue, claim it first so that two agents do not create the sam
 | Parent issue checklists | Read the body again just before you edit it. Tick an item only when its evidence is on `main`. |
 | Sources pinned by hash | Run `python evidence/case_index.py --check` before you commit. |
 
+### Check the soak profile before pushing
+
+After committing a change to the Azure workflow, guest, benchmarks or
+[other pinned inputs](bench/soak/dashboard/record.py), check the committed
+tree, including any merge from main.
+
+```sh
+python3 -B -m unittest bench.soak.dashboard.test_record.Evidence.test_policy
+```
+
+Even a new workflow choice changes the digest. On a mismatch, review
+the diff of `PROFILE_FILES`, including the nightly command, limits and
+CSV schema. If the profile remains comparable, record why next to
+`REVIEWED`, update its digest and rerun the test. If the workload changed,
+keep [the earlier records](bench/soak/dashboard/) separate.
+
 ### Server checks before pushing
 
 Agents on one machine need separate checkouts. Tests use fixed ports, so two agents that run the same test at once collide. Start anything that listens through [tools/netns.py](tools/netns.py), which gives the command its own loopback:

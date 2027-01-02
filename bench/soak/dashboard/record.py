@@ -34,7 +34,8 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #436: the reset moved into listen_gracefully. The Blood host calls that name with the same arguments.
 # #536: Hosted import retired. Continue checking the active short soak inputs in fast CI.
 # #537: Additional rollout choices and preflight tests. Same nightly workload and limits.
-REVIEWED = "53e9efaa5dfcca657e98a7415d03524b2c2414ee204908764ca01a74863d30fd"
+# #538: collect and detailed comparisons leave the nightly route, CSV and budgets unchanged.
+REVIEWED = "9f1aed4624158e1cd067a2488e36aa00f05d0eeec042210276c49e92fa66110f"
 PROFILE_FILES = (".github/workflows/azure-tests.yml", "scripts/azure/benchmark.sh",
                  "scripts/azure/guest.sh", "scripts/azure/tools.sh", "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",
