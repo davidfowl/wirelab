@@ -384,9 +384,9 @@ Replies of 3 bytes, four connections, per request:
 | Times a server thread slept | 0.96 | 0.12 | 0.11 | 1.52 | 0.04 |
 | System calls | 2.0 | 4.3 | 2.6 | 6.5 | 5.4 |
 
-- **The language hardly shows in our own code.** User time is within 0.8 µs for all four. With a browser's 12 more lines it grows by 2.0 µs in Rattle, 2.5 in Blood, 2.7 in C# AOT and 2.8 in C17, and by 4.0 in nginx.
+- **The language hardly shows in our own code.** User time is within 0.8 µs for all four. With a browser's 12 more lines it grows by 2.0 µs in Rattle, 2.5 in Blood, 2.7 in C# AOT and 2.8 in C17, and by 4.1 in nginx.
 - **Fewer calls do not mean less kernel time.** Rattle makes two, the fewest, but each worker waits in its read. With 100 connections it sleeps 0.24 times per request and its kernel time falls to 5.8 µs, although it makes two more calls.
-- **C17 sleeps three times for every two requests.** Its workers all wait on one set that hands out one event at a time. Each connection has to be armed again after every request, and about half the requests meet another worker at a lock. It reads twice and sends head and body apart. [One send alone](#can-one-send-replace-two-for-fixed-c-replies) did not help.
+- **C17 sleeps three times for every two requests, and that is not all.** Its workers wait on one set that hands out one event at a time. Each takes a common lock before and after a request and [arms the connection again](../../src/c/core/listener.c) inside it. A thread changed processor on 37% of requests, against 9% in Rattle and 1% in Blood, and about half the requests made a `futex` call. It also reads twice, sends head and body apart and closes a connection after 100 requests instead of 1,000. We have not measured how much each of these costs. [One send alone](#can-one-send-replace-two-for-fixed-c-replies) did not help.
 - **Blood looks for the next request before it waits.** That costs a second `recvfrom` and an `fcntl` on nearly every small request, and the read almost always finds nothing. We have not measured what leaving them out would save.
 - **nginx opens, sends and closes a file each time,** in the configuration we compare with, so it uses twice as many packets.
 
