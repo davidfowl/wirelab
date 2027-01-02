@@ -136,7 +136,8 @@ RATTLE_ASYNC_CHANGES = [
     ("end without a close message", client_tls.says_goodbye, RATTLE, "impl Drop for TlsSocket {\n    fn drop(&mut self) { self.0.goodbye(); }", "impl Drop for TlsSocket {\n    fn drop(&mut self) {}"),
     ("take new keys for a reply", client_tls.key_update, RATTLE, "                    seen += count;\n", "                    seen += count; if seen != 0 { return Ok(false); }\n"),
     ("send content twice", of_pool(client_pool.large), RATTLE, "if waits(&error) { sending.owed = taken; }", ""),
-    ("send before the handshake", client_tls.refusal, POOL, "let state = layered.shake()?;", "let _ = layered.shake()?; let state = LayerState::Open;"),
+    # The server is silent here. One that refuses can answer within the first step, and then the change does nothing.
+    ("send before the handshake", client_tls.mute, POOL, "let state = layered.shake()?;", "let _ = layered.shake()?; let state = LayerState::Open;"),
     ("let a handshake wait without end", client_tls.mute, POOL, "return if due(dial.opening.wake(), now) {", "return if due(None, now) {"),
     ("check every host for the same name", HOST_CHECK, POOL, "layer.start(&origin.host, socket)", 'layer.start("a.test", socket)'),
     ("take 80 for the usual port", HOST_AGAIN, RATTLE, "options, 443, Box::new(self)", "options, 80, Box::new(self)"),
