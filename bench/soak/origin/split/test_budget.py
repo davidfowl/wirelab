@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from scripts.azure import recovery
 from . import budget, calibration
 from .test_witness import fixture
 
@@ -94,7 +95,7 @@ class Comparison(TestCase):
         self.plan, _ = fixture()
         self.plan["clock_exchange"].update(drift_ppb=3, error_ns=2)
         self.plan.update(server="C#", rate=100, split_driver=True, collect_outcomes=True,
-                         candidate=dict(archive_sha256=record["archive_sha256"]),
+                         candidate=dict(archive_sha256=record["archive_sha256"], revision=recovery.RC10),
                          nginx="a" * 64, template="b" * 64, counter_sha256="e" * 64,
                          app={"Probe.dll": "c" * 64, "Http11.dll": "d" * 64})
         self.saved = self.results / "trial/plan.json"
@@ -130,3 +131,36 @@ class Comparison(TestCase):
             self.check()
         with self.assertRaisesRegex(ValueError, "both"):
             budget.audit(self.path, self.results)
+
+    def test_explicit_candidate_is_independent_of_main(self):
+        revision = "d51511ae8699eb29d245fb567d4023be4c765568"
+        with self.assertRaisesRegex(ValueError, "explicit candidate revision"):
+            self.check(candidate=self.plan["candidate"] | dict(revision=revision))
+        target, _, _ = recovery.select(revision)
+        record = json.loads(self.path.read_bytes()) | dict(revision=revision, archive_sha256=target.digest)
+        harness = record["harness"]
+        self.path.write_text(json.dumps(record))
+        before = budget.audit(self.path)
+        self.assertEqual(before["revision"], revision)
+        self.digest = before["review_sha256"]
+        self.plan["candidate"] = dict(target.record, archive_sha256=target.digest, root="left")
+        hosts = self.results / "load-hosts.json"
+        sizes = dict(origin=record["vm_size"], driver=record["vm_size"], harness=harness)
+        hosts.write_text(json.dumps(sizes))
+        receipt = self.results / "receipt"
+        for left, right in ((revision, harness), (harness, harness), (revision, revision)):
+            receipt.write_text(f"load {left} {right} 0\n")
+            with self.subTest(left=left, right=right), self.assertRaises(ValueError):
+                self.check()
+        receipt.write_text(f"load {harness} {revision} 2\n")
+        self.assertEqual(self.check()["guest_exit"], 2)
+        for change in (dict(revision=harness), dict(root="other"), dict(files={}), dict(archive_sha256="0" * 64)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.check(candidate=self.plan["candidate"] | change)
+        for key in sizes:
+            hosts.write_text(json.dumps(sizes | {key: "other"}))
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.check()
+        for change in (dict(revision=harness), dict(revision="d51511ae"), dict(archive_sha256="0" * 64)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                budget.derive(record | change)

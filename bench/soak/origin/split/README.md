@@ -264,10 +264,19 @@ Before dispatch, retain a JSON file with these fields for each service trial.
 
 | Field | Reviewed input |
 |---|---|
-| `harness`, `archive_sha256` | Full main SHA and SHA-256 of the measured writer ZIP |
+| `harness`, `archive_sha256` | Full reviewed main SHA and SHA-256 of the measured load ZIP |
+| `revision` | For an explicit candidate, the full application commit from the dispatch. Omit only for the default RC10 writer. |
 | `vm_size`, `rate` | `Standard_D4s_v7` and 100 or 200 requests/s |
 | `reference` | Independent time reference common to both roles |
 | `origin`, `driver` | One object per role with the six fields below |
+
+For example, the [RC12 load application](../../../../evidence/server_build/d51511ae/archives.csv)
+has revision `d51511ae8699eb29d245fb567d4023be4c765568` and archive SHA-256
+`c9e1e99f5d1e491fb73fd7af729dd64a90eabc03e5d1f37392ce401e260fc245`.
+The controller runs on main. The guest receipt for this workload starts
+with `load <harness> <revision>`. Keep both commits in the review before
+calculating its digest. The default RC10 dispatch writes the controller
+commit twice. A failed load keeps its original exit code in either case.
 
 Each role supplies `evidence_sha256` for its independent record and
 `rate_ppb` as a whole-number upper bound. Round fractional rates up.
@@ -362,12 +371,16 @@ do not establish accuracy or independent rate bounds.
 
 Use the original guest archive from the load run. Copy `Result SHA-256`
 from its collection job and the reviewed main commit from the launch.
-Use the same [RC10 writer ZIP](#which-app-should-run-for-rc10) as above.
+Use the original load ZIP as `archive`. For a dispatch with an explicit
+revision, pass the full application commit from the clock review.
 
 ```sh
 python3 -B -m bench.soak.origin.split.transport \
-  "$results_tgz" "$result_sha256" "$reviewed_sha" "$archive"
+  "$results_tgz" "$result_sha256" "$reviewed_sha" "$archive" --revision "${revision:?}"
 ```
+
+For the default [RC10 writer](#which-app-should-run-for-rc10), use its
+`writer-half-load.zip` and omit `--revision`.
 
 The [reader](transport.py) checks the archive digest, receipt, candidate,
 plan, rate and VM sizes. Both Azure roles must match. Keep v5 and v7 reports

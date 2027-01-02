@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 
+from scripts.azure import recovery
 from .. import demand, resources, trial
 from .host import SETUP_NS
 
@@ -30,14 +31,22 @@ def host(record):
 
 
 def derive(record):
-    if not isinstance(record, dict) or set(record) != {
-            "harness", "archive_sha256", "rate", "vm_size", "reference", "origin", "driver"}:
+    fields = {"harness", "archive_sha256", "rate", "vm_size", "reference", "origin", "driver"}
+    if not isinstance(record, dict) or set(record) not in (fields, fields | {"revision"}):
         raise ValueError("expected one service trial and two reviewed clock budgets")
     if (not re.fullmatch("[0-9a-f]{40}", record["harness"])
             or not re.fullmatch("[0-9a-f]{64}", record["archive_sha256"])
             or record["vm_size"] != "Standard_D4s_v7"
             or demand.count(record, "rate") not in (demand.TARGET // 2, demand.TARGET)):
         raise ValueError("expected the full harness SHA, archive digest, service rate and D4s v7")
+    if "revision" in record:
+        # Match the explicit load dispatch before buying either VM. A default
+        # RC10 dispatch instead writes the controller SHA twice in its receipt.
+        revision = record["revision"]
+        if not isinstance(revision, str) or revision == record["harness"]:
+            raise ValueError("expected a distinct archived revision")
+        if recovery.select(revision)[0].digest != record["archive_sha256"]:
+            raise ValueError("different archive for the reviewed candidate")
     if not isinstance(record["reference"], str) or not record["reference"].strip():
         raise ValueError("missing common reference")
     a, origin = host(record["origin"])
@@ -65,12 +74,23 @@ def compare(results, record, bounds):
         raise ValueError("expected a separate-host service plan")
     transport = json.loads((results / "transport.json").read_bytes())
     mode, harness, revision, status = (results / "receipt").read_text().split()
-    if (mode != "load" or harness != revision or harness != record["harness"]
+    expected_revision = record.get("revision", record["harness"])
+    if (mode != "load" or revision != expected_revision or harness != record["harness"]
             or harness != transport["harness"] or not re.fullmatch("[0-9]{1,3}", status)
             or int(status) > 255):
         raise ValueError("different load harness or invalid receipt")
     if plan["rate"] != record["rate"] or plan["candidate"]["archive_sha256"] != record["archive_sha256"]:
         raise ValueError("different service rate or candidate archive")
+    if "revision" not in record:
+        if plan["candidate"].get("revision") != recovery.RC10:
+            raise ValueError("expected a default RC10 load or an explicit candidate revision")
+    else:
+        target, _, _ = recovery.select(record["revision"])
+        if plan["candidate"] != dict(target.record, archive_sha256=target.digest, root="left"):
+            raise ValueError("different recorded load application")
+        hosts = json.loads((results / "load-hosts.json").read_bytes())
+        if hosts != dict(harness=harness, origin=record["vm_size"], driver=record["vm_size"]):
+            raise ValueError("different load hosts or harness")
     for key in ("drift_ppb", "error_ns"):
         if plan["clock_exchange"][key] != bounds[key]:
             raise ValueError(f"{key} differs from the reviewed calculation")
@@ -89,6 +109,8 @@ def audit(path, results=None, reviewed_sha256=None):
     bounds = derive(record)
     report = dict(review_sha256=digest, harness=record["harness"], rate=record["rate"],
                   scope="arithmetic only", **bounds)
+    if "revision" in record:
+        report["revision"] = record["revision"]
     if results is not None:
         report.update(compare(results, record, bounds))
     return report
