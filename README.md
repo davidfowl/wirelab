@@ -34,7 +34,7 @@ Early growth compares the first reading with the higher of periods 2 and 3. The 
 
 ## Fast checks
 
-[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/53239551284/attempts/1) · 2027-01-02T03:04:00Z · [`384ffc8b`](https://github.com/davidfowl/wirelab/commit/384ffc8bc5ff278ca897ab17f6ec735600a98617) · workflow **success** · job 12 s
+[Latest attempt](https://github.com/davidfowl/wirelab/actions/runs/53240314348/attempts/1) · 2027-01-02T03:11:18Z · [`90db3c78`](https://github.com/davidfowl/wirelab/commit/90db3c78c37bbfed7f805d47652ce555537c5b07) · workflow **success** · job 16 s
 
 | Check | Latest attempt | Step time | Last pass or failure · run start | Tested revision |
 |---|---|---:|---|---|
