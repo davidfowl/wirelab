@@ -1,15 +1,72 @@
 """Replay a synthetic shared-VM observation without starting any processes."""
-from contextlib import redirect_stderr
+from contextlib import contextmanager, nullcontext, redirect_stderr
 from io import StringIO
 import json
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from .. import resources, test_trial, trial
 from . import application, host
 
 
 class Local(TestCase):
+    def test_no_diagnostic_on_success_or_interrupted_drive(self):
+        with patch.object(application, "counter") as counter:
+            record = dict(identity={}, counter_sha256="digest")
+            with host.local_observer(nullcontext(), "Counter.dll", record):
+                pass
+            with self.assertRaisesRegex(ValueError, "drive failed"), \
+                    host.local_observer(nullcontext(), "Counter.dll", record):
+                raise ValueError("drive failed")
+            counter.assert_not_called()
+
+    def test_late_observer_failure_retains_one_unscored_counter(self):
+        failure = ValueError("incomplete resource observation")
+
+        @contextmanager
+        def observer(*args, **kwargs):
+            yield dict(sample=dict(listener=1))
+            raise failure
+
+        def stub(module, name, value):
+            return self.enterContext(patch.object(module, name, return_value=value))
+
+        root = Path.cwd()
+        args = SimpleNamespace(local_resources=True, control=False, origin_group=root, output=root,
+                               nginx="nginx", counter="Counter.dll", counter_digest="digest")
+        identity = dict(pid=7, group_inode=root.stat().st_ino)
+        stub(host.admission, "origin_server", nullcontext((8100, 7)))
+        stub(host.proxied, "origin_identity", identity)
+        stub(host.proxied, "recorded_edge", nullcontext((8080, None, root / "log")))
+        stub(host, "connection", nullcontext((None, None)))
+        stub(host, "prepare", (dict(origin_start_ns=1), "plan"))
+        stub(host.proxy, "snapshot", {})
+        stub(host.recovery, "baseline", dict(listener=1))
+        stub(application, "observe", nullcontext())
+        stub(host, "drive", dict(attempted=1))
+        stub(host.capacity, "logged", None)
+        self.enterContext(patch.object(resources, "observing", observer))
+        read = call(args.counter, identity, args.counter_digest)
+        for local, final in ((True, dict(allocated=42)), (True, ValueError("identity changed")), (False, None)):
+            result = {}
+            args.local_resources = local
+            with self.subTest(local=local, final=final), \
+                    patch.object(application, "counter", side_effect=[{}, final]) as counter:
+                with self.assertRaises(ValueError) as caught:
+                    host.capture(args, dict(server="C#"), None, result, None)
+                self.assertIs(caught.exception, failure)
+                record = result["application"]
+                self.assertNotIn("after", record)
+                self.assertEqual(counter.call_args_list, [read, read] if local else [read])
+                if not local:
+                    self.assertNotIn("diagnostic_after", record)
+                elif isinstance(final, Exception):
+                    self.assertEqual(record["diagnostic_error"], "ValueError")
+                else:
+                    self.assertEqual(record["diagnostic_after"], final)
+
     def test_shared_clock_and_launch_options(self):
         args = ["host", "--local-resources", "--records", "records", "--revision", "rev",
                 "--nginx", "nginx", "--language", "dotnet", "--root", "left", "--archive", "zip",

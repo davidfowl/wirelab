@@ -133,6 +133,26 @@ def drive(reader, writer, plan, digest, opening, seconds, edge, origin, pid, res
     return row
 
 
+@contextmanager
+def local_observer(observer, counter, record):
+    """Retain an unscored allocation reading if the final resource bracket failed."""
+    completed = False
+    try:
+        with observer as opening:
+            yield opening
+            completed = True
+    except Exception:
+        if completed:
+            # The observer failed on exit. Never supply the scorer's "after"
+            # field or let a counter error replace the observer's exception.
+            try:
+                record["diagnostic_after"] = application.counter(
+                    counter, record["identity"], record["counter_sha256"])
+            except Exception as error:
+                record["diagnostic_error"] = type(error).__name__
+        raise
+
+
 def capture(args, expected, verify, result, stream):
     name = expected["server"]
     group = args.origin_group
@@ -162,8 +182,10 @@ def capture(args, expected, verify, result, stream):
             else:
                 # observing's local wait and child join use the host clock.
                 local = dict(plan, driver_start_ns=plan["origin_start_ns"])
-                opening = stack.enter_context(resources.observing(
-                    args.output / "samples.jsonl", identity, local, digest, port=origin))
+                observer = resources.observing(args.output / "samples.jsonl", identity, local, digest, port=origin)
+                if args.local_resources and args.counter:
+                    observer = local_observer(observer, args.counter, record)
+                opening = stack.enter_context(observer)
                 if opening["sample"].get("listener") != baseline["listener"]:
                     raise ValueError("different upstream listener")
             result["opening"] = opening

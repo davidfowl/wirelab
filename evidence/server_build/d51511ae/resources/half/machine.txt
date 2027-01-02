@@ -1,0 +1,22 @@
+azure-recovery
+7745e3c33a9811511832918b616466c4e19dc573
+7.0.0-1027-azure
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6973P-C
+CPU(s) scaling MHz:                      150%
+2027-01-02T02:45:30Z
+cgroup-tools	2.0.2-2build1
+libc6:amd64	2.39-0ubuntu8.13
+libcrypt1:amd64	1:4.4.36-4build1
+libpcre2-8-0:amd64	10.42-4ubuntu2.2
+debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+Python 3.12.3
+11.0.101
+Microsoft.AspNetCore.App 11.0.1
+Microsoft.NETCore.App 11.0.1
+workload=half
+d51511ae8699eb29d245fb567d4023be4c765568
+a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140  /tmp/tmp.3TCwzWMky3/nginx/objs/nginx
+c9e1e99f5d1e491fb73fd7af729dd64a90eabc03e5d1f37392ce401e260fc245  /srv/wirelab/LOAD_ZIP.zip
+f711539f40517010329b55cf39ecdb7baabd4eb4871e31d526f440ed69a73387  /tmp/tmp.Rnh7iVRhmv/bin/Counter/release/Counter.dll
+0-3

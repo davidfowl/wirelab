@@ -253,7 +253,9 @@ decisions for the private C# origin behind nginx.** HTTP behavior,
 [proof coverage](../evidence/server_build/d51511ae/reader/) and
 interoperability passed.
 It changes how the C# server keeps upload blocks, to meet the allocation
-limit RC11 missed. The ten-minute run that decides this has not happened yet.
+limit RC11 missed. The [first 100/s trial](../evidence/server_build/d51511ae/resources/)
+completed ten minutes of traffic. A falling reported peak stopped the
+resource observer at 120 seconds, leaving allocation unmeasured.
 Blood's and Rattle's files are the same as RC11's.
 
 **[RC11 at d994cb7c](../evidence/server_build/d994cb7c/) has 2 of 7

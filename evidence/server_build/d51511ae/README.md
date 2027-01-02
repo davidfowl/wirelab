@@ -5,7 +5,7 @@
 **Hold at 3 of 7 for the C# private origin behind nginx.** HTTP behavior,
 [proof coverage](reader/) and interoperability passed. The commit is [d51511ae8699eb29d245fb567d4023be4c765568](https://github.com/davidfowl/wirelab/tree/d51511ae8699eb29d245fb567d4023be4c765568).
 It exists to fix the one resource limit [RC11 missed](../d994cb7c/resources/),
-and the official run that checks this has not happened yet.
+but the [first Azure trial](resources/) ended without the final allocation reading.
 
 [CI build](https://github.com/davidfowl/wirelab/actions/runs/53197671485)
 
@@ -86,7 +86,11 @@ separate tests and a bounded Vigil model.
 
 ## Will it meet the allocation limit?
 
-**Probably. Only the official run can say.** We ran the load app from CI for
+**Unknown.** The [100/s Azure trial](resources/) completed all 60,000
+attempts. The resource observer stopped after 120 seconds when the
+reported lifetime peak fell by 16 KiB. No allocation verdict is possible.
+
+Before the Azure trial we ran the load app from CI for
 ten minutes at a time in our container, with the
 [same traffic](../../../bench/soak/origin/proxied.py) and the
 [same scoring](../../../bench/soak/origin/split/allocation.py).
@@ -106,16 +110,14 @@ against a limit of 176.
 
 ## What is still needed?
 
-Four [decisions](../../../docs/READINESS.md#production-exit-criteria) on
-these files, and a strict run:
+Four [decisions](../../../docs/READINESS.md#production-exit-criteria) remain.
 
-- a strict run, with all three parts passing in one attempt
-- resources: ten minutes at 100/s first, then the other
-  [RC11 checks](../d994cb7c/resources/), on [Azure](../../../scripts/azure/README.md#choose-a-workload).
-  If the first still misses, we record it and stop
-- load from a separate host ([#9](https://github.com/davidfowl/wirelab/issues/9))
-- operations: the 12-minute change, an approved fallback and the real
-  deployment tools ([#10](https://github.com/davidfowl/wirelab/issues/10))
-- an uninterrupted clean run and an independent review ([#11](https://github.com/davidfowl/wirelab/issues/11))
+- Resolve the [resource observation](resources/) before a fresh 100/s trial,
+  then check 200/s, waiter progress and upload recovery on Azure.
+- Measure load from a separate host ([#9](https://github.com/davidfowl/wirelab/issues/9)).
+- Exercise the 12-minute change with an approved fallback and the intended
+  deployment tools ([#10](https://github.com/davidfowl/wirelab/issues/10)).
+- Pass all three parts of strict verification in one clean run and obtain
+  independent review ([#11](https://github.com/davidfowl/wirelab/issues/11)).
 
 GitHub keeps the archives for 30 days, until 31 January 2027.
