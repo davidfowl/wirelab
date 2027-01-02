@@ -379,7 +379,7 @@ What we can say about security:
 
 - The parser is stricter than the servers above on the inputs behind request smuggling. That removes a class of bug by refusing the input. It is a design choice, not a measurement.
 - All four servers use generated framing and reuse tables. The [C17 checks](../src/c/README.md#what-the-proof-establishes) distinguish the Lean decisions from the C code that supplies their inputs.
-- Of [24 published CVEs](../evidence/CVE-TESTS.md) we track, 22 have a test and an altered build that the test catches. One rule, behind two of them, is [proved from the wire to the handler](../evidence/HEAD-PATHS.md) in C#. The list was chosen by hand and is not complete. [#70](https://github.com/davidfowl/wirelab/issues/70) to [#74](https://github.com/davidfowl/wirelab/issues/74) widen it and run each test on every server.
+- Of [24 published CVEs](../evidence/CVE-TESTS.md) we track, each has a test and an altered build that the test catches. For two in ASP.NET Core the advisories confirm no cause, so those tests use the inputs of Kestrel's own tests. One rule, behind two of them, is [proved from the wire to the handler](../evidence/HEAD-PATHS.md) in C#. The list was chosen by hand and is not complete. [#70](https://github.com/davidfowl/wirelab/issues/70) to [#74](https://github.com/davidfowl/wirelab/issues/74) widen it and run each test on every server.
 - Small code helps. Each server is a few thousand lines with no HTTP dependency. It also means features that production servers harden for us, such as TLS, are missing.
 
 What we can say about speed:
