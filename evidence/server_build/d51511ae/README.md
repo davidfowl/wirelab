@@ -4,8 +4,8 @@
 
 **Hold at 3 of 7 for the C# private origin behind nginx.** HTTP behavior,
 [proof coverage](reader/) and interoperability passed. The commit is [d51511ae8699eb29d245fb567d4023be4c765568](https://github.com/davidfowl/wirelab/tree/d51511ae8699eb29d245fb567d4023be4c765568).
-It exists to fix the one resource limit [RC11 missed](../d994cb7c/resources/),
-but the [first Azure trial](resources/) ended without the final allocation reading.
+[New Azure measurements](resources/azure/) meet both allocation limits.
+The 20-wave trial failed. Quiet RSS grew 14.49% against a 10% limit.
 
 [CI build](https://github.com/davidfowl/wirelab/actions/runs/53197671485)
 
@@ -86,9 +86,12 @@ separate tests and a bounded Vigil model.
 
 ## Will it meet the allocation limit?
 
-**Unknown.** The [100/s Azure trial](resources/) completed all 60,000
-attempts. The resource observer stopped after 120 seconds when the
-reported lifetime peak fell by 16 KiB. No allocation verdict is possible.
+**Yes at both measured rates.** After the [incomplete first trial](resources/),
+the [four new Azure runs](resources/azure/) measured 31.14 KiB above payload
+per checked reply at 100/s and 18.11 KiB at 200/s. A client waiting behind
+64 occupied slots got its reply in 261 ms. The 20 upload waves recovered
+within 46 ms each. A fall in the Linux peak estimate invalidated that
+record. The quiet readings independently exceeded the growth limit.
 
 Before the Azure trial we ran the load app from CI for
 ten minutes at a time in our container, with the
@@ -112,8 +115,8 @@ against a limit of 176.
 
 Four [decisions](../../../docs/READINESS.md#production-exit-criteria) remain.
 
-- Resolve the [resource observation](resources/) before a fresh 100/s trial,
-  then check 200/s, waiter progress and upload recovery on Azure.
+- Resolve [quiet memory growth and peak accounting](resources/azure/#what-failed-in-the-upload-waves)
+  before accepting resource use.
 - Measure load from a separate host ([#9](https://github.com/davidfowl/wirelab/issues/9)).
 - Exercise the 12-minute change with an approved fallback and the intended
   deployment tools ([#10](https://github.com/davidfowl/wirelab/issues/10)).

@@ -1,8 +1,12 @@
 [RC12](../) · [Release limits](../../../../bench/soak/origin/#release-limits) · [Resource gate #4](https://github.com/davidfowl/wirelab/issues/4)
 
-# Did RC12 fix the allocation overrun?
+# Why was the first RC12 resource run incomplete?
 
-**Unknown.** [The first Azure trial](https://github.com/davidfowl/wirelab/actions/runs/53237308885)
+[The subsequent Azure measurements](azure/) resolved the allocation
+question and found a separate quiet memory miss. The first run below
+remains incomplete.
+
+**Original result.** [The first Azure trial](https://github.com/davidfowl/wirelab/actions/runs/53237308885)
 completed ten minutes of traffic at 100 requests/s. The resource observer
 stopped after two minutes. Its failure prevented the final allocation
 reading, so we cannot compare RC12 with the 96 KiB limit per checked reply.

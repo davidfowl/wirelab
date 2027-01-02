@@ -2,8 +2,9 @@
 
 [**Server RC12 at d51511ae**](d51511ae/) has **3 of 7** decisions for the
 private C# origin behind nginx. HTTP behavior, [proof coverage](d51511ae/reader/)
-and interoperability passed. The official resource run still needs to
-show whether reusing upload blocks fixes RC11's allocation overrun.
+and interoperability passed. [Azure measurements](d51511ae/resources/azure/)
+meet both allocation limits. Growth in quiet process memory exceeded
+the 10% limit across 20 waves.
 
 [**Server RC11 at d994cb7c**](d994cb7c/) is built. Both clean runs made the
 same 78 file copies, and all 12 builds passed the server suite. The C#
