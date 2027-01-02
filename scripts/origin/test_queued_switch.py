@@ -6,6 +6,16 @@ from . import queued_switch as trial
 
 
 class ManagedRollback(TestCase):
+    def test_replay_requires_the_requested_pair(self):
+        for rc12 in (False, True):
+            pair = trial.rollout.services(rc12).targets()
+            report = dict(builds=[t.identity() for t in pair],
+                          template=trial.sha256(trial.driver.template().encode()).hexdigest(), nginx="wrong")
+            with self.assertRaisesRegex(ValueError, "wrong inputs"):
+                trial.check(report, rc12=not rc12)
+            with self.assertRaisesRegex(ValueError, "wrong nginx"):
+                trial.check(report, rc12=rc12)
+
     def test_outcomes(self):
         def totals(n):
             return dict(dict.fromkeys(trial.outcomes.COMMON, 0), HandlerTimeout=0, Completed=n)

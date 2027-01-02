@@ -49,3 +49,49 @@ class Receipt(SyntheticOrigin):
                             ("cpu.max", "500000 100000"), ("memory.max", "max"), ("memory.swap.max", "1")):
             with change(unit / file, value), self.assertRaises(ValueError):
                 self.read(8100)
+
+
+class Lifetime(SyntheticOrigin):
+    def setUp(self):
+        super().setUp()
+
+        def sample(i):
+            row = self.sample()
+            row["identity"]["pid"] += i
+            return row
+
+        def unit(i):
+            return dict(origin=sample(i), parent=dict(peak_bytes=48 << 20))
+
+        self.report = dict(units=[unit(i) for i in range(3)], samples=[
+            dict(first=i, readings=[dict(sample(j), service=unit(j)) for j in (i, i + 1)])
+            for i in (0, 1)])
+        self.first = self.report["samples"][0]["readings"][1]
+        self.last = self.report["samples"][1]["readings"][0]
+
+    def test_check_both_reads_and_readiness(self):
+        original = json.dumps(self.report)
+        receipt.check_lifetimes(self.report)
+        # Only the secondary observation moves. The two primary reads agree.
+        second = self.first["service"]["origin"]
+        for value in (32767, 32769, (176 << 10) + 1):
+            with patch.dict(second, hwm_kib=value), self.assertRaises(ValueError):
+                receipt.check_lifetimes(self.report)
+        with patch.dict(self.report["units"][1]["origin"], hwm_kib=32769), self.assertRaises(ValueError):
+            receipt.check_lifetimes(self.report)
+        self.assertEqual(original, json.dumps(self.report))
+
+    def test_unit_and_origin_ceilings(self):
+        parent = self.last["service"]["parent"]
+        origin = self.last["service"]["origin"]
+        with patch.dict(parent, peak_bytes=384 << 20), patch.dict(origin, peak_bytes=384 << 20, hwm_kib=176 << 10):
+            receipt.check_lifetimes(self.report)
+        for row, change in ((parent, dict(peak_bytes=(384 << 20) + 1)),
+                            (parent, dict(peak_bytes=(48 << 20) - 1)),
+                            (origin, dict(peak_bytes=(384 << 20) + 1)),
+                            (origin, dict(hwm_kib=(176 << 10) + 1)),
+                            (origin["identity"], dict(start_ticks=999)),
+                            (origin["identity"], dict(group_inode=123)),
+                            (origin["cpu"], dict(usage_usec=8999999))):
+            with self.subTest(change=change), patch.dict(row, change), self.assertRaises(ValueError):
+                receipt.check_lifetimes(self.report)

@@ -48,6 +48,8 @@ on:
           - units
           - managed
           - queue
+          - managed-rc12
+          - queue-rc12
           - download
           - backlog
           - nginx

@@ -14,14 +14,22 @@ from bench.rollout.receipts.reload import standby
 from bench.rollout.receipts.replay import require
 from bench.soak.run import BUDGET, ask
 from evidence.server_build import edge
-from evidence.server_build.b9923a21.rollout.run import driver, RC10
+from evidence.server_build.b9923a21.rollout.run import driver, RC9, RC10
+from evidence.server_build.d51511ae.rollout.run import RC11, RC12
 
 
 def route(listener, port):
     return driver.template().replace("EDGE_PORT", str(listener)).replace("ORIGIN_PORT", str(port))
 
 
-def switch(root, master, listener, current, target, *, lose_reply=False):
+def check_nginx(digest, *, rc12):
+    pair = (RC11, RC12) if rc12 else (RC9, RC10)
+    for revision in pair:
+        pins = driver.BASE / revision[:8] / "interop/SHA256SUMS"
+        require(f"{digest}  peers/nginx/objs/nginx" in pins.read_text().splitlines(), "wrong nginx")
+
+
+def switch(root, master, listener, current, target, *, lose_reply=False, rc12=False):
     """Acknowledge signal delivery only. Retirement requires the master's notices."""
     ports = {listener, current, target}
     require(len(ports) == 3 and all(0 < p < 65536 for p in ports), "invalid route")
@@ -35,9 +43,7 @@ def switch(root, master, listener, current, target, *, lose_reply=False):
         master_fd = os.pidfd_open(master)
         stack.callback(os.close, master_fd)
         require((root / "nginx.pid").read_text().strip() == str(master), "wrong master")
-        pins = driver.BASE / RC10[:8] / "interop/SHA256SUMS"
-        require(f"{edge.fingerprint(nginx)}  peers/nginx/objs/nginx" in pins.read_text().splitlines(),
-                "wrong nginx")
+        check_nginx(edge.fingerprint(nginx), rc12=rc12)
         require(config.read_text() == route(listener, current), "unexpected current route")
         with NamedTemporaryFile("w", dir=root, delete=False) as staged:
             stack.callback(Path(staged.name).unlink, missing_ok=True)
@@ -53,7 +59,7 @@ def switch(root, master, listener, current, target, *, lose_reply=False):
         print("signalled", flush=True)
 
 
-async def change(proxy, index, now, step):
+async def change(proxy, index, now, step, *, rc12=False):
     """Exercise one acknowledged switch and one loss. The caller holds the POST."""
     def senders():
         return standby.reload_senders((proxy.root / "workers.log").read_text(), proxy.master.pid)
@@ -66,7 +72,7 @@ async def change(proxy, index, now, step):
     child = await asyncio.create_subprocess_exec(
         sys.executable, "-B", "-m", "scripts.origin.switch", proxy.root, str(proxy.master.pid),
         str(proxy.port), str(current), str(target), *(["--lose-reply"] if index else []),
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        *(["--rc12"] if rc12 else []), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
     step["helper_pid"] = child.pid
     try:
         output, _ = await child.communicate()
@@ -93,4 +99,5 @@ if __name__ == "__main__":
     for name in ("master", "listener", "current", "target"):
         parser.add_argument(name, type=int)
     parser.add_argument("--lose-reply", action="store_true", help="test only: die after signalling")
+    parser.add_argument("--rc12", action="store_true")
     switch(**vars(parser.parse_args()))

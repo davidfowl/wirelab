@@ -15,6 +15,8 @@ from . import recovery
 from .lifecycle import LIFETIME, az, GROUP, group, lease, OWNER, require, reserve, storage
 
 BASE = Path("evidence/server_build")
+RC12_SERVICES = ("managed-rc12", "queue-rc12")
+RC12_ROLLOUTS = ("rc12", *RC12_SERVICES)
 ARCHIVES = {
     "RC10_ZIP": (BASE / "b9923a21/resources/archives.csv", "writer-half-load.zip"),
     "RC9_ZIP": (BASE / "5fcf11ef/archives.csv", "load-dotnet.zip"),
@@ -50,12 +52,14 @@ def plan(env):
         "benchmark": ("compare", "sendfile", "profile", "collect", "nightly-csharp", "nightly-blood",
                       "soak-csharp", "soak-aot", "soak-blood", "soak-rattle", "soak-kestrel", "soak-go"),
         "recovery": ("half", "mixed", "waiter", "recovery"),
-        "rollout": ("default", "rc11", "rc12", "supervised", "download", "backlog", "nginx",
+        "rollout": ("default", "rc11", *RC12_ROLLOUTS, "supervised", "download", "backlog", "nginx",
                     "units", "managed", "queue"),
     }
     require(workload in choices.get(mode, ("default",)), "Choose a workload for this mode")
     if workload != "default":
         args["WORKLOAD"] = workload
+    if workload in RC12_SERVICES:
+        require(env.get("REVIEWED_SHA"), "The RC12 service review requires a pinned Dsv7 controller")
     if env.get("REVIEWED_SHA"):
         require(env["REVIEWED_SHA"] == harness, "Dispatch changed from the reviewed main SHA")
         require(env.get("WIRELAB_VM_GENERATION") == "v7", "Reviewed batch requires Dsv7")
@@ -90,7 +94,7 @@ def inputs(mode, revision=None, workload=None):
             "RC10_ZIP": (BASE / "b9923a21/archives.csv", "load-dotnet.zip"),
             "RC11_ZIP": (BASE / "d994cb7c/archives.csv", "load-dotnet.zip"),
         }
-    elif mode == "rollout" and workload == "rc12":
+    elif mode == "rollout" and workload in RC12_ROLLOUTS:
         archives = {
             "RC11_ZIP": (BASE / "d994cb7c/archives.csv", "load-dotnet.zip"),
             "RC12_ZIP": (BASE / "d51511ae/archives.csv", "load-dotnet.zip"),
@@ -186,10 +190,10 @@ test "$(git rev-parse HEAD)" = {sha}
 """
 
 
-def load_hosts(prefix, generation):
+def load_hosts(prefix, generation, roles=("origin", "driver")):
     # Record Azure's observed sizes separately for each role before guest setup.
     hosts = {}
-    for role in ("origin", "driver"):
+    for role in roles:
         size = az("vm", "show", "-g", GROUP, "--name", prefix + "-" + role,
                   "--query", "hardwareProfile.vmSize", private=True)
         require(size == "Standard_D4s_" + generation, f"Unexpected load {role} VM size")
@@ -228,6 +232,8 @@ def launch(settings, folder):
     require(lease(group()) == (owner, expiry), "Lease changed during deployment")
     if mode == "load":
         settings.update(load_hosts(prefix, generation))
+    elif mode == "rollout" and settings.get("WORKLOAD") in RC12_SERVICES:
+        settings.update(load_hosts(prefix, generation, ("origin",)))
     auth = ["--account-name", account, "--auth-mode", "login"]
     for attempt in range(12):
         try:

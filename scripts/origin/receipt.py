@@ -2,7 +2,8 @@
 from pathlib import Path
 import subprocess
 
-from bench.soak.origin import limits
+from bench.soak import run
+from bench.soak.origin import limits, resources
 from bench.soak.origin.replay import integer
 
 PORTS = (8100, 8101)
@@ -50,6 +51,37 @@ def check(samples):
 
 def check_generations(samples):
     _check(samples, GENERATIONS)
+
+
+def check_lifetimes(report):
+    """After validating the schedule and units, include the second read at each milestone.
+
+    The #535 allowance only covered two historical archives. A decrease
+    in either series still rejects a new rehearsal, even by one page.
+    """
+    previous = [None] * len(GENERATIONS)
+    peaks = [0] * len(GENERATIONS)
+
+    def observe(index, row):
+        if resources.hwm_drop(row, previous[index]):
+            raise ValueError("lifetime counter decreased")
+        if row["peak_bytes"] > resources.PEAK_BYTES or row["hwm_kib"] > run.PLAN_KIB["C#"](0):
+            raise ValueError("rollout memory ceiling exceeded")
+        previous[index] = row
+
+    def unit(index, snapshot):
+        observe(index, snapshot["origin"])
+        peak = integer(snapshot["parent"]["peak_bytes"])
+        if not peaks[index] <= peak <= resources.PEAK_BYTES:
+            raise ValueError("service peak decreased or exceeded budget")
+        peaks[index] = peak
+
+    for i, ready in enumerate(report["units"]):
+        unit(i, ready)
+    for point in report["samples"]:
+        for i, row in enumerate(point["readings"], point["first"]):
+            observe(i, row)
+            unit(i, row["service"])
 
 
 def unit_path(port, control, mount):

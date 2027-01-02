@@ -76,13 +76,22 @@ def exit_status(record, key):
     return value
 
 
-def audit(path, digest, harness, expected):
-    if not re.fullmatch("[0-9a-f]{40}", harness) or path.stat().st_size > watch.MAX_BYTES:
-        raise ValueError("invalid revision or result size")
+def check_revisions(harness, revision):
+    if not re.fullmatch("[0-9a-f]{40}", harness):
+        raise ValueError("invalid harness revision")
+    if revision is not None and (revision == harness or not re.fullmatch("[0-9a-f]{40}", revision)):
+        raise ValueError("expected a distinct full candidate revision")
+
+
+def audit(path, digest, harness, expected, *, revision=None):
+    check_revisions(harness, revision)
+    if path.stat().st_size > watch.MAX_BYTES:
+        raise ValueError("invalid result size")
     with path.open("rb") as source:
         if file_digest(source, "sha256").hexdigest() != digest:
             raise ValueError("different result archive")
-    status = watch.receipt(path, "load", harness, harness)
+    # Earlier writer runs used the main SHA in both receipt fields.
+    status = watch.receipt(path, "load", harness, revision or harness)
     data = records(path)
     hosts = json.loads(data["load-hosts.json"])
     size = hosts["origin"]
@@ -102,6 +111,17 @@ def audit(path, digest, harness, expected):
             or "control_archive" in plan or "local_resources" in plan):
         raise ValueError("expected separate-host candidate trial")
     machine = data["machine.txt"].decode().splitlines()
+    if revision is not None:
+        # guest.sh records the candidate commit and the digest of the inner
+        # load ZIP, separately from the main SHA and results.tgz digest.
+        candidate = plan.get("candidate", {})
+        pin = candidate.get("archive_sha256")
+        revisions = [line for line in machine[2:] if re.fullmatch("[0-9a-f]{40}", line)]
+        archives = [line for line in machine if line.endswith("/LOAD_ZIP.zip")]
+        if (candidate.get("revision") != revision or not isinstance(pin, str)
+                or not re.fullmatch("[0-9a-f]{64}", pin)
+                or revisions != [revision] or archives != [f"{pin}  /srv/wirelab/LOAD_ZIP.zip"]):
+            raise ValueError("different candidate revision or load ZIP")
     exchange = plan["clock_exchange"]
     schedule = f'rate={plan["rate"]} drift_ppb={exchange["drift_ppb"]} error_ns={exchange["error_ns"]}'
     enabled = bool(data.keys() & WITNESS)
@@ -116,6 +136,8 @@ def audit(path, digest, harness, expected):
                   host_exit=exit_status(transport, "host_exit"), driver_exit=exit_status(transport, "driver_exit"),
                   forwarding_ssh=timing(data["ssh.time"]), driver=timing(data["driver.stderr"], remote=True))
     report["pair_exit"] = pair.pair_status(report["host_exit"], report["driver_exit"])
+    if revision is not None:
+        report["revision"] = revision
     if enabled:
         stream_digest, footer = data["witness.jsonl"]
         end = json.loads(data["witness-exit.json"])
@@ -129,17 +151,24 @@ def audit(path, digest, harness, expected):
     return report
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=Path, help="original results.tgz")
     parser.add_argument("sha256", help="Result SHA-256 from the collection job")
     parser.add_argument("harness", help="reviewed main commit")
-    parser.add_argument("writer", type=Path, help="original writer-half-load.zip")
-    args = parser.parse_args()
-    candidate = archive.selected(Path("evidence/server_build/b9923a21"), args.writer,
-                                 RC10, "dotnet", "left", probe_revision=WRITER)
+    parser.add_argument("archive", type=Path, help="original load ZIP, default RC10 writer-half-load.zip")
+    parser.add_argument("--revision", help="full candidate SHA for a load dispatched with an explicit revision")
+    args = parser.parse_args(argv)
     try:
-        report = audit(args.results, args.sha256, args.harness, candidate)
+        check_revisions(args.harness, args.revision)
+        revision = args.revision or RC10
+        candidate = archive.selected(Path("evidence/server_build") / revision[:8], args.archive,
+                                     revision, "dotnet", "left", probe_revision=WRITER if revision == RC10 else None)
+        report = audit(args.results, args.sha256, args.harness, candidate, revision=args.revision)
     except (KeyError, OSError, ValueError, TypeError, AttributeError, tarfile.TarError):
         parser.error("incomplete or mismatched transport evidence")
     print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

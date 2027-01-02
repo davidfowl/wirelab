@@ -1,17 +1,17 @@
-"""Exercise the systemd origin services on the original uninterrupted RC10 schedule."""
-from argparse import Namespace
+"""Exercise the systemd origin services on the uninterrupted 720-second schedule."""
+from argparse import ArgumentParser, Namespace
 import gzip
 from hashlib import sha256
 import json
 from pathlib import Path
 import signal
 import socket
-import sys
 
 from bench.rollout.receipts.reload import standby
 from bench.rollout.receipts.replay import require
 from bench.soak.run import BUDGET
 from evidence.server_build.b9923a21.rollout import replay, run
+from evidence.server_build.d51511ae.rollout import run as candidate
 from . import managed, receipt, switch
 
 MARKS = ("held", "reload", "helper_exit", "first", "fresh", "released", "exited", "stopped")
@@ -61,6 +61,8 @@ def handoff(report):
 
 
 class Services(run.Monitor):
+    rc12 = False
+
     def __init__(self, args, report):
         super().__init__(args, report)
         report.update(units=[], stopped=[])
@@ -78,7 +80,7 @@ class Services(run.Monitor):
         return port, instance
 
     def reload_controller(self, proxy, old, new):
-        return lambda index, now, step: switch.change(proxy, index, now, step)
+        return lambda index, now, step: switch.change(proxy, index, now, step, rc12=self.rc12)
 
     async def shutdown(self, instance):
         await instance.shutdown()
@@ -103,22 +105,46 @@ class Services(run.Monitor):
         handoff(report)
 
 
-def review(folder):
+class RC12Services(Services):
+    rc12 = True
+    targets = staticmethod(candidate.targets)
+
+
+def services(rc12):
+    return RC12Services if rc12 else Services
+
+
+def review(folder, *, rc12=False):
     report = json.loads((folder / "report.json").read_bytes())
     raw = gzip.decompress((folder / "traffic.json.gz").read_bytes())
     status = int((folder / "capture.txt").read_text())
-    replay.check(report, raw, (folder / "switches.trace").read_text(), status, fallback=run.RC9)
+    replay.check_pair(report, raw, (folder / "switches.trace").read_text(), status, services(rc12).targets())
     require(json.loads(raw)["ports"] == list(receipt.GENERATIONS), "unexpected service ports")
     check_units(report)
     require(status == 0, "traffic or measurement miss")
-    return handoff(report)
+    trace = handoff(report)
+    if rc12:
+        receipt.check_lifetimes(report)
+    return trace
+
+
+def arguments(description, inputs):
+    parser = ArgumentParser(description=description, allow_abbrev=False)
+    parser.add_argument("--rc12", action="store_true", help="RC11 → RC12 → fresh RC11")
+    parser.add_argument("--replay", type=Path)
+    parser.add_argument("paths", type=Path, nargs="*", help=inputs)
+    args = parser.parse_args()
+    if len(args.paths) != (0 if args.replay else len(inputs.split())):
+        parser.error(f"expected {inputs} or --replay PATH")
+    return args
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--replay":
-        print(review(Path(sys.argv[2])), end="")
+    args = arguments(__doc__, "nginx fallback writer output")
+    if args.replay:
+        print(review(args.replay, rc12=args.rc12), end="")
     else:
         require({n for _, n in socket.if_nameindex()} == {"lo"}, "requires private loopback")
-        nginx, fallback, writer, output = map(Path, sys.argv[1:])
+        nginx, fallback, writer, output = args.paths
         run.capture(Namespace(nginx=nginx, archives=[fallback, writer], output=output,
-                              driver_cpu=None, groups=[None] * 3, rss_rollup=False), Services)
+                              driver_cpu=None, groups=[None] * 3, rss_rollup=False), services(args.rc12))

@@ -11,7 +11,7 @@ prefix=/sys/fs/cgroup/wirelab
 groups=("$prefix-before" "$prefix-candidate" "$prefix-after")
 nofile=512:512
 case "$workload" in
-  units|managed|queue)
+  units|managed|queue|managed-rc12|queue-rc12)
     # systemd owns these units and delegates their leaves to the wrappers.
     echo "workload=$workload" >> "$RESULTS/machine.txt"
     exec bash scripts/origin/guest.sh "$workload"

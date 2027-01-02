@@ -1,14 +1,15 @@
 #:property PublishAot=false
-// Run with .NET 11. The arguments are the RC10 kit and strict-job Http11.dll, in that order.
+// Run with .NET 11. The arguments are the archived kit and strict-job Http11.dll, in that order.
 // Compare managed inputs only. Never rewrite a DLL or treat either identity as the other.
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 
-bool azure = args is [_, _, "--azure"];
+bool rc12 = args is [_, _, "--azure-rc12"];
+bool azure = rc12 || args is [_, _, "--azure"];
 if (args.Length != 2 && !azure)
-    throw new ArgumentException("Expected kit and strict Http11.dll paths, optionally followed by --azure");
+    throw new ArgumentException("Expected kit and strict Http11.dll paths, optionally followed by --azure or --azure-rc12");
 int shift = azure ? 8 : 24;
 
 using var kitFile = File.OpenRead(args[0]);
@@ -75,16 +76,24 @@ for (int i = 0; i < rows; i++)
     jobMetadata.AsSpan(start + i * 6, 4).Clear();
 }
 Require(kitMetadata.AsSpan().SequenceEqual(jobMetadata), "remaining CLI metadata");
-CheckFile(kitFile, "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e");
-CheckFile(jobFile, azure
-    ? "72228ae8479d7a52a918cd1347f6725b97b4d38172249e11d8bd317c92a42dab"
-    : "948bacd3e8910d037bc3b7a45d1edc5b8e603aaf2b6919a95cdcf191ceb4efc4");
+if (rc12)
+{
+    CheckFile(kitFile, "96fc480d2432004520f8e230972efe879f58d1cca35acbc344af55e514e9dc91");
+    CheckFile(jobFile, "ede806929963be0dd44f4549725c963eb15309013426c03431c55c71a42045e2");
+}
+else
+{
+    CheckFile(kitFile, "f0590cb28a7d5c2565a56f9da7619f40bfc51db21d2c9eefa4b947245635483e");
+    CheckFile(jobFile, azure
+        ? "72228ae8479d7a52a918cd1347f6725b97b4d38172249e11d8bd317c92a42dab"
+        : "948bacd3e8910d037bc3b7a45d1edc5b8e603aaf2b6919a95cdcf191ceb4efc4");
+}
 Console.WriteLine($"{count} method bodies, {rows} field addresses shifted by {shift}, {data.Length} static bytes");
 
 static void CheckFile(FileStream file, string expected)
 {
     file.Position = 0;
-    Require(Convert.ToHexStringLower(SHA256.HashData(file)) == expected, "RC10 identity");
+    Require(Convert.ToHexStringLower(SHA256.HashData(file)) == expected, "library identity");
 }
 
 static void Require(bool ok, string check)

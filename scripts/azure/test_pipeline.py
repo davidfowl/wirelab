@@ -64,6 +64,13 @@ class PipelineTests(TestCase):
                     if not change:
                         self.assertEqual(json.loads(record.read_text()), dict(harness=SHA, origin=size, driver=size))
 
+    def test_managed_rehearsal_records_only_the_single_origin(self):
+        with patch.object(provision, "az", return_value="Standard_D4s_v7") as az:
+            self.assertEqual(provision.load_hosts("wl-123-1", "v7", ("origin",)),
+                             {"ORIGIN_SIZE": "Standard_D4s_v7"})
+            az.assert_called_once_with("vm", "show", "-g", provision.GROUP, "--name",
+                                       "wl-123-1-origin", "--query", "hardwareProfile.vmSize", private=True)
+
     def test_wrong_load_generation(self):
         for sizes in (["Standard_D4s_v5"], ["Standard_D4s_v7", "Standard_D4s_v5"], ["Standard_D4s_v7", None]):
             with self.subTest(sizes=sizes), patch.object(provision, "az", side_effect=sizes):

@@ -1,4 +1,5 @@
 """Synthetic load archives and GNU time records. No VM or SSH connection."""
+from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -44,7 +45,7 @@ class Transport(TestCase):
                              app={"Probe.dll": "c" * 64, "Http11.dll": "d" * 64},
                              candidate=dict(archive_sha256="f" * 64, route_args=[], outcome_args=["--outcomes"]))
         self.plan, _ = fixture()
-        self.plan.update(self.expected, rate=100, split_driver=True, collect_outcomes=True, counter_sha256="a" * 64)
+        self.plan.update(deepcopy(self.expected), rate=100, split_driver=True, collect_outcomes=True, counter_sha256="a" * 64)
         self.files = {
             "receipt": f"load {h} {h} 1\n".encode(),
             "machine.txt": f"azure-load\n{h}\nrate=100 drift_ppb=1 error_ns=1\nload_witness=0\n".encode(),
@@ -55,7 +56,7 @@ class Transport(TestCase):
             "driver.stderr": PREAMBLE + TIMES,
         }
 
-    def audit(self, duplicate=None, digest=None):
+    def audit(self, duplicate=None, digest=None, *, revision=None):
         self.files["trial/plan.json"] = json.dumps(self.plan).encode()
         with tarfile.open(self.path, "w:gz") as archive:
             for name, data in self.files.items():
@@ -65,7 +66,63 @@ class Transport(TestCase):
                 if name == duplicate:
                     archive.addfile(entry, BytesIO(data))
         return transport.audit(self.path, digest or sha256(self.path.read_bytes()).hexdigest(),
-                               self.harness, self.expected)
+                               self.harness, self.expected, revision=revision)
+
+    def explicit(self):
+        revision = "a" * 40
+        self.expected["candidate"]["revision"] = self.plan["candidate"]["revision"] = revision
+        self.files["receipt"] = f"load {self.harness} {revision} 1\n".encode()
+        pins = f"{revision}\n{'f' * 64}  /srv/wirelab/LOAD_ZIP.zip\n".encode()
+        self.files["machine.txt"] = self.files["machine.txt"].replace(b"rate=", pins + b"rate=")
+        return revision
+
+    def test_explicit_archive_and_harness(self):
+        revision = self.explicit()
+        report = self.audit(revision=revision)
+        self.assertEqual((report["harness"], report["revision"], report["guest_exit"]),
+                         (self.harness, revision, 1))
+        self.assertEqual(report["archive_sha256"], "f" * 64)
+        with self.assertRaises(ValueError):
+            self.audit()
+        for bad in (self.harness, revision[:8], "", "b" * 40):
+            with self.subTest(revision=bad), self.assertRaises(ValueError):
+                self.audit(revision=bad)
+        for change in (dict(revision="b" * 40), dict(archive_sha256="b" * 64)):
+            with patch.dict(self.plan["candidate"], change), self.assertRaises(ValueError):
+                self.audit(revision=revision)
+        for key in ("revision", "archive_sha256"):
+            with (patch.dict(self.plan["candidate"]), patch.dict(self.expected["candidate"]),
+                  self.assertRaises(ValueError)):
+                del self.plan["candidate"][key], self.expected["candidate"][key]
+                self.audit(revision=revision)
+
+    def test_explicit_receipt_and_machine_pins(self):
+        revision = self.explicit()
+        for bad in (f"load {revision} {self.harness}", f"load {self.harness} {self.harness}"):
+            with patch.dict(self.files, receipt=f"{bad} 1\n".encode()), self.assertRaises(ValueError):
+                self.audit(revision=revision)
+        machine = self.files["machine.txt"]
+        source = revision.encode()
+        digest = b"f" * 64
+        for old, new in ((source, b""), (source, b"prefix=" + source), (source, source + b"\n" + source),
+                         (digest, b"0" * 64), (digest, b"x" + digest), (b"LOAD_ZIP.zip", b"RC10_ZIP.zip"),
+                         (b"/srv/wirelab/", b"/tmp/")):
+            with (self.subTest(new=new), patch.dict(self.files, {"machine.txt": machine.replace(old, new)}),
+                  self.assertRaises(ValueError)):
+                self.audit(revision=revision)
+
+    def test_cli_selects_from_reviewed_records(self):
+        args = ["results.tgz", "b" * 64, self.harness, "load.zip"]
+        for pin in (None, transport.RC10, "a" * 40):
+            revision = pin or transport.RC10
+            with (self.subTest(revision=pin), patch.object(transport.archive, "selected") as selected,
+                  patch.object(transport, "audit", return_value={}) as audit, patch("builtins.print")):
+                transport.main(args + (["--revision", pin] if pin else []))
+                selected.assert_called_once_with(Path("evidence/server_build") / revision[:8], Path("load.zip"),
+                                                 revision, "dotnet", "left",
+                                                 probe_revision=transport.WRITER if revision == transport.RC10 else None)
+                audit.assert_called_once_with(Path("results.tgz"), args[1], self.harness,
+                                              selected.return_value, revision=pin)
 
     def test_keep_original_result_and_separate_stress(self):
         for rate in (100, 200, 400):
