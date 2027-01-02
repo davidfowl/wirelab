@@ -2,7 +2,10 @@
 # One disposable Azure rollout guest, after archive and nginx validation.
 set -euo pipefail
 mode=${1:?}
-[[ $mode == units || $mode == managed || $mode == queue ]]
+case "$mode" in
+  units|managed|queue|managed-rc12|queue-rc12) ;;
+  *) exit 2 ;;
+esac
 [[ $EUID == 0 && ${MODE:-} == rollout && ${WORKLOAD:-} == "$mode" ]]
 [[ -z ${GITHUB_ACTIONS:-} && $(cat /proc/1/comm) == systemd ]]
 [[ ${HARNESS:?} == "$(git rev-parse HEAD)" && $HARNESS == "${REVISION:?}" ]]
@@ -10,15 +13,20 @@ mode=${1:?}
 umask 077
 out=$RESULTS/service
 mkdir "$out"
-archive=${RC10_ZIP:?}
+options=()
+if [[ $mode == *-rc12 ]]; then
+  options=(--rc12)
+  archive=${RC12_ZIP:?}
+  fallback=${RC11_ZIP:?}
+else
+  archive=${RC10_ZIP:?}
+  if [[ $mode != units ]]; then fallback=${RC9_ZIP:?}; fi
+fi
 base=/opt/wirelab
 logs=/run/wirelab-test
 unit=wirelab-origin@.service
 ports=(8100 8101)
-if [[ $mode != units ]]; then
-  ports+=(8102)
-  fallback=${RC9_ZIP:?}
-fi
+if [[ $mode != units ]]; then ports+=(8102); fi
 units=()
 for port in "${ports[@]}"; do units+=("wirelab-origin@$port.service"); done
 test ! -e /run/systemd/system/$unit
@@ -33,20 +41,21 @@ cp -r "$DOTNET_ROOT"/{dotnet,host,shared} "$base/dotnet/"
 chmod -R a+rX "$base/dotnet"
 {
   echo "$HARNESS $mode"
+  if [[ $mode == *-rc12 ]]; then echo "vm_size=${ORIGIN_SIZE:?}"; fi
   systemctl --version | head -1
   uname -r
   "$base/dotnet/dotnet" --list-runtimes
   sha256sum "$archive" "$base/service.py" "scripts/origin/$unit" | cut -d' ' -f1
 } > "$out/machine.txt"
 stage=$(mktemp -d)
-python3 -B - "$archive" "$stage" "${fallback:-}" <<'PY'
+python3 -B - "$archive" "$stage" "${fallback:-}" "$mode" <<'PY'
 import sys
 from pathlib import Path
 from evidence.server_build import edge, reader
-from evidence.server_build.b9923a21.rollout import run
+from scripts.origin.rollout import services
 if reader._runtime() != "11.0.1":
     raise ValueError("different runtime")
-fallback, writer = run.targets(run.RC9)
+fallback, writer = services(sys.argv[4].endswith("-rc12")).targets()
 root = Path(sys.argv[2])
 _, verify = edge.stage(root / "writer", Path(sys.argv[1]), writer)
 verify()
@@ -107,17 +116,17 @@ if [[ -n ${fallback:-} ]]; then
   sha256sum "$fallback" "$NGINX" | cut -d' ' -f1 >> "$out/machine.txt"
   status=0
   runner=("${enter[@]}" python3 -B -m)
-  if [[ $mode == queue ]]; then
-    "${runner[@]}" scripts.origin.queued_switch "$NGINX" "$out" || status=$?
+  if [[ $mode == queue || $mode == queue-rc12 ]]; then
+    "${runner[@]}" scripts.origin.queued_switch "$NGINX" "$out" "${options[@]}" || status=$?
   else
-    "${runner[@]}" scripts.origin.rollout "$NGINX" "$fallback" "$archive" "$out" || status=$?
+    "${runner[@]}" scripts.origin.rollout "$NGINX" "$fallback" "$archive" "$out" "${options[@]}" || status=$?
   fi
   echo "$status" > "$out/capture.txt"
   (( status == 0 )) || exit "$status"
-  if [[ $mode == queue ]]; then
-    python3 -B -m scripts.origin.queued_switch --replay "$out/queue.json" > "$out/queue.trace"
+  if [[ $mode == queue || $mode == queue-rc12 ]]; then
+    python3 -B -m scripts.origin.queued_switch --replay "$out/queue.json" "${options[@]}" > "$out/queue.trace"
   else
-    python3 -B -m scripts.origin.rollout --replay "$out" > "$out/service.trace"
+    python3 -B -m scripts.origin.rollout --replay "$out" "${options[@]}" > "$out/service.trace"
   fi
 else
   "${enter[@]}" python3 -B -m scripts.origin.managed "$out"

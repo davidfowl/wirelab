@@ -6,7 +6,6 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import socket
-import sys
 from tempfile import TemporaryDirectory
 from time import monotonic_ns
 
@@ -51,12 +50,10 @@ def check_counts(report):
             "missing final credit")
 
 
-def measurement_groups(report):
-    require(report["builds"] == [t.identity() for t in run.targets(run.RC9)]
+def measurement_groups(report, *, rc12=False):
+    require(report["builds"] == [t.identity() for t in rollout.services(rc12).targets()]
             and report["template"] == sha256(driver.template().encode()).hexdigest(), "wrong inputs")
-    for revision in (run.RC9, run.RC10):
-        pins = driver.BASE / revision[:8] / "interop/SHA256SUMS"
-        require(f'{report["nginx"]}  peers/nginx/objs/nginx' in pins.read_text().splitlines(), "wrong nginx")
+    switch.check_nginx(report["nginx"], rc12=rc12)
     rollout.handoff(report)
     rollout.check_units(report)
     check_counts(report)
@@ -84,17 +81,20 @@ def measurement_groups(report):
     return groups
 
 
-def check(report):
-    for rows in measurement_groups(report):
+def check(report, *, rc12=False):
+    for rows in measurement_groups(report, rc12=rc12):
         samples.validate(rows)
     # Reproduce the original reason where possible, but never accept a
     # failed capture even when the recorded measurements would pass.
     require("failure" not in report, "failed capture")
-    return trace(report["switches"][-1])
+    marks = trace(report["switches"][-1])
+    if rc12:
+        receipt.check_lifetimes(report)
+    return marks
 
 
-async def exercise(nginx, root, stack, report):
-    monitor = rollout.Services(Namespace(groups=[None] * 3, output=root, rss_rollup=False), report)
+async def exercise(nginx, root, stack, report, *, rc12=False):
+    monitor = rollout.services(rc12)(Namespace(groups=[None] * 3, output=root, rss_rollup=False), report)
     report.update(builds=[t.identity() for t in monitor.targets], nginx=edge.fingerprint(nginx),
                   template=sha256(driver.template().encode()).hexdigest())
     async with queue.clients():
@@ -111,7 +111,7 @@ async def exercise(nginx, root, stack, report):
                 async def reload():
                     if index == 1:
                         observe("queued")
-                    await switch.change(proxy, index, now, record)
+                    await switch.change(proxy, index, now, record, rc12=rc12)
 
                 if index == 0:
                     await reload()
@@ -132,14 +132,14 @@ async def exercise(nginx, root, stack, report):
         require(report["nginx"] == edge.fingerprint(nginx), "nginx changed")
 
 
-def capture(nginx, output):
+def capture(nginx, output, *, rc12=False):
     require({name for _, name in socket.if_nameindex()} == {"lo"}, "requires private loopback")
     report = dict(outcomes=[{}, {}, {}], switches=[], samples=[])
     with (output / "queue.json").open("x") as log:
         try:
             with TemporaryDirectory() as tmp, ExitStack() as stack:
-                asyncio.run(exercise(nginx, Path(tmp).resolve(), stack, report))
-            check(report)
+                asyncio.run(exercise(nginx, Path(tmp).resolve(), stack, report, rc12=rc12))
+            check(report, rc12=rc12)
         except BaseException as error:
             report["failure"] = type(error).__name__
             raise
@@ -148,7 +148,8 @@ def capture(nginx, output):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--replay":
-        print(check(json.loads(Path(sys.argv[2]).read_bytes())), end="")
+    args = rollout.arguments(__doc__, "nginx output")
+    if args.replay:
+        print(check(json.loads(args.replay.read_bytes()), rc12=args.rc12), end="")
     else:
-        capture(*map(Path, sys.argv[1:]))
+        capture(*args.paths, rc12=args.rc12)

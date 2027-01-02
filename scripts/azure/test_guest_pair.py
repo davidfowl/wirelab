@@ -10,10 +10,11 @@ SCRIPT = Path(__file__).with_name("guest.sh").read_text()
 CHECKS = SCRIPT[SCRIPT.index("rc9="):SCRIPT.index("\napt-get", SCRIPT.index("rc9="))]
 DISPATCH = SCRIPT[SCRIPT.index("records=("):]
 PAIR = ("d994cb7ca370ceeabe4c288828105b030e11af51", "d51511ae8699eb29d245fb567d4023be4c765568")
+WORKLOADS = ("rc12", "managed-rc12", "queue-rc12")
 
 
 class GuestPair(TestCase):
-    def guest(self, wrong_archive=None, wrong_proxy=None):
+    def guest(self, workload, wrong_archive=None, wrong_proxy=None):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             stub = root / "scripts/azure/rollout.sh"
@@ -21,7 +22,7 @@ class GuestPair(TestCase):
             stub.write_text("echo dispatched\n")
             machine = root / "machine.txt"
             machine.write_text("tools\n")
-            env = dict(MODE="rollout", WORKLOAD="rc12", RESULTS=tmp, NGINX="nginx")
+            env = dict(MODE="rollout", WORKLOAD=workload, RESULTS=tmp, NGINX="nginx")
             (root / "nginx").write_bytes(b"proxy")
             proxy = sha256(b"proxy").hexdigest()
             expected = ["tools", *PAIR, f"{proxy}  nginx"]
@@ -51,11 +52,14 @@ class GuestPair(TestCase):
                 self.assertEqual(machine.read_text().splitlines(), expected)
 
     def test_rc11_then_rc12(self):
-        self.guest()
+        for workload in WORKLOADS:
+            with self.subTest(workload=workload):
+                self.guest(workload)
 
     def test_either_mismatch_stops_before_rollout(self):
-        for number in (11, 12):
-            with self.subTest(archive=number):
-                self.guest(wrong_archive=number)
-            with self.subTest(proxy=number):
-                self.guest(wrong_proxy=number)
+        for workload in WORKLOADS:
+            for number in (11, 12):
+                with self.subTest(workload=workload, archive=number):
+                    self.guest(workload, wrong_archive=number)
+                with self.subTest(workload=workload, proxy=number):
+                    self.guest(workload, wrong_proxy=number)

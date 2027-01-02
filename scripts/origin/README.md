@@ -146,6 +146,55 @@ python3 -B -m scripts.origin.queued_switch --replay "$out/queue.json" | cmp - "$
 vigil/bin/vigil judge spec/vigil/service_queue.vigil "$out/queue.trace" --unit ms
 ```
 
+## Rehearse RC12 under systemd
+
+Use [RC11](../../evidence/server_build/d994cb7c/archives.csv) on port 8100,
+[RC12](../../evidence/server_build/d51511ae/archives.csv) on 8101 and a new
+RC11 process on 8102. RC11 is the rehearsal partner. It missed the
+[allocation limit at 100/s](../../evidence/server_build/d994cb7c/resources/)
+and needs a separate production fallback decision.
+
+| Workload | What the original requests must show |
+|---|---|
+| `managed-rc12` | 200 offers/s for 720 seconds. Promote after 30 seconds and roll back after 660. Score all 24 windows, both held uploads, replacement replies and three service drains. |
+| `queue-rc12` | Fill all 64 slots and queue 1,024 GETs on the **fresh RC11** before rollback. Kill the helper after signalling. Check the same listener, all waiting replies and the held RC12 upload. This does not measure a full queue on RC12. |
+
+Choose one workload. Set `reviewed_sha` to the full reviewed main commit.
+The preflight checks the pinned archives without provisioning. Each live
+workload requires separate authorization under the [Azure runbook](../azure/).
+Leave `revision` and `rollout_rss_sha` empty.
+
+```bash
+gh workflow run azure-tests.yml -R davidfowl/wirelab --ref main \
+  -f mode=rollout -f workload="${workload:?}" -f reviewed_sha="${reviewed_sha:?}" -f provision=false
+```
+
+After verifying the original ZIP and collection digest, set `results` to
+the extracted guest directory. From the reviewed checkout, check the
+receipts, per-port files, actual VM size, supervisor, nginx, cleanup and
+recorded trace. Judge only the corresponding Vigil scenarios.
+
+```bash
+set -eo pipefail
+source env.sh
+python3 -B -m scripts.origin.review "${results:?}" "${reviewed_sha:?}" "${workload:?}"
+out="$results/service"
+if [[ $workload == managed-rc12 ]]; then
+  vigil/bin/vigil judge spec/vigil/service_reload.vigil "$out/service.trace" --unit ms
+  vigil/bin/vigil judge spec/vigil/worker_retirement.vigil "$out/switches.trace" --unit ms
+else
+  vigil/bin/vigil judge spec/vigil/service_queue.vigil "$out/queue.trace" --unit ms
+fi
+```
+
+The [lifetime check](receipt.py) follows each unit from readiness through
+both reads at each milestone. A decrease in reported high water fails
+the rehearsal. The 176 MiB process and 384 MiB group limits apply at
+each read, with the 384 MiB cap also applied to the wrapper and origin
+together. The historical allowance below never applies here. Keep failed
+captures and verify Azure teardown separately. A successful rehearsal
+leaves separate-host performance and release approval open.
+
 ## What happened on January 1, 2027
 
 These are historical GitHub-hosted observations. The original ZIPs

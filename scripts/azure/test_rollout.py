@@ -5,7 +5,8 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 SCRIPT = Path(__file__).with_name("rollout.sh").read_text()
-SERVICES = ("units", "managed", "queue")
+RC12_SERVICES = ("managed-rc12", "queue-rc12")
+SERVICES = ("units", "managed", "queue", *RC12_SERVICES)
 STUB = """
 export ROLLOUT_PID=$BASHPID
 cat() { echo 0-3; }
@@ -24,7 +25,7 @@ python3() {
 """
 SERVICE_GUEST = """
 [[ $BASHPID == "$ROLLOUT_PID" && $# == 1 ]] || exit 99
-echo "$0 $1 $RC9_ZIP $RC10_ZIP $NGINX" >> "$RESULTS/commands"
+echo "$0 $1 ${RC11_ZIP:-$RC9_ZIP} ${RC12_ZIP:-$RC10_ZIP} $NGINX" >> "$RESULTS/commands"
 exit "$LIVE"
 """
 
@@ -37,7 +38,7 @@ class RolloutTests(TestCase):
         env = dict(RESULTS=tmp.name, NGINX="proxy", LIVE="0", REPLAY="0", TRACE="trace")
         if workload:
             env["WORKLOAD"] = workload
-        if workload == "rc12":
+        if workload == "rc12" or workload in RC12_SERVICES:
             env.update(RC11_ZIP="rc11", RC12_ZIP="rc12")
         elif workload == "rc11":
             env.update(RC10_ZIP="rc10", RC11_ZIP="rc11")
@@ -58,6 +59,7 @@ class RolloutTests(TestCase):
             self.assertFalse((root / "commands").exists())
             return ""
         if workload in SERVICES:
+            self.assertEqual((root / "machine.txt").read_text(), f"workload={workload}\n")
             return (root / "commands").read_text()
         self.assertEqual((root / "exit.txt").read_text().strip(), env["LIVE"])
         commands = (root / "commands").read_text()
@@ -97,7 +99,8 @@ class RolloutTests(TestCase):
             for status in (0, 17):
                 with self.subTest(workload=workload, status=status):
                     commands = self.guest(workload, LIVE=str(status), expected=status)
-                    self.assertEqual(commands, f"scripts/origin/guest.sh {workload} rc9 writer proxy\n")
+                    pair = "rc11 rc12" if workload in RC12_SERVICES else "rc9 writer"
+                    self.assertEqual(commands, f"scripts/origin/guest.sh {workload} {pair} proxy\n")
 
     def test_handoff_replay(self):
         for workload in ("download", "backlog"):

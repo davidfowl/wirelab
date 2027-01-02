@@ -36,7 +36,8 @@ TRAFFIC = "Run 20 mixed periods and check recovery"
 # #537: Additional rollout choices and preflight tests. Same nightly workload and limits.
 # #538: collect and detailed comparisons leave the nightly route, CSV and budgets unchanged.
 # #10: RC12 adds a rollout choice after the benchmark guest exits. Same nightly inputs.
-REVIEWED = "83a6dcf489bd53b2fe324135e3be53aede7e6c4da3753ace4c0f060f7a788991"
+# #10: RC12 service and queue choices reuse the rollout pair after the nightly dispatch.
+REVIEWED = "3642cb5173808908c4bc1f0c71a0d18dbfaaa5c7fd459631077fa56f71f7977a"
 PROFILE_FILES = (".github/workflows/azure-tests.yml", "scripts/azure/benchmark.sh",
                  "scripts/azure/guest.sh", "scripts/azure/tools.sh", "bench/library.py", "bench/soak/run.py",
                  "bench/soak/nightly.py", "bench/soak/blood", "bench/soak/csharp",

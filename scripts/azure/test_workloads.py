@@ -15,7 +15,8 @@ SHA = "a" * 40
 RC11 = "d994cb7ca370ceeabe4c288828105b030e11af51"
 WORKFLOWS = Path(".github/workflows")
 SERVICES = ("units", "managed", "queue")
-ROLLOUTS = (*SERVICES, "rc11", "rc12")
+RC12_ROLLOUTS = ("rc12", "managed-rc12", "queue-rc12")
+ROLLOUTS = (*SERVICES, "rc11", *RC12_ROLLOUTS)
 
 
 class Workloads(TestCase):
@@ -33,6 +34,8 @@ class Workloads(TestCase):
             for workload in options:
                 env = dict(GITHUB_SHA=SHA, MODE=mode, WORKLOAD=workload,
                            RATE="100", DRIFT_PPB="1", ERROR_NS="1")
+                if workload in ("managed-rc12", "queue-rc12"):
+                    env.update(REVIEWED_SHA=SHA, WIRELAB_VM_GENERATION="v7")
                 if mode in ("recovery", "candidate"):
                     env["REVISION"] = RC11
                 try:
@@ -84,20 +87,23 @@ class Workloads(TestCase):
         self.assertEqual(provision.inputs("rollout", SHA, "rc11")["RC10_ZIP"]["name"], "load-dotnet.zip")
 
     def test_rollouts_keep_the_frozen_pair(self):
-        for workload in (*SERVICES, "rc12"):
+        for workload in (*SERVICES, *RC12_ROLLOUTS):
             with self.subTest(workload=workload):
                 env = dict(MODE="rollout", WORKLOAD=workload, GITHUB_SHA=SHA,
                            REVIEWED_SHA=SHA, WIRELAB_VM_GENERATION="v7")
                 plan = provision.plan(env)
                 self.assertEqual(plan["WORKLOAD"], workload)
                 inputs = provision.archives(plan)
-                if workload == "rc12":
+                if workload in RC12_ROLLOUTS:
                     self.assertEqual([(key, row["name"], row["artifact"]) for key, row in inputs.items()],
                                      [("RC11_ZIP", "load-dotnet.zip", "18412286547"),
                                       ("RC12_ZIP", "load-dotnet.zip", "18424282607")])
                 else:
                     self.assertEqual({key: row["artifact"] for key, row in inputs.items()},
                                      {"RC9_ZIP": "18321566346", "RC10_ZIP": "18345561612"})
+                if workload in ("managed-rc12", "queue-rc12"):
+                    with self.assertRaises(ValueError):
+                        provision.plan(env | dict(REVIEWED_SHA=""))
                 for change in (dict(ROLLOUT_RSS_SHA=SHA), dict(REVIEWED_SHA=RC11),
                                dict(WIRELAB_VM_GENERATION="v5")):
                     with self.assertRaises(ValueError):

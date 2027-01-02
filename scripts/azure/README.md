@@ -45,6 +45,7 @@ or server in a fresh dispatch. Wait for cleanup between launches.
 | `recovery` | `half`, `mixed`, `waiter`, `recovery` | Set `revision` to the full recorded C# commit. Half and mixed offer 100/s and 200/s with a local driver. Exit 3 from that observer means complete local evidence only. |
 | `rollout` | `default`, `supervised`, `download`, `backlog`, `nginx`, `rc11` | Use RC9 and the RC10 writer, or choose `rc11` for the original RC10 and RC11. RSS diagnostics need the default pair. |
 | `rollout` | `rc12` | RC11 → RC12 → fresh RC11. Leave `revision` and `rollout_rss_sha` blank. [Review this rehearsal](#review-the-rc12-rehearsal). |
+| `rollout` | `managed-rc12`, `queue-rc12` | [Managed RC11 → RC12 → fresh RC11](../origin/#rehearse-rc12-under-systemd) under paced traffic or with a full rollback queue. Requires `reviewed_sha` and D4s v7. |
 | `rollout` | `units`, `managed`, `queue` | [Managed C# origins](../origin/). Check two RC10 services, exercise the RC9 → RC10 writer → RC9 pair for 720 seconds, or interrupt rollback at full private queue depth. |
 | `verify`, `qualification`, `candidate`, `load` | `default` | Set `revision` for a candidate build. Verify accepts an optional revision. Load accepts an optional reviewed C# revision and requires clock bounds. Qualification tests Rattle compatibility only. |
 

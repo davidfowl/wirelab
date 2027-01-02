@@ -55,6 +55,25 @@ class SwitchTests(TestCase):
         self.send.assert_not_called()
         self.reply.assert_not_called()
 
+    def test_rc12_checks_both_nginx_pins_before_signalling(self):
+        pins = []
+        for revision in (switch.RC11, switch.RC12):
+            path = self.root / revision[:8] / "interop/SHA256SUMS"
+            path.parent.mkdir(parents=True)
+            path.write_bytes((switch.driver.BASE / path.relative_to(self.root)).read_bytes())
+            pins.append(path)
+        with patch.object(switch.driver, "BASE", self.root):
+            for path in pins:
+                saved = path.read_bytes()
+                path.write_bytes(b"")
+                with self.assertRaisesRegex(ValueError, "wrong nginx"):
+                    switch.switch(*self.args, rc12=True)
+                self.send.assert_not_called()
+                self.assertEqual(self.config.read_text(), self.original)
+                path.write_bytes(saved)
+            switch.switch(*self.args, rc12=True)
+            self.send.assert_called_once()
+
     def test_failed_signal_never_retries_or_acknowledges(self):
         self.send.side_effect = ProcessLookupError
         with self.assertRaises(ProcessLookupError):
