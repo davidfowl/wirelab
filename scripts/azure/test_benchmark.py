@@ -35,6 +35,7 @@ python3() {
     esac
 }
 ulimit() { :; }
+mountpoint() { [[ $* == '-q /sys/kernel/tracing' ]]; }
 """)
         for name in ("bash", "chmod", "cmp", "grep", "mktemp", "awk", "uname"):
             (root / name).symlink_to(which(name))
@@ -82,13 +83,23 @@ ulimit() { :; }
 
     def test_comparison_cases(self):
         for workload, names in (("compare", {"warm-small", "warm-large", "cold"}),
-                                ("sendfile", {"warm-medium", "warm-large"})):
+                                ("sendfile", {"warm-medium", "warm-large"}),
+                                ("collect", {"warm-small", "warm-large"})):
             results = self.guest(workload) / "results"
             self.assertEqual({f.stem for f in results.glob("*.csv")}, names)
             self.assertIn("bench.scale.summary", (results / "summary.md").read_text())
             large = (results / "warm-large.csv").read_text()
-            self.assertIn("--trials 5", large)
+            self.assertIn("--trials 3" if workload == "collect" else "--trials 5", large)
             self.assertEqual("--server nginx copy" in large, workload == "sendfile")
+            self.assertIn(f"--details {results}/warm-large.jsonl", large)
+            self.assertIn(f"--json {results}/summary.json", (results / "summary.md").read_text())
+
+    def test_collection_keeps_its_slowed_runs_apart(self):
+        root = self.guest("collect")
+        commands = (root / "commands").read_text()
+        self.assertEqual(commands.count("-m bench.scale.collect "), 2)
+        for name in ("small", "large"):
+            self.assertIn(f"--out {root}/results/collect-{name} ", commands)
 
     def test_both_profiles_for_each_case(self):
         commands = (self.guest("profile") / "commands").read_text()

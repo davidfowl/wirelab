@@ -2,7 +2,7 @@
 # One disposable VM per soak server or comparison machine.
 set -euo pipefail
 case ${WORKLOAD:?} in
-  compare|sendfile|profile) ;;
+  compare|sendfile|profile|collect) ;;
   nightly-csharp|soak-csharp) server='C#' ;;
   nightly-blood|soak-blood) server=Blood ;;
   soak-aot) server='C# AOT' ;;
@@ -21,7 +21,7 @@ fi
 machine=${RESULTS:?}/machine.txt
 echo "workload=$WORKLOAD hours=${HOURS:-}" >> "$machine"
 case $WORKLOAD in
-  compare|sendfile|profile|soak-rattle)
+  compare|sendfile|profile|collect|soak-rattle)
     source scripts/azure/tools.sh rattle
     # bench.soak.hour also accepts rustc builds. Require the native verdict here.
     target=store
@@ -45,8 +45,8 @@ esac
 } >> "$machine"
 
 case $WORKLOAD in
-  compare|sendfile)
-    python3 -B -m unittest bench.scale.test_summary
+  compare|sendfile|collect)
+    python3 -B -m unittest bench.scale.test_summary bench.scale.test_details
     build=$(mktemp -d)
     # The verifier owns the checkout, including the empty submodule directory.
     git config --system --add safe.directory "$PWD/comparison/sources/nginx"
@@ -60,11 +60,26 @@ case $WORKLOAD in
     } >> "$machine"
     run() {
       python3 -m bench.scale.run --aot --c17 src/c/bin/listener \
-        --go-origin "$build/go-origin" --nginx "$build/nginx/objs/nginx" "${@:2}" > "$RESULTS/$1.csv"
+        --go-origin "$build/go-origin" --nginx "$build/nginx/objs/nginx" --details "$RESULTS/$1.jsonl" \
+        "${@:2}" > "$RESULTS/$1.csv"
     }
     steal() { awk '/^cpu /{print $9, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat; }
     echo "steal, total ticks before: $(steal)" >> "$machine"
-    if [[ $WORKLOAD == sendfile ]]; then
+    if [[ $WORKLOAD == collect ]]; then
+      # One short measured run for the speeds, then the same servers under perf. Keep the two apart.
+      apt-get -o DPkg::Lock::Timeout=300 install -y -qq "linux-tools-$(uname -r)"
+      mountpoint -q /sys/kernel/tracing || mount -t tracefs none /sys/kernel/tracing
+      collect() {
+        python3 -B -m bench.scale.collect --aot --c17 src/c/bin/listener \
+          --go-origin "$build/go-origin" --nginx "$build/nginx/objs/nginx" --out "$RESULTS/collect-$1" "${@:2}"
+      }
+      small=(--warmup 500000 --case "3 B" --case "64 KiB" --case "100 open" --case "1000 open" --case browser)
+      large=(--warmup 20000 --case "1 MiB")
+      run warm-small --trials 3 "${small[@]}"
+      run warm-large --trials 3 "${large[@]}"
+      collect small "${small[@]}"
+      collect large "${large[@]}"
+    elif [[ $WORKLOAD == sendfile ]]; then
       only=()
       for name in nginx 'nginx copy' Rattle Blood 'C# AOT' 'C# file' 'Blood file' 'Rattle file' C17; do
         only+=(--server "$name")
@@ -77,7 +92,11 @@ case $WORKLOAD in
       run cold --trials 3
     fi
     echo "steal, total ticks after: $(steal)" >> "$machine"
-    python3 -m bench.scale.summary "$RESULTS" > "$RESULTS/summary.md"
+    # No archived run came from this provider, so compare with the first Azure ones once they are archived.
+    shopt -s nullglob
+    earlier=(bench/scale/azure-*/machine-*)
+    python3 -m bench.scale.summary "$RESULTS" --json "$RESULTS/summary.json" \
+      ${earlier:+--earlier "${earlier[@]}"} > "$RESULTS/summary.md"
     exit 0
     ;;
   profile)

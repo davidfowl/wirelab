@@ -1,6 +1,8 @@
 // Keep many connections open and send GETs over them from a fixed number of senders.
 // Usage: scale <port> <path> <size> <connections> <senders> <warmup> <requests> [header lines]
 // After the warmup it prints "ready", waits for a line on stdin, then measures.
+// With SCALE_HISTOGRAM set it adds a line of MICROSECONDS:REPLIES, rounded down to two digits. Then it keeps
+// its connections until stdin ends, so that the caller can look at both processes first.
 package main
 
 import (
@@ -133,5 +135,33 @@ func main() {
 	wall := time.Since(start).Nanoseconds()
 	sort.Slice(times, func(a, b int) bool { return times[a] < times[b] })
 	at := func(p float64) float64 { return float64(times[int(p*float64(len(times)-1))]) / 1000 }
+	if os.Getenv("SCALE_HISTOGRAM") != "" {
+		defer func() {
+			fmt.Println(histogram(times))
+			_, err := io.Copy(io.Discard, os.Stdin)
+			must(err)
+			// Go may collect, and so close, connections that nobody uses again. Closing them here is a use.
+			for range connections {
+				must((<-idle).peer.Close())
+			}
+		}()
+	}
 	fmt.Printf("%d,%d,%.1f,%.1f,%d\n", len(times), wall, at(.5), at(.99), dials.Load())
+}
+
+// The times are sorted, so equal buckets are neighbours.
+func histogram(times []int64) string {
+	var line strings.Builder
+	for i := 0; i < len(times); {
+		step := int64(1)
+		for times[i]/1000/step >= 100 {
+			step *= 10
+		}
+		low, first := times[i]/1000/step*step, i
+		for i < len(times) && times[i]/1000/step*step == low {
+			i++
+		}
+		fmt.Fprintf(&line, "%d:%d ", low, i-first)
+	}
+	return line.String()
 }

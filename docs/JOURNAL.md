@@ -12947,3 +12947,19 @@ GitHub keeps fast CI and coordinates the Azure jobs. The guest checks
 the candidate and returns a receipt even when a check fails. Offline
 checks of that handoff give no release credit. The former nightly schedule
 cannot start a paid VM.
+
+## 949 · We kept the answer and threw away the reason
+
+Each benchmark run kept how fast a server was and how much CPU it used. Every
+time somebody asked why, we ran the servers again, on another machine, to split
+the CPU or count system calls. After each run we also compared it with the
+earlier ones by hand, one script at a time.
+
+A run now [keeps what it cost](../bench/scale/README.md#what-does-each-run-record):
+user and kernel time, sleeps, page faults, packets, every latency and the whole
+description of the machine. The summary compares it with archived runs on the
+same processor. Counting system calls slows a server down, so that is a separate
+run whose speeds we never use.
+
+The first version read the load client after it had exited, and found nothing.
+The client now waits until it has been read.

@@ -11,12 +11,12 @@ import time
 from unittest.mock import patch
 
 from bench.library import memory, process_clock
-from bench.scale.run import NGINX, command, listener, store
+from bench.scale.run import COPY, NGINX, command, listener, store
 from comparison.boundary.run import PORTS, programs
 from tests.interop import server
 
 CONTROL = "nginx x4 repeat"
-ENGINES = (*NGINX, CONTROL, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle")
+ENGINES = (*(name for name in NGINX if name != COPY), CONTROL, "Go", "Node", "Kestrel", "C#", "Blood", "Rattle")
 WITH_HYPER = (*ENGINES, "Hyper")
 SIZES = (100, 1000)
 WAVES = 20

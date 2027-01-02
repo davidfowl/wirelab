@@ -150,6 +150,7 @@ with nginx in the same round on the same machine. Check the native Rattle
 verdict and binary digest across machines before combining results.
 
 `profile` compares native Rattle and the rustc build on one VM.
+`collect` [counts what every server does for a request](../bench/scale/README.md#what-does-each-run-record).
 Long soaks use one VM per server. Choose C# JIT or Native AOT explicitly.
 Keep the separate-host service test in `load` distinct from these comparisons.
 

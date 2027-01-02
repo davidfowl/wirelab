@@ -47,7 +47,7 @@ def plan(env):
                 "Choose a benchmark soak and duration")
         args["HOURS"] = hours[0]
     choices = {
-        "benchmark": ("compare", "sendfile", "profile", "nightly-csharp", "nightly-blood",
+        "benchmark": ("compare", "sendfile", "profile", "collect", "nightly-csharp", "nightly-blood",
                       "soak-csharp", "soak-aot", "soak-blood", "soak-rattle", "soak-kestrel", "soak-go"),
         "recovery": ("half", "mixed", "waiter", "recovery"),
         "rollout": ("default", "rc11", "supervised", "download", "backlog", "nginx",

@@ -17,6 +17,7 @@ on:
           - compare
           - sendfile
           - profile
+          - collect
           - nightly-csharp
           - nightly-blood
           - soak-csharp-1h

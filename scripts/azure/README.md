@@ -39,6 +39,7 @@ or server in a fresh dispatch. Wait for cleanup between launches.
 | Mode | `workload` | Input and output |
 |---|---|---|
 | `benchmark` | `compare`, `sendfile`, `profile` | One machine each. Compare the same servers within each round. Profile keeps native Rattle and rustc separate. |
+| `benchmark` | `collect` | Three short rounds of the comparison, then every server once more under perf. [What it records](../../bench/scale/README.md#what-does-each-run-record). Use it to explain a difference, not to measure one. |
 | `benchmark` | `nightly-csharp`, `nightly-blood` | The short mixed workload, 20 periods of 30 seconds. C# uses JIT. These are manual to avoid scheduling Azure spending. |
 | `benchmark` | `soak-<server>-<duration>` | Choose `csharp` (JIT), `aot`, `blood`, `rattle` (native), `kestrel` or `go` and `1h`, `4h` or `5h`. One process writes `periods.csv`. |
 | `recovery` | `half`, `mixed`, `waiter`, `recovery` | Set `revision` to the full recorded C# commit. Half and mixed offer 100/s and 200/s with a local driver. Exit 3 from that observer means complete local evidence only. |

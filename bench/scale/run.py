@@ -1,9 +1,12 @@
 """Compare large replies and many open connections, one Linux server process at a time.
 
-Usage: python -m bench.scale.run --go-origin PATH --nginx PATH > new.csv
+Usage: python -m bench.scale.run --go-origin PATH --nginx PATH [--details new.jsonl] > new.csv
 """
 import argparse
+from contextlib import nullcontext
 import csv
+import json
+import os
 from pathlib import Path
 import random
 import socket
@@ -12,6 +15,7 @@ import sys
 import tempfile
 
 from bench.library import memory, process_clock
+from bench.scale.details import Details, machine
 from comparison.boundary.run import PORTS, TIMEOUT, programs, receive
 from tests.interop import server
 from tests.library.consumers import request
@@ -152,7 +156,8 @@ def port_of(engine):
     return PORTS["nginx" if engine in NGINX else FILES.get(engine, engine).removesuffix(" AOT")]
 
 
-def measure(engine, cmd, load, size, connections, warmup, requests, headers=""):
+def measure(engine, cmd, load, size, connections, warmup, requests, headers="", observe=None):
+    """Time one server. observe(server pids, client pid) surrounds the measured requests, outside the clock."""
     port = port_of(engine)
     with server(cmd, port) as proc:
         if engine not in FILES:
@@ -166,71 +171,118 @@ def measure(engine, cmd, load, size, connections, warmup, requests, headers=""):
 
         idle = held_kib()
         with subprocess.Popen([load, *map(str, (port, PATH, size, connections, SENDERS, warmup, requests, headers))],
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as client:
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                              env=os.environ | {"SCALE_HISTOGRAM": "1" if observe else ""}) as client:
             assert client.stdout.readline() == "ready\n", engine
-            begin = sum(clock() for clock in clocks)
-            client.stdin.write("go\n")
-            client.stdin.flush()
-            line = client.stdout.readline()
-            spent = sum(clock() for clock in clocks) - begin
-            held = held_kib()
+            with observe(pids, client.pid) if observe else nullcontext():
+                begin = sum(clock() for clock in clocks)
+                client.stdin.write("go\n")
+                client.stdin.flush()
+                line = client.stdout.readline()
+                spent = sum(clock() for clock in clocks) - begin
+                held = held_kib()
+            histogram = client.stdout.readline() if observe else ""
             client.stdin.close()
             assert client.wait(TIMEOUT) == 0
         assert proc.poll() is None
     n, wall, p50, p99, dials = line.split(",")
     n, wall = int(n), int(wall)
     assert n == requests and spent > 0
-    return dict(requests=n, new_connections=int(dials), rps=round(n * 1e9 / wall),
-                mib_per_s=round(n * size * 1e9 / wall / 2**20, 1), cpu_us_per_request=round(spent / n / 1000, 2),
-                p50_us=p50, p99_us=p99, idle_kib=idle, end_kib=held)
+    row = dict(requests=n, new_connections=int(dials), rps=round(n * 1e9 / wall),
+               mib_per_s=round(n * size * 1e9 / wall / 2**20, 1), cpu_us_per_request=round(spent / n / 1000, 2),
+               p50_us=p50, p99_us=p99, idle_kib=idle, end_kib=held)
+    if observe:
+        # Microseconds, rounded down to two digits, and how many replies took that long.
+        row["latency_us"] = {at: int(count) for at, count in (pair.split(":") for pair in histogram.split())}
+        assert sum(row["latency_us"].values()) == n
+    return row
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+class Servers:
+    """The load client, the .NET builds and the commands that start each server."""
+
+    def __init__(self, args, build):
+        self.args, self.load = args, str(build / "load")
+        subprocess.run(["go", "build", "-o", self.load, "bench/scale/main.go"], check=True)
+        asked = args.server or ()
+        self.native = {name: publish(name, build) for name in AOT if args.aot and name in (args.server or AOT)}
+        if "C# file" in asked and "C# AOT" not in self.native:
+            self.native["C# AOT"] = publish("C# AOT", build)
+
+    def names(self):
+        asked = self.args.server or ()
+        names = [*(name for name in NGINX if name != COPY or COPY in asked), "Go", "Node", "Kestrel", "C#", "Blood", "Rattle",
+                 *self.native, *(name for name in FILES if name in asked)]
+        if self.args.c17:
+            names.extend(name for name in C_POOLS if name == "C17" or name in asked)
+        return [name for name in names if name in (self.args.server or names)]
+
+    def base(self, engine, work):
+        if engine in C_POOLS:
+            return [str(self.args.c17.resolve()), "--scale", str(PORTS[engine])]
+        if FILES.get(engine, engine) in self.native:
+            return [self.native[FILES.get(engine, engine)], str(port_of(engine))]
+        return programs(work, self.args.go_origin, self.args.nginx)["nginx" if engine in NGINX else FILES.get(engine, engine)]
+
+    def files(self):
+        """The programs under test, for their digests."""
+        words = set()
+        for engine in self.names():
+            with tempfile.TemporaryDirectory() as folder:
+                words.update(self.base(engine, Path(folder))[:2])
+        return sorted(word for word in words if Path(word).is_file())
+
+    def measure(self, engine, case, trial, warmup=None, observe=None):
+        size, connections, usual, requests = CASES[case]
+        # A new folder gives nginx an empty store and an unchanged config each time.
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            if engine in FILES:
+                (work / "content").write_bytes(content(size))
+            cmd = command(engine, self.base(engine, work), work, connections)
+            return dict(case=case, trial=trial, server=engine, body_bytes=size, connections=connections,
+                        **measure(engine, cmd, self.load, size, connections, warmup or usual, requests, HEADERS.get(case, ""), observe))
+
+
+def add_servers(parser):
     parser.add_argument("--go-origin", type=Path, required=True)
     parser.add_argument("--nginx", type=Path, required=True)
     parser.add_argument("--c17", type=Path, help="include the C17 listener built by src/c/build.sh")
-    parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--case", choices=CASES, action="append")
     parser.add_argument("--server", action="append", help="measure only these")
     parser.add_argument("--warmup", type=int, help="GETs before the measured ones, instead of the case's own number")
     parser.add_argument("--aot", action="store_true", help="also measure the .NET servers with Native AOT")
-    args = parser.parse_args()
+
+
+def check_servers(parser, args):
     if args.c17:
         PORTS.update(dict.fromkeys(C_POOLS, 18128))
     elif C_POOLS.keys() & set(args.server or ()):
         parser.error("--server C17 needs --c17 PATH")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_servers(parser)
+    parser.add_argument("--trials", type=int, default=5)
+    parser.add_argument("--details", type=Path, help="also write what each trial cost to this new file, one JSON record per line")
+    args = parser.parse_args()
+    check_servers(parser, args)
     writer = None
-    with tempfile.TemporaryDirectory() as build:
-        load = str(Path(build) / "load")
-        subprocess.run(["go", "build", "-o", load, "bench/scale/main.go"], check=True)
-        native = {name: publish(name, Path(build)) for name in AOT if args.aot and name in (args.server or AOT)}
-        if "C# file" in (args.server or ()) and "C# AOT" not in native:
-            native["C# AOT"] = publish("C# AOT", Path(build))
+    with (tempfile.TemporaryDirectory() as build, args.details.open("x") if args.details else nullcontext() as details):
+        ready = Servers(args, Path(build))
+        if details:
+            print(json.dumps(dict(machine=machine(ready.files()))), file=details, flush=True)
         for trial in range(1, args.trials + 1):
             for case in args.case or CASES:
-                size, connections, warmup, requests = CASES[case]
-                warmup = args.warmup or warmup
-                engines = [*(name for name in NGINX if name != COPY or COPY in (args.server or ())), "Go", "Node", "Kestrel", "C#", "Blood", "Rattle", *native, *(name for name in FILES if name in (args.server or ()))]
-                if args.c17:
-                    engines.extend(name for name in C_POOLS if name == "C17" or name in (args.server or ()))
-                engines = [name for name in engines if name in (args.server or engines)]
+                engines = ready.names()
                 random.Random(f"{trial} {case}").shuffle(engines)
                 for engine in engines:
-                    # A new folder gives nginx an empty store and an unchanged config each time.
-                    with tempfile.TemporaryDirectory() as folder:
-                        work = Path(folder)
-                        if engine in C_POOLS:
-                            base = [str(args.c17.resolve()), "--scale", str(PORTS[engine])]
-                        elif FILES.get(engine, engine) in native:
-                            base = [native[FILES.get(engine, engine)], str(port_of(engine))]
-                        else:
-                            base = programs(work, args.go_origin, args.nginx)["nginx" if engine in NGINX else FILES.get(engine, engine)]
-                        if engine in FILES:
-                            (work / "content").write_bytes(content(size))
-                        cmd = command(engine, base, work, connections)
-                        row = dict(case=case, trial=trial, server=engine, body_bytes=size, connections=connections,
-                                   **measure(engine, cmd, load, size, connections, warmup, requests, HEADERS.get(case, "")))
+                    observe = Details() if details else None
+                    row = ready.measure(engine, case, trial, args.warmup, observe)
+                    if details:
+                        print(json.dumps(row | dict(details=observe.result)), file=details, flush=True)
+                        del row["latency_us"]
                     if writer is None:
                         writer = csv.DictWriter(sys.stdout, fieldnames=list(row), lineterminator="\n")
                         writer.writeheader()

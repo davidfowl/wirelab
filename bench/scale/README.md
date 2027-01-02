@@ -26,6 +26,9 @@ CPU per GET than four-worker nginx and served fewer GETs per second.
 reading a request. The case `browser` sends the 12 more header lines of
 a page load and asks for the same 3 bytes. CI runs it for every server.
 
+**What does a run keep?** Enough to explain itself, so that nobody has to
+measure again on another machine. See [what each run records](#what-does-each-run-record).
+
 [What does an idle connection cost?](idle/) compares an empty
 listener, a pause on up to 10,000 warmed sockets and the next
 GET on each. After a separate 100-client burst we sampled memory
@@ -349,6 +352,24 @@ CPU µs per request:
 - **64 KiB replies:** Rattle serves the most, 57% more than one nginx process and 35% more than four. It uses 11% more CPU than one process and 9% less than four. Blood and C# use 28% to 31% more than one process. C# is 8% to 10% behind it on throughput.
 - **3 B replies:** Rattle serves the most but uses 26% more CPU than nginx. Blood uses the least.
 - **1,000 open:** all three use less CPU than nginx and serve more.
+
+### What does each run record?
+
+Until January 2027 a run kept speed, CPU per request, two latencies and two memory readings. To explain a difference we had to run the servers again, on a machine that was not the one in the table. Now there are two kinds of run:
+
+| | `bench.scale.run --details FILE` | `bench.scale.collect --out DIRECTORY` |
+|---|---|---|
+| Use its speeds? | Yes | **No.** perf slows the servers down |
+| For each trial | User and kernel CPU, times a thread slept or was interrupted, page faults, TCP segments, threads, open files, peak and resident memory, CPU of the load client, and every latency in a histogram | The same, and the count of each system call, memory by mapping, processor events if the machine shows them, and a second run with a profile by library and by function |
+| Once | Processor, caches, kernel, mitigations, network settings, versions, commit and the digest of every program | The same |
+| In CI | Every `compare` and `sendfile` run | The `collect` workload: three short measured rounds, then the collection |
+
+`bench.scale.summary` then does what we used to do by hand. It writes the medians, the ratios to nginx, what one request costs, and with `--earlier` each figure beside the range of archived runs on the same processor. `--json` keeps all of it for a chart.
+
+- **The details are read outside the clock,** just before the first measured request and just after the last.
+- **User and kernel time come in steps of 10 ms,** about 4% of a small case. They only split the exact total.
+- **Segments count both directions,** because both ends share the machine.
+- **A virtual machine often hides cycles and cache misses.** Then they are `null`.
 
 ### Why Blood spends more on 64 KiB than Rattle
 
