@@ -597,6 +597,24 @@ for code, reply in ((200, OK), (417, OK.replace(b"200 OK", b"417 No"))):
         CASES.append((f"another request after an early {code} and no 100{', the content is here' if body else ''}", unasked, {"wait": 3000}))
 
 
+for code, reply in ((200, OK), (417, OK.replace(b"200 OK", b"417 No"))):
+    def unsaid(p, code=code, reply=reply):
+        """The client has its answer and owes us the content. What comes next may be either."""
+        client = p.client(get("/", "Expect: 100-continue", "Content-Length: 60", method="POST"))
+        origin = p.origin()
+        origin.head()
+        origin.send(reply)
+        assert status(client) == code and content(client, 2) == b"ok"
+        try:
+            client.send(get("/inner", "X-Long: " + "x" * 200))
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # Closed already.
+        assert client.ended(), "read content as a request"
+        p.untouched()
+        assert origin.ended(), "the origin connection stayed"
+    CASES.append((f"the same client's next request after an early {code} and no 100", unsaid, {}))
+
+
 for at_once in (True, False):
     def expect_empty(p, at_once=at_once):
         client = p.client(get("/", "Expect: 100-continue", "Transfer-Encoding: chunked", method="POST", body=b"0\r\n\r\n" if at_once else b""))

@@ -265,8 +265,8 @@ def collect():
             library = 'tests/library/chunk_metadata.py'
             require((PROJECT/library).is_file(), library)
             entries[uid]['library_regression'] = library
-        if key == 'back-body':
-            # The model states the rule. Our proxies show it on sockets.
+        if key in ('front-body', 'back-body'):
+            # The models state the rules. Our proxies show them on sockets.
             library = 'tests/library/proxy.py'
             require('and no 100' in (PROJECT/library).read_text(), library)
             entries[uid]['library_regression'] = library

@@ -1947,8 +1947,9 @@
       "component_proof": null,
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/pool-wire.log",
-      "evidence_limits_markdown": "[FrontBoundary](INTERIM.md) and direct origin tests. No deployed proxy or parsing refinement.",
+      "evidence_limits_markdown": "[FrontBoundary](INTERIM.md) and direct origin tests. On sockets, [our proxies](../tests/library/proxy.py) close on a client that got a final reply and still owes its content, and [altered proxies](check-proxy-client.py) that read on fail. We do not reproduce the product's own path.",
       "lean": "ExpectPool.front",
+      "library_regression": "tests/library/proxy.py",
       "native_rattle_verified": false,
       "project_policy": "Close the client connection on early method refusal.",
       "record": {

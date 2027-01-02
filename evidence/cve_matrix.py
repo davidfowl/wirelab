@@ -149,7 +149,7 @@ def cell(tests, impl, reason, results, unshown=None):
         parts.append(f"{state} ({where}: {link(test)})")
     failed = "failed" in states
     if reason:
-        text = "n/a: " + reason + (". Our own " + ("model" if kinds == {"model"} else "proxy" if "model" in kinds else "client") + ": "
+        text = "n/a: " + reason + (". Our own " + ("model" if kinds == {"model"} else "proxy" if "tests/library/proxy.py" in tests else "client") + ": "
                                    + " · ".join(parts) if parts else "")
         return text, "failed" if failed else "n/a"
     if "library" not in kinds:
