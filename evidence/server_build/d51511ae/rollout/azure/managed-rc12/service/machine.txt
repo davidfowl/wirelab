@@ -1,0 +1,12 @@
+0cc6dc3365875db52e636f2a6ec1256f8db4732f managed-rc12
+vm_size=Standard_D4s_v7
+systemd 255 (255.4-1ubuntu8.19)
+7.0.0-1027-azure
+Microsoft.AspNetCore.App 11.0.1 [/opt/wirelab/dotnet/shared/Microsoft.AspNetCore.App]
+Microsoft.NETCore.App 11.0.1 [/opt/wirelab/dotnet/shared/Microsoft.NETCore.App]
+c9e1e99f5d1e491fb73fd7af729dd64a90eabc03e5d1f37392ce401e260fc245
+c2f9ddb0629d0198e805daf22e9cb1e36707b68cbe13e69238d47861749f97a4
+1f3866d7f5ae0f0b6abbc7aacbcac16afe56ff27d547db4fad87ddb08378f50a
+nsenter cgroup-v2 matched
+90610671d7a6725ff8dad18bafe33673db1eddc4dec5d4528f1e51a9478e111d
+a5a41b9efc9be2d523c9a044966d0aefa6a9bc0df4981c00646036667e512140

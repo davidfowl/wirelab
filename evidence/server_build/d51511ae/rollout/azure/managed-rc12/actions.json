@@ -1,0 +1,25 @@
+{
+  "id": "53313628095",
+  "mode": "rollout",
+  "job": "managed-rc12",
+  "sha": "0cc6dc3365875db52e636f2a6ec1256f8db4732f",
+  "start": "2027-01-02T14:54:36Z",
+  "end": "2027-01-02T15:13:45Z",
+  "status": "failure",
+  "jobs": {
+    "preflight": "success",
+    "launch": "success",
+    "watch1 / collect": "failure",
+    "watch2": "skipped",
+    "teardown": "success",
+    "watch3": "skipped"
+  },
+  "clean": true,
+  "artifact": 18473250988,
+  "bytes": 2670013,
+  "outer": "190983cfafb5026dfdeee6511f1d18c91228b1d54088928b2d1c79048ce578f0",
+  "inner": "e893f8172730345a71796829d4bfc851af7b223b6ed032aa899a78d242d30ee6",
+  "launchok": true,
+  "identity": true,
+  "passed": false
+}

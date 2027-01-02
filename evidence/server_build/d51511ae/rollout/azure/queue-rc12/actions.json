@@ -1,0 +1,25 @@
+{
+  "id": "53316014737",
+  "mode": "rollout",
+  "job": "queue-rc12",
+  "sha": "0cc6dc3365875db52e636f2a6ec1256f8db4732f",
+  "start": "2027-01-02T15:15:03Z",
+  "end": "2027-01-02T15:22:34Z",
+  "status": "failure",
+  "jobs": {
+    "preflight": "success",
+    "launch": "success",
+    "watch1 / collect": "failure",
+    "teardown": "success",
+    "watch2": "skipped",
+    "watch3": "skipped"
+  },
+  "clean": true,
+  "artifact": 18471679713,
+  "bytes": 16782,
+  "outer": "ce6e59a0b79f124a821e098396f9f2f5917a03fcf2a2be048bb47eb1f264fa88",
+  "inner": "ca9e802e1d53793e74b6c43c5b637f8f54eec395bbc04ca10ff95093c950dc9a",
+  "launchok": true,
+  "identity": true,
+  "passed": false
+}
