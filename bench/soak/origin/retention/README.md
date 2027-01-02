@@ -92,10 +92,29 @@ for [C#](dotnet.json.gz).
 runs C# had 11 socket descriptors instead of 10 at full capacity
 in wave 113. Rattle had four instead of two immediately after recovery
 in wave 111, including two references to the same additional socket.
-Both returned to baseline by the quiet check. The descriptor walk and
-TCP table read occur at different times. We cannot distinguish a close
-in progress from a sampling race here. The replay reports the original
-counts and exits nonzero. Blood had no such misses.
+Both returned to baseline by the quiet check. The replay reports the
+original counts and exits nonzero. Blood had no such misses.
+
+**The socket counts were a fault in our driver, not a leak.** It asks
+for the free credit on a short connection, closes it and counts the
+server's sockets. The connection leaves the TCP table a few milliseconds
+before the server closes its descriptor. We followed each such descriptor
+on all three servers. In 18,000 queries the driver's rule accepted 425
+that were still open. All were gone within 14 ms.
+[The driver](../../../../evidence/server_build/97696b55/resources/check.py)
+now waits up to one second for them. A socket that stays longer is
+counted and [fails as before](../../../../evidence/server_build/97696b55/resources/level/test_repeat.py).
+With constant polling on a busy machine, 200 waves per server gave these
+wrong counts, of 1,200 each:
+
+| | C# | Blood | Rattle |
+|---|---:|---:|---:|
+| Before | 120 | 81 | 8 |
+| After | 0 | 0 | 0 |
+
+The busy loops ended during the Rattle runs, so its row is not
+comparable with the others. The machine had four CPUs, Xeon 2.30 GHz.
+The records above keep their original counts.
 
 ## Which results need investigation?
 

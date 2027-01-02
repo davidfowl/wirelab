@@ -131,12 +131,41 @@ def prefixes_read(root, origin, held):
     return send == receive and len(send) == held
 
 
+# The server closes its descriptor a few milliseconds after the connection
+# leaves the TCP table (#4). One that stays longer is counted and fails.
+CLOSING_NS = resources.SECOND
+
+
+async def snapshot(pid, origin, held, before, ready=lambda: True):
+    """Read until the table agrees. Then wait briefly for peers we already closed."""
+    closing = None
+    while True:
+        identities = {}
+        try:
+            state = sockets.snapshot(pid, origin, socket_fds=identities)
+        except FileNotFoundError:
+            # A credit query can close during the descriptor walk.
+            await asyncio.sleep(recovery.POLL_SECONDS)
+            continue
+        if state["active"] == held and not state["queued"] and not state["pending_bytes"] and ready():
+            now = monotonic_ns()
+            closing = now if closing is None else closing
+            # Count sockets by inode. Rattle has two descriptors for each.
+            if len(set(identities.values()) - before) <= held or now - closing >= CLOSING_NS:
+                return identities, state
+        await asyncio.sleep(recovery.POLL_SECONDS)
+
+
 async def wave(pid, origin, port, row, *, offset=0):
     # Leave one content byte outstanding. Each final byte changes the checksum.
     prefix = (run.PATTERN * 2)[:SIZE - 1]
     digest = run.checksum(prefix)
     holders = [run.Peer(origin) for _ in range(COUNT)]
     root = Path("/proc") / str(pid)
+    # Identify the idle server's sockets before the first credit query opens one.
+    idle = {}
+    sockets.snapshot(pid, origin, socket_fds=idle)
+    before = set(idle.values())
 
     async def hold(i):
         peer = holders[i]
@@ -172,21 +201,10 @@ async def wave(pid, origin, port, row, *, offset=0):
             await asyncio.sleep(recovery.POLL_SECONDS)
 
         # Stop creating observer connections before requiring socket recovery.
-        while True:
-            try:
-                identities = {}
-                state = sockets.snapshot(pid, origin, socket_fds=identities)
-            except FileNotFoundError:
-                # A credit query can close during the descriptor walk.
-                await asyncio.sleep(recovery.POLL_SECONDS)
-                continue
-            if (state["active"] == held and not state["queued"]
-                    and not state["pending_bytes"] and prefixes_read(root, origin, held)):
-                row["samples"].append(dict(stage=stage, free=free, socket_fds=identities, **state,
-                    fds=len(list((root / "fd").iterdir())), rss_kib=memory(pid, "status", "VmRSS"),
-                    hwm_kib=memory(pid, "status", "VmHWM")))
-                return
-            await asyncio.sleep(recovery.POLL_SECONDS)
+        identities, state = await snapshot(pid, origin, held, before, lambda: prefixes_read(root, origin, held))
+        row["samples"].append(dict(stage=stage, free=free, socket_fds=identities, **state,
+            fds=len(list((root / "fd").iterdir())), rss_kib=memory(pid, "status", "VmRSS"),
+            hwm_kib=memory(pid, "status", "VmHWM")))
 
     async def marker(n):
         peer = proxied.Peer(port)
