@@ -573,6 +573,30 @@ def instead(p):
     assert status(client) == 200 and content(client, 2) == b"ok"
 
 
+for code, reply in ((200, OK), (417, OK.replace(b"200 OK", b"417 No"))):
+    for body in (b"", b"hi"):
+        def unasked(p, code=code, reply=reply, body=body):
+            """The origin did not ask for the content, so it may still wait for it.
+
+            Our own request on this connection would then be read as that content."""
+            client = p.client(get("/", "Expect: 100-continue", "Content-Length: 2", method="POST", body=body))
+            origin = p.origin()
+            origin.head()
+            origin.send(reply)
+            assert status(client) == code and content(client, 2) == b"ok"
+            p.client(get("/next"))
+            try:
+                # Only the whole content makes this connection clean again, and only the client has it.
+                seen = origin.take(2)
+            except (AssertionError, ConnectionResetError):
+                assert not origin.data, origin.data
+                origin = p.origin()
+            else:
+                assert seen == body, f"{seen + origin.data!r} where the origin waits for content"
+            assert origin.head()[0] == "GET /next HTTP/1.1"
+        CASES.append((f"another request after an early {code} and no 100{', the content is here' if body else ''}", unasked, {"wait": 3000}))
+
+
 for at_once in (True, False):
     def expect_empty(p, at_once=at_once):
         client = p.client(get("/", "Expect: 100-continue", "Transfer-Encoding: chunked", method="POST", body=b"0\r\n\r\n" if at_once else b""))

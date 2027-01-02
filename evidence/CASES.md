@@ -31,7 +31,7 @@ Twelve identifiers came from the earlier discussion before screening. Two additi
 | [CVE-2008-2364](https://www.cve.org/CVERecord?id=CVE-2008-2364) Apache mod_proxy_http | [9110 §15.2](https://www.rfc-editor.org/rfc/rfc9110#section-15.2) describes interim responses and forwarding. | In our client, deny release after 16 informational replies. | [Grant contract](INTERIM.md) bounds eligibility. No forwarding, allocation or total work proof. |
 | [CVE-2024-24791](https://www.cve.org/CVERecord?id=CVE-2024-24791) Go net/http | [9110 §10.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.1) permits an immediate final. | Use a one-shot upload. Close without sending after a final before authorization. | [Lean and wire tests](INTERIM.md) cover the gate and sampled closures. [Go comparison](AFTER-FINAL.md) exercises a persistent path. No transport or reverse proxy proof. |
 | [CVE-2025-55702](https://www.cve.org/CVERecord?id=CVE-2025-55702) Apache Traffic Server | [9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) requires consuming the request body or closing. | Close the client connection on early method refusal. | [FrontBoundary](INTERIM.md) and direct origin tests. No deployed proxy or parsing refinement. |
-| [CVE-2025-31699](https://www.cve.org/CVERecord?id=CVE-2025-31699) Apache Traffic Server | [9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) requires self-delimited exchanges for persistence. | Require evidence of origin consumption before returning a connection to a pool in the model. | [BackBoundary](INTERIM.md) is a conservative abstract rule. Our one-shot client has no pool. |
+| [CVE-2025-31699](https://www.cve.org/CVERecord?id=CVE-2025-31699) Apache Traffic Server | [9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112#section-9.3) requires self-delimited exchanges for persistence. | Require evidence of origin consumption before returning a connection to a pool in the model. | [BackBoundary](INTERIM.md) is a conservative abstract rule. On sockets, [our proxies](../tests/library/proxy.py) close the connection to an origin that answers finally without a 100, and [altered proxies](check-proxy-client.py) that keep it fail. We do not reproduce the product's own path. |
 
 ## Machine-readable crosswalk
 
@@ -59,7 +59,7 @@ incident in the affected product.
 | CVE-2026-43974 | [Switch.Consent](../tla/Switch.tla) denies an unsolicited switch | Gun process and mailbox semantics |
 | CVE-2024-24791 | [AfterFinal.Written](../tla/AfterFinal.tla) checks the sender before it queues a successor | Go transport implementation proof and proxy scheduling |
 | CVE-2025-55702 | [ExpectPool.FrontBoundary](../tla/ExpectPool.tla) checks the client side | Proxy request parser |
-| CVE-2025-31699 | [ExpectPool.BackBoundary](../tla/ExpectPool.tla) checks the origin side | Pool implementation and visibility of consumption |
+| CVE-2025-31699 | [ExpectPool.BackBoundary](../tla/ExpectPool.tla) checks the origin side | Whether an origin consumed content that it never asked for. Our proxies do not ask, they close |
 
 [Replay the bounded models](../tla/README.md). The other seventeen records
 leave this field empty. Counts for native Rattle and TLA+ properties

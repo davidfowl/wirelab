@@ -22,8 +22,8 @@ PORT = "18093"
 OTHER_ROLE = {
     "interim-limit": "client rule about interim replies",
     "early-final": "client rule about a final reply before the upload",
-    "front-body": "proxy rule, we have no proxy",
-    "back-body": "proxy rule, we have no proxy and our client has no pool",
+    "front-body": "proxy rule about the client's connection",
+    "back-body": "proxy rule about the connection to the origin",
     "advertisement": "client rule about a switch on a 200",
     "unsolicited": "client rule about an unasked 101",
 }
@@ -62,7 +62,7 @@ def kind(test):
     if test.startswith("conformance:"):
         return "library"
     text = (PROJECT / test).read_text()
-    if "EXAMPLES" in text:
+    if "EXAMPLES" in text or "import STREAMING" in text:
         return "library"
     if re.search(r"\b(DIRECT|DIRECT_CLIENTS|CLIENTS)\b", text):
         return "fixture"
@@ -149,7 +149,7 @@ def cell(tests, impl, reason, results, unshown=None):
         parts.append(f"{state} ({where}: {link(test)})")
     failed = "failed" in states
     if reason:
-        text = "n/a: " + reason + (". Our own " + ("model" if kinds == {"model"} else "client") + ": "
+        text = "n/a: " + reason + (". Our own " + ("model" if kinds == {"model"} else "proxy" if "model" in kinds else "client") + ": "
                                    + " · ".join(parts) if parts else "")
         return text, "failed" if failed else "n/a"
     if "library" not in kinds:

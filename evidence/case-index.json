@@ -1697,8 +1697,9 @@
       "component_proof": null,
       "end_to_end_prevention_proved": false,
       "evidence": "evidence/pool-tlc.log",
-      "evidence_limits_markdown": "[BackBoundary](INTERIM.md) is a conservative abstract rule. Our one-shot client has no pool.",
+      "evidence_limits_markdown": "[BackBoundary](INTERIM.md) is a conservative abstract rule. On sockets, [our proxies](../tests/library/proxy.py) close the connection to an origin that answers finally without a 100, and [altered proxies](check-proxy-client.py) that keep it fail. We do not reproduce the product's own path.",
       "lean": "ExpectPool.back",
+      "library_regression": "tests/library/proxy.py",
       "native_rattle_verified": false,
       "project_policy": "Require evidence of origin consumption before returning a connection to a pool in the model.",
       "record": {

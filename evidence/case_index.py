@@ -265,6 +265,11 @@ def collect():
             library = 'tests/library/chunk_metadata.py'
             require((PROJECT/library).is_file(), library)
             entries[uid]['library_regression'] = library
+        if key == 'back-body':
+            # The model states the rule. Our proxies show it on sockets.
+            library = 'tests/library/proxy.py'
+            require('and no 100' in (PROJECT/library).read_text(), library)
+            entries[uid]['library_regression'] = library
         if key == 'unattributed':
             # No confirmed cause, so no property is attributed. The requests we
             # chose still have a public test and altered builds that must fail it.
