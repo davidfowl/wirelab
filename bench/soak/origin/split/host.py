@@ -204,7 +204,7 @@ def capture(args, expected, verify, result, stream):
         result["proxy"] = attempts.check_log(result["attempt_log"], origin, row)
         result["free"] = asyncio.run(asyncio.wait_for(recovery.credit(origin), 2))
         if args.local_resources:
-            record["closing"] = resources.reading(pid, origin, baseline)
+            record["closing"] = resources.reading(pid, origin, baseline, rss_rollup=True)
         if proxied.origin_identity(pid) != identity or result["free"] != run.BUDGET:
             raise ValueError("changed origin or outstanding upload credit")
     result.update(drained=True, outcomes=totals)

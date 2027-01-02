@@ -4,12 +4,48 @@ from importlib import import_module
 from unittest.mock import patch
 
 from . import limits, resources
-from .test_limits import SyntheticOrigin, change
+from .observer import rollup
+from .test_limits import PID, SyntheticOrigin, change
 
 samples = import_module("evidence.server_build.b9923a21.rollout.samples")
 
 
 class MemoryObserver(SyntheticOrigin):
+    def inspect_rollup(self):
+        return limits.inspect(PID, self.proc, self.mount, rss_rollup=True)
+
+    def test_optional_rollup_preserves_status_and_timing(self):
+        original = self.sample()
+        self.assertNotIn("rollup", original)
+        (self.process / "smaps_rollup").write_text("Rss: 40000 kB\n")
+        with patch.object(rollup, "monotonic_ns", side_effect=[10, 15]):
+            row = self.inspect_rollup()
+        self.assertEqual(row.pop("rollup"), dict(rss_kib=40000, began_ns=10, ended_ns=15))
+        self.assertEqual(row, original)
+        self.assertEqual((row["rss_kib"], row["hwm_kib"]), (16384, 32768))
+
+    def test_requested_rollup_must_be_readable_and_valid(self):
+        with self.assertRaises(FileNotFoundError):
+            self.inspect_rollup()
+        (self.process / "smaps_rollup").write_text("Rss: 99 MB\n")
+        with self.assertRaisesRegex(ValueError, "invalid rollup RSS"):
+            self.inspect_rollup()
+
+    def test_rollup_inside_identity_check(self):
+        (self.mount / "other").mkdir()
+        stat = self.process / "stat"
+        for path, value in ((stat, stat.read_text().replace("12345", "12346")),
+                            (self.process / "cgroup", "0::/other")):
+            def moved(process):
+                self.assertEqual(process, self.process)
+                path.write_text(value)
+                return dict(rss_kib=100, began_ns=10, ended_ns=15)
+
+            with self.subTest(field=path.name), change(path, path.read_text().strip()), \
+                    patch.object(rollup, "read", side_effect=moved), \
+                    self.assertRaisesRegex(ValueError, "changed during sampling"):
+                self.inspect_rollup()
+
     def read(self, tick):
         return dict(self.sample(), began_ns=tick, ended_ns=tick + 1,
                     soft=512, hard=512, threads=4, fds=8, sockets=1, fd_retries=0)

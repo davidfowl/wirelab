@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
+from .observer import rollup
 from .replay import integer
 
 CPUS = 4
@@ -63,7 +64,7 @@ def limits(group):
                 high_bytes=ceiling((group / "memory.high").read_text().strip()))
 
 
-def inspect(pid, proc=Path("/proc"), mount=Path("/sys/fs/cgroup")):
+def inspect(pid, proc=Path("/proc"), mount=Path("/sys/fs/cgroup"), *, rss_rollup=False):
     process = proc / str(pid)
     before = identity(process, mount)
     start, group, inode = before
@@ -103,6 +104,8 @@ def inspect(pid, proc=Path("/proc"), mount=Path("/sys/fs/cgroup")):
                   current_bytes=number((group / "memory.current").read_text().strip()),
                   peak_bytes=number((group / "memory.peak").read_text().strip()),
                   rss_kib=kib("VmRSS"), hwm_kib=kib("VmHWM"))
+    if rss_rollup:
+        result["rollup"] = rollup.read(process)
     if identity(process, mount) != before:
         raise ValueError("origin or group changed during sampling")
     result["issues"] = issues(result)

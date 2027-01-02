@@ -3,7 +3,7 @@ from time import monotonic_ns
 
 
 def read(process):
-    """Called inside the rollout sampler's existing process and cgroup identity checks."""
+    """Called inside the sampler's existing process and cgroup identity checks."""
     began = monotonic_ns()
     text = (process / "smaps_rollup").read_text()
     ended = monotonic_ns()
@@ -16,17 +16,22 @@ def read(process):
     return dict(rss_kib=int(value), began_ns=began, ended_ns=ended)
 
 
+def measurement(row):
+    """Return the sampled RSS, absolute difference from VmRSS and read duration."""
+    rollup = row["rollup"]
+    rss, begin, end = (rollup[k] for k in ("rss_kib", "began_ns", "ended_ns"))
+    if (any(type(n) is not int or n < 0 for n in (rss, begin, end))
+            or not row["began_ns"] <= begin <= end <= row["ended_ns"]):
+        raise ValueError("invalid rollup in process sample")
+    return rss, abs(rss - row["rss_kib"]), end - begin
+
+
 def summarize(report):
     """Run after the existing replay. These measurements do not score a release."""
     grouped = [[], [], []]
     for point in report["samples"]:
         for index, row in enumerate(point["readings"], point["first"]):
-            rollup = row["rollup"]
-            rss, begin, end = (rollup[k] for k in ("rss_kib", "began_ns", "ended_ns"))
-            if (any(type(n) is not int or n < 0 for n in (rss, begin, end))
-                    or not row["began_ns"] <= begin <= end <= row["ended_ns"]):
-                raise ValueError("invalid rollup in process sample")
-            grouped[index].append((rss, abs(rss - row["rss_kib"]), end - begin))
+            grouped[index].append(measurement(row))
     result = []
     for rows in grouped:
         rss, differences, duration = zip(*rows, strict=True)

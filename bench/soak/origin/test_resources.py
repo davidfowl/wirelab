@@ -1,5 +1,6 @@
 """Test the proposed budgets on a simulated origin clock without sending work."""
 from copy import deepcopy
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
@@ -26,6 +27,76 @@ class Resources(SyntheticOrigin):
 
     def score(self, name="C#"):
         return r.score(self.rows, name, START, ERROR)
+
+    def observe_csharp(self, *, local=True):
+        path = Path(self.enterContext(TemporaryDirectory())) / "samples.jsonl"
+        identity = {k: self.base["identity"][k] for k in ("pid", "start_ticks", "group_inode")}
+        plan = dict(server="C#", driver_start_ns=START, origin_start_ns=START, uncertainty_ns=ERROR)
+        if local:
+            plan["local_resources"] = True
+        pipe = MagicMock()
+        readings = iter(deepcopy(self.rows))
+        now = 1
+
+        def sleep(seconds):
+            nonlocal now
+            now += round(seconds * r.SECOND)
+
+        def inspect(pid, *, rss_rollup=False):
+            self.assertEqual(pid, PID)
+            self.assertIs(rss_rollup, local)
+            row = next(readings)
+            if rss_rollup:
+                row["rollup"] = dict(rss_kib=12345, began_ns=now, ended_ns=now)
+            return row
+
+        with (patch.object(r.time, "monotonic_ns", lambda: now), patch.object(r.time, "sleep", sleep),
+              patch.object(r.limits, "inspect", inspect)):
+            r.observe(path, identity, plan, "d" * 64, pipe)
+        rows = [json.loads(line) for line in path.read_text().splitlines()[1:]]
+        return path, rows, [call.args[0] for call in pipe.send.call_args_list]
+
+    def test_local_hwm_diagnostic_preserves_raw_readings_and_strict_verdict(self):
+        for drop in (0, 16):
+            with self.subTest(drop=drop), patch.dict(self.rows[10], hwm_kib=self.base["hwm_kib"] - drop):
+                path, rows, messages = self.observe_csharp()
+                self.assertEqual(len(rows), 43)
+                self.assertEqual([row["hwm_kib"] for row in rows], [row["hwm_kib"] for row in self.rows])
+                for row in rows:
+                    self.assertEqual(row["rollup"], dict(rss_kib=12345, began_ns=row["began_ns"],
+                                                         ended_ns=row["ended_ns"]))
+                opening, outcome = messages
+                self.assertIn("origin", opening)
+                if drop:
+                    self.assertIn("incomplete", outcome)
+                    with self.assertRaisesRegex(ValueError, "lifetime counter decreased"):
+                        r.replay(path, "C#", START, ERROR, plan_sha256="d" * 64)
+                else:
+                    report = r.replay(path, "C#", START, ERROR, plan_sha256="d" * 64)
+                    self.assertEqual((opening, outcome), (report["opening"], {"complete": True}))
+
+    def test_hwm_diagnostic_never_extends_admission_or_nonlocal_capture(self):
+        for local, index in ((True, 1), (False, 10)):
+            with self.subTest(local=local), patch.dict(self.rows[index], hwm_kib=self.base["hwm_kib"] - 16):
+                _, rows, messages = self.observe_csharp(local=local)
+                self.assertEqual(len(rows), index + 1)
+                self.assertEqual(len(messages), 1 if local else 2)
+                self.assertIn("incomplete", messages[-1])
+                self.assertTrue(all(("rollup" in row) == local for row in rows))
+
+    def test_local_diagnostics_stop_on_other_failures(self):
+        # Another fault can coincide with the fall or follow it.
+        for index in (10, 11):
+            row = self.rows[index]
+            for target, change, verdict in ((row["events"], dict(high=1), "rejected"),
+                                            (row["identity"], dict(start_ticks=12346), "incomplete"),
+                                            (row, dict(peak_bytes=row["peak_bytes"] - 1), "incomplete"),
+                                            (row["cpu"], dict(usage_usec=1), "incomplete")):
+                with (self.subTest(index=index, change=change), patch.dict(target, change),
+                      patch.dict(self.rows[10], hwm_kib=self.base["hwm_kib"] - 16)):
+                    _, rows, messages = self.observe_csharp()
+                    self.assertEqual(len(rows), index + 1)
+                    self.assertIn(verdict, messages[-1])
 
     def test_placement_preserves_the_origin_command(self):
         command = ["dotnet", "Probe.dll", "8000", "64", "33554432"]

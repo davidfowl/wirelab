@@ -9,6 +9,7 @@ import time
 
 from ..run import PLAN_KIB
 from . import demand, limits, sockets
+from .observer import rollup
 from .trial import read_plan
 
 SECOND = 1_000_000_000
@@ -24,14 +25,22 @@ class WrongHost(ValueError):
     pass
 
 
+class ReportedPeakDecrease(ValueError):
+    """Only VmHWM fell. Other lifetime counters have separate rejection paths."""
+
+
 def validate(row, previous):
     began = demand.count(row, "began_ns")
     if demand.count(row, "ended_ns") < began:
         raise ValueError("sample clock reversed")
     if previous is not None and began < previous["ended_ns"]:
         raise ValueError("overlapping samples")
+    if previous is not None and ("rollup" in previous) != ("rollup" in row):
+        raise ValueError("inconsistent page-table RSS coverage")
+    if "rollup" in row:
+        rollup.measurement(row)
     if hwm_drop(row, previous):
-        raise ValueError("lifetime counter decreased")
+        raise ReportedPeakDecrease("lifetime counter decreased")
 
 
 def hwm_drop(row, previous):
@@ -78,14 +87,14 @@ def opening(header, baseline, before):
     return result
 
 
-def reading(pid, port, previous):
+def reading(pid, port, previous, *, rss_rollup=False):
     began = time.monotonic_ns()
     if port is not None:
         # Only the idle baseline walks the table. Verify the pinned
         # descriptor on both sides of each timed resource reading.
         listener = (sockets.snapshot(pid, port) if previous is None else previous)["listener"]
         sockets.recheck(pid, listener)
-    row = limits.inspect(pid)
+    row = limits.inspect(pid, rss_rollup=True) if rss_rollup else limits.inspect(pid)
     if port is not None:
         sockets.recheck(pid, listener)
         row["listener"] = listener
@@ -93,16 +102,31 @@ def reading(pid, port, previous):
     return row
 
 
-def capture(path, pid, server, start, uncertainty, *, plan_sha256=None, ready=None, port=None):
+def capture(path, pid, server, start, uncertainty, *, plan_sha256=None, ready=None, port=None,
+            local_resources=False):
+    started = False
+    rejected = False
+
     def wait(until):
         remaining = until - time.monotonic_ns()
         if remaining > 0:
             time.sleep(remaining / SECOND)
 
     def sample(previous):
-        row = reading(pid, port, previous)
+        nonlocal rejected
+        row = reading(pid, port, previous, rss_rollup=local_resources)
         print(json.dumps(row), file=stream, flush=True)
-        validate(row, previous)
+        if local_resources and "rollup" not in row:
+            raise ValueError("missing page-table RSS")
+        try:
+            validate(row, previous)
+        except ReportedPeakDecrease:
+            # #4. After admission the traffic runs to cutoff even if the
+            # sampler exits. Keep the remaining diagnostics and fail the
+            # capture unconditionally, including when VmHWM recovers.
+            if not local_resources or not started:
+                raise
+            rejected = True
         return row
 
     boundaries = list(schedule(start, uncertainty))
@@ -120,8 +144,11 @@ def capture(path, pid, server, start, uncertainty, *, plan_sha256=None, ready=No
                 raise ValueError("missed before sample")
             if index == 0 and ready is not None:
                 ready(opening(header, previous, before))
+                started = True
             wait(late)
             previous = sample(before)
+    if rejected:
+        raise ReportedPeakDecrease("lifetime counter decreased")
 
 
 def observe(path, identity, plan, digest, pipe, port=None):
@@ -129,7 +156,8 @@ def observe(path, identity, plan, digest, pipe, port=None):
     with pipe:
         try:
             capture(path, identity["pid"], plan["server"], plan["origin_start_ns"],
-                    plan["uncertainty_ns"], plan_sha256=digest, ready=pipe.send, port=port)
+                    plan["uncertainty_ns"], plan_sha256=digest, ready=pipe.send, port=port,
+                    local_resources=plan.get("local_resources") is True)
             pipe.send(dict(complete=True))
         except WrongHost as error:
             pipe.send(dict(rejected=str(error)))
@@ -212,6 +240,8 @@ def score(rows, name, start, uncertainty):
         misses.append("group memory peak")
     if end["hwm_kib"] > rss_limit:
         misses.append("process RSS high water")
+    if "rollup" in end and any(row["rollup"]["rss_kib"] > rss_limit for row in rows):
+        misses.append("sampled process RSS")
     origin = {key: end["identity"][key] for key in ("pid", "start_ticks", "group_inode")}
     return dict(server=name, start_ns=start, uncertainty_ns=uncertainty, windows=reports,
                 origin_identity=origin, listener=end.get("listener"),

@@ -100,6 +100,8 @@ def score(plan, offers, summary):
             misses.append("post-recovery group memory peak")
         if closing["hwm_kib"] > resources.PLAN_KIB["C#"](0):
             misses.append("post-recovery process RSS high water")
+        if "rollup" in closing and closing["rollup"]["rss_kib"] > resources.PLAN_KIB["C#"](0):
+            misses.append("post-recovery sampled process RSS")
         result.update(local_resources=True, closing=closing)
     return result
 

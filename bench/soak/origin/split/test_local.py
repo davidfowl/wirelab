@@ -84,7 +84,7 @@ class Local(TestCase):
                 host.main()
             self.assertEqual(failure.exception.code, 2)
 
-    def test_shared_vm_is_never_a_service_pass(self):
+    def shared_trial(self):
         # Reuse the archive trial's two-window fixture on a single clock.
         fixture = test_trial.Trial()
         self.addCleanup(fixture.doCleanups)
@@ -99,6 +99,12 @@ class Local(TestCase):
         record = fixture.summary["application"]
         end = record["after"]["ended_ns"]
         closing = record["closing"] = dict(fixture.rows[-1], began_ns=end, ended_ns=end + 1)
+        return fixture, expected, closing
+
+    def test_shared_vm_is_never_a_service_pass(self):
+        fixture, expected, closing = self.shared_trial()
+        record = fixture.summary["application"]
+        end = record["after"]["ended_ns"]
         result = fixture.score(expected)
         self.assertTrue(result["local_resources"])
         self.assertEqual(trial.status(result), 3)
@@ -116,6 +122,22 @@ class Local(TestCase):
         del record["closing"]
         with self.assertRaises(ValueError):
             fixture.score(expected)
+
+    def test_snapshots_cover_every_boundary_and_recovery(self):
+        fixture, expected, closing = self.shared_trial()
+        limit = 176 << 10
+        for row in [*fixture.rows, closing]:
+            row["rollup"] = dict(rss_kib=limit, began_ns=row["began_ns"], ended_ns=row["ended_ns"])
+        fixture.summary["opening"]["sample"] = resources.opening(fixture.header, *fixture.rows[:2])
+        self.assertEqual(trial.status(fixture.score(expected)), 3)
+        for row in (fixture.rows[3], closing):
+            with patch.dict(row["rollup"], rss_kib=limit + 1):
+                self.assertEqual(trial.status(fixture.score(expected)), 1)
+            with patch.dict(row["rollup"], ended_ns=row["ended_ns"] + 1), self.assertRaises(ValueError):
+                fixture.score(expected)
+            with patch.dict(row), self.assertRaisesRegex(ValueError, "coverage"):
+                del row["rollup"]
+                fixture.score(expected)
 
     def test_two_clocks_cannot_claim_local_placement(self):
         fixture = test_trial.Trial()

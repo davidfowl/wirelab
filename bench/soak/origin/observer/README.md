@@ -198,3 +198,32 @@ The [optional Azure recording](../../../../scripts/azure/#rollout-rss-diagnostic
 uses the same reader inside each existing rollout sample. Its cost counts
 against the actual switch schedule. Keep those trials separate from
 uninstrumented runs.
+
+## What survives an observer failure during steady traffic?
+
+In [RC12's 100/s run](../../../../evidence/server_build/d51511ae/resources/)
+reading 11 showed a falling VmHWM. Traffic continued for eight more
+minutes without a resource record. A later observation cannot recover
+those missing data.
+
+For new single-host C# `half` and `mixed` trials, each of the 43 scheduled
+readings includes a timed `smaps_rollup` RSS snapshot within the existing
+process and cgroup identity checks. The closing reading after recovery
+includes one too, when reached. The time spent walking page tables counts
+against the observation schedule. Compare these instrumented runs separately.
+The existing 176 MiB ceiling also applies to the new readings. A snapshot
+can miss a transient peak.
+
+Once the observer has released the driver, a falling VmHWM still fails
+the run. The observer keeps recording the scheduled samples for diagnosis.
+It reports an incomplete observation at cutoff even if later values rise.
+The [trial reader](../resources.py) rejects the raw decrease on replay.
+No averaging, retry or substitution is applied. Admission failures, changed
+identity, pressure events and reversed cumulative CPU or cgroup counters
+still interrupt sampling immediately. Separate-host trials retain their
+original collection behavior.
+
+The [offline tests](../test_resources.py) reproduce the 16 KiB fall with
+a simulated clock. [Recovery tests](../split/test_local.py) check for
+missing, late and over-limit snapshots. Older records have no page-table
+readings. The actual cost on D4s v7 during sustained traffic is unknown.
